@@ -1,0 +1,8 @@
+{"time":"2026-11-29T15:45:26.681687731+11:00","level":"INFO","msg":"command log not found; starting with an empty book","symbol":"BTC-USD","path":"/tmp/tmp.yTwaBY6P6x/data-654404699/BTC-USD.log"}
+{"time":"2026-11-29T15:45:26.685573057+11:00","level":"INFO","msg":"command log not found; starting with an empty book","symbol":"ETH-USD","path":"/tmp/tmp.yTwaBY6P6x/data-654404699/ETH-USD.log"}
+listening on [::]:8080
+oe listening on [::]:9000
+{"time":"2026-11-29T15:45:26.690800549+11:00","level":"INFO","msg":"serving oe","addr":"[::]:9000"}
+{"time":"2026-11-29T15:45:26.690810405+11:00","level":"INFO","msg":"listening","addr":"[::]:8080","symbols":"BTC-USD,ETH-USD","data":"/tmp/tmp.yTwaBY6P6x/data-654404699"}
+{"time":"2026-11-29T15:45:26.695048649+11:00","level":"INFO","msg":"oe connection closed","session":0,"remote":"127.0.0.1:40936","reason":"EOF"}
+{"time":"2026-11-29T15:46:36.702272673+11:00","level":"INFO","msg":"oe connection closed","session":1930366953994589785,"remote":"127.0.0.1:40940","reason":"oe: logout"}

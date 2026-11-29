@@ -1,0 +1,13 @@
+{"time":"2026-11-29T15:51:21.018947412+11:00","level":"INFO","msg":"spin mode on","cores":4,"pool":[0,1,2],"gomaxprocs":4}
+{"time":"2026-11-29T15:51:21.024099412+11:00","level":"INFO","msg":"command log not found; starting with an empty book","symbol":"BTC-USD","path":"/tmp/tmp.yTwaBY6P6x/data-2207345008/BTC-USD.log"}
+{"time":"2026-11-29T15:51:21.027247375+11:00","level":"INFO","msg":"command log not found; starting with an empty book","symbol":"ETH-USD","path":"/tmp/tmp.yTwaBY6P6x/data-2207345008/ETH-USD.log"}
+{"time":"2026-11-29T15:51:21.029855415+11:00","level":"INFO","msg":"spin: pinned","cpu":0,"for":"symbol BTC-USD"}
+{"time":"2026-11-29T15:51:21.030097629+11:00","level":"INFO","msg":"spin: pinned","cpu":1,"for":"symbol ETH-USD"}
+listening on [::]:8080
+oe listening on [::]:9000
+{"time":"2026-11-29T15:51:21.032526378+11:00","level":"INFO","msg":"serving oe","addr":"[::]:9000"}
+{"time":"2026-11-29T15:51:21.03253364+11:00","level":"INFO","msg":"listening","addr":"[::]:8080","symbols":"BTC-USD,ETH-USD","data":"/tmp/tmp.yTwaBY6P6x/data-2207345008"}
+{"time":"2026-11-29T15:51:21.038170253+11:00","level":"INFO","msg":"oe connection closed","session":0,"remote":"127.0.0.1:57818","reason":"EOF"}
+{"time":"2026-11-29T15:51:21.044030335+11:00","level":"INFO","msg":"spin: no free core, running without spin","for":"session 13249548098890517864 writer"}
+{"time":"2026-11-29T15:51:21.044196708+11:00","level":"INFO","msg":"spin: pinned","cpu":2,"for":"session 13249548098890517864 reader"}
+{"time":"2026-11-29T15:52:31.044589643+11:00","level":"INFO","msg":"oe connection closed","session":13249548098890517864,"remote":"127.0.0.1:57820","reason":"oe: logout"}
