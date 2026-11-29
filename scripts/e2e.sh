@@ -7,10 +7,12 @@
 #   scripts/e2e.sh OUT [RATE...]
 #
 # The default rates are 10000 15000 20000 25000 30000 40000 50000. OUT gets
-# env.txt and, per run, loadgen's report (rate-R-N.json and .txt) and the
-# engine's /metrics at the end (rate-R-N.metrics.txt). Settings: REPEATS
-# (runs per rate, default 3), WARMUP (10s), DURATION (30s), PORT (18080),
-# ENGINE_FLAGS, LOADGEN_FLAGS.
+# env.txt, runs.txt (a line per run: its name and the UTC times at which
+# loadgen started and ended) and, per run, loadgen's report (rate-R-N.json
+# and .txt) and the engine's /metrics at the end (rate-R-N.metrics.txt).
+# Settings: REPEATS (runs per rate, default 3), WARMUP (10s), DURATION
+# (30s), PORT (18080), ENGINE_FLAGS, LOADGEN_FLAGS, and COMMIT, which
+# env.txt names in place of git's HEAD, for a copy without git.
 set -euo pipefail
 
 out=${1:?usage: scripts/e2e.sh OUT [RATE...]}
@@ -28,7 +30,7 @@ go build -o "$bin/loadgen" ./cmd/loadgen
 
 data=$(mktemp -d)
 {
-	echo "commit: $(git rev-parse --short HEAD)$([ -z "$(git status --porcelain -- . ':!bench-results')" ] || echo ' (modified)')"
+	echo "commit: ${COMMIT:-$(git rev-parse --short HEAD)$([ -z "$(git status --porcelain -- . ':!bench-results')" ] || echo ' (modified)')}"
 	echo "go: $(go version)"
 	echo "os: $(uname -srm)"
 	if [ -r /proc/cpuinfo ]; then
@@ -57,9 +59,11 @@ for rate in "$@"; do
 		done
 		[ -n "$up" ] || { echo "e2e: no healthy engine on $addr after 10 s, see $out/rate-$rate-$n.engine.log" >&2; exit 1; }
 		echo "== $rate/s, run $n"
+		start=$(date -u +%FT%TZ)
 		# shellcheck disable=SC2086
 		"$bin/loadgen" -addr "$addr" -rate "$rate" -warmup "$warmup" -duration "$duration" \
 			-out "$out/rate-$rate-$n.json" ${LOADGEN_FLAGS:-} | tee "$out/rate-$rate-$n.txt" && valid=$((valid + 1)) || failed=1
+		echo "rate-$rate-$n $start $(date -u +%FT%TZ)" >> "$out/runs.txt"
 		curl -fs "http://$addr/metrics" > "$out/rate-$rate-$n.metrics.txt" || true
 		kill -TERM "$pid"
 		wait "$pid" || true

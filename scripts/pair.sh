@@ -8,6 +8,7 @@
 #   scripts/pair.sh client     measure against ENGINE_ADDR, publish the results
 #   scripts/pair.sh supervise  run the engines of the pilot matrix on request
 #   scripts/pair.sh matrix     run the pilot matrix against a supervisor, publish the results
+#   scripts/pair.sh local      run the pilot matrix on this machine over its loopback
 #   scripts/pair.sh selftest   print a line every minute
 #
 # A Pod runs `bash -c` with the text that boot prints, in the golang image
@@ -89,6 +90,14 @@
 # (pairrun's -deadline-margin); a value that is not one ends the client at
 # flag parsing, before any run. PILOT_* variables override the plan's rates
 # and durations for a rehearsal (cmd/pairrun).
+#
+# local runs supervise and matrix on one machine, with COMMIT and TREE in
+# its environment, from a copy of that commit (D053). The supervisor and its
+# engines take the lower half of the CPUs, the client and loadgen the upper
+# half, each pinned with taskset, and the client reaches the engine over
+# 127.0.0.1; the control port listens there only. Each side's env.txt is
+# taken on its own CPUs. The results stay in results/: every address in
+# them is the loopback, so there is nothing to mask, and nothing is served.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -208,6 +217,24 @@ matrix() {
 	publish
 }
 
+local_matrix() {
+	: "${COMMIT:?}" "${TREE:?}"
+	local n work
+	n=$(nproc)
+	work=$(mktemp -d)
+	mkdir -p results
+	taskset -pc "0-$((n / 2 - 1))" $$ > /dev/null
+	envtxt > "$work/engine-env.txt"
+	bin/pairrun supervise -engine bin/engine -loadgen bin/loadgen -listen 127.0.0.1:9100 -work "$work" -env "$work/engine-env.txt" &
+	sup=$!
+	# Without the explicit exit, the script would end with the stopped
+	# supervisor's status instead of the client's.
+	trap 'st=$?; kill "$sup" 2>/dev/null; wait "$sup" || true; exit "$st"' EXIT
+	taskset -pc "$((n / 2))-$((n - 1))" $$ > /dev/null
+	envtxt > results/env.txt
+	bin/pairrun client -loadgen bin/loadgen -oe 127.0.0.1:9000 -http 127.0.0.1:8080 -ctl 127.0.0.1:9100 -out results
+}
+
 selftest() {
 	while :; do
 		echo "pair: alive at $(date -u +%FT%TZ)"
@@ -233,9 +260,13 @@ matrix)
 	build
 	matrix
 	;;
+local)
+	build
+	local_matrix
+	;;
 selftest) selftest ;;
 *)
-	sed -n '6,11p' "$0" >&2
+	sed -n '6,12p' "$0" >&2
 	exit 2
 	;;
 esac
