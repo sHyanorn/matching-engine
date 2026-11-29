@@ -1,6 +1,6 @@
 # Benchmarks
 
-On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039), and on the flash1-dev benchmark it is faster than CppTrader, the fastest of the three other engines, in 46 of 50 paired runs, with a median ratio of 1.28 to 1.60 per scenario. On the first machine, the end-to-end p99 from a new order to its first trade push is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. 1,000,000 resting orders take 123.7 MiB of heap. All Linux figures come from 4 vCPU cloud VMs with noisy results, and the end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
+On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039), and on the flash1-dev benchmark it is faster than CppTrader, the fastest of the three other engines, in 46 of 50 paired runs, with a median ratio of 1.28 to 1.60 per scenario. On the first machine, the end-to-end p99 from a new order to its first trade push is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. On a laptop, in WSL2 and with the faster book, the same p99 is 0.97 ms at 10k requests per second and under 5 ms up to 25k; at 71,429 it is 105 ms, so the target is not met there either. 1,000,000 resting orders take 123.7 MiB of heap. The other Linux figures come from 4 vCPU cloud VMs with noisy results, and the first machine's end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
 
 ## Machines
 
@@ -11,6 +11,7 @@ On the second machine the matching core handles 6.25M to 8.88M commands per seco
 | Slower VM of the first one's type | | Optimization sweeps |
 | Another 4 vCPU VM | | The 50k requests per second rerun |
 | GitHub's Windows runners | | Windows disk tests |
+| Laptop | Intel Core Ultra 7 256V, 4 performance and 4 low-power cores, Windows 11; WSL2 with 8 vCPUs, Linux 6.18, ext4; Go 1.27.4 ([`laptop-matrix`](../bench-results/laptop-matrix/README.md)) | End to end on a laptop, and the pilot matrix over its loopback |
 
 ## Matching core
 
@@ -101,6 +102,26 @@ With `-sync-interval=-1ns` the engine fsyncs each batch before it replies, so a 
 - At 30k/s the symbol's goroutine spends about three quarters of its time in fsync, with about 8 requests per batch, and at 40k/s it falls behind: the runs stay valid, as no request failed, but the p99 reaches 254 ms (67 to 296 ms across runs).
 - The interval fsync bounds what a machine crash loses to one interval of commands plus those taken during an fsync still running ([D031](DECISIONS.md)), and costs little. An fsync per batch loses nothing acknowledged but costs latency at every rate and capacity from 40k/s, and more on a disk with slower fsyncs, such as the Windows runners' system disk below.
 
+### On a laptop
+
+The same sweep on a laptop, in WSL2 with 8 vCPUs shared by the engine and loadgen, at commit dea1c10, after D038 and D039, with rates up to 71,429/s ([D053](DECISIONS.md), [`bench-results/laptop-e2e`](../bench-results/laptop-e2e/README.md)):
+
+| Requests/s | Valid runs | p50 | p90 | p99 | p99.9 | max | p99 of each run | Engine CPU per request | Worst hiccup |
+|---|---|---|---|---|---|---|---|---|---|
+| 10k/s | 3 of 3 | 0.23 | 0.39 | 0.97 | 2.44 | 5.03 | 0.93, 0.97, 1.50 | 120 µs | 11 ms |
+| 15k/s | 3 of 3 | 0.26 | 0.45 | 1.19 | 4.23 | 6.69 | 1.14, 1.19, 1.29 | 115 µs | 7 ms |
+| 20k/s | 3 of 3 | 0.29 | 0.53 | 1.90 | 6.74 | 10.1 | 1.86, 1.90, 2.15 | 110 µs | 7 ms |
+| 25k/s | 3 of 3 | 0.34 | 0.66 | 3.33 | 7.32 | 12.6 | 2.93, 3.33, 3.50 | 102 µs | 9 ms |
+| 30k/s | 3 of 3 | 0.37 | 0.75 | 4.55 | 9.09 | 14.3 | 4.24, 4.55, 5.75 | 92 µs | 10 ms |
+| 40k/s | 3 of 3 | 0.43 | 1.18 | 9.00 | 13.5 | 18.7 | 8.72, 9.00, 9.35 | 76 µs | 11 ms |
+| 50k/s | 3 of 3 | 0.52 | 3.68 | 16.3 | 22.6 | 28.6 | 14.3, 16.3, 18.2 | 66 µs | 15 ms |
+| 60k/s | 3 of 3 | 0.81 | 13.6 | 33.8 | 68.2 | 76.9 | 33.6, 33.8, 216 | 58 µs | 16 ms |
+| 71,429/s | 3 of 3 | 14.2 | 59.0 | 105 | 115 | 118 | 98.6, 105, 138 | 53 µs | 21 ms |
+
+- **The SPEC target.** At 71,429/s, the SPEC's 50,000 orders per second, all three runs are valid and their p99 is 98.6 to 138 ms. As at 50k/s on the first machine, the lag from due time to send makes up nearly all of it: a p99 of 104 ms in the median run, whose median service time was 0.66 ms. The p99 stays under 5 ms in all three runs up to 25k/s.
+- **The host.** Over each run, Windows recorded the 4 performance cores about 67% busy at 10k/s and 93% at 71,429/s, and their frequency falling from about 148% to 118% of nominal; the vCPUs run on whichever cores the host gives them.
+- **OE1.** This laptop gives no OE1 latency. The pilot matrix of D050, run here with both sides on one machine, ended after two rounds: every OE1 run failed its send lag bound of 10 µs ([`laptop-matrix`](../bench-results/laptop-matrix/README.md)).
+
 ## Where the time goes
 
 A CPU profile of the engine at 25k/s before the optimizations (host not recorded; [`bench-results/m5-opt/cpu-before.pprof`](../bench-results/m5-opt/cpu-before.pprof)):
@@ -134,15 +155,16 @@ The engine starts by replaying each symbol's whole command log; there are no sna
 
 ## On Windows
 
-On GitHub's Windows runners the cost of an fsync depends on the disk ([`disks.txt`](../bench-results/m6-windows/disks.txt)). On the runner's system disk the median fsync after a write ranged from 3 to 31 ms across runs and write sizes, a write-through write from 4 to 30 ms, and writes to the file being flushed wait meanwhile. On its local disk both take under 1 ms, as on Linux. Writes to another file do not wait for a flush on either disk. No engine run was made on Windows.
+On GitHub's Windows runners the cost of an fsync depends on the disk ([`disks.txt`](../bench-results/m6-windows/disks.txt)). On the runner's system disk the median fsync after a write ranged from 3 to 31 ms across runs and write sizes, a write-through write from 4 to 30 ms, and writes to the file being flushed wait meanwhile. On its local disk both take under 1 ms, as on Linux. Writes to another file do not wait for a flush on either disk. No engine run was made on Windows itself.
 
 ## Limits
 
 - **Machines.** Figures differ between machines. Before D038 and D039 the book took 144 to 198 ns per command on the first machine, with a ± of at most 5% ([`core-current`](../bench-results/core-current/benchstat.txt), commit b9d0d3f), and 224 to 333 ns on another VM of that type ([`m5-core`](../bench-results/m5-core/baseline.txt)); the ± in the core table reaches 36%. The benchmark's own table was measured on Graviton4 and does not compare with the figures here.
 - **Engine comparison.** This book's adapter and CppTrader's differ in delivery: this book receives messages and hands reports over in runs, CppTrader takes one message per call. With one call and one push per message this book ran at 2.22M messages/s, below CppTrader's medians of 4.41M to 5.37M. It is not recorded which commit the perf adapter was built from ([`harness/env.txt`](../bench-results/harness/env.txt)). One engine's runs of one scenario differ by up to 1.46 times for this book and up to 2.09 times for the others, so the table ranks the engines on this VM and says nothing about absolute throughput. The hash and the 34 conformance cases leave out the quantity of a cancel ack and the order of a message's reports of different types; [`harness_test.go`](../internal/harness/harness_test.go) pins both for this book's adapter.
 - **Core memory and pauses.** The order index saves memory at 1M resting orders only: at 850,000 the Go map holds 118.6 bytes per order against the index's 135.7, and at 1,200,000 127.7 against 180.0 ([D038](DECISIONS.md)). The largest single `Apply` while 1M orders come to rest is 8.59 and 4.53 ms with the index against about 1.0 ms with the map, so D038's 2 ms target for that pause is not met.
-- **End to end.** Loadgen and the engine share the 4 vCPUs. The same commit moved from 1.68 to 2.96 ms p99 at 10k/s between container restarts ([`ws-backlog`](../bench-results/ws-backlog/README.md)), and the slower VM measured 3.82 ms at 10k/s and 7.41 ms at 15k/s. The figures predate D038 and D039 and have not been measured again; `Book.Apply` is 1.4% to 2% of the engine's CPU in the profiles. The 141.1 ms at 50k/s on another VM comes from reports that are not in this repository. The optimization sweeps ran on the slower VM, which used 131 µs of CPU per request at 10k/s against 95 µs on the first machine and recorded a stall of up to about 128 ms in one 10k/s run ([`after-fsync`](../bench-results/m5-e2e/after-fsync), commit ec2f59e, before D035 and D036); their comparisons hold within it and their absolute figures do not carry over.
+- **End to end.** On the first machine, loadgen and the engine share the 4 vCPUs. The same commit moved from 1.68 to 2.96 ms p99 at 10k/s between container restarts ([`ws-backlog`](../bench-results/ws-backlog/README.md)), and the slower VM measured 3.82 ms at 10k/s and 7.41 ms at 15k/s. The first machine's figures predate D038 and D039 and were not measured again there; `Book.Apply` is 1.4% to 2% of the engine's CPU in the profiles. The 141.1 ms at 50k/s on another VM comes from reports that are not in this repository. The optimization sweeps ran on the slower VM, which used 131 µs of CPU per request at 10k/s against 95 µs on the first machine and recorded a stall of up to about 128 ms in one 10k/s run ([`after-fsync`](../bench-results/m5-e2e/after-fsync), commit ec2f59e, before D035 and D036); their comparisons hold within it and their absolute figures do not carry over.
 - **Between two machines.** The only latency between two machines that this repository claims is the round trip of OE1 Pings between two rented Pods, the floor of [`pair-floor`](../bench-results/pair-floor/README.md) (p50 56.3 to 64.2 µs over five runs). It claims no latency of the engine between two machines: two pilot pairs did not pass their gate, and their tables are published as they came out, not as claims ([`pair-pilot-1`](../bench-results/pair-pilot-1/README.md), [`pair-pilot-2`](../bench-results/pair-pilot-2/README.md), [D052](DECISIONS.md)).
+- **Laptop.** One laptop in one slot. Which core, performance or low-power, runs each vCPU is up to the host, Windows shares the cores, and their frequency fell as the load rose. The laptop and the first machine differ in hardware, in what the engine runs on (WSL2 under Windows 11, a cloud VM), in Go (1.27.4 against 1.24.7) and in the engine's code, the book of D038 and D039 among it, and the files do not show which difference accounts for which figure.
 - **Go version.** The first machine's figures were measured with Go 1.24.7 and the project now builds with Go 1.27.4. Go 1.27.3 showed no slowdown in the core benchmarks, which ran on a third, slower and noisier VM with the book before D038 ([`bench-results/go1.27`](../bench-results/go1.27/benchstat.txt), [D037](DECISIONS.md)); 1.27.4 is a security patch release and was not compared with 1.27.3.
 - **Durability.** No test covers a machine crash on Linux ([D017](DECISIONS.md)), and on Windows a log or ID reservation just created or renamed may be lost ([D027](DECISIONS.md)).
 - **Replay.** The benchmark reads a log the page cache holds; a cold start also waits for the disk. The log grows without bound, and so does the startup time; snapshots with log truncation would bound both and are not built.
@@ -177,6 +199,16 @@ make e2e OUT=bench-results/e2e
 
 ```bash
 ENGINE_FLAGS=-sync-interval=-1ns make e2e OUT=bench-results/e2e-fsync
+```
+
+On one machine (D053): check that the machine is quiet as D053 says; on a Windows host, start the record of its cores; then, in WSL2, the pilot matrix with each side pinned to half of the CPUs, which writes `results/`, and the sweep up to 71,429/s; then average the record over each run of both:
+
+```bash
+python scripts/hostcpu.py cores > host-cores.txt && python scripts/hostcpu.py record 7200 host-cpu.csv  # Windows
+COMMIT=$(git rev-parse HEAD) TREE=$(git rev-parse 'HEAD^{tree}') scripts/pair.sh local                  # WSL2
+make e2e OUT=bench-results/laptop-e2e RATES="10000 15000 20000 25000 30000 40000 50000 60000 71429"     # WSL2
+python scripts/hostcpu.py runs host-cores.txt host-cpu.csv results/runs.jsonl                            # Windows
+python scripts/hostcpu.py runs host-cores.txt host-cpu.csv bench-results/laptop-e2e/runs.txt             # Windows
 ```
 
 ```bash

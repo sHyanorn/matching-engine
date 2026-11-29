@@ -84,3 +84,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - Not done, closed by D052: Publish every run, each latency with its pair's floor and as a range over pairs
 - [x] Count OE1 commands in the orders, cancels and trades metrics
 - [x] Publish both pilots' results and close the measurement between two machines (D052)
+
+## Latency on one machine
+- [x] End-to-end sweep on a laptop in WSL2, up to 71,429 requests/s (D053, `bench-results/laptop-e2e`)
+- Not done, ended after 2 of its 5 rounds by the stop rule of D050: Pilot matrix over loopback on the same laptop; every OE1 run failed the send lag bound (D053, `bench-results/laptop-matrix`)
