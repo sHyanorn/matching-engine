@@ -13,7 +13,7 @@ Measured on two 4 vCPU cloud VMs and a laptop; [docs/BENCHMARKS.md](docs/BENCHMA
 | Metric | Value |
 |---|---|
 | Core throughput, one symbol | 6.25M to 8.88M commands/s; 1.3 to 2.3 times the book before its own order index and node reuse, on the same VM |
-| Matching core against Liquibook, CppTrader and geseq on one VM ([flash1-dev benchmark](docs/BENCHMARKS.md#against-other-engines), every run hash-checked) | Faster than CppTrader, the fastest of the three there, in 46 of 50 paired runs; median ratio 1.28 to 1.60 per scenario |
+| Matching core against Liquibook, CppTrader and geseq on one VM ([flash1-dev benchmark](docs/BENCHMARKS.md#against-other-engines), every run hash-checked) | Faster than CppTrader, the fastest of the three there, in 46 of 50 paired runs; median ratio 1.28 to 1.60 per scenario. This book's adapter batches messages and reports; CppTrader's takes one message per call |
 | End-to-end p99, order to trade push | 1.8 ms at 10k requests/s (70% orders, 30% cancels); 41 ms at 50k ([why](docs/BENCHMARKS.md#50k-requests-per-second)) |
 | The same on a laptop, in WSL2 ([details](docs/BENCHMARKS.md#on-a-laptop)) | 0.97 ms at 10k requests/s; under 5 ms up to 25k; 105 ms at 71,429, the SPEC's 50,000 orders/s |
 | Matching core heap, 1M resting orders (`BenchmarkRestingOrders`) | 124 MiB |
@@ -66,11 +66,13 @@ curl -s localhost:8080/v1/orders -d '{"symbol":"BTC-USD","side":"buy","type":"li
 ## Limits
 
 - The throughput VM is noisy: the 10 runs of the old or the new book on one benchmark differ by up to 1.96 times in time per command, and the book's speedup over its earlier version is measured on that VM only.
+- With one call and one push per message, this book's adapter ran 2.22M messages/s on the benchmark's normal scenario, in separate runs; CppTrader's median there is 4.97M.
 - In the comparison with other engines, one engine's runs vary by up to 2.09 times, and no geseq run passes its probe-time rule.
 - The benchmark's hash and its 34 conformance cases both check one canonical text, which leaves out a cancel ack's quantity and the order of a message's reports of different types; [`internal/harness/harness_test.go`](internal/harness/harness_test.go) pins both for this book.
 - 50k requests/s is near saturation, and its p99 depends on the machine.
 - The end-to-end figures of the cloud VM and of the laptop differ in hardware, Go version and engine code, and nothing measured here says which of these accounts for the difference.
 - A crash of the machine or a power loss can lose acknowledged commands: those of the last fsync interval, plus those taken while an fsync was still running (D017, D031).
+- No API authenticates clients, and a cancel does not check who placed the order; order IDs come from a counter, and every trade push carries them.
 
 ## Layout
 

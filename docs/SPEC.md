@@ -84,7 +84,7 @@ Complexity targets:
 | Operation | Complexity |
 |---|---|
 | Add order (new price level) | O(log P), where P is the number of price levels |
-| Add order (existing price level) | O(1) lookup, then enqueue |
+| Add order (existing price level) | O(log P) lookup, then O(1) enqueue |
 | Cancel order | O(1); O(log P) when the level becomes empty |
 | Execute one trade | O(1) |
 | Get best price | O(1) |
