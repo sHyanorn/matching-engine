@@ -1,0 +1,8 @@
+OE1 Pings: target 10000/s, achieved 10000/s over 60s after 10s warmup, one session, spin true, reader spins true, pinned to CPUs [7 6]
+ping 600000, pong 600000
+latency (µs)             count      p50      p90      p99    p99.9   p99.99      max
+request to pong         600000     41.2     67.0    142.0    483.1   1930.5   2300.5
+send lag                600000      0.1      0.1     14.8     87.9   1558.7   2194.5
+loadgen hiccup          599482      0.1     13.4     46.4     86.3    159.3   2211.4
+invalid: send lag p99.9 87.9 µs, over 10µs
+loadgen: invalid run: send lag p99.9 87.9 µs, over 10µs

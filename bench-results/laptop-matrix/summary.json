@@ -1,0 +1,1168 @@
+{
+  "rehearsal": false,
+  "publishable": true,
+  "params": {
+    "rate": 10000,
+    "rate_high": 71429,
+    "warmup_s": 10,
+    "duration_s": 60,
+    "long_s": 900,
+    "max_send_lag_us": 10,
+    "rounds": 5
+  },
+  "stopped": "g2",
+  "stop_reason": "condition 1 can no longer be met for R1: 2 of 2 runs invalid",
+  "runs": 18,
+  "engine": {
+    "mem_limit_bytes": 12544798720,
+    "gomemlimit_bytes": 6272399360
+  },
+  "engine_clock_read_ns": 39.055672666666666,
+  "client_clock_read_ns": 36.92369166666667,
+  "clock_unfit": false,
+  "configs": [
+    {
+      "name": "F",
+      "flow": "F",
+      "engine_config": "default",
+      "rate": 10000,
+      "runs": 2,
+      "valid": 0,
+      "rows": {},
+      "floor": null
+    },
+    {
+      "name": "R1",
+      "flow": "R1",
+      "engine_config": "default",
+      "rate": 10000,
+      "runs": 2,
+      "valid": 0,
+      "rows": {},
+      "floor": null
+    },
+    {
+      "name": "R1-gogc-off",
+      "flow": "R1",
+      "engine_config": "gogc-off",
+      "rate": 10000,
+      "runs": 2,
+      "valid": 0,
+      "rows": {},
+      "floor": null
+    },
+    {
+      "name": "R1-spin-pin",
+      "flow": "R1",
+      "engine_config": "spin-pin",
+      "rate": 10000,
+      "runs": 2,
+      "valid": 0,
+      "rows": {},
+      "floor": null
+    },
+    {
+      "name": "R2",
+      "flow": "R2",
+      "engine_config": "default",
+      "rate": 5000,
+      "runs": 2,
+      "valid": 0,
+      "rows": {},
+      "floor": null
+    },
+    {
+      "name": "R3-10k",
+      "flow": "R3",
+      "engine_config": "default",
+      "rate": 10000,
+      "runs": 2,
+      "valid": 0,
+      "rows": {},
+      "floor": null
+    },
+    {
+      "name": "R3-71k",
+      "flow": "R3",
+      "engine_config": "default",
+      "rate": 71429,
+      "runs": 2,
+      "valid": 0,
+      "rows": {},
+      "floor": null
+    },
+    {
+      "name": "T-71k",
+      "flow": "T",
+      "engine_config": "default",
+      "rate": 71429,
+      "runs": 2,
+      "valid": 0,
+      "rows": {},
+      "floor": null
+    },
+    {
+      "name": "REST-10k",
+      "flow": "REST",
+      "engine_config": "default",
+      "rate": 10000,
+      "runs": 2,
+      "valid": 2,
+      "rows": {
+        "hiccup": {
+          "p50": {
+            "min": 36.335,
+            "median": 36.804,
+            "max": 37.273
+          },
+          "p99": {
+            "min": 308.764,
+            "median": 310.19849999999997,
+            "max": 311.633
+          },
+          "p999": {
+            "min": 989.086,
+            "median": 997.1895,
+            "max": 1005.293
+          }
+        },
+        "reply": {
+          "p50": {
+            "min": 225.288,
+            "median": 226.9555,
+            "max": 228.623
+          },
+          "p99": {
+            "min": 749.287,
+            "median": 758.7665,
+            "max": 768.246
+          },
+          "p999": {
+            "min": 1990.823,
+            "median": 2095.9045,
+            "max": 2200.986
+          }
+        },
+        "send_lag": {
+          "p50": {
+            "min": 41.275,
+            "median": 41.4755,
+            "max": 41.676
+          },
+          "p99": {
+            "min": 356.128,
+            "median": 359.533,
+            "max": 362.938
+          },
+          "p999": {
+            "min": 1121.456,
+            "median": 1127.145,
+            "max": 1132.834
+          }
+        },
+        "service": {
+          "p50": {
+            "min": 171.434,
+            "median": 172.5445,
+            "max": 173.655
+          },
+          "p99": {
+            "min": 473.839,
+            "median": 482.4425,
+            "max": 491.046
+          },
+          "p999": {
+            "min": 1337.889,
+            "median": 1442.3609999999999,
+            "max": 1546.833
+          }
+        },
+        "trade_push": {
+          "p50": {
+            "min": 231.308,
+            "median": 234.0335,
+            "max": 236.759
+          },
+          "p99": {
+            "min": 767.186,
+            "median": 774.665,
+            "max": 782.144
+          },
+          "p999": {
+            "min": 2466.08,
+            "median": 2528.3305,
+            "max": 2590.581
+          }
+        }
+      },
+      "floor": null
+    },
+    {
+      "name": "R1-15min",
+      "flow": "R1",
+      "engine_config": "default",
+      "rate": 10000,
+      "runs": 0,
+      "valid": 0,
+      "rows": {},
+      "floor": null
+    }
+  ],
+  "tuning": [
+    {
+      "variant": "R1-gogc-off",
+      "r1_valid": 0,
+      "variant_valid": 0,
+      "r1_median_p99": null,
+      "variant_median_p99": null,
+      "gain": null,
+      "range": null,
+      "adopted": false,
+      "reason": "R1 has 0 valid runs and R1-gogc-off has 0, want at least 4 of each"
+    },
+    {
+      "variant": "R1-spin-pin",
+      "r1_valid": 0,
+      "variant_valid": 0,
+      "r1_median_p99": null,
+      "variant_median_p99": null,
+      "gain": null,
+      "range": null,
+      "adopted": false,
+      "reason": "R1 has 0 valid runs and R1-spin-pin has 0, want at least 4 of each"
+    }
+  ],
+  "g2": {
+    "rounds": 5,
+    "min_valid": 4,
+    "complete": false,
+    "passed": false,
+    "condition_1": {
+      "status": "fail",
+      "configs": [
+        {
+          "config": "F",
+          "runs": 2,
+          "valid": 0,
+          "invalid": 2,
+          "status": "fail"
+        },
+        {
+          "config": "R1",
+          "runs": 2,
+          "valid": 0,
+          "invalid": 2,
+          "status": "fail"
+        },
+        {
+          "config": "R1-gogc-off",
+          "runs": 2,
+          "valid": 0,
+          "invalid": 2,
+          "status": "fail"
+        },
+        {
+          "config": "R1-spin-pin",
+          "runs": 2,
+          "valid": 0,
+          "invalid": 2,
+          "status": "fail"
+        },
+        {
+          "config": "R2",
+          "runs": 2,
+          "valid": 0,
+          "invalid": 2,
+          "status": "fail"
+        },
+        {
+          "config": "R3-10k",
+          "runs": 2,
+          "valid": 0,
+          "invalid": 2,
+          "status": "fail"
+        },
+        {
+          "config": "R3-71k",
+          "runs": 2,
+          "valid": 0,
+          "invalid": 2,
+          "status": "fail"
+        },
+        {
+          "config": "T-71k",
+          "runs": 2,
+          "valid": 0,
+          "invalid": 2,
+          "status": "fail"
+        },
+        {
+          "config": "REST-10k",
+          "runs": 2,
+          "valid": 2,
+          "invalid": 0,
+          "status": "open"
+        }
+      ]
+    },
+    "condition_2": {
+      "status": "open",
+      "valid_runs": 0,
+      "limit": 2
+    },
+    "condition_3": {
+      "status": "fail",
+      "limit": 100
+    },
+    "early_stop": true,
+    "early_stop_reason": "condition 1 can no longer be met for R1: 2 of 2 runs invalid"
+  },
+  "counters_readable": {
+    "engine": {
+      "readable": [
+        "cpu_nr_periods",
+        "cpu_nr_throttled",
+        "cpu_period_us",
+        "cpu_quota_us",
+        "cpu_throttled_us",
+        "psi_cpu_some_us",
+        "sched_delay_ns",
+        "sched_run_ns",
+        "sched_slices",
+        "sched_tasks",
+        "steal_ticks"
+      ],
+      "unreadable": []
+    },
+    "client": {
+      "readable": [
+        "cpu_nr_periods",
+        "cpu_nr_throttled",
+        "cpu_period_us",
+        "cpu_quota_us",
+        "cpu_throttled_us",
+        "psi_cpu_some_us",
+        "steal_ticks"
+      ],
+      "unreadable": []
+    }
+  },
+  "psi_source": {
+    "client": "cgroup",
+    "engine": "cgroup"
+  },
+  "run_details": [
+    {
+      "seq": 1,
+      "config": "F",
+      "round": 1,
+      "valid": false,
+      "worst": {
+        "window": 43,
+        "offset_s": 43,
+        "time": "2026-11-29T04:38:02.308565445Z",
+        "n": 10000,
+        "p99": 4200,
+        "p99_9": 13000,
+        "max": 14000,
+        "median_p99": 140,
+        "wake": {
+          "n": 1782,
+          "p99": 250,
+          "max": 2200
+        }
+      },
+      "clock_offset": {
+        "offset_us": 51.645,
+        "error_us": 269.833
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 562719,
+          "sched_delay_ns": 294688949,
+          "sched_run_ns": 31360021030,
+          "sched_slices": 2709541,
+          "sched_tasks": 0,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 562719,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "config": "R1",
+      "round": 1,
+      "valid": false,
+      "worst": {
+        "window": 2,
+        "offset_s": 2,
+        "time": "2026-11-29T04:38:32.042062863Z",
+        "n": 10000,
+        "p99": 5100,
+        "p99_9": 13000,
+        "max": 14000,
+        "median_p99": 280,
+        "wake": {
+          "n": 1701,
+          "p99": 970,
+          "max": 5200
+        }
+      },
+      "clock_offset": {
+        "offset_us": 27.802,
+        "error_us": 266.825
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 742598,
+          "sched_delay_ns": 679577118,
+          "sched_run_ns": 39458722874,
+          "sched_slices": 2557079,
+          "sched_tasks": 1,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 742598,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "config": "R1-gogc-off",
+      "round": 1,
+      "valid": false,
+      "worst": {
+        "window": 42,
+        "offset_s": 42,
+        "time": "2026-11-29T04:40:23.045591549Z",
+        "n": 10000,
+        "p99": 470,
+        "p99_9": 2900,
+        "max": 3900,
+        "median_p99": 280,
+        "wake": {
+          "n": 1750,
+          "p99": 290,
+          "max": 550
+        }
+      },
+      "clock_offset": {
+        "offset_us": 92.52,
+        "error_us": 280.0925
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 842516,
+          "sched_delay_ns": 829326533,
+          "sched_run_ns": 40128130601,
+          "sched_slices": 2537802,
+          "sched_tasks": 2,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 842516,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 4,
+      "config": "R1-spin-pin",
+      "round": 1,
+      "valid": false,
+      "worst": {
+        "window": 16,
+        "offset_s": 16,
+        "time": "2026-11-29T04:41:08.045586048Z",
+        "n": 10000,
+        "p99": 6400,
+        "p99_9": 13000,
+        "max": 14000,
+        "median_p99": 3150,
+        "wake": {
+          "n": 1781,
+          "p99": 390,
+          "max": 4700
+        }
+      },
+      "clock_offset": {
+        "offset_us": 52.62,
+        "error_us": 270.7855
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1739063,
+          "sched_delay_ns": 11580480183,
+          "sched_run_ns": 156739563922,
+          "sched_slices": 1196866,
+          "sched_tasks": 3,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1739063,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 5,
+      "config": "R2",
+      "round": 1,
+      "valid": false,
+      "worst": {
+        "window": 29,
+        "offset_s": 29,
+        "time": "2026-11-29T04:42:32.044320308Z",
+        "n": 5000,
+        "p99": 6900,
+        "p99_9": 11000,
+        "max": 12000,
+        "median_p99": 260,
+        "wake": {
+          "n": 1759,
+          "p99": 250,
+          "max": 540
+        }
+      },
+      "clock_offset": {
+        "offset_us": 38.287,
+        "error_us": 313.3055
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 660809,
+          "sched_delay_ns": 492749295,
+          "sched_run_ns": 35543973250,
+          "sched_slices": 2248150,
+          "sched_tasks": 1,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 660809,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 6,
+      "config": "R3-10k",
+      "round": 1,
+      "valid": false,
+      "worst": {
+        "window": 46,
+        "offset_s": 46,
+        "time": "2026-11-29T04:44:00.044541449Z",
+        "n": 10000,
+        "p99": 370,
+        "p99_9": 2400,
+        "max": 3400,
+        "median_p99": 270,
+        "wake": {
+          "n": 1756,
+          "p99": 260,
+          "max": 1700
+        }
+      },
+      "clock_offset": {
+        "offset_us": 21.296,
+        "error_us": 301.646
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 737531,
+          "sched_delay_ns": 605837720,
+          "sched_run_ns": 39142777890,
+          "sched_slices": 2574079,
+          "sched_tasks": 1,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 737531,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 7,
+      "config": "R3-71k",
+      "round": 1,
+      "valid": false,
+      "worst": {
+        "window": 44,
+        "offset_s": 44,
+        "time": "2026-11-29T04:45:09.044107924Z",
+        "n": 71429,
+        "p99": 10000,
+        "p99_9": 18000,
+        "max": 19000,
+        "median_p99": 480,
+        "wake": {
+          "n": 1724,
+          "p99": 360,
+          "max": 8000
+        }
+      },
+      "clock_offset": {
+        "offset_us": -18.908,
+        "error_us": 113.6815
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1643881,
+          "sched_delay_ns": 2607384753,
+          "sched_run_ns": 84763803088,
+          "sched_slices": 3083094,
+          "sched_tasks": 2,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1643881,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 8,
+      "config": "T-71k",
+      "round": 1,
+      "valid": false,
+      "worst": {
+        "window": 13,
+        "offset_s": 13,
+        "time": "2026-11-29T04:45:49.702147825Z",
+        "n": 71428,
+        "p99": 9900,
+        "p99_9": 19000,
+        "max": 20000,
+        "median_p99": 460,
+        "wake": {
+          "n": 1720,
+          "p99": 490,
+          "max": 5200
+        }
+      },
+      "clock_offset": {
+        "offset_us": -16.285,
+        "error_us": 138.26
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1883536,
+          "sched_delay_ns": 4002998180,
+          "sched_run_ns": 102038605328,
+          "sched_slices": 2596769,
+          "sched_tasks": 2,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1883536,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 9,
+      "config": "REST-10k",
+      "round": 1,
+      "valid": true,
+      "worst": null,
+      "clock_offset": null,
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 2632924,
+          "sched_delay_ns": 6360554385,
+          "sched_run_ns": 80073977473,
+          "sched_slices": 2627683,
+          "sched_tasks": 3,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 2632924,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 10,
+      "config": "F",
+      "round": 2,
+      "valid": false,
+      "worst": {
+        "window": 5,
+        "offset_s": 5,
+        "time": "2026-11-29T04:48:03.901493084Z",
+        "n": 10000,
+        "p99": 170,
+        "p99_9": 560,
+        "max": 890,
+        "median_p99": 140,
+        "wake": {
+          "n": 1772,
+          "p99": 220,
+          "max": 680
+        }
+      },
+      "clock_offset": {
+        "offset_us": -14.366,
+        "error_us": 113.0905
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 661131,
+          "sched_delay_ns": 306346552,
+          "sched_run_ns": 33296122279,
+          "sched_slices": 2724780,
+          "sched_tasks": 0,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 661131,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 11,
+      "config": "R1",
+      "round": 2,
+      "valid": false,
+      "worst": {
+        "window": 33,
+        "offset_s": 33,
+        "time": "2026-11-29T04:49:42.121300141Z",
+        "n": 10000,
+        "p99": 5200,
+        "p99_9": 12000,
+        "max": 13000,
+        "median_p99": 270,
+        "wake": {
+          "n": 1759,
+          "p99": 260,
+          "max": 1300
+        }
+      },
+      "clock_offset": {
+        "offset_us": 68.272,
+        "error_us": 296.414
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 702591,
+          "sched_delay_ns": 559308231,
+          "sched_run_ns": 38226561850,
+          "sched_slices": 2560251,
+          "sched_tasks": 1,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 702591,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 12,
+      "config": "R1-gogc-off",
+      "round": 2,
+      "valid": false,
+      "worst": {
+        "window": 3,
+        "offset_s": 3,
+        "time": "2026-11-29T04:50:23.043367629Z",
+        "n": 10000,
+        "p99": 430,
+        "p99_9": 5100,
+        "max": 6100,
+        "median_p99": 265,
+        "wake": {
+          "n": 1764,
+          "p99": 250,
+          "max": 430
+        }
+      },
+      "clock_offset": {
+        "offset_us": 29.643,
+        "error_us": 238.966
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 722010,
+          "sched_delay_ns": 606100301,
+          "sched_run_ns": 38636963534,
+          "sched_slices": 2575824,
+          "sched_tasks": 2,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 722010,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 13,
+      "config": "R1-spin-pin",
+      "round": 2,
+      "valid": false,
+      "worst": {
+        "window": 13,
+        "offset_s": 13,
+        "time": "2026-11-29T04:51:44.0443189Z",
+        "n": 10000,
+        "p99": 5500,
+        "p99_9": 11000,
+        "max": 12000,
+        "median_p99": 2800,
+        "wake": {
+          "n": 1797,
+          "p99": 220,
+          "max": 750
+        }
+      },
+      "clock_offset": {
+        "offset_us": 40.688,
+        "error_us": 268.732
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1544848,
+          "sched_delay_ns": 10491638497,
+          "sched_run_ns": 156985795788,
+          "sched_slices": 1212365,
+          "sched_tasks": 3,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1544848,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 14,
+      "config": "R2",
+      "round": 2,
+      "valid": false,
+      "worst": {
+        "window": 16,
+        "offset_s": 16,
+        "time": "2026-11-29T04:52:58.042413156Z",
+        "n": 5000,
+        "p99": 320,
+        "p99_9": 2200,
+        "max": 3100,
+        "median_p99": 260,
+        "wake": {
+          "n": 1762,
+          "p99": 250,
+          "max": 1200
+        }
+      },
+      "clock_offset": {
+        "offset_us": 55.765,
+        "error_us": 262.8365
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 664924,
+          "sched_delay_ns": 567064652,
+          "sched_run_ns": 35184378311,
+          "sched_slices": 2244162,
+          "sched_tasks": 1,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 664924,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 15,
+      "config": "R3-10k",
+      "round": 2,
+      "valid": false,
+      "worst": {
+        "window": 14,
+        "offset_s": 14,
+        "time": "2026-11-29T04:54:07.045804588Z",
+        "n": 10000,
+        "p99": 8900,
+        "p99_9": 18000,
+        "max": 19000,
+        "median_p99": 280,
+        "wake": {
+          "n": 1729,
+          "p99": 840,
+          "max": 3600
+        }
+      },
+      "clock_offset": {
+        "offset_us": 48.962,
+        "error_us": 248.37
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 742470,
+          "sched_delay_ns": 629167015,
+          "sched_run_ns": 40423356959,
+          "sched_slices": 2550964,
+          "sched_tasks": 1,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 742470,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 16,
+      "config": "R3-71k",
+      "round": 2,
+      "valid": false,
+      "worst": {
+        "window": 21,
+        "offset_s": 21,
+        "time": "2026-11-29T04:55:25.045050786Z",
+        "n": 71428,
+        "p99": 5400,
+        "p99_9": 8700,
+        "max": 9700,
+        "median_p99": 460,
+        "wake": {
+          "n": 1723,
+          "p99": 340,
+          "max": 7800
+        }
+      },
+      "clock_offset": {
+        "offset_us": -28.269,
+        "error_us": 112.052
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1587508,
+          "sched_delay_ns": 2387696816,
+          "sched_run_ns": 84521772044,
+          "sched_slices": 3128930,
+          "sched_tasks": 1,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1587508,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 17,
+      "config": "T-71k",
+      "round": 2,
+      "valid": false,
+      "worst": {
+        "window": 41,
+        "offset_s": 41,
+        "time": "2026-11-29T04:56:56.694075418Z",
+        "n": 71429,
+        "p99": 4600,
+        "p99_9": 12000,
+        "max": 13000,
+        "median_p99": 470,
+        "wake": {
+          "n": 1715,
+          "p99": 530,
+          "max": 2100
+        }
+      },
+      "clock_offset": {
+        "offset_us": 14.694,
+        "error_us": 133.2155
+      },
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1877619,
+          "sched_delay_ns": 3987275918,
+          "sched_run_ns": 102179254038,
+          "sched_slices": 2615531,
+          "sched_tasks": 2,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 1877619,
+          "steal_ticks": 0
+        }
+      }
+    },
+    {
+      "seq": 18,
+      "config": "REST-10k",
+      "round": 2,
+      "valid": true,
+      "worst": null,
+      "clock_offset": null,
+      "engine_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 2675373,
+          "sched_delay_ns": 6772786757,
+          "sched_run_ns": 81347620091,
+          "sched_slices": 2614730,
+          "sched_tasks": 3,
+          "steal_ticks": 0
+        }
+      },
+      "client_delta": {
+        "values": {
+          "cpu_nr_periods": 0,
+          "cpu_nr_throttled": 0,
+          "cpu_throttled_us": 0,
+          "psi_cpu_some_us": 2675373,
+          "steal_ticks": 0
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+BTC-USD: target 25000/s, achieved 25000/s over 30s after 10s warmup, 64 connections
+cancel_canceled 74082, cancel_finished 59296, cancel_skipped 3, cancel_unknown 91420, order_rested 377143, order_traded 148056
+trades: 366306 in replies, 366306 pushed, counter rose 366306
+latency (µs)             count      p50      p90      p99    p99.9   p99.99      max
+order to trade push     148056      336      659     3334     7322    11180    12628
+request to reply        749997      327      645     3102     7398    11484    14185
+service time            749997      262      487     1532     4924     9264    14173
+send lag                749997       27      213     1376     5155     9048    11063
+loadgen hiccup           27768       46      184      671     3831     7094     8944
+valid

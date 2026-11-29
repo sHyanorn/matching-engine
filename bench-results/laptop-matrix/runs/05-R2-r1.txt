@@ -1,0 +1,12 @@
+OE1 orders and their cancels on BTC-USD: target 5000/s, achieved 5000/s over 60s after 10s warmup, one session, spin true, reader spins true, pinned to CPUs [7 6]
+cancel_canceled 300000, order_rested 300000
+cancels sent: 300000
+trades: 0 in replies, counter rose 0
+latency (µs)             count      p50      p90      p99    p99.9   p99.99      max
+request to reply        300000     52.0     98.7    273.0    933.8   8735.2  12083.5
+cancel to reply         300000     46.1     86.8    213.4    430.0   3404.6  10606.1
+order to canceled       300000    100.0    185.2    434.0   1295.6  12935.2  18735.2
+send lag                300000      0.1      0.3     37.8    205.8   1966.0   4530.6
+loadgen hiccup          299693      0.2     17.1     57.3    105.2    262.8   2272.1
+invalid: send lag p99.9 205.8 µs, over 10µs
+loadgen: invalid run: send lag p99.9 205.8 µs, over 10µs

@@ -1,0 +1,86 @@
+Pilot matrix: 5 rounds, 10000/s and 71429/s, 10s warmup and 60s measured (900s for the long run), send lag p99.9 at most 10 us
+Counters read, engine: sched throttle quota psi(cgroup) steal; client: throttle quota psi(cgroup) steal; never readable: engine none, client none
+Stopped: g2: condition 1 can no longer be met for R1: 2 of 2 runs invalid
+Runs: 18. Engine memory limit 12544798720 bytes, GOMEMLIMIT of gogc-off 6272399360 bytes
+Clock read, mean per call: engine 39.1 ns, client 36.9 ns, unfit above 100 ns: fit
+
+G2 not passed, matrix incomplete
+  1. at least 4 of 5 runs valid in every configuration: fail
+       F: fail, 0 of 2 runs valid
+       R1: fail, 0 of 2 runs valid
+       R1-gogc-off: fail, 0 of 2 runs valid
+       R1-spin-pin: fail, 0 of 2 runs valid
+       R2: fail, 0 of 2 runs valid
+       R3-10k: fail, 0 of 2 runs valid
+       R3-71k: fail, 0 of 2 runs valid
+       T-71k: fail, 0 of 2 runs valid
+       REST-10k: open, 2 of 2 runs valid
+  2. R1 p99 of the reply row, largest over smallest at most 2: open
+  3. R1 p50 of the reply row, median, at most 100 us over the floor's: fail
+  early stop: condition 1 can no longer be met for R1: 2 of 2 runs invalid
+
+Tuning against R1, by p99 of the reply row: gain over range, in us
+  R1-gogc-off: not adopted, R1 has 0 valid runs and R1-gogc-off has 0, want at least 4 of each
+  R1-spin-pin: not adopted, R1 has 0 valid runs and R1-spin-pin has 0, want at least 4 of each
+
+Latency in us, min/median/max over the valid runs; every configuration with its pair's floor
+The median of an even number of valid runs is the mean of the two middle ones, so it may be the number of no run.
+
+F: F, engine default, 10000/s, 0 of 2 runs valid
+  floor (F pong): no valid F run
+
+R1: R1, engine default, 10000/s, 0 of 2 runs valid
+  floor (F pong): no valid F run
+
+R1-gogc-off: R1, engine gogc-off, 10000/s, 0 of 2 runs valid
+  floor (F pong): no valid F run
+
+R1-spin-pin: R1, engine spin-pin, 10000/s, 0 of 2 runs valid
+  floor (F pong): no valid F run
+
+R2: R2, engine default, 5000/s, 0 of 2 runs valid
+  floor (F pong): no valid F run
+
+R3-10k: R3, engine default, 10000/s, 0 of 2 runs valid
+  floor (F pong): no valid F run
+
+R3-71k: R3, engine default, 71429/s, 0 of 2 runs valid
+  floor (F pong): no valid F run
+
+T-71k: T, engine default, 71429/s, 0 of 2 runs valid
+  floor (F pong): no valid F run
+
+REST-10k: REST, engine default, 10000/s, 2 of 2 runs valid
+  floor (F pong): no valid F run
+  trade_push       p50 231.3/234.0/236.8  p99 767.2/774.7/782.1  p99.9 2466.1/2528.3/2590.6
+  reply            p50 225.3/227.0/228.6  p99 749.3/758.8/768.2  p99.9 1990.8/2095.9/2201.0
+  service          p50 171.4/172.5/173.7  p99 473.8/482.4/491.0  p99.9 1337.9/1442.4/1546.8
+  send_lag         p50 41.3/41.5/41.7  p99 356.1/359.5/362.9  p99.9 1121.5/1127.1/1132.8
+  hiccup           p50 36.3/36.8/37.3  p99 308.8/310.2/311.6  p99.9 989.1/997.2/1005.3
+
+R1-15min: R1, engine default, 10000/s, 0 of 0 runs valid
+  floor (F pong): no valid F run
+
+Per run: number, configuration, round, validity; worst second of the main row; wake meter and clock of the engine machine; CPU counters
+  worst: start after the measured part began and in UTC on the client's clock, samples, p99, p99.9 and max in us, and the median second's p99
+  wake: the meter's largest p99 and max over that second. clock: the engine machine's clock minus the client's, with its error bound
+  engine and client: whole run, warmup included: scheduler delay over run time, throttled periods over periods, psi in us, steal in ticks
+  n/r: could not be read. partial: the engine's threads fell in number, so its share is a lower bound. A run with no series has no worst, wake or clock
+01 F            r1 INVALID  worst +43s 04:38:02Z n 10000 p99 4200.0 (median second 140.0) p99.9 13000.0 max 14000.0  wake p99 0.2ms max 2.2ms  clock +0.1ms±0.3ms  engine sched-delay 0.9% throttled 0/0 psi 562719us steal 0  client throttled 0/0 psi 562719us steal 0
+02 R1           r1 INVALID  worst +2s 04:38:32Z n 10000 p99 5100.0 (median second 280.0) p99.9 13000.0 max 14000.0  wake p99 1.0ms max 5.2ms  clock +0.0ms±0.3ms  engine sched-delay 1.7% throttled 0/0 psi 742598us steal 0  client throttled 0/0 psi 742598us steal 0
+03 R1-gogc-off  r1 INVALID  worst +42s 04:40:23Z n 10000 p99 470.0 (median second 280.0) p99.9 2900.0 max 3900.0  wake p99 0.3ms max 0.6ms  clock +0.1ms±0.3ms  engine sched-delay 2.1% throttled 0/0 psi 842516us steal 0  client throttled 0/0 psi 842516us steal 0
+04 R1-spin-pin  r1 INVALID  worst +16s 04:41:08Z n 10000 p99 6400.0 (median second 3150.0) p99.9 13000.0 max 14000.0  wake p99 0.4ms max 4.7ms  clock +0.1ms±0.3ms  engine sched-delay 7.4% throttled 0/0 psi 1739063us steal 0  client throttled 0/0 psi 1739063us steal 0
+05 R2           r1 INVALID  worst +29s 04:42:32Z n 5000 p99 6900.0 (median second 260.0) p99.9 11000.0 max 12000.0  wake p99 0.2ms max 0.5ms  clock +0.0ms±0.3ms  engine sched-delay 1.4% throttled 0/0 psi 660809us steal 0  client throttled 0/0 psi 660809us steal 0
+06 R3-10k       r1 INVALID  worst +46s 04:44:00Z n 10000 p99 370.0 (median second 270.0) p99.9 2400.0 max 3400.0  wake p99 0.3ms max 1.7ms  clock +0.0ms±0.3ms  engine sched-delay 1.5% throttled 0/0 psi 737531us steal 0  client throttled 0/0 psi 737531us steal 0
+07 R3-71k       r1 INVALID  worst +44s 04:45:09Z n 71429 p99 10000.0 (median second 480.0) p99.9 18000.0 max 19000.0  wake p99 0.4ms max 8.0ms  clock +0.0ms±0.1ms  engine sched-delay 3.1% throttled 0/0 psi 1643881us steal 0  client throttled 0/0 psi 1643881us steal 0
+08 T-71k        r1 INVALID  worst +13s 04:45:49Z n 71428 p99 9900.0 (median second 460.0) p99.9 19000.0 max 20000.0  wake p99 0.5ms max 5.2ms  clock +0.0ms±0.1ms  engine sched-delay 3.9% throttled 0/0 psi 1883536us steal 0  client throttled 0/0 psi 1883536us steal 0
+09 REST-10k     r1 valid    worst -  wake -  clock -  engine sched-delay 7.9% throttled 0/0 psi 2632924us steal 0  client throttled 0/0 psi 2632924us steal 0
+10 F            r2 INVALID  worst +5s 04:48:03Z n 10000 p99 170.0 (median second 140.0) p99.9 560.0 max 890.0  wake p99 0.2ms max 0.7ms  clock +0.0ms±0.1ms  engine sched-delay 0.9% throttled 0/0 psi 661131us steal 0  client throttled 0/0 psi 661131us steal 0
+11 R1           r2 INVALID  worst +33s 04:49:42Z n 10000 p99 5200.0 (median second 270.0) p99.9 12000.0 max 13000.0  wake p99 0.3ms max 1.3ms  clock +0.1ms±0.3ms  engine sched-delay 1.5% throttled 0/0 psi 702591us steal 0  client throttled 0/0 psi 702591us steal 0
+12 R1-gogc-off  r2 INVALID  worst +3s 04:50:23Z n 10000 p99 430.0 (median second 265.0) p99.9 5100.0 max 6100.0  wake p99 0.2ms max 0.4ms  clock +0.0ms±0.2ms  engine sched-delay 1.6% throttled 0/0 psi 722010us steal 0  client throttled 0/0 psi 722010us steal 0
+13 R1-spin-pin  r2 INVALID  worst +13s 04:51:44Z n 10000 p99 5500.0 (median second 2800.0) p99.9 11000.0 max 12000.0  wake p99 0.2ms max 0.8ms  clock +0.0ms±0.3ms  engine sched-delay 6.7% throttled 0/0 psi 1544848us steal 0  client throttled 0/0 psi 1544848us steal 0
+14 R2           r2 INVALID  worst +16s 04:52:58Z n 5000 p99 320.0 (median second 260.0) p99.9 2200.0 max 3100.0  wake p99 0.2ms max 1.2ms  clock +0.1ms±0.3ms  engine sched-delay 1.6% throttled 0/0 psi 664924us steal 0  client throttled 0/0 psi 664924us steal 0
+15 R3-10k       r2 INVALID  worst +14s 04:54:07Z n 10000 p99 8900.0 (median second 280.0) p99.9 18000.0 max 19000.0  wake p99 0.8ms max 3.6ms  clock +0.0ms±0.2ms  engine sched-delay 1.6% throttled 0/0 psi 742470us steal 0  client throttled 0/0 psi 742470us steal 0
+16 R3-71k       r2 INVALID  worst +21s 04:55:25Z n 71428 p99 5400.0 (median second 460.0) p99.9 8700.0 max 9700.0  wake p99 0.3ms max 7.8ms  clock +0.0ms±0.1ms  engine sched-delay 2.8% throttled 0/0 psi 1587508us steal 0  client throttled 0/0 psi 1587508us steal 0
+17 T-71k        r2 INVALID  worst +41s 04:56:56Z n 71429 p99 4600.0 (median second 470.0) p99.9 12000.0 max 13000.0  wake p99 0.5ms max 2.1ms  clock +0.0ms±0.1ms  engine sched-delay 3.9% throttled 0/0 psi 1877619us steal 0  client throttled 0/0 psi 1877619us steal 0
+18 REST-10k     r2 valid    worst -  wake -  clock -  engine sched-delay 8.3% throttled 0/0 psi 2675373us steal 0  client throttled 0/0 psi 2675373us steal 0

@@ -1,0 +1,10 @@
+OE1 orders on BTC-USD: target 10000/s, achieved 10000/s over 60s after 10s warmup, one session, spin true, reader spins true, pinned to CPUs [7 6]
+cancel_canceled 59307, cancel_finished 73472, cancel_unknown 47024, order_rested 301906, order_traded 118291
+trades: 256501 in replies, counter rose 256501
+latency (µs)             count      p50      p90      p99    p99.9   p99.99      max
+request to reply        600000     50.8    119.5    334.6   1824.3  14905.5  18855.2
+service time            600000     50.3    111.3    313.6    993.6  12236.0  18854.9
+send lag                600000      0.2      0.7     43.2    471.8  10251.2  16064.3
+loadgen hiccup          598415      0.1     12.6     52.6    101.1    224.2   3042.3
+invalid: send lag p99.9 471.8 µs, over 10µs
+loadgen: invalid run: send lag p99.9 471.8 µs, over 10µs

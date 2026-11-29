@@ -1,0 +1,7 @@
+== attempt 1 at 2026-11-29T04:33:11Z
+WSL loadavg: 0.00 0.00 0.00 1/226 369
+WSL listeners on 8080, 9000, 9100, 18080: none
+mains power: True
+power scheme and AC overlay: 381b4222-f694-41f0-9685-ff5bb260df2e ded574b5-45a0-4f42-8737-46345c09c238
+Windows busy over 60 s, mean %: 3.69
+pass

@@ -1,0 +1,10 @@
+OE1 IOC orders on BTC-USD: target 10000/s, achieved 10000/s over 60s after 10s warmup, one session, spin true, reader spins true, pinned to CPUs [3 2]
+order_canceled 600000
+trades: 0 in replies, counter rose 0
+latency (µs)             count      p50      p90      p99    p99.9   p99.99      max
+request to reply        600000     39.9     75.3    724.0  21284.1  37384.1  41274.6
+service time            600000     39.7     73.5    582.1  18483.2  37163.9  41236.3
+send lag                600000      0.1      0.2     41.8   1914.2   7237.8  12335.1
+loadgen hiccup          596215      0.1      6.6     40.4    104.7    457.2   8020.2
+invalid: send lag p99.9 1914.2 µs, over 10µs
+loadgen: invalid run: send lag p99.9 1914.2 µs, over 10µs
