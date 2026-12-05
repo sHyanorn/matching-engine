@@ -56,13 +56,21 @@
 # ENGINES with --fail-fast, JOBS jobs and GOMAXPROCS=2: on N seeds drawn
 # with SAMPLE_SEED (OUT/seeds/ENGINE-N.json), on the seeds listed in FILE
 # (OUT/seeds/ENGINE-NAME.json, NAME being FILE's base name), or on every
-# published seed in chunks of 500 (OUT/seeds/all/ENGINE-NN.json). A run
-# whose JSON says it passed is skipped, so a stopped run resumes; one that
-# does not pass stops the script.
+# published seed in 20 chunks of 500 seeds (OUT/seeds/all/ENGINE-NN.json).
+# A run that passed leaves ENGINE-....key beside its JSON: the SHA-256 of
+# the adapter, the arguments, and the SHA-256 of FILE or the chunk's list.
+# A run whose JSON passed with the same key is skipped, so a stopped run
+# resumes; any other runs again, and one that does not pass stops the
+# script. Each call appends what the builds were made from to
+# OUT/seeds/versions.txt.
 #
 # seed-audits runs the state audit of every engine but Liquibook on every
 # seed and scenario of the validate_seeds JSON report JSON, into
-# OUT/seed-audits/ENGINE/SEED-SCENARIO.txt; a finished audit is skipped.
+# OUT/seed-audits/ENGINE/SEED-SCENARIO.txt, and prints each verdict. A
+# finished audit is skipped while the engine's adapter, Liquibook's and the
+# harness are those that made it (OUT/seed-audits/ENGINE/key); otherwise
+# that engine's audits are removed and run again. It exits 1 if any audit
+# of the report is not VALID.
 #
 # summary prints, per engine and scenario, the median throughput over the
 # rounds, its range, how many runs' report streams had the published hash
@@ -129,6 +137,7 @@ setup() {
 	fi
 	git -C "$dir/bench" reset --hard --quiet "$bench_ref"
 	cd "$dir/bench"
+	rm -rf build # CMake keeps the compiler of an earlier configure
 	CC=$cc CXX=$cxx cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null
 	cmake --build build -j "$jobs" > /dev/null
 	build_engine liquibook
@@ -168,8 +177,10 @@ cases() {
 			./harness --engine "./${e}_adapter.so" --scenario "$scen" --seed 0 --count "$n" \
 				--mode perf --write-canonical-output "$can/$e/$scen.txt" > /dev/null || true
 		done
-		ref=agree
+		ref=none # no reference but Liquibook ran
 		for e in "${refs[@]}"; do
+			[ "$e" != liquibook ] || continue
+			[ "$ref" != none ] || ref=agree
 			cmp -s "$can/liquibook/$scen.txt" "$can/$e/$scen.txt" || ref=differ
 		done
 		printf '%-50s references %-6s' "$scen" "$ref" >> "$out/conformance.txt"
@@ -204,31 +215,43 @@ audit() {
 	grep -H -e 'Status:' -e 'State audit:' -e 'Verdict:' "$out"/audits/*.txt
 }
 
+# versions prints what the builds in the current directory, the
+# benchmark's, were made from: for this repository's adapters, the commit
+# and Go version that go build stamped into them, and whether the tree had
+# uncommitted changes; the reference engines' pinned commits; the compiler
+# CMake used for the harness; and each adapter's SHA-256.
+versions() {
+	local e rev mod hc
+	for e in "${ours[@]}"; do
+		rev=$(go version -m "${e}_adapter.so" | sed -n 's/.*vcs\.revision=//p')
+		mod=$(go version -m "${e}_adapter.so" | sed -n 's/.*vcs\.modified=//p')
+		echo "$e: ${rev:0:7}, uncommitted changes when built: $mod"
+	done
+	echo "benchmark: $bench_ref"
+	grep -h '^LIQUIBOOK_REF=' scripts/build_baselines.sh
+	for e in "${refs[@]}"; do
+		[ "$e" = liquibook ] || grep -h '^[A-Z_]*_REF=' "additional_references/${e}_adapter/build.sh"
+	done
+	for e in "${engines[@]}"; do
+		go version "${e}_adapter.so" 2> /dev/null || true
+	done
+	hc=$(sed -n 's/^CMAKE_CXX_COMPILER:[A-Z]*=//p' build/CMakeCache.txt)
+	echo "harness: $hc, $("$hc" --version | head -1); adapters: $(command -v g++), $(g++ --version | head -1)"
+	echo "boost: $(header_version boost/version.hpp BOOST_LIB_VERSION)"
+	echo "fmt: $(header_version fmt/core.h FMT_VERSION)"
+	echo "os: $(uname -srm)"
+	echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'), $(nproc) logical CPUs"
+	for e in liquibook "${engines[@]}"; do
+		sha256sum "${e}_adapter.so"
+	done | sort -u -k2
+}
+
 perf() {
-	local dir=$1 out=$2 from=$3 to=$4 r k s e rev mod start
+	local dir=$1 out=$2 from=$3 to=$4 r k s e start
 	mkdir -p "$out"
 	out=$(cd "$out" && pwd)
 	cd "$dir/bench"
-	{
-		for e in "${ours[@]}"; do
-			rev=$(go version -m "${e}_adapter.so" | sed -n 's/.*vcs\.revision=//p')
-			mod=$(go version -m "${e}_adapter.so" | sed -n 's/.*vcs\.modified=//p')
-			echo "$e: ${rev:0:7}, uncommitted changes when built: $mod"
-		done
-		echo "benchmark: $bench_ref"
-		grep -h '^LIQUIBOOK_REF=' scripts/build_baselines.sh
-		for e in "${refs[@]}"; do
-			[ "$e" = liquibook ] || grep -h '^[A-Z_]*_REF=' "additional_references/${e}_adapter/build.sh"
-		done
-		for e in "${engines[@]}"; do
-			go version "${e}_adapter.so" 2> /dev/null || true
-		done
-		echo "harness: $($cxx --version | head -1); adapters: $(g++ --version | head -1)"
-		echo "boost: $(header_version boost/version.hpp BOOST_LIB_VERSION)"
-		echo "fmt: $(header_version fmt/core.h FMT_VERSION)"
-		echo "os: $(uname -srm)"
-		echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'), $(nproc) logical CPUs"
-	} > "$out/versions.txt"
+	versions > "$out/versions.txt"
 	for ((r = from; r <= to; r++)); do
 		for s in "${scenarios[@]}"; do
 			for ((k = 0; k < ${#engines[@]}; k++)); do
@@ -260,26 +283,46 @@ passed() {
 	[ -s "$1" ] && python3 -I -c 'import json, sys; sys.exit(not json.load(open(sys.argv[1]))["summary"]["passed"])' "$1"
 }
 
+# run_key ENGINE ARGS... prints what a validate run depends on: the
+# adapter's SHA-256, the arguments, and the SHA-256 of a seed list.
+run_key() {
+	local e=$1 a
+	shift
+	sha256sum "./${e}_adapter.so"
+	for a in "$@"; do
+		echo "$a"
+		case $a in @*) sha256sum "${a#@}" ;; esac
+	done
+}
+
 validate() { # ENGINE JSON ARGS...
-	local e=$1 json=$2
+	local e=$1 json=$2 key
 	shift 2
-	if passed "$json"; then
-		echo "$json passed before, skipped"
+	key=$(run_key "$e" "$@")
+	if passed "$json" && [ "$key" = "$(cat "${json%.json}.key" 2> /dev/null)" ]; then
+		echo "$json passed before with this adapter and these seeds, skipped"
 		return
 	fi
+	rm -f "${json%.json}.key"
 	GOMAXPROCS=2 python3 -I scripts/validate_seeds.py --engine "./${e}_adapter.so" --fail-fast --jobs "$jobs" \
 		--json "$json" --junit "${json%.json}.xml" "$@"
+	echo "$key" > "${json%.json}.key"
 }
 
 seeds() {
 	local dir=$1 out=$2 spec=$3 e c name
 	mkdir -p "$out/seeds"
 	out=$(cd "$out" && pwd)
+	case $spec in @*) spec=@$(cd "$(dirname "${spec#@}")" && pwd)/$(basename "${spec#@}") ;; esac
 	cd "$dir/bench"
+	{
+		echo "== $(date -u +%FT%TZ) seeds $spec, ENGINES=${engines[*]}"
+		versions
+	} >> "$out/seeds/versions.txt"
 	case $spec in
 	all)
 		# Every seed published for all five scenarios but the canonical 23,
-		# as validate_seeds.py takes them, in chunks of 500.
+		# as validate_seeds.py takes them, in chunks of 500 seeds.
 		mkdir -p "$out/seeds/all/chunks"
 		python3 -I - "$out/seeds/all/chunks" <<-'EOF'
 			import os, re, sys
@@ -318,26 +361,43 @@ seeds() {
 }
 
 seed_audits() {
-	local dir=$1 out=$2 json=$3 seed s e f
+	local dir=$1 out=$2 json=$3 seed s e f key bad=0
+	local -a seeds
 	mkdir -p "$out/seed-audits"
 	out=$(cd "$out" && pwd)
 	json=$(cd "$(dirname "$json")" && pwd)/$(basename "$json")
 	cd "$dir/bench"
-	for seed in $(python3 -I -c 'import json, sys; print(*json.load(open(sys.argv[1]))["seeds"])' "$json"); do
+	read -ra seeds <<< "$(python3 -I -c 'import json, sys; print(*json.load(open(sys.argv[1]))["seeds"])' "$json")"
+	for e in "${engines[@]}"; do
+		[ "$e" != liquibook ] || continue
+		mkdir -p "$out/seed-audits/$e"
+		key=$(sha256sum "./${e}_adapter.so" ./liquibook_adapter.so ./harness)
+		if [ "$key" != "$(cat "$out/seed-audits/$e/key" 2> /dev/null)" ]; then
+			rm -f "$out/seed-audits/$e"/*.txt
+			echo "$key" > "$out/seed-audits/$e/key"
+		fi
+	done
+	for seed in "${seeds[@]}"; do
 		for s in "${scenarios[@]}"; do
 			for e in "${engines[@]}"; do
 				[ "$e" != liquibook ] || continue
-				mkdir -p "$out/seed-audits/$e"
 				f=$out/seed-audits/$e/$seed-$s.txt
-				grep -q 'Verdict:' "$f" 2> /dev/null && continue
-				./harness --engine "./${e}_adapter.so" --scenario "$s" --seed "$seed" --count 1000000 \
-					--mode audit > "$f.part" || true
-				mv "$f.part" "$f"
+				if ! grep -q 'Verdict:' "$f" 2> /dev/null; then
+					./harness --engine "./${e}_adapter.so" --scenario "$s" --seed "$seed" --count 1000000 \
+						--mode audit > "$f.part" || true
+					mv "$f.part" "$f"
+				fi
+				echo "$e $seed $s: $(sed -n 's/^ *\(Status: [A-Z]*\|State audit: [A-Z]*\|Verdict: [A-Z]*\).*/\1/p' "$f" | paste -sd ' ')"
+				grep -q '^Verdict: VALID' "$f" || bad=$((bad + 1))
 			done
 			rm -f "orders_${s}_s${seed}_n1000000.bin"
 		done
 		echo "seed $seed done $(date -u +%FT%TZ)"
 	done
+	if [ "$bad" -gt 0 ]; then
+		echo "seed-audits: $bad audits not VALID" >&2
+		exit 1
+	fi
 }
 
 summary() {
