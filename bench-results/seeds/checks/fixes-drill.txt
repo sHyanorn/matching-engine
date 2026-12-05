@@ -1,0 +1,76 @@
+c742063 fix: rerun seeds when the adapter or the seeds change; report seed audit verdicts
+== summary 2026-12-05T13:49:22Z
+old summary unchanged
+fixture as expected
+scripts/testdata/summary/broken/runs/matching-engine/normal/1.txt: no 'Messages processed' or 'Wall time' line in the harness output
+broken exit 1
+== setup again on /home/azrae/me-s1/run13 2026-12-05T13:49:22Z
+setup exit 0
+CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/g++
+== cases: references none / agree 2026-12-05T13:50:31Z
+exit 0
+ec-cancel-middle-then-sweep                        references none   matching-engine matches  matching-engine PASS
+ec-cancel-head-then-sweep                          references none   matching-engine matches  matching-engine PASS
+     34 none
+exit 0
+ec-cancel-middle-then-sweep                        references agree  matching-engine matches  matching-engine PASS cpptrader PASS kautenja PASS
+ec-cancel-head-then-sweep                          references agree  matching-engine matches  matching-engine PASS cpptrader PASS kautenja PASS
+     34 agree
+== validate keys 2026-12-05T14:04:17Z
+-- list with seed 1
+result: PASS - 5/5 cells passed (19 s)
+cells 5 seeds [16590072] passed True
+-- same again
+/home/azrae/me-s1/drill/seeds/matching-engine-list.json passed before with this adapter and these seeds, skipped
+-- seed 2 added to the list
+result: PASS - 10/10 cells passed (30 s)
+cells 10 seeds [16590072, 70242136] passed True
+-- same again
+/home/azrae/me-s1/drill/seeds/matching-engine-list.json passed before with this adapter and these seeds, skipped
+-- adapter replaced by another build
+result: PASS - 10/10 cells passed (36 s)
+cells 10 seeds [16590072, 70242136] passed True
+-- sample seed 1
+result: PASS - 5/5 cells passed (24 s)
+cells 5 seeds [914219676] passed True
+-- sample seed 1 again
+/home/azrae/me-s1/drill/seeds/matching-engine-1.json passed before with this adapter and these seeds, skipped
+-- sample seed 2
+result: PASS - 5/5 cells passed (21 s)
+cells 5 seeds [377352584] passed True
+8
+LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
+matching-engine_adapter.so: go1.27.4
+harness: /usr/bin/g++, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; adapters: /usr/bin/g++, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
+f3d7ea9a481b82db9cc7b5bd9be39eceefb9deed43b743678519295c4bd09de6  liquibook_adapter.so
+8c2938c0a3bc2a1f18605b87ef1b32200d7074c6046e8434ff0d4c9a31d63656  matching-engine_adapter.so
+== 2026-12-05T14:04:37Z seeds @/home/azrae/me-s1/drill/list.txt, ENGINES=matching-engine
+== seed-audits 2026-12-05T14:06:36Z
+
+ERROR: engine run exceeded the time limit — reporting as failed.
+matching-engine 16590072 static: 
+matching-engine 16590072 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 16590072 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 16590072 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 16590072 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 16590072 done 2026-12-05T14:09:04Z
+seed-audits: 1 audits not VALID
+exit 1
+
+ERROR: engine run exceeded the time limit — reporting as failed.
+seed-audits: 1 audits not VALID
+matching-engine 16590072 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 16590072 done 2026-12-05T14:11:07Z
+exit 1 (second call, finished audits kept)
+
+ERROR: engine run exceeded the time limit — reporting as failed.
+audit-break 16590072 static: 
+audit-break 16590072 normal: Status: PASS State audit: FAIL Verdict: INVALID
+audit-break 16590072 swing-25: Status: PASS State audit: FAIL Verdict: INVALID
+audit-break 16590072 swing-40: Status: PASS State audit: FAIL Verdict: INVALID
+audit-break 16590072 flash-crash: Status: PASS State audit: FAIL Verdict: INVALID
+seed 16590072 done 2026-12-05T14:13:32Z
+seed-audits: 5 audits not VALID
+exit 1
+== done 2026-12-05T14:13:32Z

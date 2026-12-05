@@ -62,6 +62,26 @@ Ubuntu's g++ 13.3.0 (`toolchain.txt`):
   100 of 100 cells passed; the regression list was empty, so its step ran
   nothing.
 
+`checks/fixes-drill.txt`: the scripts at c742063, from 2026-12-05 13:49:22
+to 14:13:32 UTC, with Ubuntu's g++ 13.3.0:
+
+- summary: `bench-results/harness/summary.txt` and the fixture unchanged;
+  the broken fixture exits 1 naming its file.
+- cases: with ENGINES=matching-engine every case says "references none";
+  with CppTrader and Kautenja, "references agree" in all 34.
+- seeds: a run on a list of one seed (5 cells) is skipped when called
+  again; with a second seed added to the list, 10 cells run; called again,
+  skipped; with the adapter replaced by another build, all 10 run again.
+  `seeds 1` with SAMPLE_SEED=1 runs, is skipped when called again, and
+  runs another seed with SAMPLE_SEED=2. `seeds/versions.txt` names the
+  compiler from CMake's cache and each adapter's SHA-256.
+- seed-audits on one seed: normal, swing-25, swing-40 and flash-crash
+  VALID; static stopped by the harness's 120 s limit on Liquibook's replay
+  (at nice 19, on a loaded machine), so the call exited 1; called again it
+  kept the four and ran static again, which stopped again. With the
+  adapter of `audit-break.diff`, the four that finished were hash PASS,
+  state audit FAIL, INVALID, and the call exited 1.
+
 ## Limits
 
 The 100 seeds are a sample of the 10,000; the state audit, which checks
