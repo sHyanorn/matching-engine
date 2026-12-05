@@ -3,7 +3,7 @@
   variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
   cmake_policy command to set the policy and suppress this warning.
   Environment variable BOOST_ROOT is set to:
-    /home/azrae/me-s1/opt/boost-1.92.0
+    ~/me-s1/opt/boost-1.92.0
   For compatibility, find_package is ignoring the variable, but code in a
   .cmake module might still use it.
 This warning is for project developers.  Use -Wno-author or -Wno-policy to
@@ -19,13 +19,13 @@ patched limit_tree.hpp: per-fill trade hook at both market() fill sites
 built: kautenja_adapter.so
 setup done: 34 cases
 == audit 2026-12-05T12:42:37Z
--rwxr-xr-x 1 azrae azrae  113352 Dec  5 23:42 cpptrader_adapter.so
--rwxr-xr-x 1 azrae azrae   35040 Dec  5 23:41 generator
--rwxr-xr-x 1 azrae azrae  145424 Dec  5 23:41 harness
--rwxr-xr-x 1 azrae azrae   49128 Dec  5 23:42 kautenja_adapter.so
--rwxr-xr-x 1 azrae azrae   97984 Dec  5 23:42 liquibook_adapter.so
--rw-r--r-- 1 azrae azrae 2578320 Dec  5 23:42 matching-engine-single_adapter.so
--rw-r--r-- 1 azrae azrae 2583272 Dec  5 23:42 matching-engine_adapter.so
+-rwxr-xr-x 1 user user  113352 Dec  5 23:42 cpptrader_adapter.so
+-rwxr-xr-x 1 user user   35040 Dec  5 23:41 generator
+-rwxr-xr-x 1 user user  145424 Dec  5 23:41 harness
+-rwxr-xr-x 1 user user   49128 Dec  5 23:42 kautenja_adapter.so
+-rwxr-xr-x 1 user user   97984 Dec  5 23:42 liquibook_adapter.so
+-rw-r--r-- 1 user user 2578320 Dec  5 23:42 matching-engine-single_adapter.so
+-rw-r--r-- 1 user user 2583272 Dec  5 23:42 matching-engine_adapter.so
 Generating workload: ./generator normal orders_normal_s23_n1000000.bin 1000000 23
 generated normal seed=23 : 1996097 messages (1000000 new [150234 ioc], 823422 cancel, 172675 modify) -> orders_normal_s23_n1000000.bin
 Loading engine: ./matching-engine_adapter.so

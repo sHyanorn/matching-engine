@@ -1,7 +1,7 @@
 {
  "tool": "validate_seeds",
  "mode": "validate",
- "engine": "/home/azrae/me-s1/run13/bench/report-break_adapter.so",
+ "engine": "~/me-s1/run13/bench/report-break_adapter.so",
  "python": "3.12.3",
  "published_pool": 10000,
  "selection": "20 of 10000 published seeds, drawn at random (--sample-seed 1017347598)",
@@ -65,9 +65,9 @@
    "probe_share": 0.000109,
    "throughput_mps": 1.139,
    "outcome": "FAIL",
-   "detail": "Loading engine: /home/azrae/me-s1/run13/bench/report-break_adapter.so\nRunning benchmark (1996611 messages, scenario=swing-40, mode=perf)...\n  Messages processed: 1996611\n  Trades emitted:     70824\n  Wall time:          1.7525 s\n  Throughput:         1.14 M msgs/s\n  Engine threads:     after_init 7, after_run 7 (+0) \u2014 informational\n\nCorrectness check:\n  Expected hash: 04e7d524e331b8d499419fe69a72924d76f3723b27cb34e72b921f364917ea8c\n  Computed hash: 3bdb56261e906fcfc9bcbf9e872faf18196fc10ae7db86da0be8d8279ef71b90\n  Status: FAIL\n\nVerdict: INVALID\n\nResult file: results/report-break_swing-40_perf_s2101202468_20261205T233525_p289567.json",
+   "detail": "Loading engine: ~/me-s1/run13/bench/report-break_adapter.so\nRunning benchmark (1996611 messages, scenario=swing-40, mode=perf)...\n  Messages processed: 1996611\n  Trades emitted:     70824\n  Wall time:          1.7525 s\n  Throughput:         1.14 M msgs/s\n  Engine threads:     after_init 7, after_run 7 (+0) \u2014 informational\n\nCorrectness check:\n  Expected hash: 04e7d524e331b8d499419fe69a72924d76f3723b27cb34e72b921f364917ea8c\n  Computed hash: 3bdb56261e906fcfc9bcbf9e872faf18196fc10ae7db86da0be8d8279ef71b90\n  Status: FAIL\n\nVerdict: INVALID\n\nResult file: results/report-break_swing-40_perf_s2101202468_20261205T233525_p289567.json",
    "wall_s": 8.16,
-   "repro": "cd /home/azrae/me-s1/run13/bench && ./harness --engine /home/azrae/me-s1/run13/bench/report-break_adapter.so --scenario swing-40 --seed 2101202468 --count 1000000 --mode perf --matcher-core -1 --drainer-core -1"
+   "repro": "cd ~/me-s1/run13/bench && ./harness --engine ~/me-s1/run13/bench/report-break_adapter.so --scenario swing-40 --seed 2101202468 --count 1000000 --mode perf --matcher-core -1 --drainer-core -1"
   },
   {
    "seed": 2915380096,
@@ -95,9 +95,9 @@
    "probe_share": 0.017941,
    "throughput_mps": 0.591,
    "outcome": "FAIL",
-   "detail": "Loading engine: /home/azrae/me-s1/run13/bench/report-break_adapter.so\nRunning benchmark (1997362 messages, scenario=flash-crash, mode=perf)...\n  Messages processed: 1997362\n  Trades emitted:     58868\n  Wall time:          3.3802 s\n  Throughput:         0.59 M msgs/s\n  Engine threads:     after_init 7, after_run 8 (+1) \u2014 informational\n\nCorrectness check:\n  Expected hash: 19f6558d041d4207546c3cee535fe0e1715d77a297dad137dacd9ae611dc01d1\n  Computed hash: d03c844eee7dcc11382fb31e2d3f2bb421e4b338a475e12991a349edfbab2ace\n  Status: FAIL\n\nVerdict: INVALID\n\nResult file: results/report-break_flash-crash_perf_s3503181542_20261205T233518_p289427.json",
+   "detail": "Loading engine: ~/me-s1/run13/bench/report-break_adapter.so\nRunning benchmark (1997362 messages, scenario=flash-crash, mode=perf)...\n  Messages processed: 1997362\n  Trades emitted:     58868\n  Wall time:          3.3802 s\n  Throughput:         0.59 M msgs/s\n  Engine threads:     after_init 7, after_run 8 (+1) \u2014 informational\n\nCorrectness check:\n  Expected hash: 19f6558d041d4207546c3cee535fe0e1715d77a297dad137dacd9ae611dc01d1\n  Computed hash: d03c844eee7dcc11382fb31e2d3f2bb421e4b338a475e12991a349edfbab2ace\n  Status: FAIL\n\nVerdict: INVALID\n\nResult file: results/report-break_flash-crash_perf_s3503181542_20261205T233518_p289427.json",
    "wall_s": 10.67,
-   "repro": "cd /home/azrae/me-s1/run13/bench && ./harness --engine /home/azrae/me-s1/run13/bench/report-break_adapter.so --scenario flash-crash --seed 3503181542 --count 1000000 --mode perf --matcher-core -1 --drainer-core -1"
+   "repro": "cd ~/me-s1/run13/bench && ./harness --engine ~/me-s1/run13/bench/report-break_adapter.so --scenario flash-crash --seed 3503181542 --count 1000000 --mode perf --matcher-core -1 --drainer-core -1"
   }
  ]
 }

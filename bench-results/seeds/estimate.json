@@ -1,7 +1,7 @@
 {
  "tool": "validate_seeds",
  "mode": "estimate",
- "engine": "/home/azrae/me-s1/run/bench/matching-engine_adapter.so",
+ "engine": "~/me-s1/run/bench/matching-engine_adapter.so",
  "python": "3.12.3",
  "published_pool": 10000,
  "selection": "all 10000 published seeds",

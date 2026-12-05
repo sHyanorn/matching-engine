@@ -1,4 +1,4 @@
-engine:    /home/azrae/me-s1/run13/bench/report-break_adapter.so
+engine:    ~/me-s1/run13/bench/report-break_adapter.so
 selection: 20 of 10000 published seeds, drawn at random (--sample-seed 1017347598); scenarios static,normal,swing-25,swing-40,flash-crash; 100 cells; 2 parallel job(s); published pool 10000 seeds; Python 3.12.3
 reproduce: scripts/validate_seeds.py --engine ./report-break_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seeds 20 --sample-seed 1017347598
 seeds:     --seed-list 26626881,80548104,276667495,326601286,399568487,706460832,1874861456,2033815061,2101202468,2211577841,2393200630,2427977502,2615713105,2915380096,2952921668,3329894730,3503181542,3644178615,3705250273,3862813543
@@ -9,7 +9,7 @@ seeds:     --seed-list 26626881,80548104,276667495,326601286,399568487,706460832
 
 result: NOT PASSED - 1/100 cells passed, 2 FAIL, 97 not run (18 s)
   FAIL    seed 2101202468 swing-40 computed 3bdb56261e906fcf... expected 04e7d524e331b8d4...
-          reproduce: cd /home/azrae/me-s1/run13/bench && ./harness --engine /home/azrae/me-s1/run13/bench/report-break_adapter.so --scenario swing-40 --seed 2101202468 --count 1000000 --mode perf --matcher-core -1 --drainer-core -1
+          reproduce: cd ~/me-s1/run13/bench && ./harness --engine ~/me-s1/run13/bench/report-break_adapter.so --scenario swing-40 --seed 2101202468 --count 1000000 --mode perf --matcher-core -1 --drainer-core -1
   FAIL    seed 3503181542 flash-crash computed d03c844eee7dcc11... expected 19f6558d041d4207...
-          reproduce: cd /home/azrae/me-s1/run13/bench && ./harness --engine /home/azrae/me-s1/run13/bench/report-break_adapter.so --scenario flash-crash --seed 3503181542 --count 1000000 --mode perf --matcher-core -1 --drainer-core -1
+          reproduce: cd ~/me-s1/run13/bench && ./harness --engine ~/me-s1/run13/bench/report-break_adapter.so --scenario flash-crash --seed 3503181542 --count 1000000 --mode perf --matcher-core -1 --drainer-core -1
 exit 1

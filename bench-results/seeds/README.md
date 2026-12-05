@@ -8,6 +8,8 @@ book's report stream has the published hash (D054). Every run here was made
 on the laptop of [`laptop-matrix`](../laptop-matrix/README.md), in WSL2, with
 the tools in `toolchain.txt`, at nice 19 with 2 jobs while other jobs shared
 the machine.
+The home directory in the paths of the logs and reports is written as `~`,
+and the owner in `ls -l` output as `user`.
 
 ## 100 seeds
 

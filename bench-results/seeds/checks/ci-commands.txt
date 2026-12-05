@@ -6,7 +6,7 @@ CMake Warning (policy) at CMakeLists.txt:29 (find_package):
 
   Environment variable BOOST_ROOT is set to:
 
-    /home/azrae/me-s1/opt/boost-1.92.0
+    ~/me-s1/opt/boost-1.92.0
 
   For compatibility, find_package is ignoring the variable, but code in a
   .cmake module might still use it.
@@ -21,7 +21,7 @@ This warning is for project developers.  Use -Wno-author or -Wno-policy to
 suppress it.
 
 == 20 fresh seeds 2026-12-05T11:07:45Z
-engine:    /home/azrae/me-s1/ci/bench/matching-engine_adapter.so
+engine:    ~/me-s1/ci/bench/matching-engine_adapter.so
 selection: 20 of 10000 published seeds, drawn at random (--sample-seed 1655754315); scenarios static,normal,swing-25,swing-40,flash-crash; 100 cells; 2 parallel job(s); published pool 10000 seeds; Python 3.12.3
 reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seeds 20 --sample-seed 1655754315
 seeds:     --seed-list 104961905,333483738,410177884,523488203,606713085,609235302,696662991,766131059,1369728049,2207181986,2624043228,2630809566,2710479552,2929370930,3247295290,3326303880,3380558324,3606246760,3743762340,4085564866

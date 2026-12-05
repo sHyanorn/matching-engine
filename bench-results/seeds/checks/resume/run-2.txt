@@ -1,6 +1,6 @@
-engine:    /home/azrae/me-s1/run13/bench/matching-engine_adapter.so
+engine:    ~/me-s1/run13/bench/matching-engine_adapter.so
 selection: 4 listed seed(s); scenarios static,normal,swing-25,swing-40,flash-crash; 20 cells; 2 parallel job(s); published pool 10000 seeds; Python 3.12.3
-reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @/home/azrae/me-s1/checks/resume4/four.txt --sample-seed 1794356254
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/checks/resume4/four.txt --sample-seed 1794356254
 [23:37:00] 1/20 cells, 1 pass, 0 not passed; elapsed 8 s, ETA 73 s (provisional)
 [23:37:22] measured static 6.7 s/cell, engine 3.76 M msgs/s; normal 8.3 s/cell, engine 1.67 M msgs/s; swing-25 7.7 s/cell, engine 2.16 M msgs/s; swing-40 6.9 s/cell, engine 1.97 M msgs/s; flash-crash 6.9 s/cell, engine 2.21 M msgs/s (engine rates from these parallel, unpinned runs: not benchmark figures)
 [23:37:22] projected: 73 s for all 20 cells with 2 job(s)

@@ -1,7 +1,7 @@
 {
  "tool": "validate_seeds",
  "mode": "validate",
- "engine": "/home/azrae/me-s1/ci/bench/matching-engine_adapter.so",
+ "engine": "~/me-s1/ci/bench/matching-engine_adapter.so",
  "python": "3.12.3",
  "published_pool": 10000,
  "selection": "20 of 10000 published seeds, drawn at random (--sample-seed 1655754315)",
