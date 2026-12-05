@@ -1,0 +1,2 @@
+# Published seeds of the flash1-dev benchmark on which the book once failed,
+# one per line; CI runs every one on each push (D054). None so far.

@@ -1,58 +1,127 @@
 #!/usr/bin/env bash
 # Runs the flash1-dev matching engine benchmark against the matching core
-# (cmd/harness-adapter) and three reference engines on one machine.
+# (cmd/harness-adapter) and reference engines on one machine.
 #
-#   scripts/harness.sh setup DIR            clone and build everything in DIR
-#   scripts/harness.sh cases DIR OUT        conformance cases, into OUT
-#   scripts/harness.sh perf DIR OUT FROM TO perf rounds FROM to TO, into OUT
-#   scripts/harness.sh summary OUT          medians and worst cases of OUT
+#   scripts/harness.sh setup DIR              clone and build everything in DIR
+#   scripts/harness.sh cases DIR OUT          conformance cases, into OUT
+#   scripts/harness.sh audit DIR OUT          state audits of the five scenarios
+#   scripts/harness.sh perf DIR OUT FROM TO   perf rounds FROM to TO, into OUT
+#   scripts/harness.sh seeds DIR OUT N|all|@FILE  published seeds, into OUT/seeds
+#   scripts/harness.sh seed-audits DIR OUT JSON   state audits of a seeds run
+#   scripts/harness.sh summary OUT            medians and worst cases of OUT
 #
-# setup clones the benchmark at a pinned commit and builds its harness
-# with clang; Liquibook, CppTrader (with CppCommon) and geseq/orderbook
-# with the benchmark's own build scripts, which pin their commits; and this
-# repository's adapter. It needs git, clang, cmake, g++, Go, python3, the
-# Boost headers and the {fmt} library, which CppTrader's CppCommon includes
-# (libboost-dev and libfmt-dev on Ubuntu). It also writes the 34 cases of
-# the benchmark's scripts/conformance_check.py as workload files.
+# The environment chooses the engines and tools:
+#   ENGINES      default "matching-engine liquibook cpptrader geseq"; also
+#                kautenja and matching-engine-single, this engine with one
+#                message per call (bench-results/harness/adapter/no-batch.diff)
+#   CC, CXX      the compilers of the benchmark's harness and generator,
+#                default clang and clang++; the reference adapters are built
+#                by the benchmark's scripts with the g++ first on PATH
+#   JOBS         parallel builds and seed runs, default 2
+#   SAMPLE_SEED  the draw of `seeds N`, default 20261205 (D054)
+#
+# setup clones the benchmark at a pinned commit and builds its harness and
+# generator, Liquibook (the state audit's baseline) and every engine in
+# ENGINES: the reference engines with the benchmark's own build scripts,
+# which pin their commits, and this repository's adapter. It needs git,
+# cmake, g++, Go, python3, patch, the Boost headers (the harness's
+# transport) and, for CppTrader, the {fmt} library that CppCommon includes.
+# It also writes the 34 cases of the benchmark's
+# scripts/conformance_check.py as workload files.
 #
 # cases runs every case with every engine and writes each canonical report
 # stream to DIR/canonical/ENGINE/CASE.txt, then runs the state audit, which
 # compares the queried book with Liquibook's at 64 messages the harness
 # picks at random (at every message of a shorter case), for every engine
 # but Liquibook (its own audit needs QuantCup, which is not built).
-# OUT/conformance.txt lists, per case, whether the references agree, whether
-# this engine matches them, and each audit's verdict. The cases have no
-# published hash, so the harness calls their runs INVALID; the canonical
-# output and the audit verdict are what count. Last, it runs the audit on
-# the five scenarios, into OUT/audit-ENGINE-SCENARIO.txt.
+# OUT/conformance.txt lists, per case, whether the references (Liquibook
+# and every engine in ENGINES not named matching-engine*) agree, whether
+# each matching-engine* engine matches Liquibook, and each audit's
+# verdict. The cases have no published hash, so the harness calls their
+# runs INVALID; the canonical output and the audit verdict are what count.
+#
+# audit runs the state audit of every engine but Liquibook on the five
+# scenarios at seed 23, into OUT/audits/ENGINE-SCENARIO.txt.
 #
 # perf runs each engine on each of the five scenarios once per round, at
 # the canonical seed 23, starting each round one engine later, and keeps
-# the harness output in OUT/runs/ENGINE/SCENARIO/ROUND.txt, and what the
-# builds were made from in OUT/versions.txt: for this repository's
-# adapter, the commit and Go version that go build stamped into it, and
-# whether the tree had uncommitted changes. Rounds can be run in several
-# calls. summary prints, per engine and scenario, the median
-# throughput over the rounds, its range, how many runs' report streams had
-# the published hash and how many the harness called VALID (it also gates
-# a run on, among others, how long its audit queries took); then each
-# engine's worst scenario; this engine against CppTrader round by round;
-# and, per engine, the largest over the smallest run of each scenario.
+# the harness output in OUT/runs/ENGINE/SCENARIO/ROUND.txt, a line per run
+# in OUT/runs.txt (ENGINE/SCENARIO/ROUND and its UTC start and end, which
+# scripts/hostcpu.py reads), and what the builds were made from in
+# OUT/versions.txt: for this repository's adapters, the commit and Go
+# version that go build stamped into them, and whether the tree had
+# uncommitted changes. Rounds can be run in several calls.
+#
+# seeds runs the benchmark's scripts/validate_seeds.py for every engine in
+# ENGINES with --fail-fast, JOBS jobs and GOMAXPROCS=2: on N seeds drawn
+# with SAMPLE_SEED (OUT/seeds/ENGINE-N.json), on the seeds listed in FILE
+# (OUT/seeds/ENGINE-NAME.json, NAME being FILE's base name), or on every
+# published seed in chunks of 500 (OUT/seeds/all/ENGINE-NN.json). A run
+# whose JSON says it passed is skipped, so a stopped run resumes; one that
+# does not pass stops the script.
+#
+# seed-audits runs the state audit of every engine but Liquibook on every
+# seed and scenario of the validate_seeds JSON report JSON, into
+# OUT/seed-audits/ENGINE/SEED-SCENARIO.txt; a finished audit is skipped.
+#
+# summary prints, per engine and scenario, the median throughput over the
+# rounds, its range, how many runs' report streams had the published hash
+# and how many the harness called VALID (it also gates a run on, among
+# others, how long its audit queries took); then each engine's worst
+# scenario; this engine against CppTrader, and against Kautenja and its
+# one-message-per-call build where they ran, round by round; per engine,
+# the largest over the smallest run of each scenario; where both builds
+# of this engine ran, whether the batch rule lets the figure in runs
+# stand; and the verdicts in OUT/audits.
 set -euo pipefail
 
 bench_url=https://github.com/flash1-dev/matching-engine-benchmark.git
 bench_ref=424e4e5649652febb5b0c4c80859d74c4654131e
-engines=(matching-engine liquibook cpptrader geseq)
+read -ra engines <<< "${ENGINES:-matching-engine liquibook cpptrader geseq}"
 scenarios=(static normal swing-25 swing-40 flash-crash)
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cc=${CC:-clang}
+cxx=${CXX:-clang++}
+jobs=${JOBS:-2}
+sample_seed=${SAMPLE_SEED:-20261205}
 
 usage() {
-	sed -n '4,8p' "$0" >&2
+	sed -n '4,11p' "$0" >&2
 	exit 2
 }
 
+# ours lists the engines built from this repository, refs the others.
+ours=() refs=()
+for e in "${engines[@]}"; do
+	case $e in
+	matching-engine*) ours+=("$e") ;;
+	*) refs+=("$e") ;;
+	esac
+done
+
+go_adapter() { # SRC OUT
+	(cd "$1" && go build -tags harness -buildvcs=true -buildmode=c-shared -o "$2" ./cmd/harness-adapter)
+	rm -f "${2%.so}.h"
+}
+
+build_engine() {
+	local e=$1 tmp
+	case $e in
+	matching-engine) go_adapter "$repo" "$PWD/matching-engine_adapter.so" ;;
+	matching-engine-single)
+		tmp=$(mktemp -d)
+		cp -a "$repo/." "$tmp"
+		patch -s -d "$tmp" -p1 < "$repo/bench-results/harness/adapter/no-batch.diff"
+		go_adapter "$tmp" "$PWD/matching-engine-single_adapter.so"
+		rm -rf "$tmp"
+		;;
+	liquibook) bash scripts/build_baselines.sh liquibook ;;
+	*) bash "additional_references/${e}_adapter/build.sh" ;;
+	esac
+}
+
 setup() {
-	local dir=$1
+	local dir=$1 e
 	mkdir -p "$dir"
 	dir=$(cd "$dir" && pwd)
 	if [ ! -d "$dir/bench/.git" ]; then
@@ -60,13 +129,12 @@ setup() {
 	fi
 	git -C "$dir/bench" reset --hard --quiet "$bench_ref"
 	cd "$dir/bench"
-	CC=clang CXX=clang++ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null
-	cmake --build build -j > /dev/null
-	bash scripts/build_baselines.sh liquibook
-	bash additional_references/cpptrader_adapter/build.sh
-	bash additional_references/geseq_adapter/build.sh
-	(cd "$repo" && go build -tags harness -buildvcs=true -buildmode=c-shared -o "$dir/bench/matching-engine_adapter.so" ./cmd/harness-adapter)
-	rm -f matching-engine_adapter.h
+	CC=$cc CXX=$cxx cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null
+	cmake --build build -j "$jobs" > /dev/null
+	build_engine liquibook
+	for e in "${engines[@]}"; do
+		[ "$e" = liquibook ] || build_engine "$e"
+	done
 	# The cases as the benchmark defines them, one workload file each, and
 	# their names and lengths in cases.txt.
 	python3 -I - "$dir/bench" > cases.txt <<-'EOF'
@@ -84,60 +152,80 @@ setup() {
 }
 
 cases() {
-	local dir=$1 out=$2 scen n e ref ours
+	local dir=$1 out=$2 scen n e ref
 	mkdir -p "$out"
 	out=$(cd "$out" && pwd)
 	dir=$(cd "$dir" && pwd)
 	local can=$dir/canonical
 	cd "$dir/bench"
-	for e in "${engines[@]}"; do
+	for e in liquibook "${engines[@]}"; do
 		mkdir -p "$can/$e"
 	done
 	: > "$out/conformance.txt"
 	while read -r scen n; do
-		for e in "${engines[@]}"; do
+		for e in liquibook "${engines[@]}"; do
 			rm -f "$can/$e/$scen.txt" # a failed run leaves nothing to compare
 			./harness --engine "./${e}_adapter.so" --scenario "$scen" --seed 0 --count "$n" \
 				--mode perf --write-canonical-output "$can/$e/$scen.txt" > /dev/null || true
 		done
-		ref=differ
-		if cmp -s "$can/liquibook/$scen.txt" "$can/cpptrader/$scen.txt" &&
-			cmp -s "$can/liquibook/$scen.txt" "$can/geseq/$scen.txt"; then
-			ref=agree
-		fi
-		ours=differs
-		cmp -s "$can/liquibook/$scen.txt" "$can/matching-engine/$scen.txt" && ours=matches
-		printf '%-50s references %-6s matching-engine %-8s' "$scen" "$ref" "$ours" >> "$out/conformance.txt"
-		for e in matching-engine cpptrader geseq; do
+		ref=agree
+		for e in "${refs[@]}"; do
+			cmp -s "$can/liquibook/$scen.txt" "$can/$e/$scen.txt" || ref=differ
+		done
+		printf '%-50s references %-6s' "$scen" "$ref" >> "$out/conformance.txt"
+		for e in "${ours[@]}"; do
+			if cmp -s "$can/liquibook/$scen.txt" "$can/$e/$scen.txt"; then
+				printf ' %s %-8s' "$e" matches >> "$out/conformance.txt"
+			else
+				printf ' %s %-8s' "$e" differs >> "$out/conformance.txt"
+			fi
+		done
+		for e in "${engines[@]}"; do
+			[ "$e" != liquibook ] || continue
 			printf ' %s %s' "$e" "$(./harness --engine "./${e}_adapter.so" --scenario "$scen" --seed 0 --count "$n" \
 				--mode audit | sed -n 's/^ *State audit: \([A-Z]*\).*/\1/p')" >> "$out/conformance.txt"
 		done
 		echo >> "$out/conformance.txt"
 	done < cases.txt
-	for scen in "${scenarios[@]}"; do
-		for e in matching-engine cpptrader geseq; do
-			./harness --engine "./${e}_adapter.so" --scenario "$scen" --mode audit > "$out/audit-$e-$scen.txt" || true
+	cat "$out/conformance.txt"
+}
+
+audit() {
+	local dir=$1 out=$2 s e
+	mkdir -p "$out/audits"
+	out=$(cd "$out" && pwd)
+	cd "$dir/bench"
+	for s in "${scenarios[@]}"; do
+		for e in "${engines[@]}"; do
+			[ "$e" != liquibook ] || continue
+			./harness --engine "./${e}_adapter.so" --scenario "$s" --mode audit > "$out/audits/$e-$s.txt" || true
 		done
 	done
-	cat "$out/conformance.txt"
-	grep -H -e 'Status:' -e 'State audit:' -e 'Verdict:' "$out"/audit-*.txt
+	grep -H -e 'Status:' -e 'State audit:' -e 'Verdict:' "$out"/audits/*.txt
 }
 
 perf() {
-	local dir=$1 out=$2 from=$3 to=$4 r k s e rev mod
+	local dir=$1 out=$2 from=$3 to=$4 r k s e rev mod start
 	mkdir -p "$out"
 	out=$(cd "$out" && pwd)
 	cd "$dir/bench"
-	rev=$(go version -m matching-engine_adapter.so | sed -n 's/.*vcs\.revision=//p')
-	mod=$(go version -m matching-engine_adapter.so | sed -n 's/.*vcs\.modified=//p')
 	{
-		echo "matching-engine: ${rev:0:7}, uncommitted changes when built: $mod"
+		for e in "${ours[@]}"; do
+			rev=$(go version -m "${e}_adapter.so" | sed -n 's/.*vcs\.revision=//p')
+			mod=$(go version -m "${e}_adapter.so" | sed -n 's/.*vcs\.modified=//p')
+			echo "$e: ${rev:0:7}, uncommitted changes when built: $mod"
+		done
 		echo "benchmark: $bench_ref"
 		grep -h '^LIQUIBOOK_REF=' scripts/build_baselines.sh
-		grep -h '^[A-Z_]*_REF=' additional_references/cpptrader_adapter/build.sh additional_references/geseq_adapter/build.sh
-		go version matching-engine_adapter.so geseq_adapter.so
-		echo "harness: $(clang --version | head -1); adapters: $(g++ --version | head -1)"
-		dpkg-query -W -f='${Package} ${Version}\n' libboost-dev libfmt-dev
+		for e in "${refs[@]}"; do
+			[ "$e" = liquibook ] || grep -h '^[A-Z_]*_REF=' "additional_references/${e}_adapter/build.sh"
+		done
+		for e in "${engines[@]}"; do
+			go version "${e}_adapter.so" 2> /dev/null || true
+		done
+		echo "harness: $($cxx --version | head -1); adapters: $(g++ --version | head -1)"
+		echo "boost: $(header_version boost/version.hpp BOOST_LIB_VERSION)"
+		echo "fmt: $(header_version fmt/core.h FMT_VERSION)"
 		echo "os: $(uname -srm)"
 		echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'), $(nproc) logical CPUs"
 	} > "$out/versions.txt"
@@ -146,10 +234,109 @@ perf() {
 			for ((k = 0; k < ${#engines[@]}; k++)); do
 				e=${engines[$(((k + r) % ${#engines[@]}))]}
 				mkdir -p "$out/runs/$e/$s"
+				start=$(date -u +%FT%TZ)
 				./harness --engine "./${e}_adapter.so" --scenario "$s" --mode perf > "$out/runs/$e/$s/$r.txt" || true
+				echo "$e/$s/$r $start $(date -u +%FT%TZ)" >> "$out/runs.txt"
 			done
 		done
 		echo "round $r done $(date -u +%FT%TZ)"
+	done
+}
+
+# header_version HEADER MACRO prints MACRO as g++ expands it and the header
+# it came from, or "not found".
+header_version() {
+	local h
+	h=$(printf '#include <%s>\n' "$1" | g++ -E -x c++ - 2> /dev/null | sed -n "s|^# 1 \"\(.*/$1\)\".*|\1|p" | head -1)
+	if [ -z "$h" ]; then
+		echo "not found"
+		return
+	fi
+	echo "$(printf '#include <%s>\n%s\n' "$1" "$2" | g++ -E -P -x c++ - | tail -1) ($h)"
+}
+
+# passed JSON exits 0 if the validate_seeds report JSON exists and passed.
+passed() {
+	[ -s "$1" ] && python3 -I -c 'import json, sys; sys.exit(not json.load(open(sys.argv[1]))["summary"]["passed"])' "$1"
+}
+
+validate() { # ENGINE JSON ARGS...
+	local e=$1 json=$2
+	shift 2
+	if passed "$json"; then
+		echo "$json passed before, skipped"
+		return
+	fi
+	GOMAXPROCS=2 python3 -I scripts/validate_seeds.py --engine "./${e}_adapter.so" --fail-fast --jobs "$jobs" \
+		--json "$json" --junit "${json%.json}.xml" "$@"
+}
+
+seeds() {
+	local dir=$1 out=$2 spec=$3 e c name
+	mkdir -p "$out/seeds"
+	out=$(cd "$out" && pwd)
+	cd "$dir/bench"
+	case $spec in
+	all)
+		# Every seed published for all five scenarios but the canonical 23,
+		# as validate_seeds.py takes them, in chunks of 500.
+		mkdir -p "$out/seeds/all/chunks"
+		python3 -I - "$out/seeds/all/chunks" <<-'EOF'
+			import os, re, sys
+			cells = {}
+			for line in open("reference/correctness_hash.txt"):
+			    m = re.match(r"^[0-9a-f]{64}  ([a-z0-9-]+)_seed(\d+)_count1000000_reports\.txt$", line.strip())
+			    if m:
+			        cells.setdefault(int(m.group(2)), set()).add(m.group(1))
+			five = {"static", "normal", "swing-25", "swing-40", "flash-crash"}
+			pool = sorted(s for s, sc in cells.items() if sc >= five and s != 23)
+			for i in range(0, len(pool), 500):
+			    with open(os.path.join(sys.argv[1], f"{i // 500 + 1:02d}.txt"), "w") as f:
+			        f.write("".join(f"{s}\n" for s in pool[i:i + 500]))
+			print(f"{len(pool)} seeds in {(len(pool) + 499) // 500} chunks")
+		EOF
+		for c in "$out"/seeds/all/chunks/*.txt; do
+			for e in "${engines[@]}"; do
+				validate "$e" "$out/seeds/all/$e-$(basename "$c" .txt).json" --seed-list "@$c"
+			done
+		done
+		;;
+	@*)
+		name=$(basename "${spec#@}")
+		name=${name%.*}
+		for e in "${engines[@]}"; do
+			validate "$e" "$out/seeds/$e-$name.json" --seed-list "$spec"
+		done
+		;;
+	*[!0-9]* | '') usage ;;
+	*)
+		for e in "${engines[@]}"; do
+			validate "$e" "$out/seeds/$e-$spec.json" --seeds "$spec" --sample-seed "$sample_seed"
+		done
+		;;
+	esac
+}
+
+seed_audits() {
+	local dir=$1 out=$2 json=$3 seed s e f
+	mkdir -p "$out/seed-audits"
+	out=$(cd "$out" && pwd)
+	json=$(cd "$(dirname "$json")" && pwd)/$(basename "$json")
+	cd "$dir/bench"
+	for seed in $(python3 -I -c 'import json, sys; print(*json.load(open(sys.argv[1]))["seeds"])' "$json"); do
+		for s in "${scenarios[@]}"; do
+			for e in "${engines[@]}"; do
+				[ "$e" != liquibook ] || continue
+				mkdir -p "$out/seed-audits/$e"
+				f=$out/seed-audits/$e/$seed-$s.txt
+				grep -q 'Verdict:' "$f" 2> /dev/null && continue
+				./harness --engine "./${e}_adapter.so" --scenario "$s" --seed "$seed" --count 1000000 \
+					--mode audit > "$f.part" || true
+				mv "$f.part" "$f"
+			done
+			rm -f "orders_${s}_s${seed}_n1000000.bin"
+		done
+		echo "seed $seed done $(date -u +%FT%TZ)"
 	done
 }
 
@@ -187,16 +374,20 @@ summary() {
 		for e, (s, med) in sorted(worst.items(), key=lambda kv: -kv[1][1]):
 		    print(f"worst case {e:16} {med:6.2f} M msgs/s ({s})")
 		print()
-		print("matching-engine against cpptrader, run by run (same round, same scenario):")
-		for s in scenarios:
-		    rounds = [r for (e, sc, r) in runs if e == "matching-engine" and sc == s and ("cpptrader", s, r) in runs]
-		    if not rounds:
+		engines = {e for e, _, _ in runs}
+		for other in ["cpptrader", "kautenja", "matching-engine-single"]:
+		    if other != "cpptrader" and other not in engines:
 		        continue
-		    ratio = [runs["matching-engine", s, r] / runs["cpptrader", s, r] for r in rounds]
-		    faster = sum(x > 1 for x in ratio)
-		    print(f"  {s:12} faster in {faster}/{len(ratio)} rounds; ratio {min(ratio):.2f} to {max(ratio):.2f}, median {statistics.median(ratio):.2f}")
+		    print(f"matching-engine against {other}, run by run (same round, same scenario):")
+		    for s in scenarios:
+		        rounds = [r for (e, sc, r) in runs if e == "matching-engine" and sc == s and (other, s, r) in runs]
+		        if not rounds:
+		            continue
+		        ratio = [runs["matching-engine", s, r] / runs[other, s, r] for r in rounds]
+		        faster = sum(x > 1 for x in ratio)
+		        print(f"  {s:12} faster in {faster}/{len(ratio)} rounds; ratio {min(ratio):.2f} to {max(ratio):.2f}, median {statistics.median(ratio):.2f}")
 		print("largest over smallest of the runs of one scenario:")
-		for e in ["matching-engine", "cpptrader", "liquibook", "geseq"]:
+		for e in ["matching-engine", "cpptrader", "liquibook", "geseq", "kautenja", "matching-engine-single"]:
 		    spread = []
 		    for s in scenarios:
 		        x = [v for (en, sc, _), v in runs.items() if en == e and sc == s]
@@ -204,13 +395,34 @@ summary() {
 		            spread.append(max(x) / min(x))
 		    if spread:
 		        print(f"  {e:16} {min(spread):.2f} to {max(spread):.2f}")
+		# The benchmark's batch rule: a figure from messages in runs stands only
+		# if it beats the same engine with one message per call by more than
+		# 0.1M msgs/s.
+		if "matching-engine" in worst and "matching-engine-single" in worst:
+		    runs_, single = worst["matching-engine"][1], worst["matching-engine-single"][1]
+		    verdict = "stands" if runs_ - single > 0.1 else "does not stand"
+		    print(f"batch rule: worst case in runs {runs_:.2f}, one message per call {single:.2f} M msgs/s; "
+		          f"the figure in runs {verdict} (difference {runs_ - single:.2f}, rule more than 0.10)")
+		audits = sorted(glob.glob(os.path.join(out, "audits", "*.txt")))
+		if audits:
+		    print("audits (seed 23):")
+		for f in audits:
+		    t = open(f).read()
+		    got = [re.search(p + r" +([A-Z]+)", t) for p in ("Status:", "State audit:", "Verdict:")]
+		    if not all(got):
+		        sys.exit(f"{f}: no 'Status', 'State audit' or 'Verdict' line in the harness output")
+		    name = os.path.basename(f)[:-4]
+		    print(f"  {name:36} hash {got[0].group(1):5} state {got[1].group(1):5} verdict {got[2].group(1)}")
 	EOF
 }
 
 case ${1:-} in
 setup) [ $# -eq 2 ] || usage; setup "$2" ;;
 cases) [ $# -eq 3 ] || usage; cases "$2" "$3" ;;
+audit) [ $# -eq 3 ] || usage; audit "$2" "$3" ;;
 perf) [ $# -eq 5 ] || usage; perf "$2" "$3" "$4" "$5" ;;
+seeds) [ $# -eq 4 ] || usage; seeds "$2" "$3" "$4" ;;
+seed-audits) [ $# -eq 4 ] || usage; seed_audits "$2" "$3" "$4" ;;
 summary) [ $# -eq 2 ] || usage; summary "$2" ;;
 *) usage ;;
 esac

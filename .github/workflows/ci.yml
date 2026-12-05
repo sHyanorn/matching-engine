@@ -16,6 +16,47 @@ jobs:
       - run: go test -race ./...
       # The committed summary must be what the script makes of the runs.
       - run: scripts/harness.sh summary bench-results/harness | diff - bench-results/harness/summary.txt
+      - run: scripts/harness.sh summary scripts/testdata/summary/good | diff - scripts/testdata/summary/good.txt
+      # A run without its figures stops the summary, naming the file.
+      - run: |
+          ! scripts/harness.sh summary scripts/testdata/summary/broken 2> err.txt
+          grep -F 'broken/runs/matching-engine/normal/1.txt' err.txt
+
+  # The book against the published hashes of 20 fresh seeds of the
+  # flash1-dev benchmark on each push, and of every seed that ever failed
+  # (D054). Hashes only: nothing here is timed.
+  seeds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y libboost-dev
+      - name: Build the benchmark and the adapter
+        run: |
+          git clone --quiet https://github.com/flash1-dev/matching-engine-benchmark.git "$RUNNER_TEMP/bench"
+          git -C "$RUNNER_TEMP/bench" checkout --quiet 424e4e5649652febb5b0c4c80859d74c4654131e
+          make -C "$RUNNER_TEMP/bench"
+          go build -tags harness -buildmode=c-shared -o "$RUNNER_TEMP/bench/matching-engine_adapter.so" ./cmd/harness-adapter
+      - name: 20 fresh seeds
+        working-directory: ${{ runner.temp }}/bench
+        run: python3 scripts/validate_seeds.py --engine ./matching-engine_adapter.so --seeds 20 --fail-fast --jobs 2 --json seeds.json --junit seeds.xml
+      - name: Seeds that failed before
+        working-directory: ${{ runner.temp }}/bench
+        run: |
+          list=$GITHUB_WORKSPACE/bench-results/seeds/regression_seeds.txt
+          if grep -q '^[0-9]' "$list"; then
+            python3 scripts/validate_seeds.py --engine ./matching-engine_adapter.so --seed-list "@$list" --jobs 2 --json regression.json --junit regression.xml
+          fi
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seeds-reports
+          path: |
+            ${{ runner.temp }}/bench/*.json
+            ${{ runner.temp }}/bench/*.xml
+          if-no-files-found: ignore
 
   test-windows:
     runs-on: windows-latest

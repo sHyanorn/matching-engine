@@ -1,0 +1,7 @@
+Correctness check:
+  Status: PASS
+
+Anti-cheat state audit:
+  State audit: FAIL — 1 of 192 state checks differ from baseline 'liquibook'
+
+Verdict: INVALID

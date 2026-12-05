@@ -1,0 +1,22 @@
+--- a/cmd/harness-adapter/main.go	2026-12-05 21:08:08.119813800 +1100
++++ b/cmd/harness-adapter/main.go	2026-12-05 21:08:08.441382800 +1100
+@@ -225,6 +225,12 @@
+ 		wire = make([]C.me_report_t, len(reports))
+ 	}
+ 	for i, r := range reports {
++		if r.Type == harness.Trade {
++			plantedTrades++
++			if plantedTrades == 1000 {
++				r.Qty++ // planted: the 1,000th trade of a run is one too large
++			}
++		}
+ 		wire[i] = C.me_report_t{
+ 			_type: C.uint8_t(r.Type), side: C.uint8_t(r.Side), sequence_number: C.uint64_t(r.Seq),
+ 			order_id: C.uint64_t(r.OrderID), price_ticks: C.int64_t(r.Price), quantity: C.uint32_t(r.Qty),
+@@ -235,4 +241,6 @@
+ 	reports = reports[:0]
+ }
+ 
++var plantedTrades int
++
+ func main() {}

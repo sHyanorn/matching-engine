@@ -1,0 +1,16 @@
+engine           scenario     runs median M/s    min    max  hash  VALID
+matching-engine  normal          3       6.25   5.00   8.00   3/3  3/3
+matching-engine-single normal          3       2.50   2.00   4.00   3/3  2/3
+
+worst case matching-engine    6.25 M msgs/s (normal)
+worst case matching-engine-single   2.50 M msgs/s (normal)
+
+matching-engine against cpptrader, run by run (same round, same scenario):
+matching-engine against matching-engine-single, run by run (same round, same scenario):
+  normal       faster in 3/3 rounds; ratio 1.56 to 4.00, median 2.00
+largest over smallest of the runs of one scenario:
+  matching-engine  1.60 to 1.60
+  matching-engine-single 2.00 to 2.00
+batch rule: worst case in runs 6.25, one message per call 2.50 M msgs/s; the figure in runs stands (difference 3.75, rule more than 0.10)
+audits (seed 23):
+  matching-engine-normal               hash PASS  state FAIL  verdict INVALID

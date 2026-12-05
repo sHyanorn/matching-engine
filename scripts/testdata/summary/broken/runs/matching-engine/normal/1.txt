@@ -1,0 +1,7 @@
+Running benchmark (2000000 messages, scenario=normal, mode=perf)...
+  Wall time:          0.4 s
+
+Correctness check:
+  Status: PASS
+
+Verdict: VALID

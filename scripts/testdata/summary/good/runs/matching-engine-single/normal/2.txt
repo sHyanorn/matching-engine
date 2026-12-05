@@ -1,0 +1,8 @@
+Running benchmark (2000000 messages, scenario=normal, mode=perf)...
+  Messages processed: 2000000
+  Wall time:          1.0 s
+
+Correctness check:
+  Status: PASS
+
+Verdict: INVALID

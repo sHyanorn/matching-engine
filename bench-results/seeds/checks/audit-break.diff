@@ -1,0 +1,12 @@
+--- a/cmd/harness-adapter/main.go	2026-12-05 21:08:08.119813800 +1100
++++ c/cmd/harness-adapter/main.go	2026-12-05 21:08:08.442406800 +1100
+@@ -182,6 +182,9 @@
+ 
+ //export engine_query_depth_at
+ func engine_query_depth_at(price C.int64_t, side C.uint8_t) C.uint64_t {
++	if int64(price) == engine.BestBid() {
++		return C.uint64_t(engine.DepthAt(int64(price), uint8(side)) + 1) // planted: wrong at the best bid
++	}
+ 	return C.uint64_t(engine.DepthAt(int64(price), uint8(side)))
+ }
+ 
