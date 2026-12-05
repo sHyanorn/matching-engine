@@ -84,6 +84,22 @@ to 14:13:32 UTC, with Ubuntu's g++ 13.3.0:
   adapter of `audit-break.diff`, the four that finished were hash PASS,
   state audit FAIL, INVALID, and the call exited 1.
 
+## On the idle machine
+
+`idle-check/`: in a slot in which nothing else ran in WSL (1-minute load
+0.07 at the start), with GCC 16.2.0, without nice, on 2026-12-05:
+
+- The state audit on static, the scenario whose Liquibook replay the
+  harness stops after 120 s: seed 23 from 15:39:17 to 15:40:05 UTC (47.9 s
+  for the whole run) and seed 16590072, which had stopped at that limit at
+  nice 19 on the loaded machine, from 15:40:05 to 15:40:55 UTC (50.4 s).
+  Both hash PASS, 192 state checks matched Liquibook, VALID; at most 505
+  MB resident (`/usr/bin/time -v`, `*.time`).
+- `validate_seeds.py --estimate --jobs 4 --sample-seed 20261205` with
+  GOMAXPROCS=2 at 15:40:55 UTC: 10 calibration cells passed, 3.5 to 4.1 s
+  per cell, projecting 13.2 hours for all 10,000 seeds at 4 jobs
+  (`estimate-jobs4.json`).
+
 ## Limits
 
 The 100 seeds are a sample of the 10,000; the state audit, which checks
