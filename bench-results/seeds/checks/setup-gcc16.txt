@@ -1,0 +1,45 @@
+== setup 2026-12-05T12:41:25Z, JOBS=2 NICE=nice -n 19
+  Policy CMP0144 is not set: find_package uses upper-case <PACKAGENAME>_ROOT
+  variables.  Run "cmake --help-policy CMP0144" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+  Environment variable BOOST_ROOT is set to:
+    /home/azrae/me-s1/opt/boost-1.92.0
+  For compatibility, find_package is ignoring the variable, but code in a
+  .cmake module might still use it.
+This warning is for project developers.  Use -Wno-author or -Wno-policy to
+suppress it.
+  Policy CMP0167 is not set: The FindBoost module is removed.  Run "cmake
+  --help-policy CMP0167" for policy details.  Use the cmake_policy command to
+  set the policy and suppress this warning.
+This warning is for project developers.  Use -Wno-author or -Wno-policy to
+suppress it.
+built: liquibook_adapter.so
+built: cpptrader_adapter.so
+patched limit_tree.hpp: per-fill trade hook at both market() fill sites
+built: kautenja_adapter.so
+setup done: 34 cases
+== audit 2026-12-05T12:42:37Z
+-rwxr-xr-x 1 azrae azrae  113352 Dec  5 23:42 cpptrader_adapter.so
+-rwxr-xr-x 1 azrae azrae   35040 Dec  5 23:41 generator
+-rwxr-xr-x 1 azrae azrae  145424 Dec  5 23:41 harness
+-rwxr-xr-x 1 azrae azrae   49128 Dec  5 23:42 kautenja_adapter.so
+-rwxr-xr-x 1 azrae azrae   97984 Dec  5 23:42 liquibook_adapter.so
+-rw-r--r-- 1 azrae azrae 2578320 Dec  5 23:42 matching-engine-single_adapter.so
+-rw-r--r-- 1 azrae azrae 2583272 Dec  5 23:42 matching-engine_adapter.so
+Generating workload: ./generator normal orders_normal_s23_n1000000.bin 1000000 23
+generated normal seed=23 : 1996097 messages (1000000 new [150234 ioc], 823422 cancel, 172675 modify) -> orders_normal_s23_n1000000.bin
+Loading engine: ./matching-engine_adapter.so
+Running benchmark (1996097 messages, scenario=normal, mode=audit)...
+  Messages processed: 1996097
+  Trades emitted:     62474
+  Reports:            order_ack 1000000  trade 62474  cancel_ack 931363  modify_ack 164857  cancel_reject 38131  modify_reject 7818
+  Engine threads:     after_init 8, after_run 11 (+3) — informational
+Correctness check:
+  Expected hash: e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+  Computed hash: e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+  Status: PASS
+Anti-cheat state audit:
+  State audit: PASS — 192 state checks matched baseline 'liquibook'
+Verdict: VALID
+Result file: results/matching-engine_normal_audit_s23_20261205T234246_p302490.json
+== done 2026-12-05T12:42:48Z
