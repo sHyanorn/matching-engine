@@ -1,0 +1,68 @@
+# The book on the benchmark's published seeds
+
+The flash1-dev benchmark publishes, besides the canonical seed 23, the
+SHA-256 of the agreed report stream for 10,000 more seeds of each of its
+five scenarios (`reference/correctness_hash.txt` at 424e4e5). A cell, one
+seed and one scenario (1,000,000 orders, about 2M messages), passes when the
+book's report stream has the published hash (D054). Every run here was made
+on the laptop of [`laptop-matrix`](../laptop-matrix/README.md), in WSL2, with
+the tools in `toolchain.txt`, at nice 19 with 2 jobs while other jobs shared
+the machine.
+
+## 100 seeds
+
+`scripts/harness.sh seeds DIR OUT 100` with ENGINES=matching-engine and
+`--sample-seed 20261205`, at commit 88f5c94, from 2026-12-05 12:42:48 UTC,
+43.7 minutes: **500 of 500 cells passed**, and the harness called all 500
+runs VALID (the hash alone decides a cell). The 20 lowest of the 100 seeds
+(`controls.txt`) ran with CppTrader and Kautenja as controls from 13:26:41
+UTC: 100 of 100 cells passed for each, and the harness called every run
+VALID.
+
+- `matching-engine-100.json`, `.xml`: validate_seeds' JSON and JUnit
+  reports: the seeds, and per cell the expected and computed hash, the
+  harness's verdict and the time it took.
+- `controls.txt`, `cpptrader-controls.*`, `kautenja-controls.*`: the
+  controls.
+- `estimate.json`: `validate_seeds.py --estimate --jobs 2 --sample-seed
+  20261205`, a calibration sample of 2 seeds (10 cells, all passed) at
+  13:37:15 UTC. It projected 36.4 hours for all 10,000 seeds at 2 jobs at
+  that machine's load; the cells of the 100 took a median of 7.7 s each
+  with 2 in parallel. Neither is a figure for a machine with nothing else
+  running.
+- `regression_seeds.txt`: seeds that ever failed, which CI runs on each
+  push. None so far.
+
+## Checks
+
+`checks/setup-gcc16.txt`: `scripts/harness.sh setup` with GCC 16.2.0 and
+ENGINES="matching-engine matching-engine-single cpptrader kautenja", from
+2026-12-05 12:41:25 UTC, then the state audit of this engine on normal at
+seed 23: hash PASS, 192 state checks matched Liquibook, VALID.
+
+The checks of the scripts and of the CI job, in `checks/`, built with
+Ubuntu's g++ 13.3.0 (`toolchain.txt`):
+
+- `report-break.diff` makes the 1,000th trade of a run one too large. Run
+  with the CI job's command (`--seeds 20 --fail-fast --jobs 2`), it failed
+  two cells with their computed and published hashes and a command to
+  reproduce each, and exited 1 (`report-break.txt`, `.json`). One cell
+  passed, on static, whose workloads have few trades (827 at seed 23), so
+  the change need not reach it.
+- `audit-break.diff` adds 1 to the depth the adapter reports at the best
+  bid. The state audit on normal at seed 23: hash PASS, state audit FAIL
+  (11 of 192 checks), verdict INVALID, exit 1 (`audit-break.txt`).
+- `resume/`: `scripts/harness.sh seeds` on 4 seeds (20 cells), stopped by
+  SIGTERM after 25 s with 6 cells done (`run-1.txt`, `run-1.json`: 6
+  cells, 14 not run, not passed); run again, all 20 cells ran once each
+  and passed (`run-2.txt`, `seeds/matching-engine-four.json`); a third
+  time, the run that passed was skipped (`run-3.txt`).
+- `ci-commands.txt`, `ci-seeds.*`: the commands of the CI job `seeds` on a
+  fresh clone of the benchmark, from 2026-12-05 11:06:55 to 11:23:13 UTC:
+  100 of 100 cells passed; the regression list was empty, so its step ran
+  nothing.
+
+## Limits
+
+The 100 seeds are a sample of the 10,000; the state audit, which checks
+the book itself and not only its reports, has not yet run on them (D054).

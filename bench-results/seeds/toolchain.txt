@@ -1,0 +1,37 @@
+machine: laptop, Intel Core Ultra 7 256V (4 performance and 4 low-power
+  cores, one thread each), Windows 11, WSL2 Ubuntu 24.04 with 8 vCPUs
+  (Linux 6.18.58.1-microsoft-standard-WSL2 x86_64), shared with other jobs;
+  every run here at nice 19 with 2 jobs
+benchmark: flash1-dev/matching-engine-benchmark 424e4e5649652febb5b0c4c80859d74c4654131e
+engines: this repository at 88f5c94 (vcs.modified=false), through
+  scripts/harness.sh setup; CppTrader 731ea64674c1701992d38436cb54b3254217bfab
+  with CppCommon e14011974b8d463cc854239bf351275b5a857de6; Kautenja
+  88416a12a0b34b026cbf1d598823fd315a1f2dbf with the benchmark's per-fill
+  hook; Liquibook 2427613b32f1667abae68a01df6af9ba8270f8e7 (state audits)
+
+100 seeds and controls: the harness and generator built by CMake 4.5.1 with
+  gcc and g++ 16.2.0 (CMakeCache.txt), the C++ adapters by the build
+  scripts' g++ -std=c++20 -O3 -march=native, also 16.2.0 ("GCC: (GNU)
+  16.2.0" in each binary); libstdc++ from the same GCC (LD_LIBRARY_PATH)
+checks/ but setup-gcc16.txt: the same commit and headers, with Ubuntu's g++ 13.3.0
+  (13.3.0-6ubuntu2~24.04.1), as GCC 16.2.0 was still building; the CI
+  commands built the benchmark with plain `make`, as CI does
+
+gcc 16.2.0: gcc-16.2.0.tar.xz from gcc.gnu.org, SHA-512 as in its
+  sha512.sum and signature checked against the GNU keyring (Richard
+  Guenther's key); GMP, MPFR, MPC and ISL by contrib/download_prerequisites,
+  which checks their SHA-512; GNU m4 1.4.21 built first for GMP (signature
+  checked). configure --disable-bootstrap --enable-languages=c,c++
+  --disable-multilib; built at nice 19 with 2 make jobs from 2026-12-05
+  10:02:12 to 12:41:04 UTC (make 10:10:11 to 12:39:13) while other jobs
+  held the machine (load average 9 to 22 on 8 vCPUs)
+boost: 1.92.0 headers, boost-1.92.0-b2-nodocs.tar.xz from the boostorg/boost
+  release, SHA-256 ea7b982002cc9dfbe59b0b217b206f470dc75f3de0bb2973d844118934d82411
+  as published; found by CMake through BOOST_ROOT
+fmt: 9.1.0, tag 9.1.0, commit a33701196adfad74917046096bf5a2aa0ab0bb50
+  (headers only; CppTrader's adapter takes no symbol from libfmt)
+cmake: 4.5.1, cmake-4.5.1-linux-x86_64.tar.gz, SHA-256 as in Kitware's
+  cmake-4.5.1-SHA-256.txt
+go: go1.27.4 linux/amd64, go1.27.4.linux-amd64.tar.gz, SHA-256
+  7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 as go.dev lists it
+python: 3.12.3 (Ubuntu)
