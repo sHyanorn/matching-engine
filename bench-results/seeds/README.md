@@ -6,10 +6,11 @@ five scenarios (`reference/correctness_hash.txt` at 424e4e5). A cell, one
 seed and one scenario (1,000,000 orders, about 2M messages), passes when the
 book's report stream has the published hash (D054). Every run here was made
 on the laptop of [`laptop-matrix`](../laptop-matrix/README.md), in WSL2, with
-the tools in `toolchain.txt`, at nice 19 with 2 jobs while other jobs shared
-the machine.
+the tools in `toolchain.txt`; unless a section says otherwise, at nice 19
+with 2 jobs while other jobs shared the machine.
 The home directory in the paths of the logs and reports is written as `~`,
-and the owner in `ls -l` output as `user`.
+and the owner in `ls -l` output and the Windows user in `/mnt/c` paths as
+`user`.
 
 ## 100 seeds
 
@@ -100,7 +101,51 @@ to 14:13:32 UTC, with Ubuntu's g++ 13.3.0:
   per cell, projecting 13.2 hours for all 10,000 seeds at 4 jobs
   (`estimate-jobs4.json`).
 
+## 10,000 seeds
+
+The pool is every seed with a published hash for all five scenarios,
+10,001 seeds, without the canonical seed 23: 10,000 seeds in ascending
+order, cut into 20 chunks of 500 (`all/chunks/NN.txt`). `all/night.sh` ran
+them as `scripts/harness.sh seeds DIR OUT @all/chunks/NN.txt`, one chunk
+per call, with ENGINES=matching-engine and JOBS=4, without nice; then
+`scripts/harness.sh seed-audits` on the 100
+seeds of `matching-engine-100.json`. The scripts were at a0f4e57; the
+adapter was built from 88f5c94 with no uncommitted changes, SHA-256
+9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616, with GCC
+16.2.0 (`all/versions.txt`).
+
+**50,000 of 50,000 cells passed**, and the harness called all 50,000 runs
+VALID. The state audits of the 100 seeds: **500 of 500 VALID**, each with
+hash PASS and 192 state checks matching Liquibook.
+
+- First run from 2026-12-05 16:14:22 UTC: chunks 01 to 15 passed by
+  2026-12-06 04:01:15 UTC. Chunk 16 started then, and the job was stopped
+  from outside when WSL restarted; the log has nothing after that start.
+- Second run, the same script, from 2026-12-06 04:12:19 UTC: the harness
+  skipped chunks 01 to 15, whose reports had passed with the same adapter,
+  arguments and seed list (`.key`); chunk 16 ran again from its start;
+  chunks 16 to 20 passed by 07:18:48 UTC; the audits ran from 07:18:48 to
+  09:11:04 UTC, and the script exited 0.
+- A chunk took a median of 45.7 minutes, from 37.2 to 51.1: chunks 01 to
+  15 took 41.3 to 51.1 minutes, chunks 16 to 20 37.2 to 37.4. In the first
+  run other jobs ran beside it at nice 19 (1-minute load 4.3 to 11.3 at
+  the starts of chunks 02 to 15); in the second nothing else ran (2.0 to
+  2.2 at the starts of chunks 17 to 20).
+
+- `all/matching-engine-NN.json`, `.xml`, `.key`: validate_seeds' reports
+  of each chunk and the harness's key for it.
+- `all/cells.tsv.gz`: the 50,000 cells from those reports, one per row:
+  seed, scenario, expected and computed hash, outcome, the harness's
+  verdict, seconds (`gzip -n`).
+- `seed-audits/matching-engine/SEED-SCENARIO.txt`: the harness's output of
+  each audit; `key` holds the SHA-256 of the adapter, Liquibook's adapter
+  and the harness that made them.
+- `all/night.log`: what `night.sh` printed in both runs.
+
+No seed failed, so `regression_seeds.txt` is unchanged.
+
 ## Limits
 
-The 100 seeds are a sample of the 10,000; the state audit, which checks
-the book itself and not only its reports, has not yet run on them (D054).
+The state audit, which checks the book itself and not only its reports,
+has run on the 100 seeds; the other 9,900 are checked by their hashes
+alone (D054).

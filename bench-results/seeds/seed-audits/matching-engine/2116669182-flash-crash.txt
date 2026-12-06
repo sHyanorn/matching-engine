@@ -1,0 +1,18 @@
+Loading engine: ./matching-engine_adapter.so
+Running benchmark (1997345 messages, scenario=flash-crash, mode=audit)...
+  Messages processed: 1997345
+  Trades emitted:     61127
+  Reports:            order_ack 1000000  trade 61127  cancel_ack 932111  modify_ack 165468  cancel_reject 37472  modify_reject 7720
+  Engine threads:     after_init 8, after_run 12 (+4) — informational
+
+Correctness check:
+  Expected hash: 55a8f34cd1afc756be28823981eeb0db39273680511f8b4d5bdb69c95c90b2c5
+  Computed hash: 55a8f34cd1afc756be28823981eeb0db39273680511f8b4d5bdb69c95c90b2c5
+  Status: PASS
+
+Anti-cheat state audit:
+  State audit: PASS — 192 state checks matched baseline 'liquibook'
+
+Verdict: VALID
+
+Result file: results/matching-engine_flash-crash_audit_s2116669182_20261206T191342_p158637.json

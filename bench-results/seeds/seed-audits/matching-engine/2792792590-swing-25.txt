@@ -1,0 +1,18 @@
+Loading engine: ./matching-engine_adapter.so
+Running benchmark (1995506 messages, scenario=swing-25, mode=audit)...
+  Messages processed: 1995506
+  Trades emitted:     54919
+  Reports:            order_ack 1000000  trade 54919  cancel_ack 934126  modify_ack 165690  cancel_reject 35453  modify_reject 7318
+  Engine threads:     after_init 7, after_run 12 (+5) — informational
+
+Correctness check:
+  Expected hash: ba533b0f8f303ede04133d71ec5e65d28250c61e2ebdefcc3a89fce1c135ed5c
+  Computed hash: ba533b0f8f303ede04133d71ec5e65d28250c61e2ebdefcc3a89fce1c135ed5c
+  Status: PASS
+
+Anti-cheat state audit:
+  State audit: PASS — 192 state checks matched baseline 'liquibook'
+
+Verdict: VALID
+
+Result file: results/matching-engine_swing-25_audit_s2792792590_20261206T192815_p160181.json

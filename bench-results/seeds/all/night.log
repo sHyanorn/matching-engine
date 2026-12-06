@@ -1,0 +1,738 @@
+a0f4e57 bench: time the static state audit and the 10,000-seed estimate on the idle laptop
+adapter: 9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  ~/me-s1/run/bench/matching-engine_adapter.so
+	build	vcs.revision=88f5c949a53cda7bb3aa8a4b19811c6552f3c1ee
+	build	vcs.modified=false
+10000 seeds in 20 chunks
+== chunk 01 start 2026-12-05T16:14:22Z, load 0.17 0.04 0.01
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/01.txt --sample-seed 3685213598
+result: PASS - 2500/2500 cells passed (51.0 min)
+== chunk 01 exit 0 end 2026-12-05T17:05:23Z
+== chunk 02 start 2026-12-05T17:05:23Z, load 4.87 5.52 5.84
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/02.txt --sample-seed 3038195233
+result: PASS - 2500/2500 cells passed (47.9 min)
+== chunk 02 exit 0 end 2026-12-05T17:53:18Z
+== chunk 03 start 2026-12-05T17:53:18Z, load 6.25 5.31 5.45
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/03.txt --sample-seed 2776132812
+result: PASS - 2500/2500 cells passed (49.4 min)
+== chunk 03 exit 0 end 2026-12-05T18:42:42Z
+== chunk 04 start 2026-12-05T18:42:42Z, load 6.42 6.90 6.57
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/04.txt --sample-seed 3454993489
+result: PASS - 2500/2500 cells passed (46.7 min)
+== chunk 04 exit 0 end 2026-12-05T19:29:24Z
+== chunk 05 start 2026-12-05T19:29:24Z, load 4.75 4.82 5.08
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/05.txt --sample-seed 2138834412
+result: PASS - 2500/2500 cells passed (48.7 min)
+== chunk 05 exit 0 end 2026-12-05T20:18:09Z
+== chunk 06 start 2026-12-05T20:18:09Z, load 6.95 7.25 6.50
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/06.txt --sample-seed 4037812504
+result: PASS - 2500/2500 cells passed (48.9 min)
+== chunk 06 exit 0 end 2026-12-05T21:07:02Z
+== chunk 07 start 2026-12-05T21:07:02Z, load 5.59 5.71 6.00
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/07.txt --sample-seed 2921272993
+result: PASS - 2500/2500 cells passed (48.8 min)
+== chunk 07 exit 0 end 2026-12-05T21:55:51Z
+== chunk 08 start 2026-12-05T21:55:51Z, load 5.33 5.83 6.08
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/08.txt --sample-seed 452071576
+result: PASS - 2500/2500 cells passed (51.0 min)
+== chunk 08 exit 0 end 2026-12-05T22:46:55Z
+== chunk 09 start 2026-12-05T22:46:55Z, load 11.32 8.17 7.01
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/09.txt --sample-seed 1444230444
+result: PASS - 2500/2500 cells passed (47.7 min)
+== chunk 09 exit 0 end 2026-12-05T23:34:36Z
+== chunk 10 start 2026-12-05T23:34:36Z, load 4.45 4.54 5.05
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/10.txt --sample-seed 3731546382
+result: PASS - 2500/2500 cells passed (45.0 min)
+== chunk 10 exit 0 end 2026-12-06T00:19:37Z
+== chunk 11 start 2026-12-06T00:19:37Z, load 4.29 4.60 4.66
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/11.txt --sample-seed 1318177055
+result: PASS - 2500/2500 cells passed (45.2 min)
+== chunk 11 exit 0 end 2026-12-06T01:04:53Z
+== chunk 12 start 2026-12-06T01:04:53Z, load 4.68 4.77 4.75
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/12.txt --sample-seed 3150124444
+result: PASS - 2500/2500 cells passed (46.0 min)
+== chunk 12 exit 0 end 2026-12-06T01:50:54Z
+== chunk 13 start 2026-12-06T01:50:54Z, load 4.73 4.69 4.73
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/13.txt --sample-seed 1677098195
+result: PASS - 2500/2500 cells passed (43.7 min)
+== chunk 13 exit 0 end 2026-12-06T02:34:35Z
+== chunk 14 start 2026-12-06T02:34:35Z, load 4.98 4.71 4.72
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/14.txt --sample-seed 4000599297
+result: PASS - 2500/2500 cells passed (45.3 min)
+== chunk 14 exit 0 end 2026-12-06T03:19:56Z
+== chunk 15 start 2026-12-06T03:19:56Z, load 4.33 4.70 4.71
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/15.txt --sample-seed 1085519818
+result: PASS - 2500/2500 cells passed (41.3 min)
+== chunk 15 exit 0 end 2026-12-06T04:01:15Z
+== chunk 16 start 2026-12-06T04:01:15Z, load 2.15 2.27 2.72
+a0f4e57 bench: time the static state audit and the 10,000-seed estimate on the idle laptop
+adapter: 9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  ~/me-s1/run/bench/matching-engine_adapter.so
+	build	vcs.revision=88f5c949a53cda7bb3aa8a4b19811c6552f3c1ee
+	build	vcs.modified=false
+10000 seeds in 20 chunks
+== chunk 01 start 2026-12-06T04:12:19Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-01.json passed before with this adapter and these seeds, skipped
+== chunk 01 exit 0 end 2026-12-06T04:12:19Z
+== chunk 02 start 2026-12-06T04:12:19Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-02.json passed before with this adapter and these seeds, skipped
+== chunk 02 exit 0 end 2026-12-06T04:12:19Z
+== chunk 03 start 2026-12-06T04:12:19Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-03.json passed before with this adapter and these seeds, skipped
+== chunk 03 exit 0 end 2026-12-06T04:12:20Z
+== chunk 04 start 2026-12-06T04:12:20Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-04.json passed before with this adapter and these seeds, skipped
+== chunk 04 exit 0 end 2026-12-06T04:12:20Z
+== chunk 05 start 2026-12-06T04:12:20Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-05.json passed before with this adapter and these seeds, skipped
+== chunk 05 exit 0 end 2026-12-06T04:12:20Z
+== chunk 06 start 2026-12-06T04:12:20Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-06.json passed before with this adapter and these seeds, skipped
+== chunk 06 exit 0 end 2026-12-06T04:12:20Z
+== chunk 07 start 2026-12-06T04:12:20Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-07.json passed before with this adapter and these seeds, skipped
+== chunk 07 exit 0 end 2026-12-06T04:12:20Z
+== chunk 08 start 2026-12-06T04:12:20Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-08.json passed before with this adapter and these seeds, skipped
+== chunk 08 exit 0 end 2026-12-06T04:12:21Z
+== chunk 09 start 2026-12-06T04:12:21Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-09.json passed before with this adapter and these seeds, skipped
+== chunk 09 exit 0 end 2026-12-06T04:12:21Z
+== chunk 10 start 2026-12-06T04:12:21Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-10.json passed before with this adapter and these seeds, skipped
+== chunk 10 exit 0 end 2026-12-06T04:12:21Z
+== chunk 11 start 2026-12-06T04:12:21Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-11.json passed before with this adapter and these seeds, skipped
+== chunk 11 exit 0 end 2026-12-06T04:12:21Z
+== chunk 12 start 2026-12-06T04:12:21Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-12.json passed before with this adapter and these seeds, skipped
+== chunk 12 exit 0 end 2026-12-06T04:12:21Z
+== chunk 13 start 2026-12-06T04:12:21Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-13.json passed before with this adapter and these seeds, skipped
+== chunk 13 exit 0 end 2026-12-06T04:12:22Z
+== chunk 14 start 2026-12-06T04:12:22Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-14.json passed before with this adapter and these seeds, skipped
+== chunk 14 exit 0 end 2026-12-06T04:12:22Z
+== chunk 15 start 2026-12-06T04:12:22Z, load 0.07 0.02 0.00
+~/me-s1/night/seeds/matching-engine-15.json passed before with this adapter and these seeds, skipped
+== chunk 15 exit 0 end 2026-12-06T04:12:22Z
+== chunk 16 start 2026-12-06T04:12:22Z, load 0.07 0.02 0.00
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/16.txt --sample-seed 2831741144
+result: PASS - 2500/2500 cells passed (37.4 min)
+== chunk 16 exit 0 end 2026-12-06T04:49:45Z
+== chunk 17 start 2026-12-06T04:49:45Z, load 2.02 2.10 1.95
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/17.txt --sample-seed 1262952587
+result: PASS - 2500/2500 cells passed (37.3 min)
+== chunk 17 exit 0 end 2026-12-06T05:27:02Z
+== chunk 18 start 2026-12-06T05:27:02Z, load 1.99 2.02 2.05
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/18.txt --sample-seed 2999574367
+result: PASS - 2500/2500 cells passed (37.3 min)
+== chunk 18 exit 0 end 2026-12-06T06:04:18Z
+== chunk 19 start 2026-12-06T06:04:18Z, load 2.24 2.18 2.12
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/19.txt --sample-seed 4144303720
+result: PASS - 2500/2500 cells passed (37.3 min)
+== chunk 19 exit 0 end 2026-12-06T06:41:36Z
+== chunk 20 start 2026-12-06T06:41:36Z, load 1.99 2.09 2.09
+reproduce: scripts/validate_seeds.py --engine ./matching-engine_adapter.so --scenarios static,normal,swing-25,swing-40,flash-crash --seed-list @~/me-s1/night/seeds/chunks/20.txt --sample-seed 591069401
+result: PASS - 2500/2500 cells passed (37.2 min)
+== chunk 20 exit 0 end 2026-12-06T07:18:48Z
+== seed-audits start 2026-12-06T07:18:48Z
+matching-engine 16590072 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 16590072 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 16590072 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 16590072 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 16590072 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 16590072 done 2026-12-06T07:19:57Z
+matching-engine 70242136 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 70242136 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 70242136 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 70242136 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 70242136 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 70242136 done 2026-12-06T07:21:03Z
+matching-engine 93462105 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 93462105 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 93462105 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 93462105 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 93462105 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 93462105 done 2026-12-06T07:22:09Z
+matching-engine 104663634 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 104663634 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 104663634 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 104663634 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 104663634 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 104663634 done 2026-12-06T07:23:18Z
+matching-engine 125396093 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 125396093 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 125396093 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 125396093 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 125396093 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 125396093 done 2026-12-06T07:24:26Z
+matching-engine 149920796 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 149920796 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 149920796 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 149920796 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 149920796 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 149920796 done 2026-12-06T07:25:40Z
+matching-engine 169511610 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 169511610 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 169511610 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 169511610 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 169511610 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 169511610 done 2026-12-06T07:26:50Z
+matching-engine 220516285 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 220516285 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 220516285 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 220516285 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 220516285 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 220516285 done 2026-12-06T07:27:58Z
+matching-engine 291416380 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 291416380 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 291416380 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 291416380 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 291416380 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 291416380 done 2026-12-06T07:29:02Z
+matching-engine 341571278 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 341571278 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 341571278 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 341571278 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 341571278 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 341571278 done 2026-12-06T07:30:11Z
+matching-engine 384942321 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 384942321 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 384942321 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 384942321 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 384942321 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 384942321 done 2026-12-06T07:31:18Z
+matching-engine 468466392 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 468466392 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 468466392 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 468466392 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 468466392 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 468466392 done 2026-12-06T07:32:21Z
+matching-engine 509574716 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 509574716 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 509574716 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 509574716 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 509574716 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 509574716 done 2026-12-06T07:33:29Z
+matching-engine 569061733 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 569061733 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 569061733 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 569061733 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 569061733 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 569061733 done 2026-12-06T07:34:38Z
+matching-engine 604468862 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 604468862 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 604468862 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 604468862 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 604468862 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 604468862 done 2026-12-06T07:35:46Z
+matching-engine 614515953 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 614515953 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 614515953 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 614515953 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 614515953 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 614515953 done 2026-12-06T07:36:50Z
+matching-engine 618004110 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 618004110 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 618004110 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 618004110 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 618004110 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 618004110 done 2026-12-06T07:37:59Z
+matching-engine 650504409 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 650504409 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 650504409 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 650504409 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 650504409 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 650504409 done 2026-12-06T07:39:06Z
+matching-engine 654983246 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 654983246 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 654983246 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 654983246 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 654983246 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 654983246 done 2026-12-06T07:40:10Z
+matching-engine 674256973 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 674256973 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 674256973 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 674256973 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 674256973 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 674256973 done 2026-12-06T07:41:20Z
+matching-engine 718281115 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 718281115 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 718281115 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 718281115 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 718281115 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 718281115 done 2026-12-06T07:42:19Z
+matching-engine 772250317 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 772250317 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 772250317 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 772250317 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 772250317 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 772250317 done 2026-12-06T07:43:26Z
+matching-engine 913881885 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 913881885 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 913881885 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 913881885 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 913881885 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 913881885 done 2026-12-06T07:44:35Z
+matching-engine 915794343 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 915794343 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 915794343 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 915794343 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 915794343 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 915794343 done 2026-12-06T07:45:41Z
+matching-engine 958170869 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 958170869 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 958170869 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 958170869 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 958170869 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 958170869 done 2026-12-06T07:46:49Z
+matching-engine 1071222250 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1071222250 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1071222250 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1071222250 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1071222250 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1071222250 done 2026-12-06T07:47:57Z
+matching-engine 1111248374 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1111248374 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1111248374 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1111248374 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1111248374 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1111248374 done 2026-12-06T07:48:59Z
+matching-engine 1120491843 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1120491843 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1120491843 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1120491843 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1120491843 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1120491843 done 2026-12-06T07:49:57Z
+matching-engine 1250357379 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1250357379 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1250357379 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1250357379 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1250357379 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1250357379 done 2026-12-06T07:51:09Z
+matching-engine 1269811773 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1269811773 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1269811773 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1269811773 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1269811773 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1269811773 done 2026-12-06T07:52:17Z
+matching-engine 1280105744 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1280105744 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1280105744 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1280105744 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1280105744 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1280105744 done 2026-12-06T07:53:26Z
+matching-engine 1289136969 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1289136969 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1289136969 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1289136969 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1289136969 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1289136969 done 2026-12-06T07:54:36Z
+matching-engine 1293863897 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1293863897 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1293863897 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1293863897 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1293863897 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1293863897 done 2026-12-06T07:55:40Z
+matching-engine 1340630196 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1340630196 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1340630196 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1340630196 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1340630196 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1340630196 done 2026-12-06T07:56:45Z
+matching-engine 1403429395 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1403429395 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1403429395 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1403429395 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1403429395 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1403429395 done 2026-12-06T07:57:52Z
+matching-engine 1409618077 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1409618077 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1409618077 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1409618077 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1409618077 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1409618077 done 2026-12-06T07:59:02Z
+matching-engine 1502819058 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1502819058 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1502819058 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1502819058 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1502819058 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1502819058 done 2026-12-06T08:00:13Z
+matching-engine 1530615234 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1530615234 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1530615234 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1530615234 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1530615234 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1530615234 done 2026-12-06T08:01:18Z
+matching-engine 1573443156 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1573443156 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1573443156 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1573443156 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1573443156 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1573443156 done 2026-12-06T08:02:26Z
+matching-engine 1624982740 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1624982740 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1624982740 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1624982740 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1624982740 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1624982740 done 2026-12-06T08:03:29Z
+matching-engine 1655419701 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1655419701 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1655419701 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1655419701 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1655419701 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1655419701 done 2026-12-06T08:04:34Z
+matching-engine 1669576695 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1669576695 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1669576695 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1669576695 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1669576695 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1669576695 done 2026-12-06T08:05:40Z
+matching-engine 1709022043 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1709022043 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1709022043 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1709022043 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1709022043 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1709022043 done 2026-12-06T08:06:57Z
+matching-engine 1787391656 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1787391656 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1787391656 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1787391656 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1787391656 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1787391656 done 2026-12-06T08:08:02Z
+matching-engine 1877973960 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1877973960 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1877973960 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1877973960 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1877973960 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1877973960 done 2026-12-06T08:09:13Z
+matching-engine 1919486753 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1919486753 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1919486753 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1919486753 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1919486753 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1919486753 done 2026-12-06T08:10:22Z
+matching-engine 1927661591 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1927661591 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1927661591 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1927661591 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1927661591 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1927661591 done 2026-12-06T08:11:29Z
+matching-engine 1976635051 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1976635051 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1976635051 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1976635051 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 1976635051 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 1976635051 done 2026-12-06T08:12:34Z
+matching-engine 2116669182 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2116669182 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2116669182 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2116669182 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2116669182 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2116669182 done 2026-12-06T08:13:44Z
+matching-engine 2200854095 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2200854095 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2200854095 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2200854095 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2200854095 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2200854095 done 2026-12-06T08:14:53Z
+matching-engine 2213594169 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2213594169 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2213594169 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2213594169 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2213594169 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2213594169 done 2026-12-06T08:15:59Z
+matching-engine 2268229115 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2268229115 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2268229115 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2268229115 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2268229115 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2268229115 done 2026-12-06T08:17:07Z
+matching-engine 2269819410 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2269819410 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2269819410 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2269819410 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2269819410 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2269819410 done 2026-12-06T08:18:12Z
+matching-engine 2330902369 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2330902369 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2330902369 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2330902369 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2330902369 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2330902369 done 2026-12-06T08:19:20Z
+matching-engine 2350041425 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2350041425 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2350041425 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2350041425 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2350041425 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2350041425 done 2026-12-06T08:20:23Z
+matching-engine 2393276585 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2393276585 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2393276585 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2393276585 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2393276585 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2393276585 done 2026-12-06T08:21:34Z
+matching-engine 2475491436 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2475491436 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2475491436 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2475491436 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2475491436 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2475491436 done 2026-12-06T08:22:42Z
+matching-engine 2598109647 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2598109647 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2598109647 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2598109647 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2598109647 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2598109647 done 2026-12-06T08:23:48Z
+matching-engine 2675153726 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2675153726 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2675153726 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2675153726 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2675153726 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2675153726 done 2026-12-06T08:24:56Z
+matching-engine 2733814241 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2733814241 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2733814241 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2733814241 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2733814241 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2733814241 done 2026-12-06T08:26:03Z
+matching-engine 2751023925 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2751023925 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2751023925 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2751023925 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2751023925 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2751023925 done 2026-12-06T08:27:13Z
+matching-engine 2792792590 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2792792590 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2792792590 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2792792590 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2792792590 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2792792590 done 2026-12-06T08:28:24Z
+matching-engine 2806021377 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2806021377 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2806021377 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2806021377 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2806021377 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2806021377 done 2026-12-06T08:29:33Z
+matching-engine 2849850665 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2849850665 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2849850665 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2849850665 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2849850665 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2849850665 done 2026-12-06T08:30:41Z
+matching-engine 2851200073 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2851200073 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2851200073 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2851200073 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2851200073 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2851200073 done 2026-12-06T08:31:47Z
+matching-engine 2851917392 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2851917392 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2851917392 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2851917392 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2851917392 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2851917392 done 2026-12-06T08:32:56Z
+matching-engine 2914862912 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2914862912 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2914862912 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2914862912 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2914862912 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2914862912 done 2026-12-06T08:34:05Z
+matching-engine 2915070730 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2915070730 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2915070730 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2915070730 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 2915070730 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 2915070730 done 2026-12-06T08:35:14Z
+matching-engine 3006932325 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3006932325 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3006932325 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3006932325 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3006932325 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3006932325 done 2026-12-06T08:36:25Z
+matching-engine 3014336003 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3014336003 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3014336003 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3014336003 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3014336003 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3014336003 done 2026-12-06T08:37:32Z
+matching-engine 3055328402 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3055328402 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3055328402 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3055328402 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3055328402 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3055328402 done 2026-12-06T08:38:39Z
+matching-engine 3059464301 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3059464301 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3059464301 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3059464301 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3059464301 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3059464301 done 2026-12-06T08:39:45Z
+matching-engine 3093785986 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3093785986 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3093785986 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3093785986 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3093785986 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3093785986 done 2026-12-06T08:40:54Z
+matching-engine 3128301474 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3128301474 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3128301474 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3128301474 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3128301474 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3128301474 done 2026-12-06T08:41:55Z
+matching-engine 3176461061 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3176461061 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3176461061 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3176461061 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3176461061 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3176461061 done 2026-12-06T08:42:57Z
+matching-engine 3261554208 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3261554208 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3261554208 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3261554208 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3261554208 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3261554208 done 2026-12-06T08:44:07Z
+matching-engine 3312997405 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3312997405 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3312997405 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3312997405 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3312997405 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3312997405 done 2026-12-06T08:45:05Z
+matching-engine 3372449315 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3372449315 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3372449315 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3372449315 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3372449315 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3372449315 done 2026-12-06T08:46:11Z
+matching-engine 3432558728 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3432558728 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3432558728 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3432558728 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3432558728 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3432558728 done 2026-12-06T08:47:19Z
+matching-engine 3525229526 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3525229526 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3525229526 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3525229526 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3525229526 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3525229526 done 2026-12-06T08:48:27Z
+matching-engine 3594809209 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3594809209 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3594809209 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3594809209 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3594809209 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3594809209 done 2026-12-06T08:49:37Z
+matching-engine 3601693004 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3601693004 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3601693004 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3601693004 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3601693004 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3601693004 done 2026-12-06T08:50:48Z
+matching-engine 3609295426 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3609295426 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3609295426 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3609295426 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3609295426 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3609295426 done 2026-12-06T08:51:57Z
+matching-engine 3647159358 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3647159358 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3647159358 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3647159358 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3647159358 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3647159358 done 2026-12-06T08:53:07Z
+matching-engine 3660204352 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3660204352 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3660204352 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3660204352 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3660204352 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3660204352 done 2026-12-06T08:54:13Z
+matching-engine 3692513689 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3692513689 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3692513689 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3692513689 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3692513689 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3692513689 done 2026-12-06T08:55:16Z
+matching-engine 3703158138 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3703158138 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3703158138 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3703158138 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3703158138 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3703158138 done 2026-12-06T08:56:24Z
+matching-engine 3704265234 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3704265234 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3704265234 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3704265234 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3704265234 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3704265234 done 2026-12-06T08:57:31Z
+matching-engine 3725687514 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3725687514 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3725687514 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3725687514 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3725687514 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3725687514 done 2026-12-06T08:58:39Z
+matching-engine 3767632389 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3767632389 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3767632389 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3767632389 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3767632389 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3767632389 done 2026-12-06T08:59:46Z
+matching-engine 3876993600 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3876993600 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3876993600 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3876993600 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3876993600 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3876993600 done 2026-12-06T09:00:52Z
+matching-engine 3897903372 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3897903372 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3897903372 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3897903372 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3897903372 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3897903372 done 2026-12-06T09:02:01Z
+matching-engine 3966287614 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3966287614 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3966287614 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3966287614 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3966287614 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3966287614 done 2026-12-06T09:03:09Z
+matching-engine 3982749861 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3982749861 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3982749861 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3982749861 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 3982749861 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 3982749861 done 2026-12-06T09:04:16Z
+matching-engine 4016772661 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4016772661 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4016772661 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4016772661 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4016772661 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 4016772661 done 2026-12-06T09:05:26Z
+matching-engine 4030425965 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4030425965 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4030425965 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4030425965 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4030425965 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 4030425965 done 2026-12-06T09:06:30Z
+matching-engine 4149438077 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4149438077 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4149438077 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4149438077 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4149438077 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 4149438077 done 2026-12-06T09:07:38Z
+matching-engine 4217373015 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4217373015 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4217373015 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4217373015 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4217373015 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 4217373015 done 2026-12-06T09:08:44Z
+matching-engine 4233995689 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4233995689 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4233995689 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4233995689 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4233995689 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 4233995689 done 2026-12-06T09:09:53Z
+matching-engine 4241023787 static: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4241023787 normal: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4241023787 swing-25: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4241023787 swing-40: Status: PASS State audit: PASS Verdict: VALID
+matching-engine 4241023787 flash-crash: Status: PASS State audit: PASS Verdict: VALID
+seed 4241023787 done 2026-12-06T09:11:04Z
+== seed-audits exit 0 end 2026-12-06T09:11:04Z
