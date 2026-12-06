@@ -1,0 +1,102 @@
+diff --git a/cmd/harness-adapter/main.go b/cmd/harness-adapter/main.go
+index 405d656..5f71a00 100644
+--- a/cmd/harness-adapter/main.go
++++ b/cmd/harness-adapter/main.go
+@@ -123,10 +123,12 @@ func engine_init(_ C.uint64_t, t *C.me_transport_t, s unsafe.Pointer) {
+ 	engine = harness.New()
+ 	reports = make([]harness.Report, 0, flushAt)
+ 	wire = make([]C.me_report_t, flushAt)
++	profStart()
+ }
+ 
+ //export engine_shutdown
+ func engine_shutdown() {
++	profStop()
+ 	engine, reports, wire = nil, nil, nil
+ }
+ 
+diff --git a/cmd/harness-adapter/prof.go b/cmd/harness-adapter/prof.go
+new file mode 100644
+index 0000000..fc6ff01
+--- /dev/null
++++ b/cmd/harness-adapter/prof.go
+@@ -0,0 +1,79 @@
++//go:build harness
++
++package main
++
++import (
++	"fmt"
++	"os"
++	"runtime"
++	"runtime/pprof"
++	"strconv"
++)
++
++// The profiling build of bench-results/profile. With ME_PROF_CPU set,
++// engine_init starts a CPU profile into that file at ME_PROF_HZ samples a
++// second, default 250: the laptop's kernel ticks at 250 Hz, and the CPU-time
++// timers behind the profiler fire on ticks only. engine_shutdown stops it.
++// With ME_PROF_MEM set, engine_shutdown writes there what the runtime
++// counted between the two calls, and the allocation profile beside it.
++
++var (
++	profCPU *os.File
++	profMem runtime.MemStats
++)
++
++func profStart() {
++	if path := os.Getenv("ME_PROF_CPU"); path != "" {
++		hz := 250
++		if s := os.Getenv("ME_PROF_HZ"); s != "" {
++			var err error
++			if hz, err = strconv.Atoi(s); err != nil {
++				panic(err)
++			}
++		}
++		f, err := os.Create(path)
++		if err != nil {
++			panic(err)
++		}
++		// StartCPUProfile asks for 100 Hz; with a rate already set it prints
++		// a warning and keeps that rate, which the profile records.
++		runtime.SetCPUProfileRate(hz)
++		if err := pprof.StartCPUProfile(f); err != nil {
++			panic(err)
++		}
++		profCPU = f
++	}
++	runtime.ReadMemStats(&profMem)
++}
++
++func profStop() {
++	var m runtime.MemStats
++	runtime.ReadMemStats(&m)
++	if profCPU != nil {
++		pprof.StopCPUProfile()
++		if err := profCPU.Close(); err != nil {
++			panic(err)
++		}
++	}
++	path := os.Getenv("ME_PROF_MEM")
++	if path == "" {
++		return
++	}
++	s := fmt.Sprintf("gc cycles %d\ngc pause total ns %d\nbytes allocated %d\nobjects allocated %d\n"+
++		"heap in use bytes %d\nheap goal bytes %d\ngc cpu fraction since start %.6f\n",
++		m.NumGC-profMem.NumGC, m.PauseTotalNs-profMem.PauseTotalNs, m.TotalAlloc-profMem.TotalAlloc,
++		m.Mallocs-profMem.Mallocs, m.HeapInuse, m.NextGC, m.GCCPUFraction)
++	if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
++		panic(err)
++	}
++	f, err := os.Create(path + ".allocs")
++	if err != nil {
++		panic(err)
++	}
++	if err := pprof.Lookup("allocs").WriteTo(f, 0); err != nil {
++		panic(err)
++	}
++	if err := f.Close(); err != nil {
++		panic(err)
++	}
++}
