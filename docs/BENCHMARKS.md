@@ -1,17 +1,17 @@
 # Benchmarks
 
-On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039). On the same machine, it is not compared with CppTrader like for like on the flash1-dev benchmark, as this book's adapter takes messages and hands reports over in runs while CppTrader's takes one message per call; with one call and one push per message, this book's adapter ran a median of 2.22M messages/s on the normal scenario, in separate runs, against CppTrader's median of 4.97M. On the first machine, the end-to-end p99 from a new order to its first trade push is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. On a laptop, in WSL2 and with the faster book, the same p99 is 0.97 ms at 10k requests per second and under 5 ms up to 25k; at 71,429 it is 105 ms, so the target is not met there either. 1,000,000 resting orders take 123.7 MiB of heap. The other Linux figures come from 4 vCPU cloud VMs with noisy results, and the first machine's end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
+On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039). On a laptop, in WSL2, CppTrader and Kautenja are faster than this book on the flash1-dev benchmark: through the benchmark's adapters, CppTrader's taking one message per call and Kautenja's messages in runs, their lowest scenario medians are 10.56M and 9.58M messages/s against this book's 7.87M with messages in runs and 4.48M with one message per call, and each was faster in all 10 rounds of every scenario (D055). This book's report stream has the benchmark's published hash on all 10,000 published seeds of each scenario (D054). On the first machine, the end-to-end p99 from a new order to its first trade push is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. On the same laptop, with the faster book, the same p99 is 0.97 ms at 10k requests per second and under 5 ms up to 25k; at 71,429 it is 105 ms, so the target is not met there either. 1,000,000 resting orders take 123.7 MiB of heap. The other Linux figures come from 4 vCPU cloud VMs with noisy results, and the first machine's end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
 
 ## Machines
 
 | Name | Hardware | Used for |
 |---|---|---|
 | First machine | Intel Xeon 2.10 GHz, 4 vCPUs, Linux 6.18, ext4; Go 1.24.7 | End to end, startup and replay, and every section that names no other machine |
-| Second machine | Intel Xeon 2.30 GHz, 4 vCPUs, Linux 6.18; Go 1.27.4 ([`core-reuse/env.txt`](../bench-results/core-reuse/env.txt), [`harness/env.txt`](../bench-results/harness/env.txt)) | Matching core, memory, comparison with other engines |
+| Second machine | Intel Xeon 2.30 GHz, 4 vCPUs, Linux 6.18; Go 1.27.4 ([`core-reuse/env.txt`](../bench-results/core-reuse/env.txt), [`harness/env.txt`](../bench-results/harness/env.txt)) | Matching core, memory, comparison with Liquibook, CppTrader and geseq |
 | Slower VM of the first one's type | | Optimization sweeps |
 | Another 4 vCPU VM | | The 50k requests per second rerun |
 | GitHub's Windows runners | | Windows disk tests |
-| Laptop | Intel Core Ultra 7 256V, 4 performance and 4 low-power cores, Windows 11; WSL2 with 8 vCPUs, Linux 6.18, ext4; Go 1.27.4 ([`laptop-matrix`](../bench-results/laptop-matrix/README.md)) | End to end on a laptop, and the pilot matrix over its loopback |
+| Laptop | Intel Core Ultra 7 256V, 4 performance and 4 low-power cores, Windows 11; WSL2 with 8 vCPUs, Linux 6.18, ext4; Go 1.27.4, GCC 16.2.0 ([`laptop-matrix`](../bench-results/laptop-matrix/README.md), [`harness-laptop/env.txt`](../bench-results/harness-laptop/env.txt)) | End to end on a laptop, the pilot matrix over its loopback, the published seeds, and comparison with CppTrader and Kautenja |
 
 ## Matching core
 
@@ -32,7 +32,7 @@ Every change in time per command is significant (p < 0.001): 24% to 56% less. Th
 
 ## Against other engines
 
-The [flash1-dev matching engine benchmark](https://github.com/flash1-dev/matching-engine-benchmark) drives one engine through a C interface with five scenarios, each of 1M orders and about 2M messages from seed 23, and checks every run's reports against a published hash, so a run whose reports differ does not pass. [`cmd/harness-adapter`](../cmd/harness-adapter) puts the book behind that interface ([D040](DECISIONS.md)); [`scripts/harness.sh`](../scripts/harness.sh) builds it, the benchmark at commit 424e4e5 and three open engines at the commits the benchmark pins: Liquibook, CppTrader and geseq/orderbook ([`versions.txt`](../bench-results/harness/versions.txt)). On the second machine, 10 rounds each ran every engine once on each scenario, one after another, starting one engine later each round.
+The [flash1-dev matching engine benchmark](https://github.com/flash1-dev/matching-engine-benchmark) drives one engine through a C interface with five scenarios, each of 1M orders and about 2M messages from seed 23, and checks every run's reports against a published hash, so a run whose reports differ does not pass. [`cmd/harness-adapter`](../cmd/harness-adapter) puts the book behind that interface ([D040](DECISIONS.md)); [`scripts/harness.sh`](../scripts/harness.sh) builds it, the benchmark at commit 424e4e5 and the open engines at the commits the benchmark pins: Liquibook, CppTrader and geseq/orderbook here, and Kautenja for [the laptop](#on-the-laptop) ([`versions.txt`](../bench-results/harness/versions.txt)). On the second machine, 10 rounds each ran every engine once on each scenario, one after another, starting one engine later each round.
 
 Liquibook and CppTrader are built with g++ 13.3 at `-O3 -march=native`, geseq with Go 1.24.7 and the harness with clang 18.1. This book, Liquibook and geseq take messages in runs through `engine_on_batch`; CppTrader's adapter takes one message per call. This book's adapter also hands its reports over in runs. The benchmark's geseq adapter does so only with `ME_BULK_EMIT`, which was not set, so geseq pushed each report alone. Without runs, crossing between C and Go dominates: on normal, this book's adapter ran at 2.22M messages/s with one call and one push per message, 2.45M with messages in runs and one push per message, and 6.72M with both in runs ([`adapter/summary.txt`](../bench-results/harness/adapter/summary.txt)).
 
@@ -54,6 +54,38 @@ Median of 10 runs, M messages per second ([`summary.txt`](../bench-results/harne
 - **geseq.** Every run had the published hash, and its state audits match Liquibook's. The harness calls a run INVALID when its probes take more than 25% of the timed window ([`src/harness.cpp`](https://github.com/flash1-dev/matching-engine-benchmark/blob/424e4e5649652febb5b0c4c80859d74c4654131e/src/harness.cpp#L777)); in geseq's 50 runs they took 46.6% to 56.5%, so none is VALID.
 - **Liquibook** took 105 to 129 s for each static run, 0.02M messages per second; its medians on the other scenarios were 2.87M to 3.29M.
 - **Correctness.** On the benchmark's 34 conformance cases the three reference engines produce the same report stream and this book's equals it ([`conformance.txt`](../bench-results/harness/conformance.txt)); CI runs the 34 cases against `internal/harness`. This book and CppTrader are VALID in the state audit on all five scenarios.
+
+### Published seeds
+
+Beyond seed 23, the benchmark publishes the hash of the agreed report stream for 10,000 more seeds of each scenario. A cell, one seed and one scenario (1M orders, about 2M messages), passes when this book's report stream has the published hash ([D054](DECISIONS.md), [`bench-results/seeds`](../bench-results/seeds/README.md)). On the laptop, with GCC 16.2.0:
+
+- **100 seeds** drawn with sample seed 20261205: 500 of 500 cells passed, and the state audit against Liquibook was VALID on all 500, with 192 state checks each. CppTrader and Kautenja, run as controls on 20 of these seeds, passed 100 of 100 cells each.
+- **All 10,000 seeds**, without seed 23, in 20 chunks of 500: 50,000 of 50,000 cells passed.
+- **CI** checks 20 seeds drawn afresh on every push, and every seed in `regression_seeds.txt`, which lists none, as no seed has failed.
+
+A hash covers the reports only; the book's state was not audited on the other 9,900 seeds.
+
+### On the laptop
+
+The protocol of [D055](DECISIONS.md), fixed before the first timed run, on the laptop of the Machines table, in WSL2, on 2026-12-06 ([`bench-results/harness-laptop`](../bench-results/harness-laptop/README.md)). Four engines ran: this book at bd4c488 with Go 1.27.4, once with messages in runs and once with one message per call ([`no-batch.diff`](../bench-results/harness/adapter/no-batch.diff)); CppTrader and Kautenja at the commits the benchmark pins, built by its scripts with GCC 16.2.0 at `-O3 -march=native`. They ran through the benchmark's adapters: CppTrader's takes one message per call ([`cpptrader_adapter.cpp`](https://github.com/flash1-dev/matching-engine-benchmark/blob/424e4e5649652febb5b0c4c80859d74c4654131e/additional_references/cpptrader_adapter/cpptrader_adapter.cpp#L166)), Kautenja's takes messages in runs through `engine_on_batch` ([`kautenja_adapter.cpp`](https://github.com/flash1-dev/matching-engine-benchmark/blob/424e4e5649652febb5b0c4c80859d74c4654131e/additional_references/kautenja_adapter/kautenja_adapter.cpp#L359)), and both push each report alone. In each of 10 rounds every engine ran each scenario once at seed 23, the engine that ran first moving by one each round, with the harness's matcher on vCPU 2 and its drainer on vCPU 3. The check of D053 passed at its third attempt (Windows 9.33% busy over 60 s; the first two read 11.75% and 23.44%); the 20 state audits ran, then the 200 runs from 14:00:41 to 14:10:56 UTC.
+
+Median of 10 runs, M messages per second ([`summary.txt`](../bench-results/harness-laptop/summary.txt)):
+
+| Scenario | This book, in runs | This book, one per call | CppTrader | Kautenja |
+|---|---|---|---|---|
+| static | 9.42 | 5.02 | 11.29 | 13.82 |
+| normal | 8.11 | 4.55 | 10.56 | 9.58 |
+| swing-25 | 7.87 | 4.48 | 10.68 | 11.47 |
+| swing-40 | 8.25 | 4.54 | 11.13 | 11.10 |
+| flash-crash | 8.47 | 4.58 | 11.67 | 11.73 |
+| Lowest median, the benchmark's result | 7.87 (swing-25) | 4.48 (swing-25) | 10.56 (normal) | 9.58 (normal) |
+| Slowest to fastest run, all scenarios | 5.66 to 9.96 | 4.02 to 5.13 | 9.63 to 11.94 | 9.35 to 14.09 |
+| Scenarios VALID | 5 of 5 | 5 of 5 | 5 of 5 | 5 of 5 |
+
+- **Pairs.** In a pair of one round and one scenario, the run with the strictly higher throughput wins. CppTrader and Kautenja each won 10 of 10 pairs against this book in every scenario, so by D055 both are faster than this book on this laptop. In every scenario their slowest run is faster than the fastest of this book with messages in runs.
+- **The batch rule.** This book's lowest median with messages in runs, 7.87, beats that with one message per call, 4.48, by more than the benchmark's 0.1M messages/s, so 7.87 is its result.
+- **Correctness.** All 200 runs and 20 audits had the published hash, were VALID and exited 0; each audit matched Liquibook in 192 state checks.
+- **The host.** A run's mean over the 4 performance cores was 14.5% to 38.1% busy at 136.8% to 185.4% of their nominal frequency, and over the 4 low-power cores 0.3% to 16.8% busy. D055 has nothing else run on the machine during the slot; light work ran on the Windows side during it: reading files and git commands, and a pytest run that ended before the per-second host record began at 13:55:55 UTC. The record covers the audits and the runs; no run is excluded.
 
 ## End to end
 
@@ -160,7 +192,8 @@ On GitHub's Windows runners the cost of an fsync depends on the disk ([`disks.tx
 ## Limits
 
 - **Machines.** Figures differ between machines. Before D038 and D039 the book took 144 to 198 ns per command on the first machine, with a ± of at most 5% ([`core-current`](../bench-results/core-current/benchstat.txt), commit b9d0d3f), and 224 to 333 ns on another VM of that type ([`m5-core`](../bench-results/m5-core/baseline.txt)); the ± in the core table reaches 36%. The benchmark's own table was measured on Graviton4 and does not compare with the figures here.
-- **Engine comparison.** This book's adapter and CppTrader's differ in delivery: this book receives messages and hands reports over in runs, CppTrader takes one message per call. With one call and one push per message, this book's adapter ran 2.22M messages/s on normal, in separate runs; CppTrader's median there is 4.97M. It is not recorded which commit the perf adapter was built from ([`harness/env.txt`](../bench-results/harness/env.txt)). One engine's runs of one scenario differ by up to 1.46 times for this book and up to 2.09 times for the others, so the table ranks the engines on this VM and says nothing about absolute throughput. The hash and the 34 conformance cases leave out the quantity of a cancel ack and the order of a message's reports of different types; [`harness_test.go`](../internal/harness/harness_test.go) pins both for this book's adapter.
+- **Engine comparison, second machine.** This book's adapter and CppTrader's differ in delivery: this book receives messages and hands reports over in runs, CppTrader takes one message per call. With one call and one push per message, this book's adapter ran 2.22M messages/s on normal, in separate runs; CppTrader's median there is 4.97M. It is not recorded which commit the perf adapter was built from ([`harness/env.txt`](../bench-results/harness/env.txt)). One engine's runs of one scenario differ by up to 1.46 times for this book and up to 2.09 times for the others, so the table ranks the engines on this VM and says nothing about absolute throughput. The hash and the 34 conformance cases leave out the quantity of a cancel ack and the order of a message's reports of different types; [`harness_test.go`](../internal/harness/harness_test.go) pins both for this book's adapter.
+- **Engine comparison, laptop.** One laptop in one slot and one seed per scenario, with light work on the Windows side that D055 rules out. Windows decides whether a performance or a low-power core runs vCPUs 2 and 3 and can move them during a run (D053), so a run's throughput depends on where the host placed it; the host record gives each logical processor's load, not which vCPU ran on it. The figures rank the engines on this laptop only; they are not converted to Graviton4 or set against the benchmark's own table. On the second machine this book's median was above CppTrader's in every scenario ([`harness/summary.txt`](../bench-results/harness/summary.txt)), and on the laptop it is below in every scenario. The two sets of runs differ, among other things, in the machine (a KVM cloud VM against WSL2 under Windows 11), the compilers (clang 18.1.3 and g++ 13.3.0 there, GCC 16.2.0 here), Boost (1.83 there, 1.92.0 here), the other engines in the rounds, and this book's commit: the second machine's runs were made on 2026-11-14, and bd4c488 is of 2026-12-06 ([`harness/env.txt`](../bench-results/harness/env.txt), [`harness-laptop/versions.txt`](../bench-results/harness-laptop/versions.txt)). The files do not show what reverses the order.
 - **Core memory and pauses.** The order index saves memory at 1M resting orders only: at 850,000 the Go map holds 118.6 bytes per order against the index's 135.7, and at 1,200,000 127.7 against 180.0 ([D038](DECISIONS.md)). The largest single `Apply` while 1M orders come to rest is 8.59 and 4.53 ms with the index against about 1.0 ms with the map, so D038's 2 ms target for that pause is not met.
 - **End to end.** On the first machine, loadgen and the engine share the 4 vCPUs. The same commit moved from 1.68 to 2.96 ms p99 at 10k/s between container restarts ([`ws-backlog`](../bench-results/ws-backlog/README.md)), and the slower VM measured 3.82 ms at 10k/s and 7.41 ms at 15k/s. The first machine's figures predate D038 and D039 and were not measured again there; `Book.Apply` is 1.4% to 2% of the engine's CPU in the profiles. The 141.1 ms at 50k/s on another VM comes from reports that are not in this repository. The optimization sweeps ran on the slower VM, which used 131 µs of CPU per request at 10k/s against 95 µs on the first machine and recorded a stall of up to about 128 ms in one 10k/s run ([`after-fsync`](../bench-results/m5-e2e/after-fsync), commit ec2f59e, before D035 and D036); their comparisons hold within it and their absolute figures do not carry over.
 - **Between two machines.** The only latency between two machines that this repository claims is the round trip of OE1 Pings between two rented Pods, the floor of [`pair-floor`](../bench-results/pair-floor/README.md) (p50 56.3 to 64.2 µs over five runs). It claims no latency of the engine between two machines: two pilot pairs did not pass their gate, and their tables are published as they came out, not as claims ([`pair-pilot-1`](../bench-results/pair-pilot-1/README.md), [`pair-pilot-2`](../bench-results/pair-pilot-2/README.md), [D052](DECISIONS.md)).
@@ -188,6 +221,20 @@ scripts/harness.sh summary bench-results/harness > bench-results/harness/summary
 ```
 
 The adapter variants apply [`no-batch.diff`](../bench-results/harness/adapter/no-batch.diff) or [`push-each.diff`](../bench-results/harness/adapter/push-each.diff) to `cmd/harness-adapter/main.go`, build the library as `setup` does, and run the harness on normal ten times each.
+
+On the laptop the comparison of D055 and the published seeds of D054 run with GCC 16.2.0 first on PATH; the slot itself, with the check of D053 and the host record, ran from the scripts in [`harness-laptop/slot`](../bench-results/harness-laptop/slot):
+
+```bash
+export CC=gcc CXX=g++ ENGINES="matching-engine matching-engine-single cpptrader kautenja"
+scripts/harness.sh setup DIR
+scripts/harness.sh audit DIR OUT
+scripts/harness.sh perf DIR OUT 1 10
+scripts/harness.sh summary OUT > OUT/summary.txt
+ENGINES=matching-engine scripts/harness.sh seeds DIR OUT 100
+ENGINES="cpptrader kautenja" scripts/harness.sh seeds DIR OUT @bench-results/seeds/controls.txt
+ENGINES=matching-engine scripts/harness.sh seed-audits DIR OUT OUT/seeds/matching-engine-100.json
+ENGINES=matching-engine JOBS=4 scripts/harness.sh seeds DIR OUT all
+```
 
 ```bash
 go test -run='^$' -bench='^BenchmarkReplay$' -benchmem -count=10 ./internal/engine
