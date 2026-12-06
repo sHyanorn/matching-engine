@@ -41,11 +41,13 @@
 # runs INVALID; the canonical output and the audit verdict are what count.
 #
 # audit runs the state audit of every engine but Liquibook on the five
-# scenarios at seed 23, into OUT/audits/ENGINE-SCENARIO.txt.
+# scenarios at seed 23, into OUT/audits/ENGINE-SCENARIO.txt, ended by the
+# harness's exit code, with the result JSON the harness wrote beside it.
 #
 # perf runs each engine on each of the five scenarios once per round, at
 # the canonical seed 23, starting each round one engine later, and keeps
-# the harness output in OUT/runs/ENGINE/SCENARIO/ROUND.txt, a line per run
+# the harness output in OUT/runs/ENGINE/SCENARIO/ROUND.txt, ended by the
+# harness's exit code, with the result JSON beside it, a line per run
 # in OUT/runs.txt (ENGINE/SCENARIO/ROUND and its UTC start and end, which
 # scripts/hostcpu.py reads), and what the builds were made from in
 # OUT/versions.txt: for this repository's adapters, the commit and Go
@@ -72,15 +74,27 @@
 # that engine's audits are removed and run again. It exits 1 if any audit
 # of the report is not VALID.
 #
-# summary prints, per engine and scenario, the median throughput over the
-# rounds, its range, how many runs' report streams had the published hash
-# and how many the harness called VALID (it also gates a run on, among
-# others, how long its audit queries took); then each engine's worst
-# scenario; this engine against CppTrader, and against Kautenja and its
-# one-message-per-call build where they ran, round by round; per engine,
-# the largest over the smallest run of each scenario; where both builds
-# of this engine ran, whether the batch rule lets the figure in runs
-# stand; and the verdicts in OUT/audits.
+# summary of a directory that perf made (it has runs.txt) decides as D055
+# and the benchmark's scripts/run_challenge.py do. Each run's throughput is
+# the throughput_msgs_per_s of its result JSON; a run without one is an
+# ERROR. A scenario is VALID if it has PERF_RUNS runs (default 10), each
+# VALID and exited 0, with one report hash over them and the audit, and an
+# audit VALID and exited 0. It prints each engine and scenario with its
+# median, range and verdict; each engine's result, the lowest scenario
+# median, or INVALID if a scenario is not VALID; the batch rule and the
+# build that gives the book's result; and, against CppTrader and Kautenja,
+# the pairs each side won per scenario and the claim D055 allows. A run or
+# audit without its exit code stops it, naming the file.
+#
+# summary of any other directory prints, per engine and scenario, the
+# median throughput over the rounds, its range, how many runs' report
+# streams had the published hash and how many the harness called VALID (it
+# also gates a run on, among others, how long its audit queries took); then
+# each engine's worst scenario; this engine against CppTrader, and against
+# Kautenja and its one-message-per-call build where they ran, round by
+# round; per engine, the largest over the smallest run of each scenario;
+# where both builds of this engine ran, whether the batch rule lets the
+# figure in runs stand; and the verdicts in OUT/audits.
 set -euo pipefail
 
 bench_url=https://github.com/flash1-dev/matching-engine-benchmark.git
@@ -209,10 +223,24 @@ audit() {
 	for s in "${scenarios[@]}"; do
 		for e in "${engines[@]}"; do
 			[ "$e" != liquibook ] || continue
-			./harness --engine "./${e}_adapter.so" --scenario "$s" --mode audit > "$out/audits/$e-$s.txt" || true
+			run_harness "$out/audits/$e-$s.txt" --engine "./${e}_adapter.so" --scenario "$s" --mode audit
 		done
 	done
-	grep -H -e 'Status:' -e 'State audit:' -e 'Verdict:' "$out"/audits/*.txt
+	grep -H -e 'Status:' -e 'State audit:' -e 'Verdict:' -e 'Harness exit code:' "$out"/audits/*.txt
+}
+
+# run_harness OUTPUT ARGS... runs the harness into OUTPUT, ends OUTPUT with
+# its exit code, and copies the result JSON it names to OUTPUT's name with
+# .json. A crash leaves the exit code; the JSON may then be missing.
+run_harness() {
+	local f=$1 rc=0 res
+	shift
+	./harness "$@" > "$f" || rc=$?
+	printf '\nHarness exit code: %s\n' "$rc" >> "$f"
+	res=$(sed -n 's/^Result file: //p' "$f" | tail -1)
+	if [ -n "$res" ] && [ -f "$res" ]; then
+		cp "$res" "${f%.txt}.json"
+	fi
 }
 
 # versions prints what the builds in the current directory, the
@@ -258,7 +286,7 @@ perf() {
 				e=${engines[$(((k + r) % ${#engines[@]}))]}
 				mkdir -p "$out/runs/$e/$s"
 				start=$(date -u +%FT%TZ)
-				./harness --engine "./${e}_adapter.so" --scenario "$s" --mode perf > "$out/runs/$e/$s/$r.txt" || true
+				run_harness "$out/runs/$e/$s/$r.txt" --engine "./${e}_adapter.so" --scenario "$s" --mode perf
 				echo "$e/$s/$r $start $(date -u +%FT%TZ)" >> "$out/runs.txt"
 			done
 		done
@@ -402,6 +430,10 @@ seed_audits() {
 
 summary() {
 	local out=$1
+	if [ -e "$out/runs.txt" ]; then
+		summary_d055 "$out"
+		return
+	fi
 	python3 -I - "$out" "${scenarios[@]}" <<-'EOF'
 		import glob, os, re, statistics, sys
 		out, scenarios = sys.argv[1], sys.argv[2:]
@@ -473,6 +505,110 @@ summary() {
 		        sys.exit(f"{f}: no 'Status', 'State audit' or 'Verdict' line in the harness output")
 		    name = os.path.basename(f)[:-4]
 		    print(f"  {name:36} hash {got[0].group(1):5} state {got[1].group(1):5} verdict {got[2].group(1)}")
+	EOF
+}
+
+summary_d055() {
+	local out=$1
+	PERF_RUNS=${PERF_RUNS:-10} python3 -I - "$out" "${scenarios[@]}" <<-'EOF'
+		import glob, json, os, re, statistics, sys
+		out, scenarios = sys.argv[1], sys.argv[2:]
+		need = int(os.environ["PERF_RUNS"])
+		def result(f):
+		    # A run as run_challenge.py reads it: its result JSON, or ERROR
+		    # where the harness left none, with the harness's exit code.
+		    m = re.search(r"^Harness exit code: (-?[0-9]+)$", open(f).read(), re.M)
+		    if not m:
+		        sys.exit(f"{f}: no 'Harness exit code' line in the harness output")
+		    j = {"verdict": "ERROR"}
+		    if os.path.exists(f[:-4] + ".json"):
+		        try:
+		            j = json.load(open(f[:-4] + ".json"))
+		        except json.JSONDecodeError:
+		            pass
+		    j["_returncode"] = int(m.group(1))
+		    return j
+		def ok(j):
+		    return j["verdict"] == "VALID" and j["_returncode"] == 0
+		engines = sorted(os.listdir(os.path.join(out, "runs")))
+		tput, median, why = {}, {}, {}
+		print(f"{'engine':22} {'scenario':12} {'runs':>4} {'median M/s':>10} {'min':>7} {'max':>7}  verdict")
+		for e in engines:
+		    for s in scenarios:
+		        perf = {os.path.basename(f)[:-4]: result(f) for f in glob.glob(os.path.join(out, "runs", e, s, "*.txt"))}
+		        a = os.path.join(out, "audits", f"{e}-{s}.txt")
+		        audit = result(a) if os.path.exists(a) else None
+		        x = []
+		        for r, j in perf.items():
+		            if j["verdict"] in ("VALID", "INVALID") and "throughput_msgs_per_s" in j:
+		                tput[e, s, r] = j["throughput_msgs_per_s"] / 1e6
+		                x.append(tput[e, s, r])
+		        w = []
+		        if len(perf) != need:
+		            w.append(f"{len(perf)} perf runs, {need} needed")
+		        if len(x) < len(perf):
+		            w.append(f"{len(perf) - len(x)} perf runs without a throughput")
+		        bad = sum(not ok(j) for j in perf.values())
+		        if bad:
+		            w.append(f"{bad} perf runs not VALID or not exited 0")
+		        if audit is None:
+		            w.append("no audit")
+		        else:
+		            if audit["verdict"] != "VALID":
+		                w.append(f"audit {audit['verdict']}")
+		            if audit["_returncode"] != 0:
+		                w.append(f"audit exited {audit['_returncode']}")
+		        hashes = {j.get("correctness", {}).get("computed_hash", "?") for j in [*perf.values(), *([audit] if audit else [])]}
+		        if len(hashes) > 1:
+		            w.append(f"{len(hashes)} report hashes")
+		        why[e, s] = w
+		        median[e, s] = statistics.median(x) if x else None
+		        fig = f"{median[e, s]:10.3f} {min(x):7.3f} {max(x):7.3f}" if x else f"{'-':>10} {'-':>7} {'-':>7}"
+		        print(f"{e:22} {s:12} {len(perf):4} {fig}  " + ("INVALID: " + "; ".join(w) if w else "VALID"))
+		print()
+		res = {}
+		for e in engines:
+		    bad = [s for s in scenarios if why[e, s]]
+		    if bad:
+		        res[e] = None
+		        print(f"result {e:22} INVALID ({', '.join(bad)} not VALID)")
+		        continue
+		    s = min(scenarios, key=lambda s: median[e, s])
+		    res[e] = median[e, s]
+		    print(f"result {e:22} {res[e]:7.3f} M msgs/s, worst case {s}")
+		book = "matching-engine-single" if "matching-engine-single" in res else "matching-engine"
+		if "matching-engine" in res and "matching-engine-single" in res:
+		    a, b = res["matching-engine"], res["matching-engine-single"]
+		    if a is None or b is None:
+		        print("batch rule: not applied, a build of the book is INVALID")
+		    else:
+		        if a - b > 0.1:
+		            book = "matching-engine"
+		        print(f"batch rule: in runs {a:.3f}, one message per call {b:.3f} M msgs/s; the figure in runs "
+		              f"{'stands' if book == 'matching-engine' else 'does not stand'} (difference {a - b:.3f}, rule more than 0.100)")
+		if book in res:
+		    print(f"the book's result: {book}, " + ("INVALID" if res[book] is None else f"{res[book]:.3f} M msgs/s"))
+		for other in ["cpptrader", "kautenja"]:
+		    if book not in res or other not in res:
+		        continue
+		    print(f"{book} against {other}, pairs of one round and one scenario won by a strictly higher throughput:")
+		    book_all = other_all = True
+		    for s in scenarios:
+		        rounds = [r for (e, sc, r) in tput if e == book and sc == s and (other, s, r) in tput]
+		        won = sum(tput[book, s, r] > tput[other, s, r] for r in rounds)
+		        lost = sum(tput[book, s, r] < tput[other, s, r] for r in rounds)
+		        book_all &= won >= 8
+		        other_all &= lost >= 8
+		        print(f"  {s:12} {book} won {won}/{len(rounds)}, {other} won {lost}/{len(rounds)}")
+		    if res[book] is None or res[other] is None:
+		        claim = "none, an INVALID result takes part in no claim"
+		    elif book_all:
+		        claim = f"the book is faster than {other} on this laptop"
+		    elif other_all:
+		        claim = f"{other} is faster than the book on this laptop"
+		    else:
+		        claim = "none, neither side won at least 8 of 10 pairs in every scenario"
+		    print(f"  claim: {claim}")
 	EOF
 }
 

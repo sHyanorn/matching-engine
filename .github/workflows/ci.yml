@@ -21,6 +21,8 @@ jobs:
       - run: |
           ! scripts/harness.sh summary scripts/testdata/summary/broken 2> err.txt
           grep -F 'broken/runs/matching-engine/normal/1.txt' err.txt
+      # perf, audit and the summary of D055 against a stand-in for the benchmark's harness.
+      - run: scripts/harness-test.sh
 
   # The book against the published hashes of 20 fresh seeds of the
   # flash1-dev benchmark on each push, and of every seed that ever failed
