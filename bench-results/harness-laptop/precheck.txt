@@ -1,0 +1,18 @@
+== attempt 1 at 2026-12-06T13:42:44Z
+WSL loadavg: 0.60 0.61 0.32 2/209 1308
+mains power: True
+power scheme and AC overlay: 381b4222-f694-41f0-9685-ff5bb260df2e ded574b5-45a0-4f42-8737-46345c09c238
+Windows busy over 60 s, mean %: 11.75
+fail
+== attempt 2 at 2026-12-06T13:48:46Z
+WSL loadavg: 0.00 0.00 0.00 1/226 369
+mains power: True
+power scheme and AC overlay: 381b4222-f694-41f0-9685-ff5bb260df2e ded574b5-45a0-4f42-8737-46345c09c238
+Windows busy over 60 s, mean %: 23.44
+fail
+== attempt 3 at 2026-12-06T13:54:51Z
+WSL loadavg: 0.08 0.02 0.01 2/228 353
+mains power: True
+power scheme and AC overlay: 381b4222-f694-41f0-9685-ff5bb260df2e ded574b5-45a0-4f42-8737-46345c09c238
+Windows busy over 60 s, mean %: 9.33
+pass
