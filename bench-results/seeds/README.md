@@ -11,6 +11,10 @@ with 2 jobs while other jobs shared the machine.
 The home directory in the paths of the logs and reports is written as `~`,
 and the owner in `ls -l` output and the Windows user in `/mnt/c` paths as
 `user`.
+Commits that held the home directory in these files were rewritten, which
+changed their hashes and those of later commits; the logs and
+`all/night.sh` keep the old ones: c742063 is now db706ee and a0f4e57 is
+now fc10944.
 
 ## 100 seeds
 
