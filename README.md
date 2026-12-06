@@ -4,10 +4,10 @@
 
 A limit order book matching engine in Go: price-time priority matching, REST and WebSocket APIs, and a write-ahead command log that replays to the same book.
 
-- **6.25M to 8.88M commands/s** in the matching core on one symbol, medians over books from empty to 1M resting orders, on a 4 vCPU cloud VM.
+- **6.25M to 8.88M commands/s** in the matching core on one symbol, on a 4 vCPU cloud VM: medians over books from empty to 1M resting orders.
 - **p99 of 1.8 ms from order to trade push** at 10k requests/s and 41 ms at 50k, near saturation, on another 4 vCPU cloud VM.
 - **A process crash loses no acknowledged command:** a test kills the engine under load and checks every order after the restart.
-- **Same reports as the reference engines** on the [flash1-dev benchmark](docs/BENCHMARKS.md#against-other-engines): all 50 of this book's runs match the published report hash, and its report stream equals the reference engines' on all 34 conformance cases.
+- **Same reports as other engines** on the [flash1-dev benchmark](docs/BENCHMARKS.md#published-seeds), which drives matching engines through a C interface: on a laptop, the book's reports match, by hash, those other engines agree on for each of the benchmark's 10,000 seeds in five scenarios, its state matches that of the open C++ engine Liquibook on 100 of them, and CI checks 20 fresh seeds on every push.
 
 ```text
 clients → HTTP/WebSocket API → per symbol: bounded queue → goroutine → order book
@@ -22,11 +22,11 @@ Measured on two 4 vCPU cloud VMs and a laptop; [docs/BENCHMARKS.md](docs/BENCHMA
 
 | Metric | Value |
 |---|---|
-| Core throughput, one symbol | 6.25M to 8.88M commands/s; 1.3 to 2.3 times the book before its own order index and node reuse, on the same VM |
-| Matching core against Liquibook, CppTrader and geseq on one VM ([flash1-dev benchmark](docs/BENCHMARKS.md#against-other-engines), every run hash-checked) | Not compared like for like: this book's adapter takes messages and hands reports over in runs, CppTrader's takes one message per call. With one call and one push per message, this book's adapter ran 2.22M messages/s on the normal scenario, in separate runs; CppTrader's median there is 4.97M. Without runs, crossing between C and Go dominates |
-| End-to-end p99, order to trade push | 1.8 ms at 10k requests/s (70% orders, 30% cancels); 41 ms at 50k ([why](docs/BENCHMARKS.md#50k-requests-per-second)) |
-| The same on a laptop, in WSL2 ([details](docs/BENCHMARKS.md#on-a-laptop)) | 0.97 ms at 10k requests/s; under 5 ms up to 25k; 105 ms at 71,429, the SPEC's 50,000 orders/s |
+| Core throughput, one symbol, cloud VM | 6.25M to 8.88M commands/s; 1.3 to 2.3 times an earlier version of this book on the same VM |
+| End-to-end p99, order to trade push, cloud VM | 1.8 ms at 10k requests/s (70% orders, 30% cancels); 41 ms at 50k ([why](docs/BENCHMARKS.md#50k-requests-per-second)) |
+| The same on a laptop, in WSL2 ([details](docs/BENCHMARKS.md#on-a-laptop)) | 0.97 ms at 10k requests/s; under 5 ms up to 25k; 105 ms at 71,429 requests/s, which carry the [SPEC](docs/SPEC.md)'s target of 50,000 orders/s |
 | Matching core heap, 1M resting orders (`BenchmarkRestingOrders`) | 124 MiB |
+| Matching core against CppTrader and Kautenja, on a laptop in WSL2 ([flash1-dev benchmark](docs/BENCHMARKS.md#on-the-laptop), every run hash-checked) | Median of the worst scenario, as the benchmark ranks: CppTrader 10.56M messages/s, taking one message per call; Kautenja 9.58M, taking many per call; this book 7.87M with many and 4.48M with one. Both were faster than this book in all 10 rounds of every scenario |
 | Test coverage | 93% of statements |
 
 ## How it works
@@ -76,7 +76,7 @@ curl -s localhost:8080/v1/orders -d '{"symbol":"BTC-USD","side":"buy","type":"li
 ## Limits
 
 - The throughput VM is noisy: the 10 runs of the old or the new book on one benchmark differ by up to 1.96 times in time per command, and the book's speedup over its earlier version is measured on that VM only.
-- In the comparison with other engines, one engine's runs vary by up to 2.09 times, and no geseq run passes its probe-time rule.
+- The comparison with CppTrader and Kautenja ranks the engines on this laptop only: one slot, one seed per scenario, light work on the Windows side that its protocol (D055) rules out, and Windows choosing a performance or a low-power core for each pinned vCPU; the benchmark's own table, from Graviton4, is not compared.
 - The benchmark's hash and its 34 conformance cases both check one canonical text, which leaves out a cancel ack's quantity and the order of a message's reports of different types; [`internal/harness/harness_test.go`](internal/harness/harness_test.go) pins both for this book.
 - 50k requests/s is near saturation, and its p99 depends on the machine.
 - The end-to-end figures of the cloud VM and of the laptop differ in hardware, Go version and engine code, and nothing measured here says which of these accounts for the difference.
