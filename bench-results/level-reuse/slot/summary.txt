@@ -1,0 +1,54 @@
+Part B
+build scenario     runs median M/s     min     max  VALID, exit 0  published hash
+B     static         10      9.459   8.938   9.683  10/10          10/10
+B     normal         10      7.986   7.220   8.227  10/10          10/10
+B     swing-25       10      7.610   6.532   8.367  10/10          10/10
+B     swing-40       10      8.132   6.508   8.505  10/10          10/10
+B     flash-crash    10      8.412   7.592   8.750  10/10          10/10
+L     static         10      9.546   9.216   9.799  10/10          10/10
+L     normal         10      9.492   9.307   9.548  10/10          10/10
+L     swing-25       10      9.443   9.236   9.799  10/10          10/10
+L     swing-40       10      9.778   9.359  10.046  10/10          10/10
+L     flash-crash    10      9.967   9.715  10.140  10/10          10/10
+D     static         10     10.622  10.393  10.855  10/10          10/10
+D     normal         10      8.925   7.499   9.357  10/10          10/10
+D     swing-25       10      8.686   6.968   9.206  10/10          10/10
+D     swing-40       10      9.102   8.571   9.403  10/10          10/10
+D     flash-crash    10      9.539   8.489   9.772  10/10          10/10
+LD    static         10     10.595  10.275  10.867  10/10          10/10
+LD    normal         10     10.697  10.498  10.895  10/10          10/10
+LD    swing-25       10     10.699  10.449  11.025  10/10          10/10
+LD    swing-40       10     10.797  10.488  11.235  10/10          10/10
+LD    flash-crash    10     11.288  11.044  11.558  10/10          10/10
+
+ns per message over 10 rounds; a saving above 0 means less time
+scenario     figure        above 0  median     min     max
+static       saving of L    5/10      0.10   -2.35    3.12
+static       saving of D   10/10     10.90    8.82   14.56
+static       interaction    5/10     -0.04   -7.78   11.14
+normal       saving of L   10/10     20.66   14.93   28.04
+normal       saving of D   10/10     12.88    1.05   19.04
+normal       interaction    7/10      2.40  -23.44   15.09
+swing-25     saving of L   10/10     23.04   15.40   45.94
+swing-25     saving of D   10/10     12.79    2.63   26.27
+swing-25     interaction    6/10      2.86  -18.22   23.55
+swing-40     saving of L   10/10     21.73   13.12   34.67
+swing-40     saving of D   10/10     12.14    8.59   23.63
+swing-40     interaction    9/10      3.81   -3.37   29.88
+flash-crash  saving of L   10/10     17.85   15.21   23.36
+flash-crash  saving of D   10/10     13.74    5.52   19.55
+flash-crash  interaction    5/10      0.14   -8.39   18.26
+
+verdict L: not settled, above 0 in fewer than 8 rounds in some scenario
+verdict D: saves time on this laptop
+
+Part C
+build scenario  runs exit 0 hash plain ns/msg wire ns/msg GC cycles  objects per pass
+B     normal       2      2    2        86.56       95.29   22 to 22  863145 to 863152
+B     swing-25     2      2    2        88.59       96.67   23 to 23  963806 to 963815
+L     normal       2      2    2        68.73       78.35    0 to 0     5850 to 5853
+L     swing-25     2      2    2        68.59       77.98    0 to 0     3974 to 3977
+D     normal       2      2    2        88.71       89.09   22 to 22  863145 to 863157
+D     swing-25     2      2    2        89.13       88.03   23 to 24  963809 to 963817
+LD    normal       2      2    2        69.68       70.78    0 to 0     5850 to 5852
+LD    swing-25     2      2    2        69.74       70.19    0 to 0     3974 to 3976

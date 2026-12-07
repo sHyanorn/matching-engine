@@ -1,0 +1,85 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+                              │    B.txt     │                L.txt                 │
+                              │    sec/op    │    sec/op     vs base                │
+Apply/sd=5-8                     76.76n ± 1%   75.56n ±  3%   -1.57% (p=0.050 n=10)
+Apply/sd=50-8                    85.49n ± 3%   78.07n ±  1%   -8.68% (p=0.000 n=10)
+ApplyDeep/resting=10k/sd=5-8     61.94n ± 1%   58.53n ±  3%   -5.50% (p=0.001 n=10)
+ApplyDeep/resting=10k/sd=50-8    73.53n ± 2%   65.09n ±  2%  -11.47% (p=0.000 n=10)
+ApplyDeep/resting=1M/sd=5-8     100.45n ± 6%   96.07n ± 22%        ~ (p=0.271 n=10)
+ApplyDeep/resting=1M/sd=50-8    105.55n ± 3%   90.49n ± 14%  -14.27% (p=0.002 n=10)
+RestingOrders-8                  244.7m ± 4%   242.6m ±  3%        ~ (p=0.529 n=10)
+geomean                          694.0n        646.9n         -6.79%
+
+                              │     B.txt      │                L.txt                 │
+                              │   allocs/cmd   │  allocs/cmd   vs base                │
+Apply/sd=5-8                       300.5m ± 0%   229.6m ±  0%  -23.59% (p=0.000 n=10)
+Apply/sd=50-8                      354.0m ± 0%   119.7m ±  0%  -66.17% (p=0.000 n=10)
+ApplyDeep/resting=10k/sd=5-8     72415.0µ ± 0%   762.0µ ±  8%  -98.95% (p=0.000 n=10)
+ApplyDeep/resting=10k/sd=50-8   239500.0µ ± 0%   435.2µ ±  5%  -99.82% (p=0.000 n=10)
+ApplyDeep/resting=1M/sd=5-8       72.850m ± 0%   1.192m ± 12%  -98.36% (p=0.000 n=10)
+ApplyDeep/resting=1M/sd=50-8    239600.0µ ± 0%   605.8µ ±  6%  -99.75% (p=0.000 n=10)
+geomean                            178.4m        4.329m        -97.57%
+
+                              │    B.txt    │                 L.txt                 │
+                              │   cmds/s    │    cmds/s      vs base                │
+Apply/sd=5-8                    13.03M ± 1%    13.24M ±  3%        ~ (p=0.052 n=10)
+Apply/sd=50-8                   11.70M ± 2%    12.81M ±  1%   +9.50% (p=0.000 n=10)
+ApplyDeep/resting=10k/sd=5-8    16.15M ± 1%    17.09M ±  3%   +5.82% (p=0.001 n=10)
+ApplyDeep/resting=10k/sd=50-8   13.60M ± 2%    15.36M ±  2%  +12.94% (p=0.000 n=10)
+ApplyDeep/resting=1M/sd=5-8     9.963M ± 7%   10.409M ± 18%        ~ (p=0.280 n=10)
+ApplyDeep/resting=1M/sd=50-8    9.472M ± 2%   11.053M ± 12%  +16.69% (p=0.002 n=10)
+geomean                         12.11M         13.13M         +8.38%
+
+                              │    B.txt    │                L.txt                 │
+                              │ trades/cmd  │ trades/cmd   vs base                 │
+Apply/sd=5-8                    368.1m ± 0%   368.1m ± 0%       ~ (p=1.000 n=10) ¹
+Apply/sd=50-8                   528.2m ± 0%   528.2m ± 0%       ~ (p=1.000 n=10) ¹
+ApplyDeep/resting=10k/sd=5-8    368.1m ± 0%   368.1m ± 0%       ~ (p=1.000 n=10) ¹
+ApplyDeep/resting=10k/sd=50-8   528.2m ± 0%   528.2m ± 0%       ~ (p=1.000 n=10) ¹
+ApplyDeep/resting=1M/sd=5-8     368.1m ± 0%   368.1m ± 0%       ~ (p=1.000 n=10) ¹
+ApplyDeep/resting=1M/sd=50-8    528.2m ± 0%   528.2m ± 0%       ~ (p=1.000 n=10) ¹
+geomean                         440.9m        440.9m       +0.00%
+¹ all samples are equal
+
+                              │    B.txt     │                   L.txt                   │
+                              │     B/op     │     B/op      vs base                     │
+Apply/sd=5-8                      43.00 ± 0%     38.00 ± 0%   -11.63% (p=0.000 n=10)
+Apply/sd=50-8                     38.00 ± 0%     19.00 ± 0%   -50.00% (p=0.000 n=10)
+ApplyDeep/resting=10k/sd=5-8      5.000 ± 0%     0.000 ± 0%  -100.00% (p=0.000 n=10)
+ApplyDeep/resting=10k/sd=50-8     19.00 ± 0%      0.00 ± 0%  -100.00% (p=0.000 n=10)
+ApplyDeep/resting=1M/sd=5-8       5.000 ± 0%     0.000 ± 0%  -100.00% (p=0.000 n=10)
+ApplyDeep/resting=1M/sd=50-8      19.00 ± 0%      0.00 ± 0%  -100.00% (p=0.000 n=10)
+RestingOrders-8                 155.7Mi ± 0%   155.7Mi ± 0%         ~ (p=0.441 n=10)
+geomean                           157.5                      ?                       ¹ ²
+¹ summaries must be >0 to compute geomean
+² ratios must be >0 to compute geomean
+
+                              │     B.txt     │                L.txt                 │
+                              │   allocs/op   │  allocs/op   vs base                 │
+Apply/sd=5-8                     0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=10) ¹
+Apply/sd=50-8                    0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=10) ¹
+ApplyDeep/resting=10k/sd=5-8     0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=10) ¹
+ApplyDeep/resting=10k/sd=50-8    0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=10) ¹
+ApplyDeep/resting=1M/sd=5-8      0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=10) ¹
+ApplyDeep/resting=1M/sd=50-8     0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=10) ¹
+RestingOrders-8                 1.002M ± 0%     1.002M ± 0%       ~ (p=0.582 n=10)
+geomean                                     ²                +0.00%                ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                │   B.txt    │             L.txt              │
+                │  B/order   │  B/order    vs base            │
+RestingOrders-8   129.7 ± 0%   129.7 ± 0%  ~ (p=1.000 n=10) ¹
+¹ all samples are equal
+
+                │   B.txt    │             L.txt              │
+                │    MiB     │    MiB      vs base            │
+RestingOrders-8   123.7 ± 0%   123.7 ± 0%  ~ (p=1.000 n=10) ¹
+¹ all samples are equal
+
+                │    B.txt    │             L.txt             │
+                │  sec/order  │  sec/order   vs base          │
+RestingOrders-8   244.8n ± 4%   242.6n ± 3%  ~ (p=0.529 n=10)

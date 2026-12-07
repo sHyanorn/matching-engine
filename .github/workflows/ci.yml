@@ -17,6 +17,8 @@ jobs:
       # The committed summary must be what the script makes of the runs.
       - run: scripts/harness.sh summary bench-results/harness | diff - bench-results/harness/summary.txt
       - run: scripts/harness.sh summary bench-results/harness-laptop | diff - bench-results/harness-laptop/summary.txt
+      - run: scripts/harness.sh summary bench-results/harness-laptop-2 | diff - bench-results/harness-laptop-2/summary.txt
+      - run: python3 bench-results/level-reuse/summary.py bench-results/level-reuse/slot | diff - bench-results/level-reuse/slot/summary.txt
       - run: scripts/harness.sh summary scripts/testdata/summary/good | diff - scripts/testdata/summary/good.txt
       # A run without its figures stops the summary, naming the file.
       - run: |

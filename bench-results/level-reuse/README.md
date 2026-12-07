@@ -44,3 +44,23 @@ after 60 s, against the published hash e9b2e392....
 | `l3-twice` | a node is on its free list once | the book's tests; adapter build; harness run | `CheckInvariants`, in the same 8 tests: "level free list: node 0 links back into the list", or node 1 where the corruption test released a node twice with another in between. The harness run printed nothing and was stopped after 60 s |
 | `d1-swapped` | `harness.Report` has the layout of `me_report_t` | `go test ./internal/harness`; `TestConformance` alone; adapter build; with `d1-unchecked` too, adapter build and harness run | `TestReportLayout` (MakerID at offset 48 and TakerID at 40, want 40 and 48), while `TestConformance` passed; the adapter did not compile. `d1-unchecked` removes the adapter's layout check: then it built, and the harness run gave hash 0589d403..., INVALID |
 | `d2-last-lost` | the adapter pushes every buffered report | `go test ./internal/harness`; adapter build; harness run | the harness run, hash fd2d800b..., INVALID. The tests of `internal/harness` passed, as they do not reach the adapter. Two earlier runs of this check, on an earlier commit with the same push, gave two other hashes, 1d8a5c96... and e734adb1..., neither the published one |
+
+## The slot of D058
+
+On 2026-12-07 from 05:19:33 to 05:56:58 UTC, after Part A, whose files
+are in `../harness-laptop-2` with the slot's `env.txt`, checks and host
+record (docs/BENCHMARKS.md, "On the laptop", gives the results).
+
+- `slot/`: the scripts that built and ran the slot (`build.sh`,
+  `slot.sh`, `slot-wsl.sh`, `env.sh`) and `builds.txt`, the SHA-256 of
+  every build it ran.
+- `slot/B/`: Part B, the 200 runs of the builds B, L, D and LD, in the
+  form of `scripts/harness.sh perf`.
+- `slot/C/BUILD/SCENARIO/RUN.txt`: Part C, the output of each replay,
+  ended by its exit code.
+- `slot/D/`: Part D, the book benchmarks of B and L (`run.sh` of
+  `../core-reuse`), and `benchstat.txt` and `benchstat-latency.txt`,
+  benchstat golang.org/x/perf v0.0.0-20261009192801-be2c69fb417e on
+  them.
+- `slot/summary.txt`: `python3 summary.py slot`, Part B's savings and
+  verdicts and Part C's medians, objects and collector cycles.

@@ -1,0 +1,75 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+                               │ B-latency.txt │            L-latency.txt            │
+                               │    sec/op     │    sec/op     vs base               │
+ApplyLatency/sd=5-8                121.6n ± 3%   122.2n ±  1%       ~ (p=0.516 n=10)
+ApplyLatency/sd=50-8               132.8n ± 1%   126.3n ±  2%  -4.86% (p=0.000 n=10)
+ApplyLatency/resting=1M/sd=5-8     163.2n ± 4%   153.9n ± 31%       ~ (p=0.165 n=10)
+ApplyLatency/empty-to-1M-8         264.2n ± 4%   263.9n ±  3%       ~ (p=0.956 n=10)
+geomean                            162.4n        158.2n        -2.60%
+
+                               │ B-latency.txt │            L-latency.txt             │
+                               │ clock-p50-sec │ clock-p50-sec  vs base               │
+ApplyLatency/sd=5-8                18.00n ± 6%     18.00n ± 0%       ~ (p=1.000 n=10)
+ApplyLatency/sd=50-8               18.00n ± 0%     18.00n ± 6%       ~ (p=1.000 n=10)
+ApplyLatency/resting=1M/sd=5-8     18.00n ± 0%     18.00n ± 6%       ~ (p=0.249 n=10)
+ApplyLatency/empty-to-1M-8         18.00n ± 0%     18.00n ± 0%       ~ (p=1.000 n=10)
+geomean                            18.00n          18.00n       +0.00%
+
+                               │ B-latency.txt │            L-latency.txt             │
+                               │ clock-p99-sec │ clock-p99-sec  vs base               │
+ApplyLatency/sd=5-8                20.50n ± 7%     21.00n ± 5%       ~ (p=0.458 n=10)
+ApplyLatency/sd=50-8               21.50n ± 7%     21.00n ± 5%       ~ (p=0.898 n=10)
+ApplyLatency/resting=1M/sd=5-8     21.00n ± 5%     21.00n ± 5%       ~ (p=0.628 n=10)
+ApplyLatency/empty-to-1M-8         21.00n ± 5%     21.00n ± 5%       ~ (p=0.700 n=10)
+geomean                            21.00n          21.00n       +0.01%
+
+                               │ B-latency.txt  │            L-latency.txt            │
+                               │    max-sec     │   max-sec     vs base               │
+ApplyLatency/sd=5-8               1.110m ±  55%   1.199m ± 59%       ~ (p=0.971 n=10)
+ApplyLatency/sd=50-8              528.2µ ± 202%   686.3µ ± 49%       ~ (p=0.393 n=10)
+ApplyLatency/resting=1M/sd=5-8   1158.0µ ± 162%   804.0µ ± 50%       ~ (p=0.739 n=10)
+ApplyLatency/empty-to-1M-8        13.89m ±  70%   15.07m ± 77%       ~ (p=1.000 n=10)
+geomean                           1.753m          1.777m        +1.40%
+
+                               │ B-latency.txt │            L-latency.txt            │
+                               │    p50-sec    │   p50-sec     vs base               │
+ApplyLatency/sd=5-8                72.00n ± 1%   72.00n ±  0%       ~ (p=0.163 n=10)
+ApplyLatency/sd=50-8               83.00n ± 0%   79.50n ±  1%  -4.22% (p=0.000 n=10)
+ApplyLatency/resting=1M/sd=5-8    103.50n ± 4%   98.00n ± 72%       ~ (p=0.255 n=10)
+ApplyLatency/empty-to-1M-8         184.5n ± 1%   185.5n ±  1%       ~ (p=0.468 n=10)
+geomean                            103.4n        101.0n        -2.28%
+
+                               │ B-latency.txt │            L-latency.txt            │
+                               │    p90-sec    │   p90-sec     vs base               │
+ApplyLatency/sd=5-8                119.0n ± 1%   116.5n ±  1%  -2.10% (p=0.000 n=10)
+ApplyLatency/sd=50-8               144.0n ± 1%   136.5n ±  1%  -5.21% (p=0.000 n=10)
+ApplyLatency/resting=1M/sd=5-8     197.0n ± 3%   188.0n ± 22%       ~ (p=0.182 n=10)
+ApplyLatency/empty-to-1M-8         243.0n ± 2%   241.5n ±  3%       ~ (p=0.491 n=10)
+geomean                            169.2n        163.9n        -3.14%
+
+                               │ B-latency.txt │            L-latency.txt             │
+                               │    p99-sec    │   p99-sec     vs base                │
+ApplyLatency/sd=5-8               236.0n ±  3%   230.0n ±  4%        ~ (p=0.304 n=10)
+ApplyLatency/sd=50-8              258.0n ±  3%   224.5n ±  2%  -12.98% (p=0.000 n=10)
+ApplyLatency/resting=1M/sd=5-8    290.0n ±  9%   291.0n ± 19%        ~ (p=0.985 n=10)
+ApplyLatency/empty-to-1M-8        1.459µ ± 69%   1.699µ ± 67%        ~ (p=0.684 n=10)
+geomean                           400.6n         399.7n         -0.23%
+
+                               │ B-latency.txt  │             L-latency.txt              │
+                               │   p99.9-sec    │   p99.9-sec    vs base                 │
+ApplyLatency/sd=5-8               853.0n ± 185%   2631.5n ±  7%  +208.50% (p=0.000 n=10)
+ApplyLatency/sd=50-8             1197.0n ±  95%    770.0n ±  8%   -35.67% (p=0.000 n=10)
+ApplyLatency/resting=1M/sd=5-8    794.5n ±  25%    533.0n ± 21%   -32.91% (p=0.001 n=10)
+ApplyLatency/empty-to-1M-8        4.903µ ±  29%    4.437µ ± 51%         ~ (p=0.912 n=10)
+geomean                           1.412µ           1.480µ          +4.77%
+
+                               │ B-latency.txt │            L-latency.txt             │
+                               │  p99.99-sec   │  p99.99-sec   vs base                │
+ApplyLatency/sd=5-8               13.93µ ±  3%   13.05µ ±  4%   -6.33% (p=0.000 n=10)
+ApplyLatency/sd=50-8              13.99µ ±  3%   11.42µ ± 12%  -18.36% (p=0.000 n=10)
+ApplyLatency/resting=1M/sd=5-8    12.07µ ±  8%   10.74µ ± 58%        ~ (p=0.247 n=10)
+ApplyLatency/empty-to-1M-8        22.55µ ± 43%   21.36µ ± 18%        ~ (p=0.579 n=10)
+geomean                           15.17µ         13.60µ        -10.39%
