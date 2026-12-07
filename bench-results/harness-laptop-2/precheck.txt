@@ -1,0 +1,8 @@
+load wait 2026-12-07T05:19:33Z: WSL 1-minute load 0.40, 5-minute load 0.79
+== slot, attempt 1 at 2026-12-07T05:19:33Z
+WSL loadavg: 0.40 0.79 0.88 1/216 17304
+mains power: True
+power scheme and AC overlay: 381b4222-f694-41f0-9685-ff5bb260df2e ded574b5-45a0-4f42-8737-46345c09c238
+Windows busy over 60 s, mean %: 5.27
+pass
+minutes count from 2026-12-07T05:19:33Z, the start of attempt 1

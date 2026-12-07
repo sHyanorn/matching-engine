@@ -1,0 +1,18 @@
+{
+  "engine": "matching-engine-B",
+  "scenario": "swing-25",
+  "mode": "perf",
+  "seed": 23,
+  "messages": 1996097,
+  "wall_time_s": 0.238577,
+  "throughput_msgs_per_s": 8366690,
+  "prebuild_ratio": 0.000000,
+  "excluded_frac": 0.002904,
+  "reports": {"order_ack": 1000000, "trade": 66908, "cancel_ack": 929823, "modify_ack": 164640, "cancel_reject": 39462, "modify_reject": 8035},
+  "correctness": {"status": "PASS", "expected_hash": "61a84be9469661bd039e00dbc9a7c011e70b6ace37aadfe60045ea083b05f4df", "computed_hash": "61a84be9469661bd039e00dbc9a7c011e70b6ace37aadfe60045ea083b05f4df"},
+  "threads": {"after_init": 8, "after_run": 11, "engine_spawned": 3},
+  "audit": {"ran": false, "passed": false, "checks": 0, "mismatches": 0, "baseline": "", "verify_seed": 0, "note": ""},
+  "affinity": {"matcher": true, "drainer": true, "matcher_core": 2, "drainer_core": 3, "same_physical_core": false},
+  "verdict": "VALID",
+  "platform": {"cpu_model": "Intel(R) Core(TM) Ultra 7 256V", "cpu_cores": 8, "cpuinfo_sha256": "3f5bca21ad5c78667779ceb28e901fd70017be3e8c33b99ea90dbc6cc60962c0", "mem_total": "12250772 kB", "kernel": "Linux 6.18.58.1-microsoft-standard-WSL2", "arch": "x86_64", "system_product": null, "aws_instance_type": null, "compiler": "gcc 16.2.0"}
+}

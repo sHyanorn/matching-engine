@@ -1,0 +1,90 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     146	       122.0 ns/op	        18.00 clock-p50-ns	        22.00 clock-p99-ns	    495608 max-ns	        72.00 p50-ns	       117.0 p90-ns	       231.0 p99-ns	      2441 p99.9-ns	     13131 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     147	       126.8 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	    422524 max-ns	        80.00 p50-ns	       138.0 p90-ns	       229.0 p99-ns	       774.0 p99.9-ns	     12081 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     123	       152.3 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	    825548 max-ns	        98.00 p50-ns	       188.0 p90-ns	       275.0 p99-ns	       467.0 p99.9-ns	     10070 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       269.4 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	   1754248 max-ns	       182.0 p50-ns	       236.0 p90-ns	      2526 p99-ns	      7644 p99.9-ns	     26128 p99.99-ns
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     148	       120.7 ns/op	        18.00 clock-p50-ns	        23.00 clock-p99-ns	   1719286 max-ns	        72.00 p50-ns	       115.0 p90-ns	       223.0 p99-ns	      2616 p99.9-ns	     11909 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     144	       127.1 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	    617566 max-ns	        79.00 p50-ns	       135.0 p90-ns	       218.0 p99-ns	       766.0 p99.9-ns	     10837 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	      87	       203.9 ns/op	        19.00 clock-p50-ns	        22.00 clock-p99-ns	    940653 max-ns	       172.0 p50-ns	       235.0 p90-ns	       368.0 p99-ns	       660.0 p99.9-ns	     16934 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       264.5 ns/op	        18.00 clock-p50-ns	        20.00 clock-p99-ns	  15917741 max-ns	       187.0 p50-ns	       248.0 p90-ns	       625.0 p99-ns	      3613 p99.9-ns	     25207 p99.99-ns
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     147	       123.7 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	   1798323 max-ns	        72.00 p50-ns	       117.0 p90-ns	       237.0 p99-ns	      2809 p99.9-ns	     13529 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     146	       128.8 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	    466614 max-ns	        80.00 p50-ns	       137.0 p90-ns	       228.0 p99-ns	       780.0 p99.9-ns	     11698 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     121	       201.5 ns/op	        20.00 clock-p50-ns	        25.00 clock-p99-ns	   2221715 max-ns	       169.0 p50-ns	       230.0 p90-ns	       346.0 p99-ns	       538.0 p99.9-ns	     18293 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       259.6 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	  14673450 max-ns	       188.0 p50-ns	       244.0 p90-ns	       658.0 p99-ns	      4306 p99.9-ns	     18915 p99.99-ns
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     147	       122.7 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	    530080 max-ns	        72.00 p50-ns	       118.0 p90-ns	       252.0 p99-ns	      2493 p99.9-ns	     12990 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     144	       125.4 ns/op	        19.00 clock-p50-ns	        22.00 clock-p99-ns	   1676940 max-ns	        79.00 p50-ns	       136.0 p90-ns	       223.0 p99-ns	       782.0 p99.9-ns	     11033 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     121	       155.7 ns/op	        19.00 clock-p50-ns	        22.00 clock-p99-ns	    393535 max-ns	       101.0 p50-ns	       191.0 p90-ns	       287.0 p99-ns	       529.0 p99.9-ns	     10811 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       253.4 ns/op	        18.00 clock-p50-ns	        22.00 clock-p99-ns	  18691700 max-ns	       187.0 p50-ns	       244.0 p90-ns	       479.0 p99-ns	      3653 p99.9-ns	     19740 p99.99-ns
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     148	       122.3 ns/op	        18.00 clock-p50-ns	        20.00 clock-p99-ns	   1688802 max-ns	        72.00 p50-ns	       116.0 p90-ns	       224.0 p99-ns	      2734 p99.9-ns	     13104 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     146	       125.8 ns/op	        18.00 clock-p50-ns	        24.00 clock-p99-ns	    497103 max-ns	        80.00 p50-ns	       137.0 p90-ns	       226.0 p99-ns	       729.0 p99.9-ns	     11968 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     120	       148.7 ns/op	        18.00 clock-p50-ns	        20.00 clock-p99-ns	    782527 max-ns	        95.00 p50-ns	       186.0 p90-ns	       274.0 p99-ns	       485.0 p99.9-ns	      9544 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       266.6 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	   3421542 max-ns	       183.0 p50-ns	       236.0 p90-ns	      2541 p99-ns	      6715 p99.9-ns	     21371 p99.99-ns
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     145	       121.9 ns/op	        20.00 clock-p50-ns	        22.00 clock-p99-ns	   1730333 max-ns	        72.00 p50-ns	       116.0 p90-ns	       228.0 p99-ns	      2647 p99.9-ns	     12576 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     142	       130.0 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	    888293 max-ns	        82.00 p50-ns	       142.0 p90-ns	       237.0 p99-ns	       680.0 p99.9-ns	     12821 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     109	       147.8 ns/op	        18.00 clock-p50-ns	        20.00 clock-p99-ns	    627695 max-ns	        94.00 p50-ns	       184.0 p90-ns	       275.0 p99-ns	       516.0 p99.9-ns	      9910 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       267.5 ns/op	        20.00 clock-p50-ns	        22.00 clock-p99-ns	  15663272 max-ns	       185.0 p50-ns	       238.0 p90-ns	      2534 p99-ns	      5375 p99.9-ns	     18176 p99.99-ns
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     147	       123.7 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	   2271631 max-ns	        73.00 p50-ns	       118.0 p90-ns	       235.0 p99-ns	      2435 p99.9-ns	     13803 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     146	       127.6 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	    830978 max-ns	        80.00 p50-ns	       138.0 p90-ns	       229.0 p99-ns	       777.0 p99.9-ns	     12823 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     118	       198.6 ns/op	        19.00 clock-p50-ns	        21.00 clock-p99-ns	    562476 max-ns	       168.0 p50-ns	       225.0 p90-ns	       344.0 p99-ns	       537.0 p99.9-ns	     16331 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       262.7 ns/op	        18.00 clock-p50-ns	        22.00 clock-p99-ns	  13195655 max-ns	       185.0 p50-ns	       241.0 p90-ns	      1756 p99-ns	      4568 p99.9-ns	     23600 p99.99-ns
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     146	       122.4 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	    709563 max-ns	        72.00 p50-ns	       117.0 p90-ns	       239.0 p99-ns	      2770 p99.9-ns	     12729 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     145	       124.9 ns/op	        19.00 clock-p50-ns	        22.00 clock-p99-ns	   1022135 max-ns	        79.00 p50-ns	       135.0 p90-ns	       222.0 p99-ns	       802.0 p99.9-ns	     11134 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     120	       154.0 ns/op	        18.00 clock-p50-ns	        19.00 clock-p99-ns	    399327 max-ns	        98.00 p50-ns	       188.0 p90-ns	       295.0 p99-ns	       646.0 p99.9-ns	     10671 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       256.6 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	  18548176 max-ns	       184.0 p50-ns	       236.0 p90-ns	       560.0 p99-ns	      5385 p99.9-ns	     19085 p99.99-ns
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     151	       121.6 ns/op	        18.00 clock-p50-ns	        22.00 clock-p99-ns	    477080 max-ns	        72.00 p50-ns	       116.0 p90-ns	       229.0 p99-ns	      2718 p99.9-ns	     12873 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     142	       124.2 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	    503363 max-ns	        79.00 p50-ns	       135.0 p90-ns	       219.0 p99-ns	       738.0 p99.9-ns	     10931 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     114	       153.8 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	   1048105 max-ns	        94.00 p50-ns	       186.0 p90-ns	       303.0 p99-ns	       589.0 p99.9-ns	     11742 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       267.5 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	  15473566 max-ns	       188.0 p50-ns	       251.0 p90-ns	      1973 p99-ns	      3985 p99.9-ns	     21343 p99.99-ns
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApplyLatency/sd=5-8         	     148	       121.0 ns/op	        18.00 clock-p50-ns	        20.00 clock-p99-ns	    552830 max-ns	        71.00 p50-ns	       115.0 p90-ns	       221.0 p99-ns	      2464 p99.9-ns	     13398 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     146	       124.5 ns/op	        17.00 clock-p50-ns	        19.00 clock-p99-ns	    755117 max-ns	        79.00 p50-ns	       135.0 p90-ns	       222.0 p99-ns	       705.0 p99.9-ns	     11138 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     118	       152.2 ns/op	        18.00 clock-p50-ns	        20.00 clock-p99-ns	   1026866 max-ns	        95.00 p50-ns	       186.0 p90-ns	       275.0 p99-ns	       499.0 p99.9-ns	     10407 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       4	       263.3 ns/op	        18.00 clock-p50-ns	        21.00 clock-p99-ns	  14284658 max-ns	       186.0 p50-ns	       242.0 p90-ns	      1641 p99-ns	      4203 p99.9-ns	     23146 p99.99-ns
+PASS

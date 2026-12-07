@@ -1,0 +1,19 @@
+matching-engine: 559da3c, uncommitted changes when built: false
+matching-engine-single: 559da3c, uncommitted changes when built: true
+benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
+LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
+CPPTRADER_REF="731ea64674c1701992d38436cb54b3254217bfab"
+CPPCOMMON_REF="e14011974b8d463cc854239bf351275b5a857de6"
+KAUTENJA_REF="88416a12a0b34b026cbf1d598823fd315a1f2dbf"
+matching-engine_adapter.so: go1.27.4
+matching-engine-single_adapter.so: go1.27.4
+harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
+boost: not found
+fmt: not found
+os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
+202b83e16cb48a1876a4991b8922109726e7f7dfa8cf933afe35cc958ab8ee91  cpptrader_adapter.so
+1a1454f963eab077262f73aae89e482b6311b4340a34db08f2425939ef709d04  kautenja_adapter.so
+368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
+9bafe1e1c6a84b38507a22e360252369f5bc30665c48c37b2c1bbe5707b91f2d  matching-engine-single_adapter.so
+7b88bfe42b362eb7aad3ff95c91431d76b9f4fec62013e5ff90182e94b3e7ebe  matching-engine_adapter.so

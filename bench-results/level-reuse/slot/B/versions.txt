@@ -1,0 +1,20 @@
+matching-engine-B: ce354a5, uncommitted changes when built: false
+matching-engine-L: 42a1ba7, uncommitted changes when built: false
+matching-engine-D: ce354a5, uncommitted changes when built: true
+matching-engine-LD: f138e3a, uncommitted changes when built: false
+benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
+LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
+matching-engine-B_adapter.so: go1.27.4
+matching-engine-L_adapter.so: go1.27.4
+matching-engine-D_adapter.so: go1.27.4
+matching-engine-LD_adapter.so: go1.27.4
+harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
+boost: not found
+fmt: not found
+os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
+368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
+94e75155e3a2d837ec1e1b713bd419c41e2d68dadd943125032db2c32e0d50af  matching-engine-B_adapter.so
+c22b0398fbd33db805a7d50f560fe27ef085389e579c9f017ddd42e862604edd  matching-engine-D_adapter.so
+7ed95168217c8812bc42078e131f9a4d8f78abbafa5908c18064395ac2ff4380  matching-engine-LD_adapter.so
+33326a448784f4af27414e21e6743bafdf1e0e378d13123934274de7428ef64c  matching-engine-L_adapter.so

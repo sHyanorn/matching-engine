@@ -1,0 +1,120 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	15398385	        76.63 ns/op	         0.3005 allocs/cmd	  13050339 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	13496656	        84.83 ns/op	         0.3540 allocs/cmd	  11788772 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	18443730	        62.14 ns/op	         0.07241 allocs/cmd	  16093362 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	16542483	        73.63 ns/op	         0.2394 allocs/cmd	  13581613 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	12737092	        96.57 ns/op	         0.07277 allocs/cmd	  10354657 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	11893466	       108.2 ns/op	         0.2396 allocs/cmd	   9240468 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 233396067 ns/op	       129.7 B/order	       123.7 MiB	       233.4 ns/order	163272342 B/op	 1002016 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	15341577	        76.63 ns/op	         0.3005 allocs/cmd	  13050543 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	13728334	        84.27 ns/op	         0.3540 allocs/cmd	  11867103 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	18490238	        60.64 ns/op	         0.07241 allocs/cmd	  16491564 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	15083818	        73.13 ns/op	         0.2395 allocs/cmd	  13674981 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	11827182	       103.3 ns/op	         0.07286 allocs/cmd	   9685101 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	11818699	       105.3 ns/op	         0.2396 allocs/cmd	   9494013 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 241858560 ns/op	       129.7 B/order	       123.7 MiB	       241.9 ns/order	163272364 B/op	 1002016 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	14650839	        76.35 ns/op	         0.3005 allocs/cmd	  13097435 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	13147888	        86.04 ns/op	         0.3540 allocs/cmd	  11622106 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	18292875	        62.10 ns/op	         0.07242 allocs/cmd	  16102736 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	15357554	        73.42 ns/op	         0.2395 allocs/cmd	  13620915 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	11061073	        91.62 ns/op	         0.07295 allocs/cmd	  10914822 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	10912460	       104.4 ns/op	         0.2397 allocs/cmd	   9580653 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 236042593 ns/op	       129.7 B/order	       123.7 MiB	       236.0 ns/order	163273428 B/op	 1002017 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	14749375	        77.53 ns/op	         0.3005 allocs/cmd	  12898796 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	14230504	        88.49 ns/op	         0.3540 allocs/cmd	  11300776 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	16856386	        61.41 ns/op	         0.07249 allocs/cmd	  16284543 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	15905978	        75.60 ns/op	         0.2394 allocs/cmd	  13227893 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	11995855	       103.3 ns/op	         0.07285 allocs/cmd	   9676544 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	11874835	       105.8 ns/op	         0.2396 allocs/cmd	   9449905 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 237920620 ns/op	       129.7 B/order	       123.7 MiB	       237.9 ns/order	163272412 B/op	 1002017 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	15175518	        76.74 ns/op	         0.3005 allocs/cmd	  13030488 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	13467057	        85.11 ns/op	         0.3540 allocs/cmd	  11749441 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	18189620	        61.38 ns/op	         0.07242 allocs/cmd	  16291225 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	15587256	        74.59 ns/op	         0.2395 allocs/cmd	  13406500 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	12077991	       103.0 ns/op	         0.07284 allocs/cmd	   9711291 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	12506641	       118.4 ns/op	         0.2396 allocs/cmd	   8448999 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 247706840 ns/op	       129.7 B/order	       123.7 MiB	       247.7 ns/order	163272342 B/op	 1002016 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	14792703	        76.78 ns/op	         0.3005 allocs/cmd	  13023695 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	13839141	        84.71 ns/op	         0.3540 allocs/cmd	  11805060 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	19823851	        61.92 ns/op	         0.07235 allocs/cmd	  16151043 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	15623796	        72.56 ns/op	         0.2395 allocs/cmd	  13781741 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	10242022	        97.90 ns/op	         0.07306 allocs/cmd	  10214494 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	11915248	       104.9 ns/op	         0.2396 allocs/cmd	   9531103 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 237361849 ns/op	       129.7 B/order	       123.7 MiB	       237.4 ns/order	163272342 B/op	 1002016 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	15405404	        76.99 ns/op	         0.3005 allocs/cmd	  12988586 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	13964910	        84.39 ns/op	         0.3540 allocs/cmd	  11849186 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	18350234	        61.41 ns/op	         0.07241 allocs/cmd	  16282900 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	16092170	        73.26 ns/op	         0.2394 allocs/cmd	  13650709 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	11917922	        93.96 ns/op	         0.07285 allocs/cmd	  10642361 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	10908774	       105.2 ns/op	         0.2397 allocs/cmd	   9508980 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 247563412 ns/op	       129.7 B/order	       123.7 MiB	       247.6 ns/order	163272342 B/op	 1002016 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	14803462	        78.28 ns/op	         0.3005 allocs/cmd	  12774613 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	12704812	        87.55 ns/op	         0.3540 allocs/cmd	  11422679 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	18228211	        62.93 ns/op	         0.07242 allocs/cmd	  15890080 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	15806188	        73.14 ns/op	         0.2395 allocs/cmd	  13673279 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	13775054	        96.68 ns/op	         0.07269 allocs/cmd	  10343217 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	12226966	       103.5 ns/op	         0.2396 allocs/cmd	   9665667 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 248112187 ns/op	       129.7 B/order	       123.7 MiB	       248.1 ns/order	163272432 B/op	 1002017 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	14339116	        77.73 ns/op	         0.3005 allocs/cmd	  12865409 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	13908468	        85.87 ns/op	         0.3540 allocs/cmd	  11645079 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	19123399	        62.64 ns/op	         0.07238 allocs/cmd	  15965153 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	16142504	        74.01 ns/op	         0.2394 allocs/cmd	  13512008 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	12818485	       106.7 ns/op	         0.07276 allocs/cmd	   9375955 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	11319813	       106.3 ns/op	         0.2396 allocs/cmd	   9409744 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 259456076 ns/op	       129.7 B/order	       123.7 MiB	       259.5 ns/order	163272387 B/op	 1002016 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: Intel(R) Core(TM) Ultra 7 256V
+BenchmarkApply/sd=5-8      	15404188	        75.15 ns/op	         0.3005 allocs/cmd	  13306928 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	13826926	        87.66 ns/op	         0.3540 allocs/cmd	  11407844 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	17781627	        61.95 ns/op	         0.07244 allocs/cmd	  16141851 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	15321340	        74.75 ns/op	         0.2395 allocs/cmd	  13377534 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	11419975	       143.0 ns/op	         0.07291 allocs/cmd	   6991723 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	11145062	       106.9 ns/op	         0.2397 allocs/cmd	   9355628 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       4	 251653111 ns/op	       129.7 B/order	       123.7 MiB	       251.7 ns/order	163272348 B/op	 1002016 allocs/op
+PASS

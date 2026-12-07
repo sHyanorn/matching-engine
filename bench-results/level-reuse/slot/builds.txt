@@ -1,4 +1,4 @@
-# Builds of the slot of D058 from 02dd1f752cf0f9f0544150bf9c553a78269b8552, 2026-12-07T02:08:51Z, go version go1.27.4 linux/amd64, gcc (GCC) 16.2.0.
+# Builds of the slot of D058 from 559da3cc1bb51ca01e37ff3edaa415135b012fa5, 2026-12-07T03:05:36Z, go version go1.27.4 linux/amd64, gcc (GCC) 16.2.0.
 # slot-wsl.sh runs `sha256sum -c` on these lines from ~/me-1c.
 # bin/*-X.test and bin/*.X.test come from the tree of build X (B ce354a5, L 42a1ba7, D ce354a5 with
 # direct-reports.diff, LD f138e3a); go test -c stamps no commit into them.
@@ -10,8 +10,8 @@
 c22b0398fbd33db805a7d50f560fe27ef085389e579c9f017ddd42e862604edd  run/bench/matching-engine-D_adapter.so
 7ed95168217c8812bc42078e131f9a4d8f78abbafa5908c18064395ac2ff4380  run/bench/matching-engine-LD_adapter.so
 33326a448784f4af27414e21e6743bafdf1e0e378d13123934274de7428ef64c  run/bench/matching-engine-L_adapter.so
-2c398180b263c1b7906c587b0642b167894d0b42ef55e48fb92b66994b092ca3  run/bench/matching-engine-single_adapter.so
-db61e2ebae4356e9208b29bc2b783086b3fcf11ab1bd35ae3079672553f1dffd  run/bench/matching-engine_adapter.so
+9bafe1e1c6a84b38507a22e360252369f5bc30665c48c37b2c1bbe5707b91f2d  run/bench/matching-engine-single_adapter.so
+7b88bfe42b362eb7aad3ff95c91431d76b9f4fec62013e5ff90182e94b3e7ebe  run/bench/matching-engine_adapter.so
 1cd9573c7703baa8f9ce655f4fceab25526dfb4e857eb0c563d1d2a51fd00285  run/bench/orders_flash-crash_s23_n1000000.bin
 d925e1a4fc03cfcf7f0db8f9ad4c6c8674991250b702e9dc3f1b2b7c9f4bfbc1  run/bench/orders_normal_s23_n1000000.bin
 22f782cf6865a53ed150424b87f51a35dc80be87e2427c78c3b5a12d6ccc0ae5  run/bench/orders_static_s23_n1000000.bin
@@ -108,8 +108,8 @@ run/bench/matching-engine-single_adapter.so: go1.27.4
 	build	GOOS=linux
 	build	GOAMD64=v1
 	build	vcs=git
-	build	vcs.revision=02dd1f752cf0f9f0544150bf9c553a78269b8552
-	build	vcs.time=2026-12-07T01:50:12Z
+	build	vcs.revision=559da3cc1bb51ca01e37ff3edaa415135b012fa5
+	build	vcs.time=2026-12-07T03:01:58Z
 	build	vcs.modified=true
 run/bench/matching-engine_adapter.so: go1.27.4
 	path	github.com/sHyanorn/matching-engine/cmd/harness-adapter
@@ -125,8 +125,8 @@ run/bench/matching-engine_adapter.so: go1.27.4
 	build	GOOS=linux
 	build	GOAMD64=v1
 	build	vcs=git
-	build	vcs.revision=02dd1f752cf0f9f0544150bf9c553a78269b8552
-	build	vcs.time=2026-12-07T01:50:12Z
+	build	vcs.revision=559da3cc1bb51ca01e37ff3edaa415135b012fa5
+	build	vcs.time=2026-12-07T03:01:58Z
 	build	vcs.modified=false
 bin/book.B.test: go1.27.4
 	path	github.com/sHyanorn/matching-engine/internal/book.test

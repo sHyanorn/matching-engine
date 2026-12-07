@@ -1,0 +1,9 @@
+hash 61a84be9469661bd039e00dbc9a7c011e70b6ace37aadfe60045ea083b05f4df matches, 1996097 messages, 2208868 reports
+pass 1 wire=false: 88.59 ns/msg, 1996097 msgs in 176839686 ns, gc cycles 23, gc pause 3305581 ns, 77499912 bytes in 963810 objects allocated
+pass 2 wire=true: 96.54 ns/msg, 1996097 msgs in 192699791 ns, gc cycles 23, gc pause 3077962 ns, 77557800 bytes in 963815 objects allocated
+pass 3 wire=false: 88.58 ns/msg, 1996097 msgs in 176813721 ns, gc cycles 23, gc pause 3648246 ns, 77410440 bytes in 963813 objects allocated
+pass 4 wire=true: 96.86 ns/msg, 1996097 msgs in 193344480 ns, gc cycles 23, gc pause 3134207 ns, 77409896 bytes in 963809 objects allocated
+pass 5 wire=false: 88.62 ns/msg, 1996097 msgs in 176890647 ns, gc cycles 23, gc pause 3195099 ns, 77410328 bytes in 963812 objects allocated
+pass 6 wire=true: 97.56 ns/msg, 1996097 msgs in 194737644 ns, gc cycles 23, gc pause 3634568 ns, 77410216 bytes in 963811 objects allocated
+PASS
+exit 0
