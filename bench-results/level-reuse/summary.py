@@ -17,8 +17,9 @@ at least 8 rounds of every scenario.
 
 Part C, from the TestProfReplay outputs in SLOT/C/BUILD/SCENARIO/RUN.txt:
 per build and scenario the median ns per message of the plain passes and of
-the wire passes, and the range of the collector's cycles and of the objects
-allocated per pass. It decides nothing.
+the wire passes, from each pass's messages and nanoseconds, and the range
+of the collector's cycles and of the objects allocated per pass. It decides
+nothing.
 """
 
 import glob
@@ -32,7 +33,8 @@ BUILDS = ["B", "L", "D", "LD"]
 SCENARIOS = ["static", "normal", "swing-25", "swing-40", "flash-crash"]
 NEED = 8
 PASS = re.compile(
-    r"^pass \d+ wire=(true|false): ([0-9.]+) ns/msg, .*gc cycles (\d+), .* (\d+) objects allocated$", re.M
+    r"^pass \d+ wire=(true|false): [0-9.]+ ns/msg, (\d+) msgs in (\d+) ns, gc cycles (\d+), .* (\d+) objects allocated$",
+    re.M,
 )
 
 
@@ -113,8 +115,8 @@ def part_c(out):
                 t = open(f).read()
                 ok += t.rstrip().endswith("exit 0")
                 hashed += " matches, " in t
-                for w, ns, cycles, n in PASS.findall(t):
-                    (wire if w == "true" else plain).append(float(ns))
+                for w, msgs, ns, cycles, n in PASS.findall(t):
+                    (wire if w == "true" else plain).append(int(ns) / int(msgs))
                     gc.append(int(cycles))
                     objs.append(int(n))
             print(f"{b:5} {s:9} {len(files):4} {ok:6} {hashed:4} {statistics.median(plain):12.2f}"

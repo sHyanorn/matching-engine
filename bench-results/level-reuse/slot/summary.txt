@@ -46,9 +46,9 @@ Part C
 build scenario  runs exit 0 hash plain ns/msg wire ns/msg GC cycles  objects per pass
 B     normal       2      2    2        86.56       95.29   22 to 22  863145 to 863152
 B     swing-25     2      2    2        88.59       96.67   23 to 23  963806 to 963815
-L     normal       2      2    2        68.73       78.35    0 to 0     5850 to 5853
-L     swing-25     2      2    2        68.59       77.98    0 to 0     3974 to 3977
+L     normal       2      2    2        68.74       78.36    0 to 0     5850 to 5853
+L     swing-25     2      2    2        68.59       77.99    0 to 0     3974 to 3977
 D     normal       2      2    2        88.71       89.09   22 to 22  863145 to 863157
-D     swing-25     2      2    2        89.13       88.03   23 to 24  963809 to 963817
+D     swing-25     2      2    2        89.13       88.04   23 to 24  963809 to 963817
 LD    normal       2      2    2        69.68       70.78    0 to 0     5850 to 5852
 LD    swing-25     2      2    2        69.74       70.19    0 to 0     3974 to 3976
