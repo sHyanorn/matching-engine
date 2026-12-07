@@ -1,0 +1,206 @@
+# Builds of the slot of D058 from 02dd1f752cf0f9f0544150bf9c553a78269b8552, 2026-12-07T02:08:51Z, go version go1.27.4 linux/amd64, gcc (GCC) 16.2.0.
+# slot-wsl.sh runs `sha256sum -c` on these lines from ~/me-1c.
+# bin/*-X.test and bin/*.X.test come from the tree of build X (B ce354a5, L 42a1ba7, D ce354a5 with
+# direct-reports.diff, LD f138e3a); go test -c stamps no commit into them.
+02ae64a7ededbd3ea8ebafae7ab5acdd16f03080814f319781435e1db4a6bb76  run/bench/harness
+202b83e16cb48a1876a4991b8922109726e7f7dfa8cf933afe35cc958ab8ee91  run/bench/cpptrader_adapter.so
+1a1454f963eab077262f73aae89e482b6311b4340a34db08f2425939ef709d04  run/bench/kautenja_adapter.so
+368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  run/bench/liquibook_adapter.so
+94e75155e3a2d837ec1e1b713bd419c41e2d68dadd943125032db2c32e0d50af  run/bench/matching-engine-B_adapter.so
+c22b0398fbd33db805a7d50f560fe27ef085389e579c9f017ddd42e862604edd  run/bench/matching-engine-D_adapter.so
+7ed95168217c8812bc42078e131f9a4d8f78abbafa5908c18064395ac2ff4380  run/bench/matching-engine-LD_adapter.so
+33326a448784f4af27414e21e6743bafdf1e0e378d13123934274de7428ef64c  run/bench/matching-engine-L_adapter.so
+2c398180b263c1b7906c587b0642b167894d0b42ef55e48fb92b66994b092ca3  run/bench/matching-engine-single_adapter.so
+db61e2ebae4356e9208b29bc2b783086b3fcf11ab1bd35ae3079672553f1dffd  run/bench/matching-engine_adapter.so
+1cd9573c7703baa8f9ce655f4fceab25526dfb4e857eb0c563d1d2a51fd00285  run/bench/orders_flash-crash_s23_n1000000.bin
+d925e1a4fc03cfcf7f0db8f9ad4c6c8674991250b702e9dc3f1b2b7c9f4bfbc1  run/bench/orders_normal_s23_n1000000.bin
+22f782cf6865a53ed150424b87f51a35dc80be87e2427c78c3b5a12d6ccc0ae5  run/bench/orders_static_s23_n1000000.bin
+814c1cc319bd7a7e3c0b66d34e37d6a961efb2e8d86f16fff335740ba46b52d6  run/bench/orders_swing-25_s23_n1000000.bin
+d0941f009872a70b6d337ff71844188d964a0f7039ee669962ff7a398380d3d0  run/bench/orders_swing-40_s23_n1000000.bin
+23b18c2bce31c4c043b1644c7e21a1ece7ce6bb928ce9105bf57b5e625f0a19a  run/bench/reference/correctness_hash.txt
+b063ff77379634c2ab5561498e2e82e53cb11e73c565e9e96f87a059e0a214ee  bin/book.B.test
+78ed35091c30a6f84b5d21247e4aee6472826dbcdb83524c262b4f3f352c03e1  bin/book.L.test
+bb1b1c4b7cc202424617d8d0b77065cdda5a8f9f6df3ee14a6ef69d546a9fed2  bin/replay-B.test
+5486090dd51f3ba31fa2e86919ee22a88a857dd7a97a11c7f5c75606393cbe6f  bin/replay-D.test
+016699e85fdfcac2e24e52c855e872d14c682a6c1818a3fae31a7c6b9594c707  bin/replay-L.test
+e3edab08635b4913e865a5f2a143747812cbbf8115f69928ca2f4a1d049edb51  bin/replay-LD.test
+
+# go version -m
+run/bench/matching-engine-B_adapter.so: go1.27.4
+	path	github.com/sHyanorn/matching-engine/cmd/harness-adapter
+	build	-buildmode=c-shared
+	build	-compiler=gc
+	build	-tags=harness
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+	build	vcs=git
+	build	vcs.revision=ce354a5673339253dca26daaad4ae0065d48471f
+	build	vcs.time=2026-12-06T23:04:48Z
+	build	vcs.modified=false
+run/bench/matching-engine-D_adapter.so: go1.27.4
+	path	github.com/sHyanorn/matching-engine/cmd/harness-adapter
+	build	-buildmode=c-shared
+	build	-compiler=gc
+	build	-tags=harness
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+	build	vcs=git
+	build	vcs.revision=ce354a5673339253dca26daaad4ae0065d48471f
+	build	vcs.time=2026-12-06T23:04:48Z
+	build	vcs.modified=true
+run/bench/matching-engine-LD_adapter.so: go1.27.4
+	path	github.com/sHyanorn/matching-engine/cmd/harness-adapter
+	build	-buildmode=c-shared
+	build	-compiler=gc
+	build	-tags=harness
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+	build	vcs=git
+	build	vcs.revision=f138e3a115a0f357a8a9546aca9f9151c4949012
+	build	vcs.time=2026-12-07T00:54:08Z
+	build	vcs.modified=false
+run/bench/matching-engine-L_adapter.so: go1.27.4
+	path	github.com/sHyanorn/matching-engine/cmd/harness-adapter
+	build	-buildmode=c-shared
+	build	-compiler=gc
+	build	-tags=harness
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+	build	vcs=git
+	build	vcs.revision=42a1ba775a8efd9ffe19a9949aac71329df7491f
+	build	vcs.time=2026-12-07T00:49:14Z
+	build	vcs.modified=false
+run/bench/matching-engine-single_adapter.so: go1.27.4
+	path	github.com/sHyanorn/matching-engine/cmd/harness-adapter
+	build	-buildmode=c-shared
+	build	-compiler=gc
+	build	-tags=harness
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+	build	vcs=git
+	build	vcs.revision=02dd1f752cf0f9f0544150bf9c553a78269b8552
+	build	vcs.time=2026-12-07T01:50:12Z
+	build	vcs.modified=true
+run/bench/matching-engine_adapter.so: go1.27.4
+	path	github.com/sHyanorn/matching-engine/cmd/harness-adapter
+	build	-buildmode=c-shared
+	build	-compiler=gc
+	build	-tags=harness
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+	build	vcs=git
+	build	vcs.revision=02dd1f752cf0f9f0544150bf9c553a78269b8552
+	build	vcs.time=2026-12-07T01:50:12Z
+	build	vcs.modified=false
+bin/book.B.test: go1.27.4
+	path	github.com/sHyanorn/matching-engine/internal/book.test
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+bin/book.L.test: go1.27.4
+	path	github.com/sHyanorn/matching-engine/internal/book.test
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+bin/replay-B.test: go1.27.4
+	path	github.com/sHyanorn/matching-engine/internal/harness.test
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	-tags=prof
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+bin/replay-D.test: go1.27.4
+	path	github.com/sHyanorn/matching-engine/internal/harness.test
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	-tags=prof
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+bin/replay-L.test: go1.27.4
+	path	github.com/sHyanorn/matching-engine/internal/harness.test
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	-tags=prof
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+bin/replay-LD.test: go1.27.4
+	path	github.com/sHyanorn/matching-engine/internal/harness.test
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	-tags=prof
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
