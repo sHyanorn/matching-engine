@@ -1,6 +1,6 @@
 # Benchmarks
 
-On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039). On a laptop, in WSL2, CppTrader and Kautenja are faster than this book on the flash1-dev benchmark: through the benchmark's adapters, CppTrader's taking one message per call and Kautenja's messages in runs, their lowest scenario medians are 10.56M and 9.58M messages/s against this book's 7.87M with messages in runs and 4.48M with one message per call, and each was faster in all 10 rounds of every scenario (D055). This book's report stream has the benchmark's published hash on all 10,000 published seeds of each scenario (D054). On the first machine, the end-to-end p99 from a new order to its first trade push is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. On the same laptop, with the faster book, the same p99 is 0.97 ms at 10k requests per second and under 5 ms up to 25k; at 71,429 it is 105 ms, so the target is not met there either. 1,000,000 resting orders take 123.7 MiB of heap. The other Linux figures come from 4 vCPU cloud VMs with noisy results, and the first machine's end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
+On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039). On a laptop, in WSL2, CppTrader and Kautenja are faster than this book on the flash1-dev benchmark: through the benchmark's adapters, CppTrader's taking one message per call and Kautenja's messages in runs, their lowest scenario medians are 10.56M and 9.58M messages/s against this book's 7.87M with messages in runs and 4.48M with one message per call, and each was faster in all 10 rounds of every scenario (D055). This book's report stream had the benchmark's published hash on all 10,000 published seeds of each scenario at commit 88f5c94, and has it on the 100 seeds of D054's sample with D056 and D057 (D054). On the first machine, the end-to-end p99 from a new order to its first trade push is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. On the same laptop, with the faster book, the same p99 is 0.97 ms at 10k requests per second and under 5 ms up to 25k; at 71,429 it is 105 ms, so the target is not met there either. 1,000,000 resting orders take 123.7 MiB of heap. The other Linux figures come from 4 vCPU cloud VMs with noisy results, and the first machine's end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
 
 ## Machines
 
@@ -11,7 +11,7 @@ On the second machine the matching core handles 6.25M to 8.88M commands per seco
 | Slower VM of the first one's type | | Optimization sweeps |
 | Another 4 vCPU VM | | The 50k requests per second rerun |
 | GitHub's Windows runners | | Windows disk tests |
-| Laptop | Intel Core Ultra 7 256V, 4 performance and 4 low-power cores, Windows 11; WSL2 with 8 vCPUs, Linux 6.18, ext4; Go 1.27.4, GCC 16.2.0 ([`laptop-matrix`](../bench-results/laptop-matrix/README.md), [`harness-laptop/env.txt`](../bench-results/harness-laptop/env.txt)) | End to end on a laptop, the pilot matrix over its loopback, the published seeds, and comparison with CppTrader and Kautenja |
+| Laptop | Intel Core Ultra 7 256V, 4 performance and 4 low-power cores, Windows 11; WSL2 with 8 vCPUs, Linux 6.18, ext4; Go 1.27.4, GCC 16.2.0 ([`laptop-matrix`](../bench-results/laptop-matrix/README.md), [`harness-laptop/env.txt`](../bench-results/harness-laptop/env.txt)) | End to end on a laptop, the pilot matrix over its loopback, the published seeds, comparison with CppTrader and Kautenja, and the matching core before and after D056 |
 
 ## Matching core
 
@@ -29,6 +29,19 @@ On the second machine the matching core handles 6.25M to 8.88M commands per seco
 Every change in time per command is significant (p < 0.001): 24% to 56% less. The SPEC target of 1M operations per second on one symbol holds with 6 to 9 times to spare.
 
 **Memory.** In the matching core alone, 1,000,000 resting orders on 1,000 price levels per side hold 123.7 MiB of heap, 129.7 bytes per order, against 127.7 MiB and 133.9 bytes with Go's map (`BenchmarkRestingOrders`). A book keeps the memory its orders took at its deepest point. The engine process holds more, among it the status of every resting order and of the last 100,000 finished ones per symbol (D022).
+
+**Level nodes reused, on the laptop, 2026-12-07.** In Part D of the slot of [D058](DECISIONS.md), test binaries of ce354a5 (B) and of 42a1ba7 (L, which reuses the nodes of price levels that leave the book, [D056](DECISIONS.md)) ran alternately in 10 rounds. Medians of the 10 runs ([`benchstat.txt`](../bench-results/level-reuse/slot/D/benchstat.txt)):
+
+| Book | Spread | ns per command, B | ns per command, L | Change in time | Allocations per command, B → L |
+|---|---|---|---|---|---|
+| empty | 5 ticks | 76.76 | 75.56 | -1.57% (p = 0.050) | 0.30 → 0.23 |
+| empty | 50 ticks | 85.49 | 78.07 | -8.68% (p < 0.001) | 0.35 → 0.12 |
+| 10k resting | 5 ticks | 61.94 | 58.53 | -5.50% (p = 0.001) | 0.072 → 0.00076 |
+| 10k resting | 50 ticks | 73.53 | 65.09 | -11.47% (p < 0.001) | 0.24 → 0.00044 |
+| 1M resting | 5 ticks | 100.45 | 96.07 | none found (p = 0.271) | 0.073 → 0.0012 |
+| 1M resting | 50 ticks | 105.55 | 90.49 | -14.27% (p = 0.002) | 0.24 → 0.00061 |
+
+Time per command fell in four of the six at p ≤ 0.002 and rose in none; allocations per command fell in all six (p < 0.001). `BenchmarkRestingOrders` showed no change (244.7 and 242.6 ms, p = 0.529), and 1M resting orders still hold 123.7 MiB of heap. In `BenchmarkApplyLatency`, which D058 publishes without letting it decide anything, the p99.9 rose from 0.85 to 2.63 µs with 5 ticks and fell from 1.20 to 0.77 µs with 50 ticks, both at p < 0.001 ([`benchstat-latency.txt`](../bench-results/level-reuse/slot/D/benchstat-latency.txt)). These figures come from the laptop and do not compare with the table above.
 
 ## Against other engines
 
@@ -57,11 +70,16 @@ Median of 10 runs, M messages per second ([`summary.txt`](../bench-results/harne
 
 ### Published seeds
 
-Beyond seed 23, the benchmark publishes the hash of the agreed report stream for 10,000 more seeds of each scenario. A cell, one seed and one scenario (1M orders, about 2M messages), passes when this book's report stream has the published hash ([D054](DECISIONS.md), [`bench-results/seeds`](../bench-results/seeds/README.md)). On the laptop, with GCC 16.2.0:
+Beyond seed 23, the benchmark publishes the hash of the agreed report stream for 10,000 more seeds of each scenario. A cell, one seed and one scenario (1M orders, about 2M messages), passes when this book's report stream has the published hash ([D054](DECISIONS.md), [`bench-results/seeds`](../bench-results/seeds/README.md)). On the laptop, with GCC 16.2.0, the book at commit 88f5c94, before [D056](DECISIONS.md) and [D057](DECISIONS.md):
 
 - **100 seeds** drawn with sample seed 20261205: 500 of 500 cells passed, and the state audit against Liquibook was VALID on all 500, with 192 state checks each. CppTrader and Kautenja, run as controls on 20 of these seeds, passed 100 of 100 cells each.
 - **All 10,000 seeds**, without seed 23, in 20 chunks of 500: 50,000 of 50,000 cells passed.
-- **CI** checks 20 seeds drawn afresh on every push, and every seed in `regression_seeds.txt`, which lists none, as no seed has failed.
+
+With D056 and D057, the adapter built at 8e675a9, whose book and adapter are those of main's head ([`level-reuse/seeds`](../bench-results/level-reuse/seeds/versions.txt)):
+
+- **The same 100 seeds**: 500 of 500 cells passed, and the harness called all 500 runs VALID. Their state audits and the other 9,900 seeds have not run on this code yet.
+
+**CI** checks 20 seeds drawn afresh on every push, and every seed in `regression_seeds.txt`, which lists none, as no seed has failed.
 
 A hash covers the reports only; the book's state was not audited on the other 9,900 seeds.
 
@@ -86,6 +104,31 @@ Median of 10 runs, M messages per second ([`summary.txt`](../bench-results/harne
 - **The batch rule.** This book's lowest median with messages in runs, 7.87, beats that with one message per call, 4.48, by more than the benchmark's 0.1M messages/s, so 7.87 is its result.
 - **Correctness.** All 200 runs and 20 audits had the published hash, were VALID and exited 0; each audit matched Liquibook in 192 state checks.
 - **The host.** A run's mean over the 4 performance cores was 14.5% to 38.1% busy at 136.8% to 185.4% of their nominal frequency, and over the 4 low-power cores 0.3% to 16.8% busy. D055 has nothing else run on the machine during the slot; light work ran on the Windows side during it: reading files and git commands, and a pytest run that ended before the per-second host record began at 13:55:55 UTC. The record covers the audits and the runs; no run is excluded.
+
+#### What D056 and D057 save, 2026-12-07
+
+In the slot of [D058](DECISIONS.md) on 2026-12-07, right after Part A, whose results wait for the checks of D054 on this code as D058 has it, Part B ran four builds of this book with messages in runs, B (ce354a5, the book and adapter of 2026-12-06), L (42a1ba7, B with level nodes reused), D (B with [`direct-reports.diff`](../bench-results/level-reuse/direct-reports.diff), reports handed to C without a copy) and LD (f138e3a, both, the code of Part A's book), in 10 rounds of the five scenarios at seed 23, the build that ran first moving by one each round. All 200 runs were VALID with the published hash. With t = 10^9 / throughput, the time per message in ns, the saving of L in one round and scenario is ((tB - tL) + (tD - tLD)) / 2, that of D ((tB - tD) + (tL - tLD)) / 2, and their interaction (tB - tL) - (tD - tLD). Medians over the 10 rounds, smallest to largest in brackets, and the rounds in which a saving was above 0 ([`summary.txt`](../bench-results/level-reuse/slot/summary.txt)):
+
+| Scenario | Median M msgs/s, B | Median M msgs/s, LD | Saving of L, ns | L above 0 | Saving of D, ns | D above 0 | Interaction, ns |
+|---|---|---|---|---|---|---|---|
+| static | 9.46 | 10.60 | 0.10 (-2.35 to 3.12) | 5 of 10 | 10.90 (8.82 to 14.56) | 10 of 10 | -0.04 (-7.78 to 11.14) |
+| normal | 7.99 | 10.70 | 20.66 (14.93 to 28.04) | 10 of 10 | 12.88 (1.05 to 19.04) | 10 of 10 | 2.40 (-23.44 to 15.09) |
+| swing-25 | 7.61 | 10.70 | 23.04 (15.40 to 45.94) | 10 of 10 | 12.79 (2.63 to 26.27) | 10 of 10 | 2.86 (-18.22 to 23.55) |
+| swing-40 | 8.13 | 10.80 | 21.73 (13.12 to 34.67) | 10 of 10 | 12.14 (8.59 to 23.63) | 10 of 10 | 3.81 (-3.37 to 29.88) |
+| flash-crash | 8.41 | 11.29 | 17.85 (15.21 to 23.36) | 10 of 10 | 13.74 (5.52 to 19.55) | 10 of 10 | 0.14 (-8.39 to 18.26) |
+
+- **D.** Its saving was above 0 in all 10 rounds of every scenario, so by D058 D saves time on this laptop.
+- **L.** Its saving was above 0 in all 10 rounds of four scenarios and in 5 of 10 on static, where it allocates 19.9% fewer objects per run than B, against 99.3% to 99.9% fewer in the other four ([`allocs.txt`](../bench-results/level-reuse/allocs.txt)); so Part B does not settle L.
+- **Both stay.** D058 keeps D057 on Part B, and D056 on the book benchmarks of Part D, in which L took less time in four of six at p ≤ 0.002 and made fewer allocations in all six, and no sub-benchmark of the three took more time ([Matching core](#matching-core)).
+
+**Objects and collections.** Part C replays seed 23 in one process (`TestProfReplay`, without the C boundary, its thread pinned to vCPU 2): two runs of 6 passes per build and scenario, on normal and swing-25. Passes 2, 4 and 6 are wire passes, which in B and L also copy each report into the benchmark's layout, as the adapter did before D057. Median ns per message of each kind of pass, and objects allocated and collector cycles per pass ([`summary.txt`](../bench-results/level-reuse/slot/summary.txt)); Part C makes no claim:
+
+| Build | Normal, plain | Normal, wire | Swing-25, plain | Swing-25, wire | Objects per pass, normal; swing-25 | Collector cycles per pass, normal; swing-25 |
+|---|---|---|---|---|---|---|
+| B | 86.56 | 95.29 | 88.59 | 96.67 | 863,145 to 863,152; 963,806 to 963,815 | 22; 23 |
+| L | 68.74 | 78.36 | 68.59 | 77.99 | 5,850 to 5,853; 3,974 to 3,977 | 0; 0 |
+| D | 88.71 | 89.09 | 89.13 | 88.04 | 863,145 to 863,157; 963,809 to 963,817 | 22; 23 to 24 |
+| LD | 69.68 | 70.78 | 69.74 | 70.19 | 5,850 to 5,852; 3,974 to 3,976 | 0; 0 |
 
 ## End to end
 
@@ -235,6 +278,19 @@ ENGINES="cpptrader kautenja" scripts/harness.sh seeds DIR OUT @bench-results/see
 ENGINES=matching-engine scripts/harness.sh seed-audits DIR OUT OUT/seeds/matching-engine-100.json
 ENGINES=matching-engine JOBS=4 scripts/harness.sh seeds DIR OUT all
 ```
+
+The slot of D058 ran from the scripts in [`level-reuse/slot`](../bench-results/level-reuse/slot): `build.sh` builds every tree it measures, `slot.sh` runs the check of D053 and the host record on Windows, and `slot-wsl.sh` runs the four parts in WSL2; Part A is the D055 commands above. Parts B to D need the four builds in DIR/bench as `matching-engine-B_adapter.so`, `-L`, `-D` and `-LD`, built as `setup` builds the book's adapter; `replay-NAME.test` from `go test -c -tags prof -o replay-NAME.test ./internal/harness` and `book.NAME.test` as under Matching core, of the same trees; and HASH, the scenario's line in DIR/bench/reference/correctness_hash.txt:
+
+```bash
+ENGINES="matching-engine-B matching-engine-L matching-engine-D matching-engine-LD" scripts/harness.sh perf DIR SLOT/B 1 10
+ME_PROF_WORKLOAD=DIR/bench/orders_normal_s23_n1000000.bin ME_PROF_HASH=HASH ME_PROF_PASSES=6 ME_PROF_WIRE=alt ME_PROF_PIN=2 \
+  ./replay-B.test -test.run '^TestProfReplay$' -test.count=1 > SLOT/C/B/normal/1.txt 2>&1; echo "exit $?" >> SLOT/C/B/normal/1.txt
+BIN=. bench-results/core-reuse/run.sh SLOT/D 1 10 B L
+python3 bench-results/level-reuse/summary.py SLOT > SLOT/summary.txt
+cd SLOT/D && benchstat B.txt L.txt > benchstat.txt && benchstat B-latency.txt L-latency.txt > benchstat-latency.txt
+```
+
+Part C runs the replay command for each scenario, normal then swing-25, and each build, in the order B, L, D, LD for run 1 and LD, D, L, B for run 2.
 
 ```bash
 go test -run='^$' -bench='^BenchmarkReplay$' -benchmem -count=10 ./internal/engine
