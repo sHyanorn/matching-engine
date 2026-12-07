@@ -22,21 +22,28 @@ import (
 //   - the order index is consistent (orderIndex.check) and holds exactly
 //     the orders in the queues;
 //   - every node on the free list has been reset, so none of them is also
-//     a resting order, and the list ends;
+//     a resting order, and the list ends; the same for each side's free
+//     list of level nodes;
 //   - the book is not crossed: the best bid is below the best ask.
 //
 // It does not check what only the event history can show, such as quantity
 // conservation across trades and cancels or deterministic replay; the
 // property and fuzz tests check those from the event stream.
 //
-// It costs O(N + P + F) for N resting orders, P levels and F free nodes,
-// so it is meant for tests and fuzzing, never for the matching hot path.
+// It costs O(N + P + F) for N resting orders, P levels and F free nodes of
+// both kinds, so it is meant for tests and fuzzing, never for the matching
+// hot path.
 func (b *Book) CheckInvariants() error {
 	if err := b.orders.check(); err != nil {
 		return fmt.Errorf("order index: %w", err)
 	}
 	if err := b.checkFree(); err != nil {
 		return fmt.Errorf("free list: %w", err)
+	}
+	for _, s := range [...]Side{Buy, Sell} {
+		if err := b.side(s).checkFree(); err != nil {
+			return fmt.Errorf("%v level free list: %w", s, err)
+		}
 	}
 	queued := 0
 	for _, s := range [...]Side{Buy, Sell} {
@@ -134,6 +141,26 @@ func (b *Book) checkFree() error {
 			slow = slow.next
 		}
 		if o.next == slow {
+			return fmt.Errorf("node %d links back into the list", i)
+		}
+	}
+	return nil
+}
+
+// checkFree verifies, as Book.checkFree does for order nodes, that every
+// node on t's free list holds nothing but its link, so none of them is also
+// a level in the tree, and that the list ends: a node released twice links
+// back into the list, which the half-speed second pointer finds.
+func (t *levelTree) checkFree() error {
+	slow := t.free
+	for i, n := 0, t.free; n != nil; i, n = i+1, n.right {
+		if *n != (levelNode{right: n.right}) {
+			return fmt.Errorf("node %d holds level %d", i, n.price)
+		}
+		if i%2 == 1 {
+			slow = slow.right
+		}
+		if n.right == slow {
 			return fmt.Errorf("node %d links back into the list", i)
 		}
 	}

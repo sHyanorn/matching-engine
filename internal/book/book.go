@@ -41,8 +41,8 @@ func New() *Book {
 // fails [Command.Validate] produces one Rejected event and changes nothing
 // else, so Apply is safe on arbitrary input. Once out has grown large enough,
 // Apply allocates only when an order comes to rest: its node, unless one is
-// free for reuse, a level if the price is new, and now and then a larger
-// order index.
+// free for reuse, a level's node if the price is new and none of that side
+// is free, and now and then a larger order index.
 //
 // The returned slice aliases out: the next call overwrites it, so a caller
 // that hands events to another goroutine must copy them first.
@@ -168,6 +168,7 @@ func (b *Book) match(out []Event, cmd Command) ([]Event, Qty) {
 		}
 		if level.head == nil {
 			opposite.remove(level)
+			opposite.release(level) // after its last event, which read level
 		}
 	}
 	return out, remaining
@@ -221,13 +222,17 @@ func (b *Book) cancel(out []Event, cmd Command) []Event {
 	level := o.level
 	level.unlinkOrder(o)
 	b.orders.del(o.ID)
-	if level.head == nil {
+	emptied := level.head == nil
+	if emptied {
 		b.side(o.Side).remove(level)
 	}
 	out = b.emit(out, cmd.Timestamp, Event{
 		Kind: EventCanceled, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Remaining,
 		Reason: ReasonUserCancel, LevelSide: o.Side, LevelQty: level.totalQty, LevelOrders: level.count,
 	})
+	if emptied {
+		b.side(o.Side).release(level) // after its last event, which read level
+	}
 	b.release(o) // after its last event, which read o
 	return out
 }

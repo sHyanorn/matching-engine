@@ -1,0 +1,26 @@
+Objects the in-process replay allocates in one run of each scenario of
+seed 23 (TestProfReplay in internal/harness, build tag prof: one pass on a
+new Engine, workload outside the Go heap, ME_PROF_HASH set), for B, the
+book before D056 (ce354a5), and L, with level nodes reused (D056), built
+from the tree committed with this file but for a comment. Counts
+from runtime.MemStats over the pass; they do not depend on timing. Run in
+WSL2 under nice 19 on vCPUs 4 and 5 with GOMAXPROCS=2, from
+2026-12-07T00:12:19Z to 00:12:47Z; the times per message it also printed
+were taken on a busy machine and are not given.
+
+| Scenario | Objects, B | Objects, L | Fall | Bytes, B | Bytes, L | GC cycles, B | GC cycles, L | Report hash, both |
+|---|---|---|---|---|---|---|---|---|
+| static | 52,284 | 41,893 | 19.9% | 9,136,952 | 8,305,672 | 2 | 2 | published (9803843ee404...) |
+| normal | 863,143 | 5,851 | 99.3% | 69,755,320 | 1,171,960 | 23 | 0 | published (e9b2e3926854...) |
+| swing-25 | 963,801 | 3,975 | 99.6% | 77,499,096 | 713,016 | 23 | 0 | published (61a84be94696...) |
+| swing-40 | 980,691 | 2,462 | 99.7% | 78,700,888 | 442,440 | 23 | 0 | published (3cb0175e7982...) |
+| flash-crash | 986,847 | 912 | 99.9% | 79,080,520 | 205,592 | 22 | 0 | published (cff8d3f94b70...) |
+
+On static the book grows, and most objects left with L are order nodes. A
+replay recording every allocation (memprofilerate 1) put 41,788 of B's
+52,487 objects in Book.node and 10,481 in levelTree.insert, and 41,788 of
+L's 42,095 in Book.node; levelTree.insert fell below that profile's cut-off
+of 210 objects. By MemStats, L allocates 10,391 objects and 831,280 bytes
+fewer than B, 10,391 level nodes of 80 bytes, so L still allocates 90 of
+B's 10,481 level nodes: a side allocates when it holds more levels than it
+has held before.

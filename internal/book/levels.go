@@ -78,13 +78,20 @@ type levelTree struct {
 	// flip is 0 on the ask side (lowest price first) and -1, all bits set,
 	// on the bid side (highest price first). Only before reads it.
 	flip Price
+
+	// free holds the nodes of levels that have left this side, linked
+	// through right, for insert to reuse (D056). A node joins it only
+	// after the book's last read of the level, and is reset then. It never
+	// holds more nodes than this side has held levels at once.
+	free *levelNode
 }
 
 // levelNode is one price level in the tree. priceLevel is embedded so that a
 // resting order can point at its level's node and reach both the level's data
 // and its place in the tree. The tree only ever relinks nodes and never
 // copies a priceLevel from one node to another, so such a pointer stays valid
-// until its own level is removed.
+// until its own level is removed. After that the node may come back from the
+// free list holding another level (D056).
 type levelNode struct {
 	priceLevel
 	left, right, parent *levelNode
@@ -128,8 +135,9 @@ func (t *levelTree) find(p Price) *levelNode {
 	return n
 }
 
-// insert adds a new, empty level at p and returns its node. O(log P), with at
-// most two rotations.
+// insert adds a new, empty level at p and returns its node: a free one reset
+// in full, or a new one if none is free. O(log P), with at most two
+// rotations.
 //
 // p must not already have a level. insert panics if it does: two levels at
 // one price would split that price's time priority and corrupt the book. No
@@ -153,7 +161,13 @@ func (t *levelTree) insert(p Price) *levelNode {
 	// Attach the new node there as a red leaf. A red leaf leaves every black
 	// height unchanged (property 5); only property 4 (or 3, at the root) can
 	// now be broken, and insertFixup repairs that.
-	n := &levelNode{priceLevel: priceLevel{price: p}, parent: parent, red: true}
+	n := t.free
+	if n == nil {
+		n = &levelNode{}
+	} else {
+		t.free = n.right
+	}
+	*n = levelNode{priceLevel: priceLevel{price: p}, parent: parent, red: true}
 	switch {
 	case parent == nil:
 		t.root = n
@@ -257,6 +271,14 @@ func (t *levelTree) remove(z *levelNode) {
 	}
 	t.unlink(z)
 	t.size--
+}
+
+// release resets z and puts it on the free list for insert to reuse. z must
+// have been removed, and every read of its level must be done: the reset
+// zeroes the level, so a read after release finds price 0 and no orders.
+func (t *levelTree) release(z *levelNode) {
+	*z = levelNode{right: t.free}
+	t.free = z
 }
 
 // unlink takes z out of the tree and restores the red-black properties (CLRS

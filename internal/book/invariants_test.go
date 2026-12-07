@@ -95,6 +95,26 @@ func TestCheckInvariantsCatchesCorruption(t *testing.T) {
 			b.Apply(cancel(3), nil)
 			b.release(o)
 		}},
+		{"sell level free list: node 0 holds level 103", func(b *Book) {
+			// A level still in the tree on the free list. 103 is a leaf
+			// on the right, so its right link is nil and the tree stays
+			// intact.
+			b.asks.free = level(b, Sell, 103)
+		}},
+		{"sell level free list: node 0 links back into the list", func(b *Book) {
+			// A level node released twice links to itself.
+			l := level(b, Sell, 103)
+			b.Apply(cancel(6), nil)
+			b.asks.release(l)
+		}},
+		{"sell level free list: node 2 links back into the list", func(b *Book) {
+			// Released twice with another level released in between.
+			l := level(b, Sell, 103)
+			b.Apply(cancel(6), nil)
+			b.Apply(cancel(4), nil)
+			b.Apply(cancel(5), nil)
+			b.asks.release(l)
+		}},
 		{"buy level 99: order 0: prev link", func(b *Book) {
 			// Released while still queued and indexed: order 1 still
 			// links to the reset node.

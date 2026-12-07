@@ -372,6 +372,66 @@ func TestRestingReusesFreedNodes(t *testing.T) {
 	checkBook(t, b)
 }
 
+// TestLevelNodesReused pins that a new price level takes the node of a level
+// that has left its side (D056), from both paths that empty a level: a fill
+// that sweeps it and the cancel of its last order. Once order nodes and
+// level nodes are free and the order index has grown, an order resting at a
+// new price allocates nothing. AllocsPerRun rounds down, so every new
+// level's node is also checked against the nodes that were free.
+func TestLevelNodesReused(t *testing.T) {
+	const runs = 200 // AllocsPerRun makes runs+1 calls
+	b := New()
+	// runs+1 asks and runs+1 bids, each alone at its price, so the order
+	// index grows to hold both sides at once.
+	for i := Price(1); i <= runs+1; i++ {
+		apply(t, b, limit(OrderID(i), Sell, 1000+i, 1))
+		apply(t, b, limit(OrderID(runs+1+i), Buy, i, 1))
+	}
+	// One buy sweeps every ask level; cancels empty every bid level.
+	if evs := apply(t, b, limit(2*runs+3, Buy, MaxPrice, runs+1)); evs[len(evs)-1].Kind != EventTrade {
+		t.Fatalf("the sweep did not end in a fill: %s", formatEvents(evs))
+	}
+	for id := OrderID(runs + 2); id <= 2*runs+2; id++ {
+		apply(t, b, cancel(id))
+	}
+	free := map[*levelNode]bool{}
+	for _, tree := range []*levelTree{&b.bids, &b.asks} {
+		if tree.size != 0 {
+			t.Fatalf("%d levels left before the measured orders", tree.size)
+		}
+		for n := tree.free; n != nil; n = n.right {
+			free[n] = true
+		}
+	}
+	if len(free) != 2*(runs+1) {
+		t.Fatalf("%d level nodes free, want %d", len(free), 2*(runs+1))
+	}
+
+	buf := make([]Event, 0, 16)
+	id := OrderID(2*runs + 3)
+	p := Price(0)
+	allocs := testing.AllocsPerRun(runs, func() {
+		p++
+		for _, cmd := range [...]Command{limit(id+1, Sell, 100_000+p, 1), limit(id+2, Buy, p, 1)} {
+			buf = b.Apply(cmd, buf[:0])
+			if last := buf[len(buf)-1]; last.Kind != EventRested || last.LevelOrders != 1 {
+				t.Fatalf("order %d did not rest alone at a new price: %s", cmd.OrderID, formatEvents(buf))
+			}
+			l := b.orders.get(cmd.OrderID).level
+			if !free[l] {
+				t.Fatalf("order %d rests in level node %p, which was not free", cmd.OrderID, l)
+			}
+			delete(free, l)
+		}
+		id += 2
+	})
+	if allocs != 0 || b.bids.free != nil || b.asks.free != nil {
+		t.Errorf("allocates %.1f times per pair of orders; level free lists empty: %v, %v",
+			allocs, b.bids.free == nil, b.asks.free == nil)
+	}
+	checkBook(t, b)
+}
+
 // TestAvailable pins the FOK pre-check: it adds whole opposite levels from
 // the best price outward, stops at the order's limit, and stops as soon as
 // the total reaches the order's quantity, so it walks only the levels a fill
