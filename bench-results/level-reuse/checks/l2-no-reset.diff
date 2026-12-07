@@ -1,0 +1,11 @@
+--- a/internal/book/levels.go
++++ b/internal/book/levels.go
+@@ -277,7 +277,7 @@
+ // have been removed, and every read of its level must be done: the reset
+ // zeroes the level, so a read after release finds price 0 and no orders.
+ func (t *levelTree) release(z *levelNode) {
+-	*z = levelNode{right: t.free}
++	z.right = t.free // planted: the node keeps its level's other fields
+ 	t.free = z
+ }
+ 

@@ -1,0 +1,24 @@
+== d2-last-lost at 2026-12-07T00:55:52Z
+$ go test -count=1 ./internal/harness
+ok  	github.com/sHyanorn/matching-engine/internal/harness	0.013s
+exit 0
+$ go build -tags harness -buildmode=c-shared ./cmd/harness-adapter
+exit 0
+$ harness --engine a.so --scenario normal --mode perf, seed 23, published hash e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+start 2026-12-07T00:55:54Z, stopped after 60 s if still running (a run takes under 5 s)
+Loading engine: /tmp/tmp.8oCT3yOymq/a.so
+Running benchmark (1996097 messages, scenario=normal, mode=perf)...
+  Messages processed: 1996097
+  Trades emitted:     62385
+  Wall time:          0.2682 s
+  Throughput:         7.44 M msgs/s
+  Engine threads:     after_init 7, after_run 7 (+0) — informational
+
+Correctness check:
+  Expected hash: e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+  Computed hash: fd2d800b4f83dde5cff67c7a28c30b49bb69e2e323d64e91ac8fce10c39b2b4d
+  Status: FAIL
+
+Verdict: INVALID
+
+exit 1 at 2026-12-07T00:55:58Z

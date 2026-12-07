@@ -1,0 +1,35 @@
+--- a/cmd/harness-adapter/main.go
++++ b/cmd/harness-adapter/main.go
+@@ -117,32 +117,6 @@
+ 	reports   []harness.Report // reports not yet pushed
+ )
+ 
+-// harness.Report must have me_report_t's layout, since push hands C a
+-// buffer of them as it is (D057): the same size, and each field at the same
+-// offset with the same size, since padding could hide a narrower field.
+-// Each line below compiles only if the two sizes or offsets are equal: a
+-// negative difference overflows uintptr, and a positive one makes an array
+-// that is not a [0]struct{}. me_report_t is the copy of the benchmark's
+-// header above.
+-var (
+-	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}) - unsafe.Sizeof(C.me_report_t{})]struct{}{}
+-	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Type) - unsafe.Sizeof(C.me_report_t{}._type)]struct{}{}
+-	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Side) - unsafe.Sizeof(C.me_report_t{}.side)]struct{}{}
+-	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Seq) - unsafe.Sizeof(C.me_report_t{}.sequence_number)]struct{}{}
+-	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.OrderID) - unsafe.Sizeof(C.me_report_t{}.order_id)]struct{}{}
+-	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Price) - unsafe.Sizeof(C.me_report_t{}.price_ticks)]struct{}{}
+-	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Qty) - unsafe.Sizeof(C.me_report_t{}.quantity)]struct{}{}
+-	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.MakerID) - unsafe.Sizeof(C.me_report_t{}.maker_order_id)]struct{}{}
+-	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.TakerID) - unsafe.Sizeof(C.me_report_t{}.taker_order_id)]struct{}{}
+-	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Type) - unsafe.Offsetof(C.me_report_t{}._type)]struct{}{}
+-	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Side) - unsafe.Offsetof(C.me_report_t{}.side)]struct{}{}
+-	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Seq) - unsafe.Offsetof(C.me_report_t{}.sequence_number)]struct{}{}
+-	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.OrderID) - unsafe.Offsetof(C.me_report_t{}.order_id)]struct{}{}
+-	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Price) - unsafe.Offsetof(C.me_report_t{}.price_ticks)]struct{}{}
+-	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Qty) - unsafe.Offsetof(C.me_report_t{}.quantity)]struct{}{}
+-	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.MakerID) - unsafe.Offsetof(C.me_report_t{}.maker_order_id)]struct{}{}
+-	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.TakerID) - unsafe.Offsetof(C.me_report_t{}.taker_order_id)]struct{}{}
+-)
+ 
+ //export engine_init
+ func engine_init(_ C.uint64_t, t *C.me_transport_t, s unsafe.Pointer) {

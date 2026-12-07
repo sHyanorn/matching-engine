@@ -1,0 +1,57 @@
+== l2-no-reset at 2026-12-07T00:54:35Z
+$ go test -short -count=1 ./internal/book
+--- FAIL: TestApplyRestTradeAndCancel (0.00s)
+    book_test.go:97: sell level free list: node 0 holds level 101
+--- FAIL: TestApplyRandomGTC (0.00s)
+    book_test.go:170: buy level free list: node 0 holds level 1009
+--- FAIL: TestApplyAllocations (0.00s)
+    --- FAIL: TestApplyAllocations/full_fill_sweeps_the_best_level (0.00s)
+        book_test.go:285: sell level free list: node 0 holds level 301
+    --- FAIL: TestApplyAllocations/IOC_trades,_then_its_remainder_is_canceled (0.00s)
+        book_test.go:285: sell level free list: node 0 holds level 301
+    --- FAIL: TestApplyAllocations/cancel_removes_an_inner_level (0.00s)
+        book_test.go:285: buy level free list: node 0 holds level 166
+--- FAIL: TestNodeReuse (0.00s)
+    book_test.go:300: sell level free list: node 0 holds level 100
+--- FAIL: TestLevelNodesReused (0.00s)
+    book_test.go:391: sell level free list: node 0 holds level 1201
+--- FAIL: TestCheckInvariantsCatchesCorruption (0.00s)
+    invariants_test.go:151: corruption "sell level free list: node 0 links back into the list": CheckInvariants returned sell level free list: node 0 holds level 103
+    invariants_test.go:151: corruption "sell level free list: node 2 links back into the list": CheckInvariants returned sell level free list: node 0 holds level 103
+--- FAIL: TestPropertyRandomCommands (0.00s)
+    property_test.go:159: sell level free list: node 0 holds level 10003
+--- FAIL: FuzzBook (0.00s)
+    --- FAIL: FuzzBook/seed#1 (0.00s)
+        fuzz_test.go:172: sell level free list: node 0 holds level 102
+    --- FAIL: FuzzBook/seed#2 (0.00s)
+        fuzz_test.go:172: buy level free list: node 0 holds level 1
+    --- FAIL: FuzzBook/seed#3 (0.00s)
+        fuzz_test.go:172: buy level free list: node 0 holds level 100
+    --- FAIL: FuzzBook/seed#4 (0.00s)
+        fuzz_test.go:172: buy level free list: node 0 holds level 92
+    --- FAIL: FuzzBook/seed#5 (0.00s)
+        fuzz_test.go:172: sell level free list: node 0 holds level 98
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/book	0.287s
+FAIL
+exit 1
+$ go build -tags harness -buildmode=c-shared ./cmd/harness-adapter
+exit 0
+$ harness --engine a.so --scenario normal --mode perf, seed 23, published hash e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+start 2026-12-07T00:54:39Z, stopped after 60 s if still running (a run takes under 5 s)
+Loading engine: /tmp/tmp.WcAwkVephW/a.so
+Running benchmark (1996097 messages, scenario=normal, mode=perf)...
+  Messages processed: 1996097
+  Trades emitted:     62474
+  Wall time:          0.3350 s
+  Throughput:         5.96 M msgs/s
+  Engine threads:     after_init 7, after_run 7 (+0) — informational
+
+Correctness check:
+  Expected hash: e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+  Computed hash: e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+  Status: PASS
+
+Verdict: VALID
+
+exit 0 at 2026-12-07T00:54:42Z

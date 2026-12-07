@@ -1,0 +1,10 @@
+--- a/internal/book/book.go
++++ b/internal/book/book.go
+@@ -232,6 +232,7 @@
+ 	})
+ 	if emptied {
+ 		b.side(o.Side).release(level) // after its last event, which read level
++		b.side(o.Side).release(level) // planted: released a second time
+ 	}
+ 	b.release(o) // after its last event, which read o
+ 	return out

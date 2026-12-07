@@ -1,0 +1,16 @@
+--- a/internal/book/levels.go
++++ b/internal/book/levels.go
+@@ -161,12 +161,7 @@
+ 	// Attach the new node there as a red leaf. A red leaf leaves every black
+ 	// height unchanged (property 5); only property 4 (or 3, at the root) can
+ 	// now be broken, and insertFixup repairs that.
+-	n := t.free
+-	if n == nil {
+-		n = &levelNode{}
+-	} else {
+-		t.free = n.right
+-	}
++	n := &levelNode{} // planted: the free list is never used
+ 	*n = levelNode{priceLevel: priceLevel{price: p}, parent: parent, red: true}
+ 	switch {
+ 	case parent == nil:

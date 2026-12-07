@@ -1,0 +1,12 @@
+--- a/internal/harness/harness.go
++++ b/internal/harness/harness.go
+@@ -94,8 +94,8 @@
+ 	Price   int64
+ 	Qty     uint32
+ 	_       uint32
++	TakerID uint64 // planted: declared before MakerID
+ 	MakerID uint64
+-	TakerID uint64
+ 	_       uint64
+ }
+ 

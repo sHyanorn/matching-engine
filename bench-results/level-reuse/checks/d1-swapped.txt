@@ -1,0 +1,39 @@
+== d1-swapped at 2026-12-07T00:55:45Z
+$ go test -count=1 ./internal/harness
+--- FAIL: TestReportLayout (0.00s)
+    harness_test.go:107: MakerID at offset 48 with size 8, want offset 40 and size 8
+    harness_test.go:107: TakerID at offset 40 with size 8, want offset 48 and size 8
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/harness	0.015s
+FAIL
+exit 1
+$ go test -count=1 -run '^TestConformance$' ./internal/harness
+ok  	github.com/sHyanorn/matching-engine/internal/harness	0.015s
+exit 0
+$ go build -tags harness -buildmode=c-shared ./cmd/harness-adapter
+# github.com/sHyanorn/matching-engine/cmd/harness-adapter
+cmd/harness-adapter/main.go:143:18: cannot use [unsafe.Offsetof(harness.Report{}.MakerID) - unsafe.Offsetof(C.me_report_t{}.maker_order_id)]struct{}{} (value of type [8]struct{}) as [0]struct{} value in variable declaration
+cmd/harness-adapter/main.go:144:19: unsafe.Offsetof(harness.Report{}.TakerID) - unsafe.Offsetof(C.me_report_t{}.taker_order_id) (constant -8 of type uintptr) overflows uintptr
+exit 1
+
+== d1-swapped with d1-unchecked, the adapter's layout check removed at 2026-12-07T00:55:47Z
+$ go build -tags harness -buildmode=c-shared ./cmd/harness-adapter
+exit 0
+$ harness --engine a.so --scenario normal --mode perf, seed 23, published hash e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+start 2026-12-07T00:55:49Z, stopped after 60 s if still running (a run takes under 5 s)
+Loading engine: /tmp/tmp.9DFM1ShHVT/a.so
+Running benchmark (1996097 messages, scenario=normal, mode=perf)...
+  Messages processed: 1996097
+  Trades emitted:     62474
+  Wall time:          0.3225 s
+  Throughput:         6.19 M msgs/s
+  Engine threads:     after_init 7, after_run 7 (+0) — informational
+
+Correctness check:
+  Expected hash: e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+  Computed hash: 0589d40366350f38a5d1839d620527fe7d6932cfdf6116308d30e9135bc19bdf
+  Status: FAIL
+
+Verdict: INVALID
+
+exit 1 at 2026-12-07T00:55:52Z

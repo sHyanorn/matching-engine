@@ -1,0 +1,11 @@
+--- a/cmd/harness-adapter/main.go
++++ b/cmd/harness-adapter/main.go
+@@ -248,7 +248,7 @@
+ 	if len(reports) == 0 {
+ 		return
+ 	}
+-	C.push(transport, sink, (*C.me_report_t)(unsafe.Pointer(&reports[0])), C.uint32_t(len(reports)))
++	C.push(transport, sink, (*C.me_report_t)(unsafe.Pointer(&reports[0])), C.uint32_t(len(reports)-1)) // planted: the last report is lost
+ 	reports = reports[:0]
+ }
+ 

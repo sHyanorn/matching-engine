@@ -1,0 +1,8 @@
+== l1-no-reuse at 2026-12-07T00:54:32Z
+$ go test -short -count=1 ./internal/book
+--- FAIL: TestLevelNodesReused (0.01s)
+    book_test.go:422: order 404 rests in level node 0x103f2203caa0, which was not free
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/book	1.064s
+FAIL
+exit 1

@@ -1,0 +1,35 @@
+== l3-twice at 2026-12-07T00:54:42Z
+$ go test -short -count=1 ./internal/book
+--- FAIL: TestApplyRestTradeAndCancel (0.00s)
+    book_test.go:115: buy level free list: node 0 links back into the list
+--- FAIL: TestApplyRandomGTC (0.00s)
+    book_test.go:170: buy level free list: node 0 links back into the list
+--- FAIL: TestApplyAllocations (0.00s)
+    --- FAIL: TestApplyAllocations/cancel_removes_an_inner_level (0.00s)
+        book_test.go:285: buy level free list: node 0 links back into the list
+--- FAIL: TestNodeReuse (0.00s)
+    book_test.go:317: buy level free list: node 0 links back into the list
+--- FAIL: TestLevelNodesReused (0.00s)
+    book_test.go:395: buy level free list: node 0 links back into the list
+--- FAIL: TestCheckInvariantsCatchesCorruption (0.00s)
+    invariants_test.go:151: corruption "sell level free list: node 2 links back into the list": CheckInvariants returned sell level free list: node 1 links back into the list
+--- FAIL: TestPropertyRandomCommands (0.00s)
+    property_test.go:159: sell level free list: node 0 links back into the list
+--- FAIL: FuzzBook (0.00s)
+    --- FAIL: FuzzBook/seed#2 (0.00s)
+        fuzz_test.go:172: buy level free list: node 0 links back into the list
+    --- FAIL: FuzzBook/seed#3 (0.00s)
+        fuzz_test.go:172: sell level free list: node 0 links back into the list
+    --- FAIL: FuzzBook/seed#4 (0.00s)
+        fuzz_test.go:172: buy level free list: node 0 links back into the list
+    --- FAIL: FuzzBook/seed#5 (0.00s)
+        fuzz_test.go:172: sell level free list: node 0 links back into the list
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/book	0.137s
+FAIL
+exit 1
+$ go build -tags harness -buildmode=c-shared ./cmd/harness-adapter
+exit 0
+$ harness --engine a.so --scenario normal --mode perf, seed 23, published hash e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e
+start 2026-12-07T00:54:45Z, stopped after 60 s if still running (a run takes under 5 s)
+exit 124, stopped by the 60 s limit at 2026-12-07T00:55:45Z
