@@ -26,7 +26,7 @@ Measured on two 4 vCPU cloud VMs and a laptop; [docs/BENCHMARKS.md](docs/BENCHMA
 | End-to-end p99, order to trade push, cloud VM | 1.8 ms at 10k requests/s (70% orders, 30% cancels); 41 ms at 50k ([why](docs/BENCHMARKS.md#50k-requests-per-second)) |
 | The same on a laptop, in WSL2 ([details](docs/BENCHMARKS.md#on-a-laptop)) | 0.97 ms at 10k requests/s; under 5 ms up to 25k; 105 ms at 71,429 requests/s, which carry the [SPEC](docs/SPEC.md)'s target of 50,000 orders/s |
 | Matching core heap, 1M resting orders (`BenchmarkRestingOrders`) | 124 MiB |
-| Matching core against CppTrader and Kautenja, on a laptop in WSL2 ([flash1-dev benchmark](docs/BENCHMARKS.md#on-the-laptop), every run hash-checked) | Median of the worst scenario, as the benchmark ranks: CppTrader 10.56M messages/s, taking one message per call; Kautenja 9.58M, taking many per call; this book 7.87M with many and 4.48M with one. Both were faster than this book in all 10 rounds of every scenario |
+| Matching core against CppTrader and Kautenja, on a laptop in WSL2 ([flash1-dev benchmark](docs/BENCHMARKS.md#on-the-laptop), every run hash-checked) | Median of the worst scenario, as the benchmark ranks, on 2026-12-07: CppTrader 10.59M messages/s, taking one message per call; Kautenja 9.94M, taking many per call; this book 10.57M with many and 5.16M with one. CppTrader won at least 8 of 10 rounds against this book with many in three of five scenarios and Kautenja in four, and this book all 10 against Kautenja in one; D055 calls an engine faster only with 8 of 10 in every scenario, so none is. On 2026-12-06, before D056 and D057, both were faster than this book in all 10 rounds of every scenario |
 | Test coverage | 93% of statements |
 
 ## How it works
@@ -76,7 +76,7 @@ curl -s localhost:8080/v1/orders -d '{"symbol":"BTC-USD","side":"buy","type":"li
 ## Limits
 
 - The throughput VM is noisy: the 10 runs of the old or the new book on one benchmark differ by up to 1.96 times in time per command, and the book's speedup over its earlier version is measured on that VM only.
-- The comparison with CppTrader and Kautenja ranks the engines on this laptop only: one slot, one seed per scenario, light work on the Windows side that its protocol (D055) rules out, and Windows choosing a performance or a low-power core for each pinned vCPU; the benchmark's own table, from Graviton4, is not compared.
+- The comparison with CppTrader and Kautenja ranks the engines on this laptop only: two slots, one seed per scenario, light work on the Windows side during the first that its protocol (D055) rules out and no record of what ran there during the second, and Windows choosing a performance or a low-power core for each pinned vCPU; the benchmark's own table, from Graviton4, is not compared.
 - The benchmark's hash and its 34 conformance cases both check one canonical text, which leaves out a cancel ack's quantity and the order of a message's reports of different types; [`internal/harness/harness_test.go`](internal/harness/harness_test.go) pins both for this book.
 - 50k requests/s is near saturation, and its p99 depends on the machine.
 - The end-to-end figures of the cloud VM and of the laptop differ in hardware, Go version and engine code, and nothing measured here says which of these accounts for the difference.
