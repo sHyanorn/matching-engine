@@ -1,18 +1,17 @@
 diff --git a/cmd/harness-adapter/main.go b/cmd/harness-adapter/main.go
-index 405d656..5f71a00 100644
 --- a/cmd/harness-adapter/main.go
 +++ b/cmd/harness-adapter/main.go
-@@ -123,10 +123,12 @@ func engine_init(_ C.uint64_t, t *C.me_transport_t, s unsafe.Pointer) {
+@@ -149,10 +149,12 @@
+ 	transport, sink = t, s
  	engine = harness.New()
  	reports = make([]harness.Report, 0, flushAt)
- 	wire = make([]C.me_report_t, flushAt)
 +	profStart()
  }
  
  //export engine_shutdown
  func engine_shutdown() {
 +	profStop()
- 	engine, reports, wire = nil, nil, nil
+ 	engine, reports = nil, nil
  }
  
 diff --git a/cmd/harness-adapter/prof.go b/cmd/harness-adapter/prof.go

@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"unsafe"
 
 	"github.com/sHyanorn/matching-engine/internal/book"
 )
@@ -74,6 +75,38 @@ func canceled(seq, id uint64, s uint8, price int64, qty uint32) Report {
 
 func modified(seq, id uint64, s uint8, price int64, qty uint32) Report {
 	return Report{Type: ModifyAck, Seq: seq, OrderID: id, Side: s, Price: price, Qty: qty}
+}
+
+// TestReportLayout pins Report to the layout of the benchmark's
+// me_report_t (api/matching_engine_api.h at 424e4e5), which
+// cmd/harness-adapter relies on when it hands reports to C as they are
+// (D057): its size, and each field's offset and size. The adapter checks
+// the same against its copy of the C type when it is built; this test
+// holds it without cgo.
+func TestReportLayout(t *testing.T) {
+	var r Report
+	if got := unsafe.Sizeof(r); got != 64 {
+		t.Errorf("size %d, want 64", got)
+	}
+	fields := []struct {
+		name              string
+		off, size         uintptr
+		wantOff, wantSize uintptr
+	}{
+		{"Type", unsafe.Offsetof(r.Type), unsafe.Sizeof(r.Type), 0, 1},
+		{"Side", unsafe.Offsetof(r.Side), unsafe.Sizeof(r.Side), 1, 1},
+		{"Seq", unsafe.Offsetof(r.Seq), unsafe.Sizeof(r.Seq), 8, 8},
+		{"OrderID", unsafe.Offsetof(r.OrderID), unsafe.Sizeof(r.OrderID), 16, 8},
+		{"Price", unsafe.Offsetof(r.Price), unsafe.Sizeof(r.Price), 24, 8},
+		{"Qty", unsafe.Offsetof(r.Qty), unsafe.Sizeof(r.Qty), 32, 4},
+		{"MakerID", unsafe.Offsetof(r.MakerID), unsafe.Sizeof(r.MakerID), 40, 8},
+		{"TakerID", unsafe.Offsetof(r.TakerID), unsafe.Sizeof(r.TakerID), 48, 8},
+	}
+	for _, f := range fields {
+		if f.off != f.wantOff || f.size != f.wantSize {
+			t.Errorf("%s at offset %d with size %d, want offset %d and size %d", f.name, f.off, f.size, f.wantOff, f.wantSize)
+		}
+	}
 }
 
 func TestNewOrders(t *testing.T) {

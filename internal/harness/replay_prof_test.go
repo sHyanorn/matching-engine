@@ -26,15 +26,16 @@ import (
 // heap, as the harness keeps them in C memory, so that the collector paces
 // itself on the book alone, as in the adapter. Reports collect as
 // cmd/harness-adapter collects them, in a buffer emptied at flushAt reports
-// and at the end; with ME_PROF_WIRE=1 they are also copied into the layout
-// of the benchmark's me_report_t first, as the adapter does before it
-// pushes, and with ME_PROF_WIRE=alt in every second pass, starting with the
-// second. The test's goroutine keeps its thread, pinned to vCPU
-// ME_PROF_PIN if set, as the harness pins its matcher. With ME_PROF_HASH
-// set, a first untimed pass must give a canonical report stream with that
-// SHA-256. With ME_PROF_CPU set, a CPU profile at 250 samples a second goes
-// there, its samples from the timed passes labelled pass=timed or
-// pass=wire.
+// and at the end. ME_PROF_WIRE=1 labels every pass, and ME_PROF_WIRE=alt
+// every second pass from the second, as a wire pass: before D057 a wire pass
+// also copied the reports into the layout of the benchmark's me_report_t,
+// as the adapter then did before it pushed; since D057 the adapter hands
+// them to C as they are, so a wire pass does what any other pass does.
+// The test's goroutine keeps its thread, pinned to vCPU ME_PROF_PIN if
+// set, as the harness pins its matcher. With ME_PROF_HASH set, a first
+// untimed pass must give a canonical report stream with that SHA-256. With
+// ME_PROF_CPU set, a CPU profile at 250 samples a second goes there, its
+// samples from the timed passes labelled pass=timed or pass=wire.
 func TestProfReplay(t *testing.T) {
 	path := os.Getenv("ME_PROF_WORKLOAD")
 	if path == "" {
@@ -96,24 +97,9 @@ func TestProfReplay(t *testing.T) {
 	}
 
 	reports := make([]Report, 0, flushAt)
-	out := make([]wireReport, flushAt)
-	wire := false
-	flush := func() {
-		if wire {
-			if len(reports) > len(out) {
-				out = make([]wireReport, len(reports))
-			}
-			for i, r := range reports {
-				out[i] = wireReport{
-					typ: uint8(r.Type), side: r.Side, seq: r.Seq, orderID: r.OrderID,
-					price: r.Price, qty: r.Qty, makerID: r.MakerID, takerID: r.TakerID,
-				}
-			}
-		}
-		reports = reports[:0]
-	}
+	flush := func() { reports = reports[:0] }
 	for p := 1; p <= passes; p++ {
-		wire = wireMode == "1" || wireMode == "alt" && p%2 == 0
+		wire := wireMode == "1" || wireMode == "alt" && p%2 == 0
 		label := "timed"
 		if wire {
 			label = "wire"
@@ -160,15 +146,3 @@ func offHeap(t *testing.T, msgs []Msg) []Msg {
 // flushAt is cmd/harness-adapter's: the reports that make its buffer go to
 // C before a call ends.
 const flushAt = 1024
-
-// wireReport has the layout of the benchmark's me_report_t, 64 bytes.
-type wireReport struct {
-	typ, side        uint8
-	_                [6]uint8
-	seq, orderID     uint64
-	price            int64
-	qty              uint32
-	_                uint32
-	makerID, takerID uint64
-	_                uint64
-}

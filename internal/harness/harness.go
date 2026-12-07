@@ -79,15 +79,24 @@ const (
 // and TakerID; a reject sets Seq and OrderID; the others set Side, Seq,
 // OrderID, Price and Qty, the price and quantity of the order or, for a
 // CancelAck, of what was canceled.
+//
+// It also has me_report_t's memory layout, 64 bytes, with blank fields for
+// the reserved bytes, so that cmd/harness-adapter hands a buffer of reports
+// to C as it is (D057). A composite literal sets the blank fields to zero,
+// and == ignores them. TestReportLayout pins the layout here, and the
+// adapter checks it against me_report_t when it is built.
 type Report struct {
 	Type    ReportType
 	Side    uint8 // 0 buy, 1 sell
+	_       [6]uint8
 	Seq     uint64
 	OrderID uint64
 	Price   int64
 	Qty     uint32
+	_       uint32
 	MakerID uint64
 	TakerID uint64
+	_       uint64
 }
 
 // Engine is one book behind the benchmark's messages, with scratch space

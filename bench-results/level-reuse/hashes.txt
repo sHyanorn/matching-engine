@@ -1,0 +1,34 @@
+Report hashes of the builds of D056 and D057 through the flash1-dev
+harness at 424e4e5, one perf run of each scenario at seed 23, then the
+state audit of LD on each scenario, in WSL2 under nice 19 with the matcher
+on vCPU 4 and the drainer on vCPU 5, from 2026-12-07T00:49:50Z to
+00:53:35Z; their throughput was taken on a busy machine and is not given.
+L is the adapter of commit 42a1ba7, which adds D056; D is ce354a5, the
+commit before it, with direct-reports.diff applied (D057 alone); LD is
+built from the tree committed with this file, which adds D057. The
+published hashes are in the benchmark's reference/correctness_hash.txt.
+
+L static: exit 0, hash 9803843ee404fc29c9a0aa5614f8f0d5a58b5c44fcac9ef89067886fcaaa30d1, PASS, VALID
+L normal: exit 0, hash e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e, PASS, VALID
+L swing-25: exit 0, hash 61a84be9469661bd039e00dbc9a7c011e70b6ace37aadfe60045ea083b05f4df, PASS, VALID
+L swing-40: exit 0, hash 3cb0175e7982ff09ea220d1feaee3844cf9116a5ce455757879dea1d880b9b9f, PASS, VALID
+L flash-crash: exit 0, hash cff8d3f94b709fc64a8b2058a6ca4fb6920364904796e46906895e362d2bb16b, PASS, VALID
+D static: exit 0, hash 9803843ee404fc29c9a0aa5614f8f0d5a58b5c44fcac9ef89067886fcaaa30d1, PASS, VALID
+D normal: exit 0, hash e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e, PASS, VALID
+D swing-25: exit 0, hash 61a84be9469661bd039e00dbc9a7c011e70b6ace37aadfe60045ea083b05f4df, PASS, VALID
+D swing-40: exit 0, hash 3cb0175e7982ff09ea220d1feaee3844cf9116a5ce455757879dea1d880b9b9f, PASS, VALID
+D flash-crash: exit 0, hash cff8d3f94b709fc64a8b2058a6ca4fb6920364904796e46906895e362d2bb16b, PASS, VALID
+LD static: exit 0, hash 9803843ee404fc29c9a0aa5614f8f0d5a58b5c44fcac9ef89067886fcaaa30d1, PASS, VALID
+LD normal: exit 0, hash e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e, PASS, VALID
+LD swing-25: exit 0, hash 61a84be9469661bd039e00dbc9a7c011e70b6ace37aadfe60045ea083b05f4df, PASS, VALID
+LD swing-40: exit 0, hash 3cb0175e7982ff09ea220d1feaee3844cf9116a5ce455757879dea1d880b9b9f, PASS, VALID
+LD flash-crash: exit 0, hash cff8d3f94b709fc64a8b2058a6ca4fb6920364904796e46906895e362d2bb16b, PASS, VALID
+
+LD audit normal: exit 0, hash PASS, state audit PASS, VALID, 192 state checks matched Liquibook
+LD audit swing-25: exit 0, hash PASS, state audit PASS, VALID, 192 state checks matched Liquibook
+LD audit swing-40: exit 0, hash PASS, state audit PASS, VALID, 192 state checks matched Liquibook
+LD audit flash-crash: exit 0, hash PASS, state audit PASS, VALID, 192 state checks matched Liquibook
+LD audit static: exit 3, "ERROR: engine run exceeded the time limit". The
+harness stops Liquibook's replay of static after 120 s, which it reaches at
+nice 19 on a busy machine (bench-results/seeds/README.md, "On the idle
+machine"); D058's Part A runs the five audits on the idle machine.

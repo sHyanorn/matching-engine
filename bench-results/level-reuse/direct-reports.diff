@@ -1,0 +1,246 @@
+diff --git a/cmd/harness-adapter/main.go b/cmd/harness-adapter/main.go
+index 405d656..c8af743 100644
+--- a/cmd/harness-adapter/main.go
++++ b/cmd/harness-adapter/main.go
+@@ -14,8 +14,9 @@
+ // engine_on_batch, for the benchmark to hand it runs of messages, and
+ // pushes reports into the benchmark's transport in runs too: they collect
+ // in a buffer that goes to C in one call when it holds flushAt reports and
+-// at the end of every call into the library (D040). Matching is
+-// synchronous, so engine_flush has nothing left to do.
++// at the end of every call into the library (D040). A report has the
++// layout of me_report_t, so the buffer goes to C as it is, with no copy
++// (D057). Matching is synchronous, so engine_flush has nothing left to do.
+ //
+ // A message the book cannot hold (internal/harness) panics, which ends the
+ // benchmark run.
+@@ -114,7 +115,33 @@ var (
+ 	sink      unsafe.Pointer
+ 	engine    *harness.Engine
+ 	reports   []harness.Report // reports not yet pushed
+-	wire      []C.me_report_t  // the same, laid out for C
++)
++
++// harness.Report must have me_report_t's layout, since push hands C a
++// buffer of them as it is (D057): the same size, and each field at the same
++// offset with the same size, since padding could hide a narrower field.
++// Each line below compiles only if the two sizes or offsets are equal: a
++// negative difference overflows uintptr, and a positive one makes an array
++// that is not a [0]struct{}. me_report_t is the copy of the benchmark's
++// header above.
++var (
++	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}) - unsafe.Sizeof(C.me_report_t{})]struct{}{}
++	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Type) - unsafe.Sizeof(C.me_report_t{}._type)]struct{}{}
++	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Side) - unsafe.Sizeof(C.me_report_t{}.side)]struct{}{}
++	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Seq) - unsafe.Sizeof(C.me_report_t{}.sequence_number)]struct{}{}
++	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.OrderID) - unsafe.Sizeof(C.me_report_t{}.order_id)]struct{}{}
++	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Price) - unsafe.Sizeof(C.me_report_t{}.price_ticks)]struct{}{}
++	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Qty) - unsafe.Sizeof(C.me_report_t{}.quantity)]struct{}{}
++	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.MakerID) - unsafe.Sizeof(C.me_report_t{}.maker_order_id)]struct{}{}
++	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.TakerID) - unsafe.Sizeof(C.me_report_t{}.taker_order_id)]struct{}{}
++	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Type) - unsafe.Offsetof(C.me_report_t{}._type)]struct{}{}
++	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Side) - unsafe.Offsetof(C.me_report_t{}.side)]struct{}{}
++	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Seq) - unsafe.Offsetof(C.me_report_t{}.sequence_number)]struct{}{}
++	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.OrderID) - unsafe.Offsetof(C.me_report_t{}.order_id)]struct{}{}
++	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Price) - unsafe.Offsetof(C.me_report_t{}.price_ticks)]struct{}{}
++	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Qty) - unsafe.Offsetof(C.me_report_t{}.quantity)]struct{}{}
++	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.MakerID) - unsafe.Offsetof(C.me_report_t{}.maker_order_id)]struct{}{}
++	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.TakerID) - unsafe.Offsetof(C.me_report_t{}.taker_order_id)]struct{}{}
+ )
+ 
+ //export engine_init
+@@ -122,12 +149,11 @@ func engine_init(_ C.uint64_t, t *C.me_transport_t, s unsafe.Pointer) {
+ 	transport, sink = t, s
+ 	engine = harness.New()
+ 	reports = make([]harness.Report, 0, flushAt)
+-	wire = make([]C.me_report_t, flushAt)
+ }
+ 
+ //export engine_shutdown
+ func engine_shutdown() {
+-	engine, reports, wire = nil, nil, nil
++	engine, reports = nil, nil
+ }
+ 
+ //export engine_on_new_order
+@@ -215,23 +241,14 @@ func apply(m harness.Msg) {
+ 	}
+ }
+ 
+-// push copies the buffered reports into the C layout and pushes them in
+-// one call to C.
++// push pushes the buffered reports in one call to C. The buffer goes as it
++// is: a Report has me_report_t's layout (checked above) and holds no Go
++// pointer, and the transport copies each report it takes.
+ func push() {
+ 	if len(reports) == 0 {
+ 		return
+ 	}
+-	if len(reports) > len(wire) {
+-		wire = make([]C.me_report_t, len(reports))
+-	}
+-	for i, r := range reports {
+-		wire[i] = C.me_report_t{
+-			_type: C.uint8_t(r.Type), side: C.uint8_t(r.Side), sequence_number: C.uint64_t(r.Seq),
+-			order_id: C.uint64_t(r.OrderID), price_ticks: C.int64_t(r.Price), quantity: C.uint32_t(r.Qty),
+-			maker_order_id: C.uint64_t(r.MakerID), taker_order_id: C.uint64_t(r.TakerID),
+-		}
+-	}
+-	C.push(transport, sink, &wire[0], C.uint32_t(len(reports)))
++	C.push(transport, sink, (*C.me_report_t)(unsafe.Pointer(&reports[0])), C.uint32_t(len(reports)))
+ 	reports = reports[:0]
+ }
+ 
+diff --git a/internal/harness/harness.go b/internal/harness/harness.go
+index bcc4ead..3b8ca20 100644
+--- a/internal/harness/harness.go
++++ b/internal/harness/harness.go
+@@ -79,15 +79,24 @@ const (
+ // and TakerID; a reject sets Seq and OrderID; the others set Side, Seq,
+ // OrderID, Price and Qty, the price and quantity of the order or, for a
+ // CancelAck, of what was canceled.
++//
++// It also has me_report_t's memory layout, 64 bytes, with blank fields for
++// the reserved bytes, so that cmd/harness-adapter hands a buffer of reports
++// to C as it is (D057). A composite literal sets the blank fields to zero,
++// and == ignores them. TestReportLayout pins the layout here, and the
++// adapter checks it against me_report_t when it is built.
+ type Report struct {
+ 	Type    ReportType
+ 	Side    uint8 // 0 buy, 1 sell
++	_       [6]uint8
+ 	Seq     uint64
+ 	OrderID uint64
+ 	Price   int64
+ 	Qty     uint32
++	_       uint32
+ 	MakerID uint64
+ 	TakerID uint64
++	_       uint64
+ }
+ 
+ // Engine is one book behind the benchmark's messages, with scratch space
+diff --git a/internal/harness/harness_test.go b/internal/harness/harness_test.go
+index 02687e3..15530cf 100644
+--- a/internal/harness/harness_test.go
++++ b/internal/harness/harness_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"math"
+ 	"slices"
+ 	"testing"
++	"unsafe"
+ 
+ 	"github.com/sHyanorn/matching-engine/internal/book"
+ )
+@@ -76,6 +77,38 @@ func modified(seq, id uint64, s uint8, price int64, qty uint32) Report {
+ 	return Report{Type: ModifyAck, Seq: seq, OrderID: id, Side: s, Price: price, Qty: qty}
+ }
+ 
++// TestReportLayout pins Report to the layout of the benchmark's
++// me_report_t (api/matching_engine_api.h at 424e4e5), which
++// cmd/harness-adapter relies on when it hands reports to C as they are
++// (D057): its size, and each field's offset and size. The adapter checks
++// the same against its copy of the C type when it is built; this test
++// holds it without cgo.
++func TestReportLayout(t *testing.T) {
++	var r Report
++	if got := unsafe.Sizeof(r); got != 64 {
++		t.Errorf("size %d, want 64", got)
++	}
++	fields := []struct {
++		name              string
++		off, size         uintptr
++		wantOff, wantSize uintptr
++	}{
++		{"Type", unsafe.Offsetof(r.Type), unsafe.Sizeof(r.Type), 0, 1},
++		{"Side", unsafe.Offsetof(r.Side), unsafe.Sizeof(r.Side), 1, 1},
++		{"Seq", unsafe.Offsetof(r.Seq), unsafe.Sizeof(r.Seq), 8, 8},
++		{"OrderID", unsafe.Offsetof(r.OrderID), unsafe.Sizeof(r.OrderID), 16, 8},
++		{"Price", unsafe.Offsetof(r.Price), unsafe.Sizeof(r.Price), 24, 8},
++		{"Qty", unsafe.Offsetof(r.Qty), unsafe.Sizeof(r.Qty), 32, 4},
++		{"MakerID", unsafe.Offsetof(r.MakerID), unsafe.Sizeof(r.MakerID), 40, 8},
++		{"TakerID", unsafe.Offsetof(r.TakerID), unsafe.Sizeof(r.TakerID), 48, 8},
++	}
++	for _, f := range fields {
++		if f.off != f.wantOff || f.size != f.wantSize {
++			t.Errorf("%s at offset %d with size %d, want offset %d and size %d", f.name, f.off, f.size, f.wantOff, f.wantSize)
++		}
++	}
++}
++
+ func TestNewOrders(t *testing.T) {
+ 	run(t, []step{
+ 		{newOrder(1, sell, 10, 100), []Report{ack(0, 1, sell, 100, 10)}},
+diff --git a/internal/harness/replay_prof_test.go b/internal/harness/replay_prof_test.go
+index 1c047b4..0242444 100644
+--- a/internal/harness/replay_prof_test.go
++++ b/internal/harness/replay_prof_test.go
+@@ -26,15 +26,16 @@ import (
+ // heap, as the harness keeps them in C memory, so that the collector paces
+ // itself on the book alone, as in the adapter. Reports collect as
+ // cmd/harness-adapter collects them, in a buffer emptied at flushAt reports
+-// and at the end; with ME_PROF_WIRE=1 they are also copied into the layout
+-// of the benchmark's me_report_t first, as the adapter does before it
+-// pushes, and with ME_PROF_WIRE=alt in every second pass, starting with the
+-// second. The test's goroutine keeps its thread, pinned to vCPU
+-// ME_PROF_PIN if set, as the harness pins its matcher. With ME_PROF_HASH
+-// set, a first untimed pass must give a canonical report stream with that
+-// SHA-256. With ME_PROF_CPU set, a CPU profile at 250 samples a second goes
+-// there, its samples from the timed passes labelled pass=timed or
+-// pass=wire.
++// and at the end. ME_PROF_WIRE=1 labels every pass, and ME_PROF_WIRE=alt
++// every second pass from the second, as a wire pass: before D057 a wire pass
++// also copied the reports into the layout of the benchmark's me_report_t,
++// as the adapter then did before it pushed; since D057 the adapter hands
++// them to C as they are, so a wire pass does what any other pass does.
++// The test's goroutine keeps its thread, pinned to vCPU ME_PROF_PIN if
++// set, as the harness pins its matcher. With ME_PROF_HASH set, a first
++// untimed pass must give a canonical report stream with that SHA-256. With
++// ME_PROF_CPU set, a CPU profile at 250 samples a second goes there, its
++// samples from the timed passes labelled pass=timed or pass=wire.
+ func TestProfReplay(t *testing.T) {
+ 	path := os.Getenv("ME_PROF_WORKLOAD")
+ 	if path == "" {
+@@ -96,24 +97,9 @@ func TestProfReplay(t *testing.T) {
+ 	}
+ 
+ 	reports := make([]Report, 0, flushAt)
+-	out := make([]wireReport, flushAt)
+-	wire := false
+-	flush := func() {
+-		if wire {
+-			if len(reports) > len(out) {
+-				out = make([]wireReport, len(reports))
+-			}
+-			for i, r := range reports {
+-				out[i] = wireReport{
+-					typ: uint8(r.Type), side: r.Side, seq: r.Seq, orderID: r.OrderID,
+-					price: r.Price, qty: r.Qty, makerID: r.MakerID, takerID: r.TakerID,
+-				}
+-			}
+-		}
+-		reports = reports[:0]
+-	}
++	flush := func() { reports = reports[:0] }
+ 	for p := 1; p <= passes; p++ {
+-		wire = wireMode == "1" || wireMode == "alt" && p%2 == 0
++		wire := wireMode == "1" || wireMode == "alt" && p%2 == 0
+ 		label := "timed"
+ 		if wire {
+ 			label = "wire"
+@@ -160,15 +146,3 @@ func offHeap(t *testing.T, msgs []Msg) []Msg {
+ // flushAt is cmd/harness-adapter's: the reports that make its buffer go to
+ // C before a call ends.
+ const flushAt = 1024
+-
+-// wireReport has the layout of the benchmark's me_report_t, 64 bytes.
+-type wireReport struct {
+-	typ, side        uint8
+-	_                [6]uint8
+-	seq, orderID     uint64
+-	price            int64
+-	qty              uint32
+-	_                uint32
+-	makerID, takerID uint64
+-	_                uint64
+-}

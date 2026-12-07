@@ -14,8 +14,9 @@
 // engine_on_batch, for the benchmark to hand it runs of messages, and
 // pushes reports into the benchmark's transport in runs too: they collect
 // in a buffer that goes to C in one call when it holds flushAt reports and
-// at the end of every call into the library (D040). Matching is
-// synchronous, so engine_flush has nothing left to do.
+// at the end of every call into the library (D040). A report has the
+// layout of me_report_t, so the buffer goes to C as it is, with no copy
+// (D057). Matching is synchronous, so engine_flush has nothing left to do.
 //
 // A message the book cannot hold (internal/harness) panics, which ends the
 // benchmark run.
@@ -114,7 +115,33 @@ var (
 	sink      unsafe.Pointer
 	engine    *harness.Engine
 	reports   []harness.Report // reports not yet pushed
-	wire      []C.me_report_t  // the same, laid out for C
+)
+
+// harness.Report must have me_report_t's layout, since push hands C a
+// buffer of them as it is (D057): the same size, and each field at the same
+// offset with the same size, since padding could hide a narrower field.
+// Each line below compiles only if the two sizes or offsets are equal: a
+// negative difference overflows uintptr, and a positive one makes an array
+// that is not a [0]struct{}. me_report_t is the copy of the benchmark's
+// header above.
+var (
+	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}) - unsafe.Sizeof(C.me_report_t{})]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Type) - unsafe.Sizeof(C.me_report_t{}._type)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Side) - unsafe.Sizeof(C.me_report_t{}.side)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Seq) - unsafe.Sizeof(C.me_report_t{}.sequence_number)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.OrderID) - unsafe.Sizeof(C.me_report_t{}.order_id)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Price) - unsafe.Sizeof(C.me_report_t{}.price_ticks)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.Qty) - unsafe.Sizeof(C.me_report_t{}.quantity)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.MakerID) - unsafe.Sizeof(C.me_report_t{}.maker_order_id)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(harness.Report{}.TakerID) - unsafe.Sizeof(C.me_report_t{}.taker_order_id)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Type) - unsafe.Offsetof(C.me_report_t{}._type)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Side) - unsafe.Offsetof(C.me_report_t{}.side)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Seq) - unsafe.Offsetof(C.me_report_t{}.sequence_number)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.OrderID) - unsafe.Offsetof(C.me_report_t{}.order_id)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Price) - unsafe.Offsetof(C.me_report_t{}.price_ticks)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.Qty) - unsafe.Offsetof(C.me_report_t{}.quantity)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.MakerID) - unsafe.Offsetof(C.me_report_t{}.maker_order_id)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(harness.Report{}.TakerID) - unsafe.Offsetof(C.me_report_t{}.taker_order_id)]struct{}{}
 )
 
 //export engine_init
@@ -122,12 +149,11 @@ func engine_init(_ C.uint64_t, t *C.me_transport_t, s unsafe.Pointer) {
 	transport, sink = t, s
 	engine = harness.New()
 	reports = make([]harness.Report, 0, flushAt)
-	wire = make([]C.me_report_t, flushAt)
 }
 
 //export engine_shutdown
 func engine_shutdown() {
-	engine, reports, wire = nil, nil, nil
+	engine, reports = nil, nil
 }
 
 //export engine_on_new_order
@@ -215,23 +241,14 @@ func apply(m harness.Msg) {
 	}
 }
 
-// push copies the buffered reports into the C layout and pushes them in
-// one call to C.
+// push pushes the buffered reports in one call to C. The buffer goes as it
+// is: a Report has me_report_t's layout (checked above) and holds no Go
+// pointer, and the transport copies each report it takes.
 func push() {
 	if len(reports) == 0 {
 		return
 	}
-	if len(reports) > len(wire) {
-		wire = make([]C.me_report_t, len(reports))
-	}
-	for i, r := range reports {
-		wire[i] = C.me_report_t{
-			_type: C.uint8_t(r.Type), side: C.uint8_t(r.Side), sequence_number: C.uint64_t(r.Seq),
-			order_id: C.uint64_t(r.OrderID), price_ticks: C.int64_t(r.Price), quantity: C.uint32_t(r.Qty),
-			maker_order_id: C.uint64_t(r.MakerID), taker_order_id: C.uint64_t(r.TakerID),
-		}
-	}
-	C.push(transport, sink, &wire[0], C.uint32_t(len(reports)))
+	C.push(transport, sink, (*C.me_report_t)(unsafe.Pointer(&reports[0])), C.uint32_t(len(reports)))
 	reports = reports[:0]
 }
 
