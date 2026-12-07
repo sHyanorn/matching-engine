@@ -1,0 +1,12 @@
+== 2026-12-07T01:31:01Z seeds 100, ENGINES=matching-engine
+matching-engine: 8e675a9, uncommitted changes when built: false
+benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
+LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
+matching-engine_adapter.so: go1.27.4
+harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
+boost: not found
+fmt: not found
+os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
+368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
+772e030f33a9d963900bd344b55a24b1119b0e304bab6ffd4bbc46a6faf751db  matching-engine_adapter.so

@@ -14,6 +14,20 @@ measurement.
 - `direct-reports.diff`: D057's code alone, `git diff 42a1ba7 f138e3a --
   cmd/harness-adapter internal/harness`. Applied to ce354a5 it gives the
   build D of D058's Part B.
+- `seeds/`: D054's sample of 100 seeds (sample seed 20261205, the same
+  100 as in bench-results/seeds) with `scripts/harness.sh seeds` and 2
+  jobs, for the adapter of 8e675a9, which has the code of f138e3a, from
+  2026-12-07T01:31:01Z, 17.2 minutes: 500 of 500 cells passed and the
+  harness called all 500 runs VALID. The state audits of these cells were
+  not run: about 500 runs of up to two minutes each, and on static they
+  need an idle machine (hashes.txt).
+
+The tests of the tree of f138e3a, from 2026-12-07T00:56:47Z: `go vet
+./...` passed, and `go test -race ./...` passed in every package but
+cmd/loadgen, where three real-time tests (`TestOEPushIsTimedFromTheDueTime`,
+`TestOEAckCancelTimes`, `TestRunOEOrdersWritesReport`) failed; the same
+three failed at ce354a5 right after, on the same busy machine. `FuzzBook`
+ran 30 minutes with 2 workers, 10,362,226 inputs, with no failure.
 
 ## Deliberate breaks
 
