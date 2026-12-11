@@ -3,7 +3,7 @@ Running benchmark (1996796 messages, scenario=normal, mode=audit)...
   Messages processed: 1996796
   Trades emitted:     52750
   Reports:            order_ack 1000000  trade 52750  cancel_ack 935215  modify_ack 166114  cancel_reject 34909  modify_reject 7257
-  Engine threads:     after_init 8, after_run 11 (+3) — informational
+  Engine threads:     after_init 8, after_run 8 (+0) — informational
 
 Correctness check:
   Expected hash: 665745b9fbc63a4829c266c2a19c1d657fada82980993548a7ed172419c8afeb
@@ -15,4 +15,4 @@ Anti-cheat state audit:
 
 Verdict: VALID
 
-Result file: results/matching-engine_normal_audit_s2268229115_20261206T191654_p158924.json
+Result file: results/matching-engine_normal_audit_s2268229115_20261212T002232_p625958.json

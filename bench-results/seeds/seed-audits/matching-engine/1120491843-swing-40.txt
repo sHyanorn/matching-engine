@@ -3,7 +3,7 @@ Running benchmark (1996673 messages, scenario=swing-40, mode=audit)...
   Messages processed: 1996673
   Trades emitted:     51335
   Reports:            order_ack 1000000  trade 51335  cancel_ack 936120  modify_ack 165626  cancel_reject 34444  modify_reject 7072
-  Engine threads:     after_init 8, after_run 13 (+5) — informational
+  Engine threads:     after_init 8, after_run 9 (+1) — informational
 
 Correctness check:
   Expected hash: c0d2d41f75b7a9f79c99d2d3db3fa9c8714e9789f0fbf109083c09ed53196f52
@@ -15,4 +15,4 @@ Anti-cheat state audit:
 
 Verdict: VALID
 
-Result file: results/matching-engine_swing-40_audit_s1120491843_20261206T184951_p156079.json
+Result file: results/matching-engine_swing-40_audit_s1120491843_20261211T235416_p623322.json

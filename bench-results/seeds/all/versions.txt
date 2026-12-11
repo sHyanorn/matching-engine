@@ -1,5 +1,5 @@
-== 2026-12-05T16:14:22Z seeds @~/me-s1/night/seeds/chunks/01.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+== 2026-12-10T23:40:06Z seeds @~/me-seeds/night/seeds/chunks/01.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -9,9 +9,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-05T17:05:23Z seeds @~/me-s1/night/seeds/chunks/02.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T00:21:27Z seeds @~/me-seeds/night/seeds/chunks/02.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -21,9 +21,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-05T17:53:18Z seeds @~/me-s1/night/seeds/chunks/03.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T01:01:16Z seeds @~/me-seeds/night/seeds/chunks/03.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -33,9 +33,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-05T18:42:42Z seeds @~/me-s1/night/seeds/chunks/04.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T01:44:07Z seeds @~/me-seeds/night/seeds/chunks/04.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -45,9 +45,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-05T19:29:24Z seeds @~/me-s1/night/seeds/chunks/05.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T02:21:19Z seeds @~/me-seeds/night/seeds/chunks/05.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -57,9 +57,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-05T20:18:09Z seeds @~/me-s1/night/seeds/chunks/06.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T02:58:34Z seeds @~/me-seeds/night/seeds/chunks/06.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -69,9 +69,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-05T21:07:02Z seeds @~/me-s1/night/seeds/chunks/07.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T03:35:34Z seeds @~/me-seeds/night/seeds/chunks/07.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -81,9 +81,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-05T21:55:51Z seeds @~/me-s1/night/seeds/chunks/08.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T04:12:56Z seeds @~/me-seeds/night/seeds/chunks/08.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -93,9 +93,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-05T22:46:55Z seeds @~/me-s1/night/seeds/chunks/09.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T04:50:22Z seeds @~/me-seeds/night/seeds/chunks/09.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -105,9 +105,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-05T23:34:36Z seeds @~/me-s1/night/seeds/chunks/10.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T05:27:31Z seeds @~/me-seeds/night/seeds/chunks/10.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -117,9 +117,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T00:19:38Z seeds @~/me-s1/night/seeds/chunks/11.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T06:04:20Z seeds @~/me-seeds/night/seeds/chunks/11.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -129,9 +129,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T01:04:53Z seeds @~/me-s1/night/seeds/chunks/12.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T06:41:42Z seeds @~/me-seeds/night/seeds/chunks/12.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -141,9 +141,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T01:50:54Z seeds @~/me-s1/night/seeds/chunks/13.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T07:21:39Z seeds @~/me-seeds/night/seeds/chunks/13.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -153,9 +153,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T02:34:35Z seeds @~/me-s1/night/seeds/chunks/14.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T07:58:47Z seeds @~/me-seeds/night/seeds/chunks/14.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -165,9 +165,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T03:19:56Z seeds @~/me-s1/night/seeds/chunks/15.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T08:36:15Z seeds @~/me-seeds/night/seeds/chunks/15.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -177,9 +177,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:01:15Z seeds @~/me-s1/night/seeds/chunks/16.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T09:13:56Z seeds @~/me-seeds/night/seeds/chunks/16.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -189,9 +189,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:19Z seeds @~/me-s1/night/seeds/chunks/01.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T09:50:59Z seeds @~/me-seeds/night/seeds/chunks/17.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -201,9 +201,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:19Z seeds @~/me-s1/night/seeds/chunks/02.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T10:28:13Z seeds @~/me-seeds/night/seeds/chunks/18.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -213,9 +213,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:19Z seeds @~/me-s1/night/seeds/chunks/03.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T11:05:53Z seeds @~/me-seeds/night/seeds/chunks/19.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -225,9 +225,9 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:20Z seeds @~/me-s1/night/seeds/chunks/04.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so
+== 2026-12-11T11:44:01Z seeds @~/me-seeds/night/seeds/chunks/20.txt, ENGINES=matching-engine
+matching-engine: c5b2395, uncommitted changes when built: false
 benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
 LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
 matching-engine_adapter.so: go1.27.4
@@ -237,196 +237,4 @@ fmt: not found
 os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
 cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
 368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:20Z seeds @~/me-s1/night/seeds/chunks/05.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:20Z seeds @~/me-s1/night/seeds/chunks/06.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:20Z seeds @~/me-s1/night/seeds/chunks/07.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:20Z seeds @~/me-s1/night/seeds/chunks/08.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:21Z seeds @~/me-s1/night/seeds/chunks/09.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:21Z seeds @~/me-s1/night/seeds/chunks/10.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:21Z seeds @~/me-s1/night/seeds/chunks/11.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:21Z seeds @~/me-s1/night/seeds/chunks/12.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:21Z seeds @~/me-s1/night/seeds/chunks/13.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:22Z seeds @~/me-s1/night/seeds/chunks/14.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:22Z seeds @~/me-s1/night/seeds/chunks/15.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:12:22Z seeds @~/me-s1/night/seeds/chunks/16.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T04:49:45Z seeds @~/me-s1/night/seeds/chunks/17.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T05:27:02Z seeds @~/me-s1/night/seeds/chunks/18.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T06:04:18Z seeds @~/me-s1/night/seeds/chunks/19.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
-== 2026-12-06T06:41:36Z seeds @~/me-s1/night/seeds/chunks/20.txt, ENGINES=matching-engine
-matching-engine: 88f5c94, uncommitted changes when built: false
-benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
-LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
-matching-engine_adapter.so: go1.27.4
-harness: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0; adapters: ~/me-s1/opt/gcc-16.2.0/bin/g++, g++ (GCC) 16.2.0
-boost: not found
-fmt: not found
-os: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
-cpu: Intel(R) Core(TM) Ultra 7 256V, 8 logical CPUs
-368d73353392b10f6d2f6f9d6efba6ae621c058821709d5dcd093423b6bc2768  liquibook_adapter.so
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616  matching-engine_adapter.so
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531  matching-engine_adapter.so

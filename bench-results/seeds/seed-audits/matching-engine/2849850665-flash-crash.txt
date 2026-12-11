@@ -3,7 +3,7 @@ Running benchmark (1997382 messages, scenario=flash-crash, mode=audit)...
   Messages processed: 1997382
   Trades emitted:     54083
   Reports:            order_ack 1000000  trade 54083  cancel_ack 935832  modify_ack 166218  cancel_reject 35057  modify_reject 7255
-  Engine threads:     after_init 8, after_run 12 (+4) — informational
+  Engine threads:     after_init 7, after_run 7 (+0) — informational
 
 Correctness check:
   Expected hash: 436fb30905c5a30387283956783dfe8ce4bcf3f0815dfa9b946dd1868c3e019e
@@ -15,4 +15,4 @@ Anti-cheat state audit:
 
 Verdict: VALID
 
-Result file: results/matching-engine_flash-crash_audit_s2849850665_20261206T193039_p160476.json
+Result file: results/matching-engine_flash-crash_audit_s2849850665_20261212T003652_p627335.json
