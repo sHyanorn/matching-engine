@@ -1,10 +1,12 @@
 machine: laptop, Intel Core Ultra 7 256V (4 performance and 4 low-power
   cores, one thread each), Windows 11, WSL2 Ubuntu 24.04 with 8 vCPUs
   (Linux 6.18.58.1-microsoft-standard-WSL2 x86_64), shared with other jobs;
-  every run here at nice 19 with 2 jobs
+  every run here at nice 19 with 2 jobs, but those of all/ and seed-audits/
+  (README.md)
 benchmark: flash1-dev/matching-engine-benchmark 424e4e5649652febb5b0c4c80859d74c4654131e
 engines: this repository at 88f5c94 (vcs.modified=false), through
-  scripts/harness.sh setup; CppTrader 731ea64674c1701992d38436cb54b3254217bfab
+  scripts/harness.sh setup, and at c5b2395 (vcs.modified=false) for all/
+  and seed-audits/ (all/versions.txt); CppTrader 731ea64674c1701992d38436cb54b3254217bfab
   with CppCommon e14011974b8d463cc854239bf351275b5a857de6; Kautenja
   88416a12a0b34b026cbf1d598823fd315a1f2dbf with the benchmark's per-fill
   hook; Liquibook 2427613b32f1667abae68a01df6af9ba8270f8e7 (state audits)

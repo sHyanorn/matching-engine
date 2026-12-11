@@ -1,6 +1,6 @@
 # Benchmarks
 
-On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039). On a laptop, in WSL2, CppTrader and Kautenja are faster than this book on the flash1-dev benchmark: through the benchmark's adapters, CppTrader's taking one message per call and Kautenja's messages in runs, their lowest scenario medians are 10.56M and 9.58M messages/s against this book's 7.87M with messages in runs and 4.48M with one message per call, and each was faster in all 10 rounds of every scenario (D055). This book's report stream had the benchmark's published hash on all 10,000 published seeds of each scenario at commit 88f5c94, and has it on the 100 seeds of D054's sample with D056 and D057 (D054). On the first machine, the end-to-end p99 from a new order to its first trade push is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. On the same laptop, with the faster book, the same p99 is 0.97 ms at 10k requests per second and under 5 ms up to 25k; at 71,429 it is 105 ms, so the target is not met there either. 1,000,000 resting orders take 123.7 MiB of heap. The other Linux figures come from 4 vCPU cloud VMs with noisy results, and the first machine's end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
+On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039). On a laptop, in WSL2, CppTrader and Kautenja are faster than this book on the flash1-dev benchmark: through the benchmark's adapters, CppTrader's taking one message per call and Kautenja's messages in runs, their lowest scenario medians are 10.56M and 9.58M messages/s against this book's 7.87M with messages in runs and 4.48M with one message per call, and each was faster in all 10 rounds of every scenario (D055). This book's report stream has the benchmark's published hash on all 10,000 published seeds of each scenario at commit c5b2395, with D056 and D057, as it had at commit 88f5c94 before them (D054). On the first machine, the end-to-end p99 from a new order to its first trade push is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. On the same laptop, with the faster book, the same p99 is 0.97 ms at 10k requests per second and under 5 ms up to 25k; at 71,429 it is 105 ms, so the target is not met there either. 1,000,000 resting orders take 123.7 MiB of heap. The other Linux figures come from 4 vCPU cloud VMs with noisy results, and the first machine's end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
 
 ## Machines
 
@@ -73,11 +73,15 @@ Median of 10 runs, M messages per second ([`summary.txt`](../bench-results/harne
 Beyond seed 23, the benchmark publishes the hash of the agreed report stream for 10,000 more seeds of each scenario. A cell, one seed and one scenario (1M orders, about 2M messages), passes when this book's report stream has the published hash ([D054](DECISIONS.md), [`bench-results/seeds`](../bench-results/seeds/README.md)). On the laptop, with GCC 16.2.0, the book at commit 88f5c94, before [D056](DECISIONS.md) and [D057](DECISIONS.md):
 
 - **100 seeds** drawn with sample seed 20261205: 500 of 500 cells passed, and the state audit against Liquibook was VALID on all 500, with 192 state checks each. CppTrader and Kautenja, run as controls on 20 of these seeds, passed 100 of 100 cells each.
-- **All 10,000 seeds**, without seed 23, in 20 chunks of 500: 50,000 of 50,000 cells passed.
+- **All 10,000 seeds**, without seed 23, in 20 chunks of 500: 50,000 of 50,000 cells passed. The run's files are in `bench-results/seeds` at commit fab1836.
 
 With D056 and D057, the adapter built at 8e675a9, whose book and adapter are those of main's head ([`level-reuse/seeds`](../bench-results/level-reuse/seeds/versions.txt)):
 
-- **The same 100 seeds**: 500 of 500 cells passed, and the harness called all 500 runs VALID. Their state audits and the other 9,900 seeds have not run on this code yet.
+- **The same 100 seeds**: 500 of 500 cells passed, and the harness called all 500 runs VALID.
+
+At commit c5b2395, which holds D056 and D057:
+
+- **All 10,000 seeds**, in the same 20 chunks: 50,000 of 50,000 cells passed, and the state audit against Liquibook was VALID on all 500 cells of the 100 seeds, with 192 state checks each.
 
 **CI** checks 20 seeds drawn afresh on every push, and every seed in `regression_seeds.txt`, which lists none, as no seed has failed.
 

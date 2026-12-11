@@ -12,9 +12,8 @@ The home directory in the paths of the logs and reports is written as `~`,
 and the owner in `ls -l` output and the Windows user in `/mnt/c` paths as
 `user`.
 Commits that held the home directory in these files were rewritten, which
-changed their hashes and those of later commits; the logs and
-`all/night.sh` keep the old ones: c742063 is now db706ee and a0f4e57 is
-now fc10944.
+changed their hashes and those of later commits; `checks/fixes-drill.txt`
+keeps the old one: c742063 is now db706ee.
 
 ## 100 seeds
 
@@ -113,28 +112,22 @@ order, cut into 20 chunks of 500 (`all/chunks/NN.txt`). `all/night.sh` ran
 them as `scripts/harness.sh seeds DIR OUT @all/chunks/NN.txt`, one chunk
 per call, with ENGINES=matching-engine and JOBS=4, without nice; then
 `scripts/harness.sh seed-audits` on the 100
-seeds of `matching-engine-100.json`. The scripts were at a0f4e57; the
-adapter was built from 88f5c94 with no uncommitted changes, SHA-256
-9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616, with GCC
-16.2.0 (`all/versions.txt`).
+seeds of `matching-engine-100.json`. The scripts were at c5b2395, which
+holds D056 and D057; the adapter was built from c5b2395 with no
+uncommitted changes, SHA-256
+6aedaf3bcce7d3f6447e8b35cfb6f088b94523fce3488de9547382c085bd4531, with Go
+1.27.4 and GCC 16.2.0 (`all/versions.txt`). The harness and Liquibook's
+adapter were those of the first run of the 10,000 seeds, below
+(`seed-audits/matching-engine/key`).
 
 **50,000 of 50,000 cells passed**, and the harness called all 50,000 runs
 VALID. The state audits of the 100 seeds: **500 of 500 VALID**, each with
 hash PASS and 192 state checks matching Liquibook.
 
-- First run from 2026-12-05 16:14:22 UTC: chunks 01 to 15 passed by
-  2026-12-06 04:01:15 UTC. Chunk 16 started then, and the job was stopped
-  from outside when WSL restarted; the log has nothing after that start.
-- Second run, the same script, from 2026-12-06 04:12:19 UTC: the harness
-  skipped chunks 01 to 15, whose reports had passed with the same adapter,
-  arguments and seed list (`.key`); chunk 16 ran again from its start;
-  chunks 16 to 20 passed by 07:18:48 UTC; the audits ran from 07:18:48 to
-  09:11:04 UTC, and the script exited 0.
-- A chunk took a median of 45.7 minutes, from 37.2 to 51.1: chunks 01 to
-  15 took 41.3 to 51.1 minutes, chunks 16 to 20 37.2 to 37.4. In the first
-  run other jobs ran beside it at nice 19 (1-minute load 4.3 to 11.3 at
-  the starts of chunks 02 to 15); in the second nothing else ran (2.0 to
-  2.2 at the starts of chunks 17 to 20).
+- One run, from 2026-12-10 23:40:06 to 2026-12-11 14:19:28 UTC: chunks 01
+  to 20 by 12:21:26 UTC, then the audits; the script exited 0.
+- A chunk took a median of 37.4 minutes, from 36.8 to 42.8. The 1-minute
+  load was 1.9 to 2.2 at the starts of chunks 02 to 20.
 
 - `all/matching-engine-NN.json`, `.xml`, `.key`: validate_seeds' reports
   of each chunk and the harness's key for it.
@@ -144,7 +137,14 @@ hash PASS and 192 state checks matching Liquibook.
 - `seed-audits/matching-engine/SEED-SCENARIO.txt`: the harness's output of
   each audit; `key` holds the SHA-256 of the adapter, Liquibook's adapter
   and the harness that made them.
-- `all/night.log`: what `night.sh` printed in both runs.
+- `all/night.log`: what `night.sh` printed.
+
+The first run of the 10,000 seeds, with the adapter built from 88f5c94,
+before D056 and D057 (SHA-256
+9bac29ca3ec25ed3ac723d16892d369abd64edd5f6a7a38ff1898030601b6616), also
+passed 50,000 of 50,000 cells and 500 of 500 state audits, from 2026-12-05
+16:14:22 to 2026-12-06 09:11:04 UTC, stopped once from outside and
+resumed; its files are in this directory at commit fab1836.
 
 No seed failed, so `regression_seeds.txt` is unchanged.
 

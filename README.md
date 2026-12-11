@@ -7,7 +7,7 @@ A limit order book matching engine in Go: price-time priority matching, REST and
 - **6.25M to 8.88M commands/s** in the matching core on one symbol, on a 4 vCPU cloud VM: medians over books from empty to 1M resting orders.
 - **p99 of 1.8 ms from order to trade push** at 10k requests/s and 41 ms at 50k, near saturation, on another 4 vCPU cloud VM.
 - **A process crash loses no acknowledged command:** a test kills the engine under load and checks every order after the restart.
-- **Same reports as other engines** on the [flash1-dev benchmark](docs/BENCHMARKS.md#published-seeds), which drives matching engines through a C interface: on a laptop, the book's reports matched, by hash, those other engines agree on for each of the benchmark's 10,000 seeds in five scenarios at commit 88f5c94, with its state matching that of the open C++ engine Liquibook on 100 of them; the current code, which adds D056 and D057, matches on the same 100 seeds, 500 of 500 cells. CI checks 20 fresh seeds on every push.
+- **Same reports as other engines** on the [flash1-dev benchmark](docs/BENCHMARKS.md#published-seeds), which drives matching engines through a C interface: on a laptop, the book's reports matched, by hash, those other engines agree on for each of the benchmark's 10,000 seeds in five scenarios at commit c5b2395, which holds D056 and D057, with its state matching that of the open C++ engine Liquibook on 100 of them. CI checks 20 fresh seeds on every push.
 
 ```text
 clients → HTTP/WebSocket API → per symbol: bounded queue → goroutine → order book
