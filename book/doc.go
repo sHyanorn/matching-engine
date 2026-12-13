@@ -63,12 +63,12 @@
 // Event.Seq is per book: 1, 2, 3, ... with no gaps, rejections included. A
 // trade's Seq is its trade number (SPEC §6.5), and a snapshot records the
 // last Seq it reflects. Seq is reproducible because the engine logs every
-// command before it handles it, applies the logged commands in log order,
-// and decides from the log alone which of them reach the book: it never
-// logs a command that fails [Command.Validate] (the API answers such a
-// command with 400), and a cancel of an order that does not rest, or that
-// another account placed, is logged but never applied, so it takes no Seq
-// ([D061]).
+// command that reaches a symbol's queue before it handles it, applies the
+// logged commands in log order, and decides from the log alone which of
+// them reach the book: it never logs a command that fails
+// [Command.Validate] (the API answers such a command with 400), and a
+// cancel of an order that does not rest, or that another account placed,
+// is logged but never applied, so it takes no Seq ([D061]).
 // WebSocket channels carry their own gap-free counters and quote Seq only
 // for snapshot alignment, because a channel sees only some of the book's
 // events.

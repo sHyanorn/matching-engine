@@ -353,6 +353,8 @@ python scripts/hostcpu.py runs host-cores.txt host-cpu.csv results/runs.jsonl   
 python scripts/hostcpu.py runs host-cores.txt host-cpu.csv bench-results/laptop-e2e/runs.txt             # Windows
 ```
 
+`pair.sh local` makes its own engine key. Between two Pods (D050), each Pod runs the start command that `scripts/pair.sh boot` prints and also needs ENGINE_KEY, one key in 64 hex digits, the same on both Pods; `go run ./cmd/engine keygen 1 engine.key` writes one to `engine.key`.
+
 ```bash
 python3 scripts/plot.py sweep docs/img/latency-by-load.svg bench-results/e2e
 python3 scripts/plot.py percentiles docs/img/latency-durability.svg 20000 "fsync every 10 ms=bench-results/e2e" "fsync before every reply=bench-results/e2e-fsync"

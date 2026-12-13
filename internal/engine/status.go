@@ -89,8 +89,8 @@ func (t *orderTracker) cancelable(id book.OrderID, account Account) (OrderStatus
 
 // track updates the statuses for one applied command, sent by account, and
 // its events, and returns the status of the order the command concerns: the
-// new order, or the order a cancel named (whether or not it was still
-// resting).
+// new order, or the resting order a cancel removed (D061 lets no other
+// cancel through).
 func (t *orderTracker) track(c book.Command, account Account, clientID string, evs []book.Event) (OrderStatus, bool) {
 	var taker *OrderStatus
 	if c.Kind == book.CommandNewOrder {
