@@ -1,0 +1,15 @@
+diff --git a/internal/engine/market.go b/internal/engine/market.go
+index ab233f5..04fdc97 100644
+--- a/internal/engine/market.go
++++ b/internal/engine/market.go
+@@ -94,7 +94,9 @@ func openMarket(path, symbol string, index int, cfg Config) (*market, uint64, er
+ 			}
+ 			maxCounter = max(maxCounter, counterOf(c.OrderID))
+ 		}
+-		if _, _, err := m.apply(c, rec.account, rec.clientID); err == nil && cfg.onReplay != nil {
++		m.out = m.book.Apply(c, m.out[:0])
++		m.orders.track(c, rec.account, rec.clientID, m.out)
++		if cfg.onReplay != nil {
+ 			cfg.onReplay(symbol, slices.Clone(m.out))
+ 		}
+ 		return nil

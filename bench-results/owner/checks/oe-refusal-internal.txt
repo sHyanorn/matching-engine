@@ -1,0 +1,15 @@
+== oe-refusal-internal at 2026-12-13T06:49:40Z
+$ go test -count=1 -run 'TestCancelNeedsTheOwner' ./cmd/engine
+--- FAIL: TestCancelNeedsTheOwner (0.03s)
+    owner_test.go:101: B cancels A's resting order over OE1: {ServerSeq:2 ClientSeq:2 Status:internal Reason:none OrderID:256 State:unknown}, want {ServerSeq:2 ClientSeq:2 Status:unknown_order Reason:none OrderID:256 State:unknown}
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/cmd/engine	0.033s
+FAIL
+exit 1
+$ go test -count=1 -run 'TestDoneMapping' ./internal/oe
+--- FAIL: TestDoneMapping (0.00s)
+    commands_test.go:244: cancel of an order the account cannot cancel is 404: got {ServerSeq:0 ClientSeq:0 Status:internal Reason:none OrderID:7 State:unknown} with events false, want {ServerSeq:0 ClientSeq:0 Status:unknown_order Reason:none OrderID:7 State:unknown} with events false
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/oe	0.006s
+FAIL
+exit 1

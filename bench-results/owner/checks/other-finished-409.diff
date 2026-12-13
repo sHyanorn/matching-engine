@@ -1,0 +1,13 @@
+diff --git a/internal/engine/status.go b/internal/engine/status.go
+index b5e0491..f0fdf3c 100644
+--- a/internal/engine/status.go
++++ b/internal/engine/status.go
+@@ -81,7 +81,7 @@ func (t *orderTracker) cancelable(id book.OrderID, account Account) (OrderStatus
+ 	if s, ok := t.open[id]; ok && s.Account == account {
+ 		return OrderStatus{}, nil
+ 	}
+-	if i, ok := t.index[id]; ok && t.ring[i].Account == account {
++	if i, ok := t.index[id]; ok {
+ 		return t.ring[i], ErrOrderFinished
+ 	}
+ 	return OrderStatus{}, ErrUnknownOrder

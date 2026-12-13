@@ -1,0 +1,16 @@
+diff --git a/internal/oe/session.go b/internal/oe/session.go
+index 4b16bee..2b72266 100644
+--- a/internal/oe/session.go
++++ b/internal/oe/session.go
+@@ -347,11 +347,6 @@ func (ss *session) Flush() {
+ func replyDone(r engine.Reply) (Done, bool) {
+ 	d := Done{OrderID: r.OrderID}
+ 	switch {
+-	case errors.Is(r.Err, engine.ErrUnknownOrder):
+-		// A cancel that did not reach the book (D061): REST answers it with
+-		// a status and no events.
+-		d.Status = StatusUnknownOrder
+-		return d, false
+ 	case errors.Is(r.Err, engine.ErrOrderFinished):
+ 		d.Status = StatusOrderFinished
+ 		return d, false

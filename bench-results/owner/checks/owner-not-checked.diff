@@ -1,0 +1,13 @@
+diff --git a/internal/engine/status.go b/internal/engine/status.go
+index b5e0491..6f7633f 100644
+--- a/internal/engine/status.go
++++ b/internal/engine/status.go
+@@ -78,7 +78,7 @@ func (t *orderTracker) lookup(id book.OrderID) (OrderStatus, bool) {
+ // account's own finished order that is still in the history, and
+ // ErrUnknownOrder for any other, whoever placed it.
+ func (t *orderTracker) cancelable(id book.OrderID, account Account) (OrderStatus, error) {
+-	if s, ok := t.open[id]; ok && s.Account == account {
++	if _, ok := t.open[id]; ok {
+ 		return OrderStatus{}, nil
+ 	}
+ 	if i, ok := t.index[id]; ok && t.ring[i].Account == account {

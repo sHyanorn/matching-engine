@@ -1,0 +1,13 @@
+== owner-not-checked at 2026-12-13T06:49:35Z
+$ go test -count=1 -run 'TestCancelNeedsTheOwner' ./cmd/engine
+--- FAIL: TestCancelNeedsTheOwner (0.02s)
+    owner_test.go:82: B cancels A's resting order: DELETE of order 256: 200 {"order":{"order_id":256,"symbol":"BTC-USD","client_id":"a","side":"sell","type":"limit","tif":"gtc","price":5000,"qty":10,"filled_qty":4,"remaining_qty":0,"status":"canceled","reason":"user_cancel","ts":1797144576992550648},"events":[{"seq":5,"ts":1797144576994018545,"type":"canceled","order_id":256,"side":"sell","price":5000,"qty":6,"reason":"user_cancel","level_side":"sell","level_qty":0,"level_orders":0}]}
+         <nil>; want 404 {"error":{"code":"unknown_order","message":"order 256 is unknown"}}
+    owner_test.go:82: B cancels A's resting order: book {Symbol:BTC-USD Seq:5 Bids:[] Asks:[]}, want {Symbol:BTC-USD Seq:4 Bids:[] Asks:[{Price:5000 Qty:6 Orders:1}]}
+    owner_test.go:83: A cancels B's filled order: book {Symbol:BTC-USD Seq:5 Bids:[] Asks:[]}, want {Symbol:BTC-USD Seq:4 Bids:[] Asks:[{Price:5000 Qty:6 Orders:1}]}
+    owner_test.go:103: after B's OE1 cancel: book {Symbol:BTC-USD Seq:5 Bids:[] Asks:[]}, want {Symbol:BTC-USD Seq:4 Bids:[] Asks:[{Price:5000 Qty:6 Orders:1}]}
+    owner_test.go:114: after restart 1, A's order is {OrderID:256 Symbol:BTC-USD ClientID:a Side:sell Type:limit TIF:gtc Price:5000 Qty:10 FilledQty:4 RemainingQty:0 Status:canceled Reason:user_cancel TS:1797144576992550648}; want open with 6 of 10
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/cmd/engine	0.025s
+FAIL
+exit 1

@@ -1,0 +1,8 @@
+== replay-applies-directly at 2026-12-13T06:49:37Z
+$ go test -count=1 -run 'TestCancelNeedsTheOwner' ./cmd/engine
+--- FAIL: TestCancelNeedsTheOwner (0.02s)
+    owner_test.go:114: after restart 1, A's order is {OrderID:256 Symbol:BTC-USD ClientID:a Side:sell Type:limit TIF:gtc Price:5000 Qty:10 FilledQty:4 RemainingQty:0 Status:canceled Reason:user_cancel TS:1797144578064290759}; want open with 6 of 10
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/cmd/engine	0.022s
+FAIL
+exit 1

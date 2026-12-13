@@ -1,0 +1,13 @@
+diff --git a/internal/api/rest.go b/internal/api/rest.go
+index 417d67a..b409323 100644
+--- a/internal/api/rest.go
++++ b/internal/api/rest.go
+@@ -205,7 +205,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, account engine
+ 	switch {
+ 	case err != nil:
+ 		s.writeEngineError(w, err)
+-	case !found || st.Account != account:
++	case !found:
+ 		// Another account's order is answered as one that does not exist
+ 		// (D061).
+ 		writeError(w, http.StatusNotFound, "unknown_order", fmt.Sprintf("order %d is unknown", id))

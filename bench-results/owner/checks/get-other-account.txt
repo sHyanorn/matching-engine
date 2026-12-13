@@ -1,0 +1,17 @@
+== get-other-account at 2026-12-13T06:49:38Z
+$ go test -count=1 -run 'TestCancelNeedsTheOwner' ./cmd/engine
+--- FAIL: TestCancelNeedsTheOwner (0.02s)
+    owner_test.go:82: B cancels A's resting order: GET of order 256: 200 {"order_id":256,"symbol":"BTC-USD","client_id":"a","side":"sell","type":"limit","tif":"gtc","price":5000,"qty":10,"filled_qty":4,"remaining_qty":6,"status":"open","reason":"","ts":1797144578939462494}
+         <nil>; want 404 {"error":{"code":"unknown_order","message":"order 256 is unknown"}}
+    owner_test.go:83: A cancels B's filled order: GET of order 512: 200 {"order_id":512,"symbol":"BTC-USD","client_id":"b","side":"buy","type":"limit","tif":"gtc","price":5000,"qty":4,"filled_qty":4,"remaining_qty":0,"status":"filled","reason":"","ts":1797144578940154106}
+         <nil>; want 404 {"error":{"code":"unknown_order","message":"order 512 is unknown"}}
+    owner_test.go:103: after B's OE1 cancel: GET of order 256: 200 {"order_id":256,"symbol":"BTC-USD","client_id":"a","side":"sell","type":"limit","tif":"gtc","price":5000,"qty":10,"filled_qty":4,"remaining_qty":6,"status":"open","reason":"","ts":1797144578939462494}
+         <nil>; want 404 {"error":{"code":"unknown_order","message":"order 256 is unknown"}}
+    owner_test.go:116: restart 1: GET of order 256: 200 {"order_id":256,"symbol":"BTC-USD","client_id":"a","side":"sell","type":"limit","tif":"gtc","price":5000,"qty":10,"filled_qty":4,"remaining_qty":6,"status":"open","reason":"","ts":1797144578939462494}
+         <nil>; want 404 {"error":{"code":"unknown_order","message":"order 256 is unknown"}}
+    owner_test.go:116: restart 2: GET of order 256: 200 {"order_id":256,"symbol":"BTC-USD","client_id":"a","side":"sell","type":"limit","tif":"gtc","price":5000,"qty":10,"filled_qty":4,"remaining_qty":6,"status":"open","reason":"","ts":1797144578939462494}
+         <nil>; want 404 {"error":{"code":"unknown_order","message":"order 256 is unknown"}}
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/cmd/engine	0.028s
+FAIL
+exit 1

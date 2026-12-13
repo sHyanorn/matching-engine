@@ -1,0 +1,16 @@
+== other-finished-409 at 2026-12-13T06:49:38Z
+$ go test -count=1 -run 'TestCancelNeedsTheOwner' ./cmd/engine
+--- FAIL: TestCancelNeedsTheOwner (0.03s)
+    owner_test.go:83: A cancels B's filled order: DELETE of order 512: 409 {"error":{"code":"order_finished","message":"order 512 is filled"}}
+         <nil>; want 404 {"error":{"code":"unknown_order","message":"order 512 is unknown"}}
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/cmd/engine	0.032s
+FAIL
+exit 1
+$ go test -count=1 -run 'TestInvalidAndUnknownRequests' ./internal/engine
+--- FAIL: TestInvalidAndUnknownRequests (0.01s)
+    engine_test.go:234: cancel of another account's finished order: {OrderID:513 Events:[] Status:{Order:{ID:513 Side:buy Type:limit TIF:ioc Price:1 Qty:1 Filled:0 Remaining:0 Timestamp:1 RestedSeq:0} Account:0 Symbol:B ClientID: State:canceled Reason:ioc_remainder}}, engine: order finished
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/engine	0.015s
+FAIL
+exit 1
