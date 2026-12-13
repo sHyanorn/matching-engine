@@ -5,3 +5,6 @@ bench-results
 coverage
 docs
 scripts
+!scripts/licenses.sh
+keys
+data
