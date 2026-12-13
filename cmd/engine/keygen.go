@@ -22,7 +22,7 @@ func keygen(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
 	keysPath := flags.String("keys", "", "keys file to add the key's line to, created if missing; without it the line is printed")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "usage: engine keygen [-keys FILE] ACCOUNT KEYFILE")
+		_, _ = fmt.Fprintln(flags.Output(), "usage: engine keygen [-keys FILE] ACCOUNT KEYFILE")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {

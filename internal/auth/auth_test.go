@@ -88,7 +88,7 @@ func TestKeyText(t *testing.T) {
 			t.Errorf("ParseKey(%q) took it", s)
 		}
 	}
-	if NewKey() == NewKey() {
+	if a, b := NewKey(), NewKey(); a == b {
 		t.Error("two new keys are equal")
 	}
 }
