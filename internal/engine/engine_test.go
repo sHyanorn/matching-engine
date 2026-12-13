@@ -220,11 +220,21 @@ func TestInvalidAndUnknownRequests(t *testing.T) {
 	if d, _ := e.Depth(ctx, "B", 1); d.LastSeq != 0 {
 		t.Fatalf("B's LastSeq = %d after cancels of never-issued IDs", d.LastSeq)
 	}
-	// An issued ID that is not resting reaches its book and is rejected.
+	// An issued ID that is not resting is logged but never reaches its
+	// book: no event, and LastSeq stays (D061).
 	placed, _ := e.PlaceOrder(ctx, NewOrder{Symbol: "B", Side: book.Buy, Type: book.Limit, TIF: book.IOC, Price: 1, Qty: 1})
+	seq := func() uint64 { d, _ := e.Depth(ctx, "B", 1); return d.LastSeq }
+	before := seq()
 	r, err := e.CancelOrder(ctx, 0, placed.OrderID)
-	if err != nil || len(r.Events) != 1 || r.Events[0].Reason != book.ReasonUnknownOrder {
-		t.Fatalf("cancel of an issued but not resting ID: %+v, %v", r, err)
+	if !errors.Is(err, ErrOrderFinished) || len(r.Events) != 0 || r.Status.State != StateCanceled {
+		t.Fatalf("cancel of its own finished order: %+v, %v", r, err)
+	}
+	r, err = e.CancelOrder(ctx, 1, placed.OrderID)
+	if !errors.Is(err, ErrUnknownOrder) || len(r.Events) != 0 || r.Status != (OrderStatus{}) {
+		t.Fatalf("cancel of another account's finished order: %+v, %v", r, err)
+	}
+	if after := seq(); after != before {
+		t.Fatalf("B's LastSeq went from %d to %d on cancels that did not reach the book", before, after)
 	}
 	if _, err := e.Depth(ctx, "Z", 1); !errors.Is(err, ErrUnknownSymbol) {
 		t.Fatalf("depth of unknown symbol: err = %v", err)

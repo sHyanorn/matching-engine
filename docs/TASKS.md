@@ -92,7 +92,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 ## M9 Public package and order entry keys
 - [x] Build with Go 1.27.5
 - [x] The matching core is the public package `book`, with a package example and a CI job that gets it from a fresh module (D059)
-- [ ] Command log version 2 records each command's account; a cancel by another account is refused, and replay refuses it again (D061)
+- [x] Command log version 2 records each command's account; a cancel by another account is refused, and replay refuses it again (D061)
 - [x] Orders and cancels need a key, over REST and over OE1 version 2 (D060)
 - [ ] loadgen, compose, the scripts and the pair runner send keys
 - [ ] Release workflow: a two-platform image with licences and provenance, and release notes (D062)

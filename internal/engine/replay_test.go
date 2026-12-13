@@ -18,7 +18,8 @@ import (
 // randomTraffic sends n random requests for symbol from one client: orders
 // of every type around a mid price, cancels of the client's own orders and
 // a few invalid orders. It returns the results of the commands that
-// reached the book and the IDs of every order it placed.
+// reached the book and the IDs of every order it placed. A cancel of an
+// order that no longer rests does not reach the book (D061).
 func randomTraffic(t *testing.T, e *Engine, symbol string, seed uint64, n int) ([]Result, []book.OrderID) {
 	r := rand.New(rand.NewPCG(seed, 0xe9))
 	var results []Result
@@ -48,8 +49,8 @@ func randomTraffic(t *testing.T, e *Engine, symbol string, seed uint64, n int) (
 		}
 		var inv *InvalidError
 		switch {
-		case errors.As(err, &inv):
-			continue
+		case errors.As(err, &inv), errors.Is(err, ErrOrderFinished), errors.Is(err, ErrUnknownOrder):
+			continue // never reached the book
 		case err != nil:
 			t.Error(err)
 			return results, ids

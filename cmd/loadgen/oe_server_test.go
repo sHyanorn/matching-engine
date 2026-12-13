@@ -121,15 +121,12 @@ func TestOEOrdersAgainstEngine(t *testing.T) {
 		t.Errorf("%d trades in the replies of at least %d orders that traded", r.Trades.Replies, r.Outcomes["order_traded"])
 	}
 
-	dones, bare := 0, 0 // of the whole run
+	dones := 0 // of the whole run
 	tally := map[outcome]int{}
 	for _, out := range run.res[:run.nsent] {
 		tally[out]++
 		if out != noDone {
 			dones++
-		}
-		if out == cancelUnknown || out == cancelFinished {
-			bare++
 		}
 	}
 	depth, err := eng.Depth(context.Background(), "BTC-USD", 1)
@@ -137,11 +134,10 @@ func TestOEOrdersAgainstEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The book numbers its events from 1 and the session sends each as an
-	// Event, numbered with the Dones, but for the one rejection behind a
-	// cancel answered unknown_order or order_finished.
-	if events := run.serverSeq - uint64(dones); events+uint64(bare) != depth.LastSeq || dones != run.nsent {
-		t.Errorf("%d Events and %d cancels answered without one, for %d of %d commands; the book is at event %d",
-			events, bare, dones, run.nsent, depth.LastSeq)
+	// Event, numbered with the Dones. A cancel answered unknown_order or
+	// order_finished never reached the book and made no event (D061).
+	if events := run.serverSeq - uint64(dones); events != depth.LastSeq || dones != run.nsent {
+		t.Errorf("%d Events for %d of %d commands; the book is at event %d", events, dones, run.nsent, depth.LastSeq)
 	}
 
 	// Every Done is in, so every command of the run is counted.

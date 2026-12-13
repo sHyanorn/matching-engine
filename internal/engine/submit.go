@@ -7,8 +7,9 @@ import (
 )
 
 // Reply is the outcome of a command sent with SendOrder or SendCancel.
-// OrderID, Status and Err are as for [Result] and its error; Err is nil or
-// wraps ErrLogFailed.
+// OrderID, Status and Err are as for [Result] and its error; Err is nil,
+// wraps ErrLogFailed, or, for a cancel that did not reach the book, is
+// ErrUnknownOrder or ErrOrderFinished.
 type Reply struct {
 	Kind    book.CommandKind
 	OrderID book.OrderID

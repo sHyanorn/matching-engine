@@ -90,6 +90,9 @@ func TestReplayOfFlowLog(t *testing.T) {
 	var wantEvents int
 	for i := range n {
 		c := flowCommand(g.Next(), int64(i+1))
+		if _, rests := want.Order(c.OrderID); c.Kind == book.CommandCancel && !rests {
+			continue // logged, never applied (D061)
+		}
 		buf = want.Apply(c, buf[:0])
 		wantEvents += len(buf)
 	}

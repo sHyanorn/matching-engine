@@ -67,10 +67,12 @@ func (s *Server) cancelOrder(w http.ResponseWriter, r *http.Request, account eng
 	}
 	out := cancelOutcome(res, err)
 	s.countCancel(id, out)
-	switch {
-	case err == nil && out == finished:
+	switch out {
+	case finished:
 		writeError(w, http.StatusConflict, "order_finished", fmt.Sprintf("order %d is %v", id, res.Status.State))
-	case err == nil && out == unknown:
+	case unknown:
+		// The same answer for any order the account cannot cancel, so it
+		// shows nothing about other accounts' orders (D061).
 		writeError(w, http.StatusNotFound, "unknown_order", fmt.Sprintf("order %d is unknown", id))
 	default:
 		s.writeResult(w, res, err)
@@ -141,15 +143,16 @@ func orderOutcome(res engine.Result, err error) outcome {
 	return failed
 }
 
-// cancelOutcome classifies a cancel. A cancel of an order that is not
-// resting reaches the book as a rejection.
+// cancelOutcome classifies a cancel. Only a cancel of the account's own
+// resting order reaches the book; any other ends with ErrOrderFinished or
+// ErrUnknownOrder and no events (D061).
 func cancelOutcome(res engine.Result, err error) outcome {
 	switch {
-	case len(res.Events) > 0 && res.Events[0].Kind != book.EventRejected:
+	case len(res.Events) > 0:
 		return applied
-	case len(res.Events) > 0 && res.Status.ID != 0 && res.Status.Finished():
+	case errors.Is(err, engine.ErrOrderFinished):
 		return finished
-	case len(res.Events) > 0, errors.Is(err, engine.ErrUnknownOrder):
+	case errors.Is(err, engine.ErrUnknownOrder):
 		return unknown
 	case errors.Is(err, engine.ErrBusy):
 		return busy

@@ -126,11 +126,13 @@ func TestSendMatchesPlace(t *testing.T) {
 			}
 			ids = append(ids, id)
 		}
-		if wantErr != nil || sendErr != nil {
+		// A cancel of an order that no longer rests gets ErrOrderFinished
+		// from both (D061).
+		if (wantErr != nil && !errors.Is(wantErr, ErrOrderFinished)) || sendErr != nil {
 			t.Fatalf("op %d: errors %v and %v", i, wantErr, sendErr)
 		}
 		got := <-s.ch
-		if got.tag != uint64(i) || got.reply.Err != nil || got.reply.OrderID != want.OrderID ||
+		if got.tag != uint64(i) || got.reply.Err != wantErr || got.reply.OrderID != want.OrderID ||
 			!slices.Equal(got.reply.Events, want.Events) || got.reply.Status != want.Status {
 			t.Fatalf("op %d: sink got %+v, PlaceOrder %+v", i, got, want)
 		}
@@ -317,17 +319,24 @@ func TestSendEventsReachSubscribers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A cancel that does not reach the book has no events, and subscribers
+	// get nothing for it (D061).
 	var fromSink [][]book.Event
 	for _, c := range rec.replies(t, n) {
-		if !c.flush {
+		if !c.flush && len(c.reply.Events) > 0 {
 			fromSink = append(fromSink, c.reply.Events)
 		}
 	}
-	for i := range n {
+	for i := range fromSink {
 		u := <-sub.C
 		if !slices.Equal(u.Events, fromSink[i]) {
-			t.Fatalf("command %d: subscriber got %+v, sink %+v", i+1, u.Events, fromSink[i])
+			t.Fatalf("update %d: subscriber got %+v, sink %+v", i+1, u.Events, fromSink[i])
 		}
+	}
+	select {
+	case u := <-sub.C:
+		t.Fatalf("subscriber got %+v, which no sink reply carried", u)
+	default:
 	}
 }
 

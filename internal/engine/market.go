@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -93,9 +94,7 @@ func openMarket(path, symbol string, index int, cfg Config) (*market, uint64, er
 			}
 			maxCounter = max(maxCounter, counterOf(c.OrderID))
 		}
-		m.out = m.book.Apply(c, m.out[:0])
-		m.orders.track(c, rec.account, rec.clientID, m.out)
-		if cfg.onReplay != nil {
+		if _, _, err := m.apply(c, rec.account, rec.clientID); err == nil && cfg.onReplay != nil {
 			cfg.onReplay(symbol, slices.Clone(m.out))
 		}
 		return nil
@@ -185,8 +184,9 @@ func (m *market) drain() bool {
 // then every request is handled in arrival order, so a query sees the book
 // as the commands before it left it.
 //
-// The book applies exactly the commands whose records are wholly in the
-// log, so it always equals what replaying the log gives. After a failed or
+// Only commands whose records are wholly in the log reach the book, and
+// apply decides which of them do from the logged command alone, so the book
+// always equals what replaying the log gives. After a failed or
 // short write, the commands that did not reach the log, and every command
 // after them, fail with ErrLogFailed and are never applied. A failed fsync
 // leaves the batch in the file, so the batch is applied. When every batch
@@ -214,7 +214,9 @@ func (m *market) process(batch []request) {
 				resp.err = m.log.failed
 				break
 			}
-			m.out = m.book.Apply(r.cmd, m.out[:0])
+			if resp.status, resp.found, resp.err = m.apply(r.cmd, r.account, r.clientID); resp.err != nil {
+				break // a cancel that did not reach the book
+			}
 			resp.events = m.out
 			if r.sink == nil || len(m.subs) > 0 {
 				// One copy, since m.out is overwritten by the next Apply,
@@ -222,7 +224,6 @@ func (m *market) process(batch []request) {
 				// sink uses the events before it returns.
 				resp.events = slices.Clone(m.out)
 			}
-			resp.status, resp.found = m.orders.track(r.cmd, r.account, r.clientID, resp.events)
 			resp.err = unsynced
 			m.publish(resp.events)
 		case reqDepth:
@@ -252,6 +253,25 @@ func (m *market) process(batch []request) {
 		m.touched[i] = nil
 	}
 	m.touched = m.touched[:0]
+}
+
+// apply applies one logged command, sent by account, to the book and the
+// order statuses, leaves its events in m.out and returns the status of the
+// order it concerns. A cancel reaches the book only if its order rests and
+// account placed it; any other cancel changes nothing, leaves m.out empty
+// and returns the error from orderTracker.cancelable (D061). Commands are
+// applied here both live and on replay, so replay makes the same decisions
+// from the logged accounts.
+func (m *market) apply(c book.Command, account Account, clientID string) (OrderStatus, bool, error) {
+	m.out = m.out[:0]
+	if c.Kind == book.CommandCancel {
+		if st, err := m.orders.cancelable(c.OrderID, account); err != nil {
+			return st, errors.Is(err, ErrOrderFinished), err
+		}
+	}
+	m.out = m.book.Apply(c, m.out)
+	st, found := m.orders.track(c, account, clientID, m.out)
+	return st, found, nil
 }
 
 // shutdown runs when the loop ends: it ends every subscription, then has

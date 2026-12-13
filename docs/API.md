@@ -15,7 +15,7 @@ Every error has the same shape:
 | 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
 | 404 | `unknown_symbol`, `unknown_order`, `not_found` | No such symbol, order or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
-| 409 | `order_finished` | The order exists but is filled, canceled or rejected |
+| 409 | `order_finished` | The caller's own order is filled, canceled or rejected |
 | 413 | `body_too_large` | The request body is over 4 KB |
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
 | 503 | `busy` (with `Retry-After: 1`), `shutting_down` | Try again later; nothing was applied |
@@ -47,11 +47,11 @@ A FOK order that cannot fill in full also returns `200`, with `"status": "reject
 
 ### `DELETE /v1/orders/{id}`
 
-`200 OK` with the order's final status (`"status": "canceled"`) and the events. `404 unknown_order` if the order was never issued or its status has been forgotten, `409 order_finished` if it is no longer resting.
+`200 OK` with the order's final status (`"status": "canceled"`) and the events. Only the account that placed an order can cancel it. `409 order_finished` if it is the caller's own order and no longer rests. `404 unknown_order`, with the same body, for any other order: one placed by another account, resting or not, one never issued, or one whose status has been forgotten. A cancel answered 404 or 409 changes nothing: it makes no event and the book's `seq` stays (D061).
 
 ### `GET /v1/orders/{id}`
 
-`200 OK` with the order status. Resting orders are always found; each symbol remembers its 100,000 most recently finished orders.
+`200 OK` with the order status. Resting orders are always found; each symbol remembers its 100,000 most recently finished orders. Another account's order gets `404 unknown_order`, the answer for an order that does not exist.
 
 ### Order status
 

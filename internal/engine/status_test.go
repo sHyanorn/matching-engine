@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/book"
@@ -49,10 +50,10 @@ func TestOrderStatusLifecycle(t *testing.T) {
 	mkt := place(NewOrder{Symbol: "A", Side: book.Sell, Type: book.Market, TIF: book.IOC, Qty: 3})
 	check("market into an empty side", mkt.OrderID, StateCanceled, book.ReasonIOCRemainder, 0, 0)
 
-	// A cancel of a finished order is rejected by the book, but its Result
-	// still carries the order's final status.
+	// A cancel of the account's own finished order never reaches the book,
+	// and its Result carries the order's final status.
 	c, err := e.CancelOrder(ctx, 0, full.OrderID)
-	if err != nil || c.Events[0].Reason != book.ReasonUnknownOrder || c.Status.State != StateFilled {
+	if !errors.Is(err, ErrOrderFinished) || len(c.Events) != 0 || c.Status.State != StateFilled {
 		t.Fatalf("cancel of a filled order: %+v, %v", c, err)
 	}
 }

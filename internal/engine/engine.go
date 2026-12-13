@@ -20,6 +20,9 @@ import (
 var (
 	ErrUnknownSymbol = errors.New("engine: unknown symbol")
 	ErrUnknownOrder  = errors.New("engine: unknown order")
+	// ErrOrderFinished is returned for a cancel of the caller's own order
+	// that has already finished and is still in the history.
+	ErrOrderFinished = errors.New("engine: order finished")
 	ErrClosed        = errors.New("engine: closed")
 	// ErrBusy is returned at once when a symbol's command queue is full
 	// (SPEC §4: backpressure); the caller may retry later.
@@ -369,12 +372,15 @@ func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 	return Result{OrderID: cmd.OrderID, Events: resp.events, Status: resp.status}, err
 }
 
-// CancelOrder submits a cancel of order id to the book of the symbol the
-// ID was issued for and waits until it has been applied, with ctx and
-// errors as for PlaceOrder. An ID this engine cannot have issued (counter 0
-// or not yet reached, or no such symbol) returns ErrUnknownOrder without
-// reaching a book; an issued ID that is not resting gives a Rejected event
-// with ReasonUnknownOrder.
+// CancelOrder submits a cancel of order id, sent by account, to the symbol
+// the ID was issued for and waits until it has been handled, with ctx and
+// errors as for PlaceOrder. The cancel is logged, and reaches the book only
+// if the order rests and account placed it (D061). Otherwise it changes
+// nothing, makes no event and returns ErrOrderFinished, with the order's
+// status, for account's own finished order that is still in the history
+// (see Config.History), and ErrUnknownOrder for any other ID, so another
+// account's order answers as one that does not exist. An ID this engine
+// cannot have issued returns ErrUnknownOrder without being logged.
 func (e *Engine) CancelOrder(ctx context.Context, account Account, id book.OrderID) (Result, error) {
 	m, cmd, err := e.prepareCancel(id)
 	if err != nil {

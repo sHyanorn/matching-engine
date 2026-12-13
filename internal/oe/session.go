@@ -347,6 +347,14 @@ func (ss *session) Flush() {
 func replyDone(r engine.Reply) (Done, bool) {
 	d := Done{OrderID: r.OrderID}
 	switch {
+	case errors.Is(r.Err, engine.ErrUnknownOrder):
+		// A cancel that did not reach the book (D061): REST answers it with
+		// a status and no events.
+		d.Status = StatusUnknownOrder
+		return d, false
+	case errors.Is(r.Err, engine.ErrOrderFinished):
+		d.Status = StatusOrderFinished
+		return d, false
 	case len(r.Events) == 0 && r.Err == nil: // the engine always answers with events
 		d.Status = StatusInternal
 		return d, false
@@ -358,14 +366,6 @@ func replyDone(r engine.Reply) (Done, bool) {
 		return d, false
 	case r.Err != nil: // applied, and the log failed
 		d.Status = StatusLogFailedApplied
-	case r.Kind == book.CommandCancel && r.Events[0].Kind == book.EventRejected:
-		// A cancel of an order that is not resting: REST answers it with a
-		// status and no events.
-		d.Status = StatusUnknownOrder
-		if r.Status.ID != 0 && r.Status.Finished() {
-			d.Status = StatusOrderFinished
-		}
-		return d, false
 	default:
 		d.Status = StatusOK
 	}
