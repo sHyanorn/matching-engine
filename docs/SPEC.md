@@ -36,6 +36,7 @@ A high-performance limit order book matching engine written in Go. It matches or
 ### Out of scope
 
 - User accounts, settlement, risk management
+- 2026-12-13: keys name the account that sends each order and cancel, and only that account can cancel or look up its orders (D060, D061). Accounts hold no balances or limits; settlement and risk stay out of scope.
 - Distributed deployment
 
 ## 4. Architecture

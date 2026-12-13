@@ -2,6 +2,12 @@
 
 All requests and responses are JSON. Prices are integers in ticks and quantities integers in lots; a number with a fraction is rejected. Order IDs are assigned by the engine and are unique across symbols.
 
+## Keys
+
+`POST /v1/orders`, `DELETE /v1/orders/{id}` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The book, the stream, the page, `/healthz` and `/metrics` need no key.
+
+The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing. loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
+
 ## Errors
 
 Every error has the same shape:
@@ -13,6 +19,7 @@ Every error has the same shape:
 | Status | Codes | Meaning |
 |---|---|---|
 | 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
+| 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `not_found` | No such symbol, order or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
 | 409 | `order_finished` | The caller's own order is filled, canceled or rejected |
@@ -47,7 +54,7 @@ A FOK order that cannot fill in full also returns `200`, with `"status": "reject
 
 ### `DELETE /v1/orders/{id}`
 
-`200 OK` with the order's final status (`"status": "canceled"`) and the events. Only the account that placed an order can cancel it. `409 order_finished` if it is the caller's own order and no longer rests. `404 unknown_order`, with the same body, for any other order: one placed by another account, resting or not, one never issued, or one whose status has been forgotten. A cancel answered 404 or 409 changes nothing: it makes no event and the book's `seq` stays (D061).
+`200 OK` with the order's final status (`"status": "canceled"`) and the events. Only the account that placed an order can cancel it. `409 order_finished` if it is the caller's own order and no longer rests. `404 unknown_order`, with the same body, for any other order: one placed by another account, resting or not, one never issued, or one whose status has been forgotten. A cancel answered 404 or 409 changes nothing: it makes no event and the book's `seq` stays ([D061](DECISIONS.md)).
 
 ### `GET /v1/orders/{id}`
 
@@ -114,7 +121,7 @@ A snapshot followed by its deltas reproduces the book's levels, order counts inc
 
 ## Binary order entry (OE1)
 
-OE1 is a binary protocol for sending orders and cancels over a persistent TCP session in fixed-length frames ([D041](DECISIONS.md)). The engine serves it on a listener of its own when started with `-oe-addr`, for example `-oe-addr 127.0.0.1:9000`; without the flag there is none. Like the HTTP API it has no TLS and no authentication. Depth, order status and market data stay on REST and WebSocket.
+OE1 is a binary protocol for sending orders and cancels over a persistent TCP session in fixed-length frames ([D041](DECISIONS.md)). The engine serves it on a listener of its own when started with `-oe-addr`, for example `-oe-addr 127.0.0.1:9000`; without the flag there is none. Like the HTTP API it has no TLS. A session logs in with a key, as a REST request sends one, and its orders belong to the key's account. Depth, order status and market data stay on REST and WebSocket.
 
 **What this version serves:** logging in to a new session or resuming one, `NewOrder`, `Cancel`, `Ping`, `Heartbeat` and `Logout`. Only `too_many_sessions` is not sent.
 
@@ -126,7 +133,7 @@ Client to server:
 
 | Type | Frame | Body | Bytes |
 |---|---|---|---|
-| `L` | Login | version u16, session u64, next_server_seq u64 | 21 |
+| `K` | Login | version u16, session u64, next_server_seq u64, key in 32 bytes | 53 |
 | `N` | NewOrder | client_seq u64, symbol u8, side u8, type u8, tif u8, price i64, qty i64 | 31 |
 | `C` | Cancel | client_seq u64, order_id u64 | 19 |
 | `P` | Ping | client_seq u64, 20 bytes of padding | 31 |
@@ -154,7 +161,7 @@ An event is `seq u64, ts i64, type u8, side u8, reason u8, level_side u8, level_
 
 ### Sessions
 
-The first frame on a connection must be `Login`, with version 1 and session 0 to open a new session. The server answers `LoginAccepted` with the session's number, a random nonzero 64-bit value, so that a number from before an engine restart is not taken for a new session, next_server_seq 1 and last_client_seq 0, then one `Symbol` frame per configured symbol in index order; the index is the low byte of each of the symbol's order IDs. `LoginRejected` says why a login was refused, and the server then closes the connection: bad_version 1, unknown_session 2, replay_lost 3 (the output the client missed is no longer held), too_many_sessions 4. This version sends all but too_many_sessions, and has no limit on sessions: a session without a connection holds up to about 1.5 MB for 60 s.
+The first frame on a connection must be `Login`, with version 2, the key and session 0 to open a new session. The server answers `LoginAccepted` with the session's number, a random nonzero 64-bit value, so that a number from before an engine restart is not taken for a new session, next_server_seq 1 and last_client_seq 0, then one `Symbol` frame per configured symbol in index order; the index is the low byte of each of the symbol's order IDs. `LoginRejected` says why a login was refused, and the server then closes the connection: bad_version 1, unknown_session 2, replay_lost 3 (the output the client missed is no longer held), too_many_sessions 4, bad_key 5 (the key is not one the engine has). A Login of version 1, type `L` with a body of 18 bytes and no key, gets bad_version. This version sends all but too_many_sessions, and has no limit on sessions: a session without a connection holds up to about 1.5 MB for 60 s.
 
 `client_seq` starts at 1 in a session and rises by one with each `NewOrder`, `Cancel` and `Ping`. A frame whose number is not above the last one taken is a resend and is dropped; a number that skips one closes the connection. `server_seq` starts at 1 and numbers every `Event` and `Done` of the session. A `Ping` is answered with a `Pong` of the same client_seq without reaching the engine; a `Pong` has no server_seq.
 
@@ -183,7 +190,7 @@ A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by inde
 
 Orders stay on the book when a connection closes: there is no cancel on disconnect. An engine restart ends every session: as for a REST client whose connection broke before the reply, the outcome of a command whose `Done` never arrived is then unknown.
 
-A session is kept for 60 s after its connection ends, whatever ended it other than `Logout` and shutdown. A client that reconnects within that time resumes it: it logs in with the session and the next server_seq it expects. The server answers `LoginAccepted` with that number as next_server_seq and the last client_seq it took, then sends every `Event` and `Done` the client missed, then live traffic. The `Symbol` frames are not sent again, and a `Pong` lost with a connection is not either. The client sends again its own frames above that client_seq; each command is then applied once and answered once. An accepted `Login` for a session whose connection is still attached takes it over, and the server closes the earlier connection. The server holds the last 1 MB of a session's `Event` and `Done` frames. A `Login` that names no session held, or a session that a `Logout` or a shutdown is ending, or that has a next_server_seq of 0 or above the next one the session will send, gets `LoginRejected` with `unknown_session`. One below the oldest frame held gets `replay_lost`, and the client can look up the order IDs it knows with `GET /v1/orders/{id}`. A refused `Login` leaves the session and its connection as they were.
+A session is kept for 60 s after its connection ends, whatever ended it other than `Logout` and shutdown. A client that reconnects within that time resumes it: it logs in with a key of the account that opened the session, the session and the next server_seq it expects. The server answers `LoginAccepted` with that number as next_server_seq and the last client_seq it took, then sends every `Event` and `Done` the client missed, then live traffic. The `Symbol` frames are not sent again, and a `Pong` lost with a connection is not either. The client sends again its own frames above that client_seq; each command is then applied once and answered once. An accepted `Login` for a session whose connection is still attached takes it over, and the server closes the earlier connection. The server holds the last 1 MB of a session's `Event` and `Done` frames. A `Login` that names no session held, a session another account opened, or a session that a `Logout` or a shutdown is ending, or that has a next_server_seq of 0 or above the next one the session will send, gets `LoginRejected` with `unknown_session`. One below the oldest frame held gets `replay_lost`, and the client can look up the order IDs it knows with `GET /v1/orders/{id}`. A refused `Login` leaves the session and its connection as they were.
 
 ### Flow control
 

@@ -6,7 +6,9 @@
 //
 //  1. stamps the command with the time and appends it to the symbol's
 //     command log (cmdlog.go), before applying anything (write-ahead);
-//  2. applies it to the book;
+//  2. applies it to the book, unless it is a cancel of an order that does
+//     not rest or that another account placed, which changes nothing
+//     (D061);
 //  3. hands the events back to the caller and to every subscriber
 //     (bus.go), never waiting for a slow one.
 //

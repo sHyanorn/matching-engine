@@ -358,4 +358,4 @@ python3 scripts/plot.py sweep docs/img/latency-by-load.svg bench-results/e2e
 python3 scripts/plot.py percentiles docs/img/latency-durability.svg 20000 "fsync every 10 ms=bench-results/e2e" "fsync before every reply=bench-results/e2e-fsync"
 ```
 
-The engine serves profiles with `-pprof`, for example `go run ./cmd/engine -pprof 127.0.0.1:6060`, then `go tool pprof -http=: 'http://127.0.0.1:6060/debug/pprof/profile?seconds=10'` while loadgen runs.
+The engine serves profiles with `-pprof`, for example `go run ./cmd/engine -keys keys/keys -pprof 127.0.0.1:6060` with the keys file `make run` makes, then `go tool pprof -http=: 'http://127.0.0.1:6060/debug/pprof/profile?seconds=10'` while loadgen runs.

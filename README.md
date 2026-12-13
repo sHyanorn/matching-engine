@@ -65,10 +65,11 @@ docker compose up -d --wait
 docker compose run --rm loadgen -rate 2000 -warmup 0s -duration 60s
 ```
 
-Open http://localhost:8080 for the live book. With Go 1.27.5 or later, from the repository root, `go run ./cmd/engine` starts the engine and `go run ./cmd/loadgen -rate 2000 -warmup 0s -duration 60s` sends it order flow. To place an order by hand:
+Open http://localhost:8080 for the live book. With Go 1.27.5 or later, from the repository root, `make run` starts the engine with a key for account 1 in `keys/client.key`, and `go run ./cmd/loadgen -key-file keys/client.key -rate 2000 -warmup 0s -duration 60s` sends it order flow. Orders need the key ([D060](docs/DECISIONS.md)). To place one by hand, copy out the key compose made with `docker compose cp keys:/keys/client.key client.key`, or use `keys/client.key` after `make run`:
 
 ```bash
-curl -s localhost:8080/v1/orders -d '{"symbol":"BTC-USD","side":"buy","type":"limit","price":10000,"qty":5}'
+curl -s localhost:8080/v1/orders -H "Authorization: Bearer $(cat client.key)" \
+  -d '{"symbol":"BTC-USD","side":"buy","type":"limit","price":10000,"qty":5}'
 ```
 
 `make help` lists the test, benchmark, fuzz and load-test targets.
@@ -132,7 +133,7 @@ The caller numbers the orders and stamps the commands; the book only matches the
 - 50k requests/s is near saturation, and its p99 depends on the machine.
 - The end-to-end figures of the cloud VM and of the laptop differ in hardware, Go version and engine code, and nothing measured here says which of these accounts for the difference.
 - A crash of the machine or a power loss can lose acknowledged commands: those of the last fsync interval, plus those taken while an fsync was still running (D017, D031).
-- No API authenticates clients, and a cancel does not check who placed the order; order IDs come from a counter, and every trade push carries them.
+- Keys cross the network in clear: neither API has TLS, and compose publishes the port on 127.0.0.1 only (D060). The engine reads its keys only when it starts, so changing one takes a restart, which ends OE1 sessions.
 
 ## Layout
 

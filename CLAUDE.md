@@ -24,8 +24,8 @@ go test -short ./...                # quick run: 10,000 commands per property te
 go test -bench=. -benchmem ./book
 go test -fuzz=FuzzBook -fuzztime=30s ./book
 golangci-lint run ./...             # static analysis, including govet and staticcheck
-go run ./cmd/engine                 # start the service
-go run ./cmd/loadgen -rate 50000    # load test
+make run                            # start the service; the first run makes keys/client.key
+go run ./cmd/loadgen -key-file keys/client.key -rate 50000   # load test
 ```
 
 ## Hard rules
