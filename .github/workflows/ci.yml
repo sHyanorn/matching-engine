@@ -104,7 +104,9 @@ jobs:
       - run: |
           printf 'package book\n\nimport "time"\n\nvar _ = time.Now\n' > book/zz_clock.go
           if golangci-lint run ./book/... > lint.txt; then exit 1; fi
-          grep -F "'book-purity'" lint.txt
+          grep -qF "'book-purity'" lint.txt
+          # Prefixed, so the runner does not take the lines as annotations.
+          sed 's/^/lint: /' lint.txt
 
   # A fresh module gets the book at this commit from GitHub, runs its
   # examples and the program in the README (D059). On push only: a pull
@@ -129,7 +131,8 @@ jobs:
           go get "github.com/sHyanorn/matching-engine/book@$GITHUB_SHA"
           go test -run '^Example' github.com/sHyanorn/matching-engine/book
           "$GITHUB_WORKSPACE/scripts/readme-example.sh" "$GITHUB_WORKSPACE/README.md" .
-          go run . | diff want.txt -
+          go run . > got.txt
+          diff want.txt got.txt
       # The same get fails at the last commit before the package existed.
       - name: Get the book before it was public
         working-directory: ${{ runner.temp }}
