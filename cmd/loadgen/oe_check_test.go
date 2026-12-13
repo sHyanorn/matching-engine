@@ -17,7 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // fakeStream is the HTTP side of an engine as loadgen reads it: /metrics

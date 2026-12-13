@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // ErrSlowConsumer ends a subscription whose channel was full when the book

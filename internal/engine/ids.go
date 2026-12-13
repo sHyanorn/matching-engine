@@ -1,6 +1,6 @@
 package engine
 
-import "github.com/sHyanorn/matching-engine/internal/book"
+import "github.com/sHyanorn/matching-engine/book"
 
 // An order ID is one engine-wide counter value shifted left by symbolBits,
 // with the index of the order's symbol in the low bits:

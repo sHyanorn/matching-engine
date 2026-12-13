@@ -1,6 +1,6 @@
 package engine
 
-import "github.com/sHyanorn/matching-engine/internal/book"
+import "github.com/sHyanorn/matching-engine/book"
 
 // OrderState is where an order is in its life.
 type OrderState uint8

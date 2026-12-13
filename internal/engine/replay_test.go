@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // randomTraffic sends n random requests for symbol from one client: orders

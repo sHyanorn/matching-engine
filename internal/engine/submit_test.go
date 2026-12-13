@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/flow"
 	"github.com/sHyanorn/matching-engine/internal/spin"
 	"github.com/sHyanorn/matching-engine/internal/testclock"

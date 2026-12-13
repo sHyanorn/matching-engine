@@ -1,6 +1,6 @@
 package engine
 
-import "github.com/sHyanorn/matching-engine/internal/book"
+import "github.com/sHyanorn/matching-engine/book"
 
 // FailSyncs makes every fsync of the first symbol's log fail. Call it
 // before the first request is sent.

@@ -34,7 +34,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // MsgType is the kind of a benchmark message, numbered as in the

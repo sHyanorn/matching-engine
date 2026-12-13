@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 	"github.com/sHyanorn/matching-engine/internal/flow"
 	"github.com/sHyanorn/matching-engine/internal/oe"

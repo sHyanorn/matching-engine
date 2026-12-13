@@ -69,7 +69,7 @@ A FOK order that cannot fill in full also returns `200`, with `"status": "reject
 
 ### Events
 
-The events of one command, in order, as defined in `internal/book/doc.go`:
+The events of one command, in order, as defined in `book/doc.go`:
 
 ```json
 { "seq": 7, "ts": 1730000000000000000, "type": "trade", "order_id": 2305,
@@ -146,7 +146,7 @@ Server to client:
 | `H` | Heartbeat | none | 3 |
 | `Z` | EndOfSession | none | 3 |
 
-An event is `seq u64, ts i64, type u8, side u8, reason u8, level_side u8, level_orders u32, order_id u64, maker_id u64, price i64, qty i64, level_qty i64`: the fields of an event in a REST reply, 0 where the REST reply omits one. Enumerations have the numbers of `internal/book`, which never change (D008):
+An event is `seq u64, ts i64, type u8, side u8, reason u8, level_side u8, level_orders u32, order_id u64, maker_id u64, price i64, qty i64, level_qty i64`: the fields of an event in a REST reply, 0 where the REST reply omits one. Enumerations have the numbers of package `book`, which never change (D008):
 
 - `side` and `level_side`: buy 1, sell 2. `type` of an order: limit 1, market 2. `tif`: gtc 1, ioc 2, fok 3.
 - `type` of an event: accepted 1, rejected 2, trade 3, rested 4, canceled 5.

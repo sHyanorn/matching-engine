@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/api"
-	"github.com/sHyanorn/matching-engine/internal/book"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 

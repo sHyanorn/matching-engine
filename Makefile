@@ -1,5 +1,5 @@
 GO       ?= go
-BOOK     := ./internal/book
+BOOK     := ./book
 
 # Overridable knobs, e.g. `make bench BENCH=Match COUNT=10`.
 BENCH    ?= .

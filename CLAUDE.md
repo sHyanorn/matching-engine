@@ -21,8 +21,8 @@ This repository is a limit order book matching engine written in Go. Code clarit
 make help                           # list the Makefile shortcuts
 go test -race ./...                 # all tests
 go test -short ./...                # quick run: 10,000 commands per property test, no real-time tests
-go test -bench=. -benchmem ./internal/book
-go test -fuzz=FuzzBook -fuzztime=30s ./internal/book
+go test -bench=. -benchmem ./book
+go test -fuzz=FuzzBook -fuzztime=30s ./book
 golangci-lint run ./...             # static analysis, including govet and staticcheck
 go run ./cmd/engine                 # start the service
 go run ./cmd/loadgen -rate 50000    # load test
@@ -31,7 +31,7 @@ go run ./cmd/loadgen -rate 50000    # load test
 ## Hard rules
 
 - Prices and quantities are always `int64` integers (prices in ticks, the minimum price increment); floating point is forbidden
-- The matching core `internal/book` does not depend on networking, time, or randomness; timestamps are passed in by the caller so that everything is replayable and testable
+- The matching core `book` does not depend on networking, time, or randomness; timestamps are passed in by the caller so that everything is replayable and testable
 - The matching core uses only the standard library where possible; the order book's tree or skip list is implemented by hand
 - Every exported function has tests; any change to matching logic must also run the fuzz tests and invariant tests
 - Performance changes must include before/after benchmark comparisons, with results written to `bench-results/`

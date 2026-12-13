@@ -3,7 +3,7 @@ package engine
 import (
 	"testing"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 func TestOrderIDLayout(t *testing.T) {

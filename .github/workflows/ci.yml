@@ -99,6 +99,45 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
+      # depguard must still guard the book: a file in it that reads the
+      # clock fails lint, naming the rule (D005).
+      - run: |
+          printf 'package book\n\nimport "time"\n\nvar _ = time.Now\n' > book/zz_clock.go
+          if golangci-lint run ./book/... > lint.txt; then exit 1; fi
+          grep -F "'book-purity'" lint.txt
+
+  # A fresh module gets the book at this commit from GitHub, runs its
+  # examples and the program in the README (D059). On push only: a pull
+  # request's merge commit is not on a branch go get can fetch.
+  consumer:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      GOPROXY: direct
+      GONOSUMDB: github.com/sHyanorn/matching-engine
+      GOFLAGS: -mod=mod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Get the book and run its examples and the README program
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir consumer && cd consumer
+          go mod init example.com/consumer
+          go get "github.com/sHyanorn/matching-engine/book@$GITHUB_SHA"
+          go test -run '^Example' github.com/sHyanorn/matching-engine/book
+          "$GITHUB_WORKSPACE/scripts/readme-example.sh" "$GITHUB_WORKSPACE/README.md" .
+          go run . | diff want.txt -
+      # The same get fails at the last commit before the package existed.
+      - name: Get the book before it was public
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir before && cd before
+          go mod init example.com/before
+          if go get github.com/sHyanorn/matching-engine/book@fdfc0095174608d0d0705246b3bcac30c78f4e14 2> err.txt; then exit 1; fi
+          grep -F 'does not contain package github.com/sHyanorn/matching-engine/book' err.txt
 
   fuzz:
     runs-on: ubuntu-latest
@@ -106,8 +145,8 @@ jobs:
       fail-fast: false # a failure in one target must not cancel the others
       matrix:
         include:
-          - { target: FuzzBook, pkg: internal/book }
-          - { target: FuzzCommandValidate, pkg: internal/book }
+          - { target: FuzzBook, pkg: book }
+          - { target: FuzzCommandValidate, pkg: book }
           - { target: FuzzCheckKeys, pkg: internal/api }
           - { target: FuzzDecode, pkg: internal/oe }
           - { target: FuzzSession, pkg: internal/oe }

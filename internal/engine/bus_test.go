@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // receive returns the next update on s, failing t if none arrives soon.

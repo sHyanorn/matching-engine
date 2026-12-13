@@ -3,7 +3,7 @@ package engine
 import (
 	"context"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // Reply is the outcome of a command sent with SendOrder or SendCancel.

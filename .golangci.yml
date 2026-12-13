@@ -24,19 +24,19 @@ linters:
         # use math/rand with a fixed seed for property tests.
         book-purity:
           files:
-            - "**/internal/book/**"
+            - "**/book/**"
             - "!$test"
           deny:
             - pkg: "time"
-              desc: "internal/book must not read the clock; the caller passes timestamps in"
+              desc: "book must not read the clock; the caller passes timestamps in"
             - pkg: "math/rand"
-              desc: "internal/book must be deterministic"
+              desc: "book must be deterministic"
             - pkg: "crypto/rand"
-              desc: "internal/book must be deterministic"
+              desc: "book must be deterministic"
             - pkg: "net"
-              desc: "internal/book must not do any networking"
+              desc: "book must not do any networking"
             - pkg: "os"
-              desc: "internal/book must not touch the environment or files"
+              desc: "book must not touch the environment or files"
     exhaustive:
       default-signifies-exhaustive: true
     nolintlint:

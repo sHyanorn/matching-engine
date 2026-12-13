@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/spin"
 )
 

@@ -1,26 +1,29 @@
 // Package book implements the limit order book for one symbol: price levels,
-// FIFO queues and the price-time priority matching algorithm. See
-// docs/SPEC.md.
+// FIFO queues and the price-time priority matching algorithm. The
+// [specification] sets out what it must do.
 //
 // The book is a deterministic state machine. It consumes [Command] values and
 // emits [Event] values; it never reads a clock, never draws random numbers
 // and never does I/O. CI guards against accidental dependencies by forbidding
-// imports of time, math/rand, crypto/rand, net and os (depguard, see D005).
-// Everything that is not deterministic happens in internal/engine before a
-// Command reaches the book, so replaying the command log into a fresh book
-// yields exactly the same events, Seq for Seq.
+// imports of time, math/rand, crypto/rand, net and os ([D005]). Everything
+// that is not deterministic happens in the [engine] before a Command reaches
+// the book, so replaying the command log into a fresh book yields exactly
+// the same events, Seq for Seq.
 //
 // # What lives where
+//
+// This package is the matching core of the engine in the same repository,
+// whose other packages are internal.
 //
 //   - book: the domain types and their wire names, stateless validation
 //     ([Command.Validate]), matching, and the meaning, order and numbering of
 //     events.
-//   - engine: OrderID allocation (one counter shared by all symbols, called
+//   - [engine]: OrderID allocation (one counter shared by all symbols, called
 //     by the API before it validates a new order), timestamps, the command
 //     log with its format version and replay, client_id, order history and
 //     status after an order leaves the book, and the sequence numbers of
 //     WebSocket channels.
-//   - api: JSON shapes, parsing wire names with [ParseSide], [ParseOrderType]
+//   - [api]: JSON shapes, parsing wire names with [ParseSide], [ParseOrderType]
 //     and [ParseTIF], and mapping [Reason] codes to HTTP status codes.
 //
 // # Event grammar
@@ -83,4 +86,9 @@
 // every numeric value is written out and pinned by tests: CommandKind, Side,
 // OrderType and TIF are stored in the command log, and EventKind and Reason
 // are part of the output contract. Append new values; never renumber.
+//
+// [specification]: https://github.com/sHyanorn/matching-engine/blob/main/docs/SPEC.md
+// [D005]: https://github.com/sHyanorn/matching-engine/blob/main/docs/DECISIONS.md#d005-golangci-lint-for-all-static-analysis
+// [engine]: https://github.com/sHyanorn/matching-engine/tree/main/internal/engine
+// [api]: https://github.com/sHyanorn/matching-engine/tree/main/internal/api
 package book

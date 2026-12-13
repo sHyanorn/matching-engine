@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/sHyanorn/matching-engine/internal/book"
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // TestOrderStatusLifecycle follows orders through every way they can end

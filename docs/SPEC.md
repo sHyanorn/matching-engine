@@ -60,7 +60,7 @@ A high-performance limit order book matching engine written in Go. It matches or
 Design notes:
 
 - Matching uses a single-threaded event loop (modeled on the LMAX architecture), so no locks are needed within a symbol and results are naturally deterministic
-- `internal/book` is a pure logic layer: commands in, events out, which makes it easy to test and replay
+- `book` is a pure logic layer: commands in, events out, which makes it easy to test and replay
 - The network layer and the matching layer are connected by a bounded channel; when it is full, a busy error is returned, which provides backpressure
 
 ## 5. Core data structures
