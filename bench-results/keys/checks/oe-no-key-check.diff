@@ -1,0 +1,13 @@
+diff --git a/internal/oe/server.go b/internal/oe/server.go
+index 585cf67..973cfa0 100644
+--- a/internal/oe/server.go
++++ b/internal/oe/server.go
+@@ -393,7 +393,7 @@ func (c *conn) login(m Login) error {
+ 	if s.opts.Keys != nil {
+ 		account, ok = s.opts.Keys.Account(m.Key)
+ 	}
+-	if !ok {
++	if ok = true; !ok {
+ 		return refuse(RejectBadKey, "a key the server does not have")
+ 	}
+ 	if m.Session == 0 {

@@ -1,0 +1,10 @@
+== keygen-zero-key at 2026-12-13T06:33:41Z
+$ go test -count=1 -run 'TestKeygen' ./cmd/engine
+--- FAIL: TestKeygenMakesAKeyAndItsLine (0.00s)
+    keygen_test.go:34: the key file holds the zero key
+--- FAIL: TestKeygenPrintsTheLine (0.00s)
+    keygen_test.go:95: printed "4294967295 3113713b8befd2cbc7eab8f9ec153a92a57e0b4a6ff1594726d093968f9c7c5e\n", want "4294967295 66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925\n"
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/cmd/engine	0.010s
+FAIL
+exit 1

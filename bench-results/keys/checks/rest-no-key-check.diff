@@ -1,0 +1,13 @@
+diff --git a/internal/api/server.go b/internal/api/server.go
+index 3f0fc40..8061f5b 100644
+--- a/internal/api/server.go
++++ b/internal/api/server.go
+@@ -143,7 +143,7 @@ func (s *Server) handle(pattern string, h http.HandlerFunc) {
+ func (s *Server) authorized(h func(http.ResponseWriter, *http.Request, engine.Account)) http.HandlerFunc {
+ 	return func(w http.ResponseWriter, r *http.Request) {
+ 		account, ok := s.account(r)
+-		if !ok {
++		if ok = true; !ok {
+ 			w.Header().Set("WWW-Authenticate", "Bearer")
+ 			w.Header().Set("Connection", "close")
+ 			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or unknown key")

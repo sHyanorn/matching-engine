@@ -1,0 +1,8 @@
+== oe-resume-any-account at 2026-12-13T06:33:40Z
+$ go test -count=1 -run 'TestResumeNeedsTheSameAccount' ./internal/oe
+--- FAIL: TestResumeNeedsTheSameAccount (0.00s)
+    resume_test.go:69: got oe.LoginAccepted {Session:11298369373712397545 NextServerSeq:4 LastClientSeq:1}, want oe.LoginRejected {Reason:unknown_session}
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/oe	0.007s
+FAIL
+exit 1

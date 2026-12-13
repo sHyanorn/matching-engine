@@ -1,0 +1,14 @@
+diff --git a/cmd/engine/keygen.go b/cmd/engine/keygen.go
+index 867ad3c..93e7894 100644
+--- a/cmd/engine/keygen.go
++++ b/cmd/engine/keygen.go
+@@ -38,8 +38,7 @@ func keygen(args []string, stdout io.Writer) error {
+ 	keyPath := flags.Arg(1)
+ 	key, err := auth.ReadKeyFile(keyPath)
+ 	if errors.Is(err, fs.ErrNotExist) {
+-		key = auth.NewKey()
+-		err = writeNew(keyPath, key.String()+"\n")
++		key, err = auth.NewKey(), writeNew(keyPath, key.String()+"\n")
+ 	}
+ 	if err != nil {
+ 		return fmt.Errorf("keygen: %w", err)

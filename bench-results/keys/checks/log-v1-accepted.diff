@@ -1,0 +1,13 @@
+diff --git a/internal/engine/cmdlog.go b/internal/engine/cmdlog.go
+index 54dae41..cd673f9 100644
+--- a/internal/engine/cmdlog.go
++++ b/internal/engine/cmdlog.go
+@@ -71,7 +71,7 @@ func readHeader(r io.Reader, symbol string, index int) (int64, error) {
+ 		return 0, fmt.Errorf("%w: not a command log: magic %q, want %q", ErrCorruptLog, fixed[:len(logMagic)], logMagic)
+ 	}
+ 	rest := fixed[len(logMagic):]
+-	if v := binary.LittleEndian.Uint16(rest); v != logVersion {
++	if v := binary.LittleEndian.Uint16(rest); v != logVersion && v != 1 {
+ 		return 0, fmt.Errorf("engine: command log version %d, this engine reads %d", v, logVersion)
+ 	}
+ 	name := make([]byte, rest[4])

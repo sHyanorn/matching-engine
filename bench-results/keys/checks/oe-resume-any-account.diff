@@ -1,0 +1,13 @@
+diff --git a/internal/oe/server.go b/internal/oe/server.go
+index 585cf67..76ce9d4 100644
+--- a/internal/oe/server.go
++++ b/internal/oe/server.go
+@@ -415,7 +415,7 @@ func (c *conn) login(m Login) error {
+ 	s.mu.Lock()
+ 	ss := s.sessions[m.Session]
+ 	s.mu.Unlock()
+-	if ss == nil || ss.account != account {
++	if ss == nil {
+ 		return refuse(RejectUnknownSession, fmt.Sprintf("session %d is not held", m.Session))
+ 	}
+ 	ss.attach.Lock() // one Login at a time takes the session over

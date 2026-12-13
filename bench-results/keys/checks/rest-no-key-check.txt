@@ -1,0 +1,44 @@
+== rest-no-key-check at 2026-12-13T06:33:37Z
+$ go test -count=1 -run 'TestOrderRoutesNeedAKey|TestOversizedBodyRefusedAtOnce' ./internal/api
+--- FAIL: TestOversizedBodyRefusedAtOnce (0.51s)
+    --- FAIL: TestOversizedBodyRefusedAtOnce/without_a_key (0.00s)
+        hardening_test.go:55: status 413, close true; want 401 and the connection closed
+--- FAIL: TestOrderRoutesNeedAKey (0.02s)
+    keys_test.go:40: "" POST /v1/orders: 200, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "" DELETE /v1/orders/256: 200, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "" GET /v1/orders/256: 404, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "" DELETE /v1/orders/x: 400, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer a52225750b0cd937cf19329a5a7d8fe743d8dc6eb345c4f691aa336c690e177b" POST /v1/orders: 200, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer a52225750b0cd937cf19329a5a7d8fe743d8dc6eb345c4f691aa336c690e177b" DELETE /v1/orders/256: 409, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer a52225750b0cd937cf19329a5a7d8fe743d8dc6eb345c4f691aa336c690e177b" GET /v1/orders/256: 404, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer a52225750b0cd937cf19329a5a7d8fe743d8dc6eb345c4f691aa336c690e177b" DELETE /v1/orders/x: 400, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e8" POST /v1/orders: 200, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e8" DELETE /v1/orders/256: 409, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e8" GET /v1/orders/256: 404, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e8" DELETE /v1/orders/x: 400, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer  168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" POST /v1/orders: 200, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer  168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" DELETE /v1/orders/256: 409, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer  168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" GET /v1/orders/256: 404, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer  168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" DELETE /v1/orders/x: 400, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Basic 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" POST /v1/orders: 200, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Basic 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" DELETE /v1/orders/256: 409, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Basic 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" GET /v1/orders/256: 404, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Basic 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" DELETE /v1/orders/x: 400, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" POST /v1/orders: 200, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" DELETE /v1/orders/256: 409, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" GET /v1/orders/256: 404, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" DELETE /v1/orders/x: 400, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" POST /v1/orders: 200, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" DELETE /v1/orders/256: 409, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" GET /v1/orders/256: 404, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88" DELETE /v1/orders/x: 400, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88 extra" POST /v1/orders: 200, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88 extra" DELETE /v1/orders/256: 409, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88 extra" GET /v1/orders/256: 404, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:40: "Bearer 168ac2f095ddaac27b2f73b8711b1aecd3e33b9c515709419a4988d875385e88 extra" DELETE /v1/orders/x: 400, WWW-Authenticate ""; want 401 and Bearer
+    keys_test.go:53: orders 256 and 2560 around the refused ones: an ID was taken between them
+    keys_test.go:56: order 256 is "canceled" after the refused cancels, want open
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/api	0.542s
+FAIL
+exit 1

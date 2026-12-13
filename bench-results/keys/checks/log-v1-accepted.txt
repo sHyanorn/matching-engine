@@ -1,0 +1,10 @@
+== log-v1-accepted at 2026-12-13T06:33:41Z
+$ go test -count=1 -run 'TestEngineRefusesLogV1|TestLogHeaderMismatch' ./internal/engine
+--- FAIL: TestLogHeaderMismatch (0.00s)
+    cmdlog_test.go:94: version 1: err = <nil>, want it to mention "version 1, this engine reads 2"
+--- FAIL: TestEngineRefusesLogV1 (0.01s)
+    cmdlog_test.go:398: New err = /tmp/TestEngineRefusesLogV13836396782/001/A.log: engine: corrupt command log: record at offset 14: payload length 40, want 41 to 105, want a refusal of version 1
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/engine	0.018s
+FAIL
+exit 1

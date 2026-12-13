@@ -1,0 +1,10 @@
+== oe-no-key-check at 2026-12-13T06:33:39Z
+$ go test -count=1 -run 'TestLoginRefused' ./internal/oe
+--- FAIL: TestLoginRefused (0.00s)
+    server_test.go:197: got oe.LoginAccepted {Session:1680800594809364069 NextServerSeq:1 LastClientSeq:0}, want oe.LoginRejected {Reason:bad_key}
+--- FAIL: TestLoginRefusedWithoutKeys (0.00s)
+    server_test.go:487: got oe.LoginAccepted {Session:3313068291889389682 NextServerSeq:1 LastClientSeq:0}, want oe.LoginRejected {Reason:bad_key}
+FAIL
+FAIL	github.com/sHyanorn/matching-engine/internal/oe	0.008s
+FAIL
+exit 1
