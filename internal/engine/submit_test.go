@@ -132,7 +132,7 @@ func TestSendMatchesPlace(t *testing.T) {
 			t.Fatalf("op %d: errors %v and %v", i, wantErr, sendErr)
 		}
 		got := <-s.ch
-		if got.tag != uint64(i) || got.reply.Err != wantErr || got.reply.OrderID != want.OrderID ||
+		if got.tag != uint64(i) || !errors.Is(got.reply.Err, wantErr) || got.reply.OrderID != want.OrderID ||
 			!slices.Equal(got.reply.Events, want.Events) || got.reply.Status != want.Status {
 			t.Fatalf("op %d: sink got %+v, PlaceOrder %+v", i, got, want)
 		}
