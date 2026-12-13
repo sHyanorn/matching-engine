@@ -265,7 +265,7 @@ The profile after both changes ([`cpu-after.pprof`](../bench-results/m5-opt/cpu-
 
 ## Startup and replay
 
-The engine starts by replaying each symbol's whole command log; there are no snapshots and no log compaction (SPEC §3 lists snapshot recovery as optional). `BenchmarkReplay` starts an engine on a log of 1M commands of the flow and closes it ([`bench-results/replay`](../bench-results/replay/replay.txt), median of 10 runs). It replays 1.87M commands/s, 534 ns each, about 3.7 times the cost of `Book.Apply` alone on the same flow, both measured before D038 and D039: each record is also read, checksummed and decoded, and the order history is rebuilt. A log takes 45 bytes per command without a `client_id`. Extrapolated linearly, at 10k requests/s an hour of load is about 36M commands, a 1.6 GB log and 19 s of replay; a day is 864M commands, 39 GB and about 8 minutes.
+The engine starts by replaying each symbol's whole command log; there are no snapshots and no log compaction (SPEC §3 lists snapshot recovery as optional). `BenchmarkReplay` starts an engine on a log of 1M commands of the flow and closes it ([`bench-results/replay`](../bench-results/replay/replay.txt), median of 10 runs). It replays 1.87M commands/s, 534 ns each, about 3.7 times the cost of `Book.Apply` alone on the same flow, both measured before D038 and D039: each record is also read, checksummed and decoded, and the order history is rebuilt. Those runs read version 1 logs, 45 bytes per command without a `client_id`; a version 2 log, which records the account (D061), takes 49. Extrapolated linearly, at 10k requests/s an hour of load is about 36M commands, a 1.8 GB log and 19 s of replay; a day is 864M commands, 42 GB and about 8 minutes.
 
 ## On Windows
 
