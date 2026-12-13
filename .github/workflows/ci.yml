@@ -95,6 +95,48 @@ jobs:
       - if: always()
         run: docker compose logs engine && docker compose down -v
 
+  # The release image as release.yml builds it, for both platforms but not
+  # pushed; then the amd64 image, loaded, must hold the licences and run as
+  # the release notes run it (D062).
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: matching-engine:ci
+      - name: The image holds the licences scripts/licenses.sh collects
+        run: |
+          GOOS=linux GOARCH=amd64 scripts/licenses.sh want
+          docker create --name licences matching-engine:ci
+          docker cp licences:/usr/share/licenses/matching-engine got
+          diff -r want got
+          find got -type f | sort
+      - name: Run as the release notes do
+        run: |
+          image=matching-engine:ci
+          docker volume create me-keys
+          docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine "$image" keygen -keys=/keys/keys 1 /keys/client.key
+          docker run -d --name matching-engine -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data "$image" -keys=/keys/keys
+          for _ in $(seq 50); do curl -fs localhost:8080/healthz > /dev/null && break; sleep 0.2; done
+          docker cp matching-engine:/keys/client.key client.key
+          order='{"symbol":"BTC-USD","side":"buy","type":"limit","price":10000,"qty":5}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/orders -d "$order")" = 401
+          curl -fs localhost:8080/v1/orders -H "Authorization: Bearer $(cat client.key)" -d "$order"
+      - if: always()
+        run: docker logs matching-engine || true
+
   lint:
     runs-on: ubuntu-latest
     steps:

@@ -10,9 +10,15 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=bind,target=. \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/engine ./cmd/loadgen
+# The licence and notice files of the code in the binaries, which the image
+# hands on with them (D062).
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=bind,target=. \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH bash scripts/licenses.sh /licenses
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 COPY --from=build /out/engine /out/loadgen /usr/local/bin/
+COPY --from=build /licenses /usr/share/licenses/matching-engine/
 # Both made here are owned by the nonroot user, and so are the named
 # volumes compose mounts on them: the command logs, and the keys.
 WORKDIR /keys
