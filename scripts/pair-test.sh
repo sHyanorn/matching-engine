@@ -6,6 +6,9 @@
 #     not before, and that no Pod prints the key;
 #   - that the key stays with the self-delete timer: the Pod's start shell
 #     holds RUNPOD_API_KEY, and no process below the Pod's pair.sh does;
+#   - that the engine key, which every Pod gets as ENGINE_KEY, reaches the
+#     Pod's pair.sh, that no process pair.sh starts has it in its
+#     environment, and that no Pod prints it;
 #   - that the environment text names only the Pod's RUNPOD_POD_ID,
 #     RUNPOD_DC_ID and RUNPOD_CPU_COUNT: each Pod also has three canary
 #     variables, whose values must appear in no log and no result file,
@@ -78,6 +81,8 @@ mkdir "$t/www" "$t/tmp" "$t/curl" "$t/export" "$t/objects"
 
 hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
 key=rpa_$(hex 20)
+# The engine key of every Pod, as `engine keygen` writes it.
+engkey=$(hex 32)
 path=$(hex 16)
 commit=$(hex 20) other=$(hex 20) added=$(hex 20)
 # Canary variables of each Pod: a name that a filter on KEY, SECRET, TOKEN
@@ -170,7 +175,7 @@ pod() {
 	done
 	env PATH="$go:$PATH" TMPDIR="$t/tmp" CURL_HOME="$t/curl" MODE="$mode" COMMIT="$c" TREE="$tree" \
 		DEADLINE="$at" RUNPOD_POD_ID="$name" RUNPOD_DC_ID=TEST-DC-1 RUNPOD_CPU_COUNT=2 RUNPOD_API_KEY="$key" \
-		RUNPOD_TEST_TOKEN_X="$tokenx" RUNPOD_JWT="$jwt" RUNPOD_PUBLIC_IP="$pubip" "${vars[@]}" \
+		ENGINE_KEY="$engkey" RUNPOD_TEST_TOKEN_X="$tokenx" RUNPOD_JWT="$jwt" RUNPOD_PUBLIC_IP="$pubip" "${vars[@]}" \
 		"${pin[@]}" setsid bash -c "$boot" > "$t/$name.log" 2>&1 &
 	pids+=($!)
 	started+=("$name=$!")
@@ -182,8 +187,10 @@ pod() {
 #   NAME PID KIND STATE COMMAND
 #
 # KIND is start, pair.sh, engine, pairrun, loadgen, serve (bin/pair serve)
-# or other. STATE is key if /proc/PID/environ has a line RUNPOD_API_KEY=,
-# else clean, or unreadable. A process keeps its PID when pair.sh executes
+# or other. STATE names the variables of RUNPOD_API_KEY and ENGINE_KEY that
+# /proc/PID/environ has, joined by +, else is clean, or unreadable. The
+# environ of a shell keeps the variables it started with after it unsets
+# them. A process keeps its PID when pair.sh executes
 # the engine, pairrun or serve, so it is noted under each of its kinds.
 watch() {
 	setsid python3 -I - "$t" "${started[@]}" <<-'EOF' &
@@ -205,7 +212,9 @@ watch() {
 		def state(pid):
 		    try:
 		        with open(f"/proc/{pid}/environ", "rb") as f:
-		            return "key" if any(v.startswith(b"RUNPOD_API_KEY=") for v in f.read().split(b"\0")) else "clean"
+		            env = f.read().split(b"\0")
+		        held = [k for k in ("RUNPOD_API_KEY", "ENGINE_KEY") if any(v.startswith(k.encode() + b"=") for v in env)]
+		        return "+".join(held) or "clean"
 		    except (FileNotFoundError, ProcessLookupError):
 		        return None
 		    except OSError:
@@ -391,25 +400,29 @@ seen() {
 	echo "  $1: no process of kind $2 was seen"
 	return 1
 }
-# keyless NAME KIND...: Pod NAME ran a process of each KIND, and no process
-# below its pair.sh has RUNPOD_API_KEY in its environment. It prints the
-# processes that have.
+# keyless NAME KIND...: Pod NAME ran a process of each KIND, no process
+# below its pair.sh has RUNPOD_API_KEY in its environment, and none but
+# pair.sh itself has ENGINE_KEY, which pair.sh unsets as it starts. It
+# prints the processes that have.
 keyless() {
 	local name=$1 kind
 	shift
 	for kind; do
 		seen "$name" "$kind" || return 1
 	done
-	! awk -v n="$name" '$1 == n && $3 != "start" && $4 != "clean" { print "  " $0; bad = 1 } END { exit !bad }' "$t/procs.log"
+	! awk -v n="$name" '$1 == n && $3 != "start" && ($4 == "unreadable" || index("+" $4 "+", "+RUNPOD_API_KEY+") ||
+		($3 != "pair.sh" && index("+" $4 "+", "+ENGINE_KEY+"))) { print "  " $0; bad = 1 } END { exit !bad }' "$t/procs.log"
 }
-# keyheld NAME...: the start shell of each Pod has RUNPOD_API_KEY in its
-# environment, as the self-delete timer needs it to, so that a clean run of
-# keyless is no sign of a key that never reached the Pod.
-keyheld() {
-	local name
+# held VAR KIND NAME...: a process of kind KIND in each Pod NAME has VAR in
+# its environment: the start shell RUNPOD_API_KEY, which the self-delete timer
+# needs, and pair.sh ENGINE_KEY. A clean run of keyless is then no sign of a
+# key that never reached the Pod.
+held() {
+	local var=$1 kind=$2 name
+	shift 2
 	for name; do
-		awk -v n="$name" '$1 == n && $3 == "start" && $4 == "key" { found = 1 } END { exit !found }' "$t/procs.log" || {
-			echo "  $name: its start shell does not have the key"
+		awk -v n="$name" -v k="$kind" -v v="+$var+" '$1 == n && $3 == k && index("+" $4 "+", v) { found = 1 } END { exit !found }' "$t/procs.log" || {
+			echo "  $name: no $kind process has $var"
 			return 1
 		}
 	done
@@ -659,16 +672,18 @@ assert s["rehearsal"] is True and s["publishable"] is False
 	check "no response of the control port holds the environment" \
 		bash -c '! curl -s --noproxy "*" http://127.0.0.1:9100/host | grep -qE "PATH=|RUNPOD|COMMIT"'
 	check "no output holds the key" not grep -rqF "$key" "$t"/*.log "$r" "$t/logcopy"
+	check "no output holds the engine key" not grep -rqiF "$engkey" "$t"/*.log "$r" "$t/logcopy"
 	check "no output holds the value of a canary variable" not grep -rqF -e "$tokenx" -e "$jwt" -e "$pubip" "$t"/*.log "$r" "$t/logcopy"
 	check "env.txt names only the Pod's id, data centre and CPU count" envtext "$r/env.txt" matrix
 	check "engine-env.txt names only the Pod's id, data centre and CPU count" envtext "$r/engine-env.txt" supervise
 	check "the log copy's env.txt names only the Pod's id, data centre and CPU count" envtext "$t/logcopy/results/env.txt" matrix
 	check "the log copy's engine-env.txt names only the Pod's id, data centre and CPU count" envtext "$t/logcopy/results/engine-env.txt" supervise
-	check "supervise: pair.sh, pairrun and the engine and loadgen it starts run without RUNPOD_API_KEY" \
+	check "supervise: pair.sh, pairrun and the engine and loadgen it starts run without RUNPOD_API_KEY, and only pair.sh with ENGINE_KEY" \
 		keyless supervise pair.sh pairrun engine loadgen
-	check "matrix: pair.sh, pairrun, loadgen and bin/pair serve run without RUNPOD_API_KEY" \
+	check "matrix: pair.sh, pairrun, loadgen and bin/pair serve run without RUNPOD_API_KEY, and only pair.sh with ENGINE_KEY" \
 		keyless matrix pair.sh pairrun loadgen serve
-	check "the start shell of each Pod holds RUNPOD_API_KEY for its self-delete timer" keyheld supervise matrix
+	check "the start shell of each Pod holds RUNPOD_API_KEY for its self-delete timer" held RUNPOD_API_KEY start supervise matrix
+	check "pair.sh of each Pod receives ENGINE_KEY" held ENGINE_KEY pair.sh supervise matrix
 	if [ -n "${PILOT_KEEP:-}" ]; then
 		mkdir -p "$PILOT_KEEP" && cp -r "$r"/. "$PILOT_KEEP"/
 	fi
@@ -729,14 +744,16 @@ check "the selftest Pod prints its heartbeat" grep -q '^pair: alive at ' "$t/sel
 check "a tarball of another commit is refused" refused other "pair: tarball of commit $commit"
 check "a tarball with an added file is refused" refused added "pair: tree $(sed -n 's/^pair: tree //p' "$t/added.log" | grep -vx "$tree")"
 check "no output holds the key" not grep -rqF "$key" "$t"/*.log "$t/results" "$t/logcopy"
+check "no output holds the engine key" not grep -rqiF "$engkey" "$t"/*.log "$t/results" "$t/logcopy"
 check "no output holds the value of a canary variable" not grep -rqF -e "$tokenx" -e "$jwt" -e "$pubip" "$t"/*.log "$t/results" "$t/logcopy"
 check "env.txt names only the Pod's id, data centre and CPU count" envtext "$t/results/results/env.txt" client
 check "the log copy's env.txt names only the Pod's id, data centre and CPU count" envtext "$t/logcopy/results/env.txt" client
 check "the engine's environment text names only the Pod's id, data centre and CPU count" envtext "$t/engine.log" engine
-check "engine: pair.sh and the engine run without RUNPOD_API_KEY" keyless engine pair.sh engine
-check "client: pair.sh, loadgen and bin/pair serve run without RUNPOD_API_KEY" keyless client pair.sh loadgen serve
+check "engine: pair.sh and the engine run without RUNPOD_API_KEY, and only pair.sh with ENGINE_KEY" keyless engine pair.sh engine
+check "client: pair.sh, loadgen and bin/pair serve run without RUNPOD_API_KEY, and only pair.sh with ENGINE_KEY" keyless client pair.sh loadgen serve
 check "selftest: pair.sh runs without RUNPOD_API_KEY" keyless selftest pair.sh
-check "the start shell of each Pod holds RUNPOD_API_KEY for its self-delete timer" keyheld engine client selftest
+check "the start shell of each Pod holds RUNPOD_API_KEY for its self-delete timer" held RUNPOD_API_KEY start engine client selftest
+check "pair.sh of each Pod receives ENGINE_KEY" held ENGINE_KEY pair.sh engine client selftest
 
 [ "$failed" = 0 ] || {
 	tail -n 20 "$t"/*.log
