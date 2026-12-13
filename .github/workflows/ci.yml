@@ -104,9 +104,10 @@ jobs:
       - run: |
           printf 'package book\n\nimport "time"\n\nvar _ = time.Now\n' > book/zz_clock.go
           if golangci-lint run ./book/... > lint.txt; then exit 1; fi
+          # Not printed: a problem matcher would turn the line into an error
+          # annotation on a passing job.
           grep -qF "'book-purity'" lint.txt
-          # Prefixed, so the runner does not take the lines as annotations.
-          sed 's/^/lint: /' lint.txt
+          echo "lint refused book/zz_clock.go under the rule book-purity"
 
   # A fresh module gets the book at this commit from GitHub, runs its
   # examples and the program in the README (D059). On push only: a pull
