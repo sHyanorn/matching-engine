@@ -57,6 +57,8 @@ func newSupervisorTest(t *testing.T, mutate ...func(*superviseOptions)) *supervi
 		Engine:   fakeBinary(t, "fake-engine"),
 		Loadgen:  fakeBinary(t, "fake-loadgen"),
 		Work:     filepath.Join(t.TempDir(), "work"),
+		Keys:     "keys",
+		KeyFile:  "key",
 		Params:   defaultParams,
 		httpAddr: addrs[0],
 		oeAddr:   addrs[1],
@@ -168,7 +170,7 @@ func TestSupervisorConfigs(t *testing.T) {
 	} {
 		h := st.start(t, c.config)
 		rep, dir := st.stub(t)
-		wantArgs := append([]string{"-addr", st.httpAddr, "-oe-addr", st.oeAddr, "-data", dir}, c.extra...)
+		wantArgs := append([]string{"-addr", st.httpAddr, "-oe-addr", st.oeAddr, "-data", dir, "-keys", st.keys}, c.extra...)
 		if !reflect.DeepEqual(rep.Args, wantArgs) {
 			t.Errorf("%s: engine args %v, want %v", c.config, rep.Args, wantArgs)
 		}
@@ -873,7 +875,7 @@ func TestSupervisorWithoutOverridesReportsNone(t *testing.T) {
 
 // The supervisor reads its PILOT_* variables where it reads its flags.
 func TestSuperviseOptionsHoldTheEnvironmentsOverrides(t *testing.T) {
-	flags := []string{"-engine", "e", "-loadgen", "l", "-work", "w", "-env", "envtxt"}
+	flags := []string{"-engine", "e", "-loadgen", "l", "-work", "w", "-keys", "ks", "-key-file", "k", "-env", "envtxt"}
 	t.Setenv("PILOT_DURATION", "5s")
 	t.Setenv("PILOT_ROUNDS", "5") // the default: no override
 	o, err := superviseOptionsFromArgs(flags)
@@ -1032,7 +1034,9 @@ func TestSuperviseNeedsItsFlags(t *testing.T) {
 		{"supervise", "-engine", "e", "-loadgen", "l"},
 		{"supervise", "-engine", "e", "-work", "w"},
 		{"supervise", "-loadgen", "l", "-work", "w"},
-		{"supervise", "-engine", "e", "-loadgen", "l", "-work", "w", "extra"},
+		{"supervise", "-engine", "e", "-loadgen", "l", "-work", "w", "-key-file", "k"},
+		{"supervise", "-engine", "e", "-loadgen", "l", "-work", "w", "-keys", "ks"},
+		{"supervise", "-engine", "e", "-loadgen", "l", "-work", "w", "-keys", "ks", "-key-file", "k", "extra"},
 		{"nonsense"},
 		{},
 	} {

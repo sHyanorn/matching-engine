@@ -83,7 +83,7 @@ func TestClientFullMatrix(t *testing.T) {
 		rec := records[i]
 		base := fmt.Sprintf("%02d-%s-r%d", e.seq, e.cfg.Name, e.round)
 		reportFile := filepath.Join(r.out, "runs", base+".json")
-		wantArgs := loadgenArgs(e.cfg, reportFile)
+		wantArgs := loadgenArgs(e.cfg, reportFile, "")
 		if rec.Seq != e.seq || rec.Round != e.round || rec.Config != e.cfg.Name || rec.Flow != e.cfg.Flow || rec.EngineConfig != e.cfg.Engine {
 			t.Errorf("record %d is seq %d round %d %s %s %s", i+1, rec.Seq, rec.Round, rec.Config, rec.Flow, rec.EngineConfig)
 		}
@@ -659,7 +659,7 @@ func TestRunMarksARehearsalFromTheClientsEnvironment(t *testing.T) {
 	t.Setenv("PILOT_ROUNDS", "1")
 	writeMatrixScript(t, rounds(1), nil)
 	r := &rig{t: t, out: filepath.Join(t.TempDir(), "results")}
-	args := []string{"client", "-loadgen", fakeBinary(t, "fake-loadgen"), "-oe", "engine.test:9000", "-http", metricsServer(t, http.StatusOK),
+	args := []string{"client", "-loadgen", fakeBinary(t, "fake-loadgen"), "-key-file", "key", "-oe", "engine.test:9000", "-http", metricsServer(t, http.StatusOK),
 		"-ctl", sup.addr(), "-out", r.out}
 	if err := run(context.Background(), args, io.Discard); err != nil {
 		t.Fatal(err)
@@ -1529,7 +1529,7 @@ func TestClientKilledInTheMiddleLeavesWholeFiles(t *testing.T) {
 		return f
 	})
 	out := filepath.Join(t.TempDir(), "results")
-	cmd := exec.Command(fakeBinary(t, "pairrun"), "client", "-loadgen", fakeBinary(t, "fake-loadgen"), "-oe", "engine.test:9000",
+	cmd := exec.Command(fakeBinary(t, "pairrun"), "client", "-loadgen", fakeBinary(t, "fake-loadgen"), "-key-file", "key", "-oe", "engine.test:9000",
 		"-http", metrics, "-ctl", sup.addr(), "-out", out,
 		"-deadline", strconv.FormatInt(time.Now().Add(24*time.Hour).Unix(), 10), "-deadline-margin", "1m")
 	cmd.Env = append(os.Environ(), "PILOT_ROUNDS=2")
@@ -1609,7 +1609,7 @@ process_resident_memory_bytes_other 7
 }
 
 func TestClientNeedsItsFlags(t *testing.T) {
-	full := []string{"client", "-loadgen", "l", "-oe", "o:1", "-http", "h:2", "-ctl", "c:3", "-out", "out"}
+	full := []string{"client", "-loadgen", "l", "-key-file", "k", "-oe", "o:1", "-http", "h:2", "-ctl", "c:3", "-out", "out"}
 	for drop := 1; drop < len(full); drop += 2 {
 		args := append(slices.Clone(full[:drop]), full[drop+2:]...)
 		if err := run(context.Background(), args, io.Discard); err == nil || !strings.Contains(err.Error(), "required") {

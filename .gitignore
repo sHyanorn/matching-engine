@@ -12,3 +12,4 @@ bin/
 *.prof
 bench-results/*.raw
 /data/
+/keys/

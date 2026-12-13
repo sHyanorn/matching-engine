@@ -47,8 +47,8 @@ import (
 )
 
 const usage = `usage:
-  pairrun supervise -engine BIN -loadgen BIN -work DIR [-listen :9100] [-env FILE]
-  pairrun client -loadgen BIN -oe HOST:PORT -http HOST:PORT -ctl HOST:PORT -out DIR [-deadline UNIXSECONDS] [-deadline-margin 10m]
+  pairrun supervise -engine BIN -loadgen BIN -work DIR -keys FILE -key-file FILE [-listen :9100] [-env FILE]
+  pairrun client -loadgen BIN -key-file FILE -oe HOST:PORT -http HOST:PORT -ctl HOST:PORT -out DIR [-deadline UNIXSECONDS] [-deadline-margin 10m]
   pairrun redact -in DIR -out DIR
   pairrun slim -in DIR -out DIR`
 
@@ -106,14 +106,16 @@ func superviseOptionsFromArgs(args []string) (superviseOptions, error) {
 	fs.StringVar(&o.Listen, "listen", ":9100", "control address")
 	fs.StringVar(&o.Work, "work", "", "directory for engine data, engine logs and the loopback files")
 	fs.StringVar(&o.EnvFile, "env", "", "file of text that describes this machine, served to the client for its results")
+	fs.StringVar(&o.Keys, "keys", "", "the keys file every engine is started with")
+	fs.StringVar(&o.KeyFile, "key-file", "", "the key the loadgen of the loopback run presents, one the keys file lists")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
 	if fs.NArg() > 0 {
 		return o, fmt.Errorf("pairrun supervise: unexpected argument %q, want flags only", fs.Arg(0))
 	}
-	if o.Engine == "" || o.Loadgen == "" || o.Work == "" {
-		return o, fmt.Errorf("pairrun supervise: -engine, -loadgen and -work are required\n%s", usage)
+	if o.Engine == "" || o.Loadgen == "" || o.Work == "" || o.Keys == "" || o.KeyFile == "" {
+		return o, fmt.Errorf("pairrun supervise: -engine, -loadgen, -work, -keys and -key-file are required\n%s", usage)
 	}
 	var err error
 	o.Params, o.Overrides, err = paramsFromEnv(os.Getenv)
@@ -124,6 +126,7 @@ func runClient(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("client", flag.ContinueOnError)
 	var o clientOptions
 	fs.StringVar(&o.Loadgen, "loadgen", "", "the loadgen binary")
+	fs.StringVar(&o.KeyFile, "key-file", "", "the key loadgen presents to the engine")
 	fs.StringVar(&o.OE, "oe", "", "the engine's OE1 address, HOST:PORT")
 	fs.StringVar(&o.HTTP, "http", "", "the engine's HTTP address, HOST:PORT")
 	fs.StringVar(&o.Ctl, "ctl", "", "the supervisor's control address, HOST:PORT")
@@ -136,8 +139,8 @@ func runClient(ctx context.Context, args []string, stdout io.Writer) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("pairrun client: unexpected argument %q, want flags only", fs.Arg(0))
 	}
-	if o.Loadgen == "" || o.OE == "" || o.HTTP == "" || o.Ctl == "" || o.Out == "" {
-		return fmt.Errorf("pairrun client: -loadgen, -oe, -http, -ctl and -out are required\n%s", usage)
+	if o.Loadgen == "" || o.KeyFile == "" || o.OE == "" || o.HTTP == "" || o.Ctl == "" || o.Out == "" {
+		return fmt.Errorf("pairrun client: -loadgen, -key-file, -oe, -http, -ctl and -out are required\n%s", usage)
 	}
 	if *deadline != 0 {
 		o.Deadline = time.Unix(*deadline, 0)

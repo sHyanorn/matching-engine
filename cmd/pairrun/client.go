@@ -38,6 +38,7 @@ const (
 // clientOptions are what `pairrun client` is given.
 type clientOptions struct {
 	Loadgen   string // the loadgen binary
+	KeyFile   string // the key loadgen presents
 	OE        string // the engine's OE1 address, as loadgen reaches it
 	HTTP      string // the engine's HTTP address
 	Ctl       string // the supervisor's control address
@@ -341,7 +342,7 @@ func (c *client) runOne(ctx context.Context, round int, cfg config) error {
 		return c.keep(rec)
 	}
 	rec.Report = path.Join("runs", base+".json")
-	rec.Args = loadgenArgs(cfg, reportFile)
+	rec.Args = loadgenArgs(cfg, reportFile, c.KeyFile)
 	c.engine = before
 	rec.EngineHost.Before = before
 	rec.ClientHost.Before = c.machine(&rec)

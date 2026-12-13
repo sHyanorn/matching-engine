@@ -205,13 +205,13 @@ func configNamed(configs []config, name string) config {
 }
 
 // loadgenArgs is the full command line of one run of c: the report goes to
-// out.
-func loadgenArgs(c config, out string) []string {
+// out, and loadgen presents the key in keyFile.
+func loadgenArgs(c config, out, keyFile string) []string {
 	return append(slices.Clone(c.Args),
 		"-rate", strconv.FormatFloat(c.Rate, 'f', -1, 64),
 		"-warmup", durationFlag(time.Duration(c.Warmup)),
 		"-duration", durationFlag(time.Duration(c.Duration)),
-		"-out", out)
+		"-out", out, "-key-file", keyFile)
 }
 
 // loadgenCommand is the command of a loadgen run. Loadgen's own code reads

@@ -38,5 +38,7 @@ lint: ## Run golangci-lint (includes govet and staticcheck)
 fmt: ## Format code with gofmt and goimports
 	golangci-lint fmt ./...
 
-run: ## Start the engine service
-	$(GO) run ./cmd/engine
+run: ## Start the engine service; the first run makes a key for account 1 in keys/client.key
+	@mkdir -p keys
+	$(GO) run ./cmd/engine keygen -keys keys/keys 1 keys/client.key
+	$(GO) run ./cmd/engine -keys keys/keys

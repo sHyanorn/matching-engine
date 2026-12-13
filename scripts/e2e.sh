@@ -27,6 +27,8 @@ pid=
 trap 'rm -rf "$bin"; [ -z "$pid" ] || kill "$pid" 2>/dev/null || true' EXIT
 go build -o "$bin/engine" ./cmd/engine
 go build -o "$bin/loadgen" ./cmd/loadgen
+# The engine reads the keys file and loadgen presents its key (D060).
+"$bin/engine" keygen -keys "$bin/keys" 1 "$bin/key"
 
 data=$(mktemp -d)
 {
@@ -50,7 +52,7 @@ for rate in "$@"; do
 	for n in $(seq "$repeats"); do
 		data=$(mktemp -d)
 		# shellcheck disable=SC2086 # the flags are meant to split
-		"$bin/engine" -addr "$addr" -data "$data" -symbols BTC-USD ${ENGINE_FLAGS:-} 2> "$out/rate-$rate-$n.engine.log" > /dev/null &
+		"$bin/engine" -addr "$addr" -data "$data" -symbols BTC-USD -keys "$bin/keys" ${ENGINE_FLAGS:-} 2> "$out/rate-$rate-$n.engine.log" > /dev/null &
 		pid=$!
 		up=
 		for _ in $(seq 100); do
@@ -61,7 +63,7 @@ for rate in "$@"; do
 		echo "== $rate/s, run $n"
 		start=$(date -u +%FT%TZ)
 		# shellcheck disable=SC2086
-		"$bin/loadgen" -addr "$addr" -rate "$rate" -warmup "$warmup" -duration "$duration" \
+		"$bin/loadgen" -addr "$addr" -key-file "$bin/key" -rate "$rate" -warmup "$warmup" -duration "$duration" \
 			-out "$out/rate-$rate-$n.json" ${LOADGEN_FLAGS:-} | tee "$out/rate-$rate-$n.txt" && valid=$((valid + 1)) || failed=1
 		echo "rate-$rate-$n $start $(date -u +%FT%TZ)" >> "$out/runs.txt"
 		curl -fs "http://$addr/metrics" > "$out/rate-$rate-$n.metrics.txt" || true

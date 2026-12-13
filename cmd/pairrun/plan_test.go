@@ -87,9 +87,9 @@ func TestLongRun(t *testing.T) {
 
 func TestLoadgenArgs(t *testing.T) {
 	c := planConfigs(defaultParams, "oe:9000", "http:8080")[4] // R2
-	got := loadgenArgs(c, "/out/run.json")
+	got := loadgenArgs(c, "/out/run.json", "/keys/key")
 	want := []string{"-oe", "oe:9000", "-ack-cancel", "-http", "http:8080", "-max-send-lag", "10us",
-		"-rate", "5000", "-warmup", "10s", "-duration", "60s", "-out", "/out/run.json"}
+		"-rate", "5000", "-warmup", "10s", "-duration", "60s", "-out", "/out/run.json", "-key-file", "/keys/key"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("args %v, want %v", got, want)
 	}

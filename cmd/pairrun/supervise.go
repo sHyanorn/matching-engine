@@ -81,6 +81,8 @@ type superviseOptions struct {
 	Listen    string // the control address
 	Work      string // engine data, engine logs and the loopback files
 	EnvFile   string // text that describes this machine, served to the client; "" for none
+	Keys      string // the keys file every engine is started with
+	KeyFile   string // the key the loopback run's loadgen presents
 	Params    params
 	Overrides map[string]string // the environment overrides that differ from the defaults
 	httpAddr  string            // tests: the engine's HTTP address, instead of engineHTTPAddr
@@ -119,6 +121,8 @@ type supervisor struct {
 	out        io.Writer
 	engineBin  string
 	loadgenBin string
+	keys       string // the engine's -keys
+	keyFile    string // loadgen's -key-file in the loopback run
 	work       string
 	httpAddr   string // the engine's listen addresses
 	oeAddr     string
@@ -158,7 +162,7 @@ func newSupervisor(ctx context.Context, o superviseOptions, out io.Writer) (*sup
 	for _, p := range []struct {
 		dst *string
 		src string
-	}{{&s.engineBin, o.Engine}, {&s.loadgenBin, o.Loadgen}, {&s.work, o.Work}} {
+	}{{&s.engineBin, o.Engine}, {&s.loadgenBin, o.Loadgen}, {&s.keys, o.Keys}, {&s.keyFile, o.KeyFile}, {&s.work, o.Work}} {
 		if *p.dst, err = filepath.Abs(p.src); err != nil {
 			return nil, err
 		}
@@ -511,7 +515,7 @@ func (s *supervisor) startEngine(name string, cfg engineConfig, prefix []string)
 	if err != nil {
 		return errors.Join(err, os.RemoveAll(dir))
 	}
-	argv := append(slices.Clone(prefix), s.engineBin, "-addr", s.httpAddr, "-oe-addr", s.oeAddr, "-data", dir)
+	argv := append(slices.Clone(prefix), s.engineBin, "-addr", s.httpAddr, "-oe-addr", s.oeAddr, "-data", dir, "-keys", s.keys)
 	argv = append(argv, cfg.args...)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	// An empty environment, not this process's: the engine gets what its
@@ -633,7 +637,7 @@ func (s *supervisor) runLoopbackLoadgen(jsonName, txtName string) error {
 	defer func() { _ = txt.Close() }() // loadgen's output is read back as written
 	ctx, cancel := context.WithTimeout(s.ctx, time.Duration(r1.Warmup)+time.Duration(r1.Duration)+loadgenSlack)
 	defer cancel()
-	cmd := loadgenCommand(ctx, s.loadgenBin, loadgenArgs(r1, jsonName))
+	cmd := loadgenCommand(ctx, s.loadgenBin, loadgenArgs(r1, jsonName, s.keyFile))
 	cmd.Stdout, cmd.Stderr = txt, txt
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {

@@ -98,9 +98,18 @@
 # 127.0.0.1; the control port listens there only. Each side's env.txt is
 # taken on its own CPUs. The results stay in results/: every address in
 # them is the loopback, so there is nothing to mask, and nothing is served.
+#
+# Orders and the OE1 login need a key (D060). engine, client, supervise and
+# matrix take it from ENGINE_KEY, 64 hex digits (`engine keygen` makes one),
+# the same on both Pods. The script moves it into a shell variable at once,
+# so no process it starts has it in its environment, and writes it to a
+# directory of its own, readable by its owner only: the key file loadgen
+# presents and the keys file the engine reads. local makes its own key.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+key=${ENGINE_KEY:-}
+unset ENGINE_KEY
 
 boot() {
 	cat <<-'EOF'
@@ -129,6 +138,19 @@ build() {
 	GOTOOLCHAIN=local go build -o bin/pair scripts/pair.go
 }
 
+# keyfiles writes the key to $keys/key and its line to the keys file
+# $keys/keys. With no key given it makes one, for local.
+keyfiles() {
+	keys=$(mktemp -d)
+	if [ -n "$key" ]; then
+		(umask 077 && printf '%s\n' "$key" > "$keys/key")
+	elif [ "$1" != local ]; then
+		echo "pair: ENGINE_KEY is not set" >&2
+		exit 1
+	fi
+	bin/engine keygen -keys "$keys/keys" 1 "$keys/key"
+}
+
 # show prints the first line of a file, or that it cannot be read.
 show() {
 	head -n 1 "$1" 2>/dev/null || echo "unreadable"
@@ -153,7 +175,7 @@ envtxt() {
 
 engine() {
 	envtxt
-	exec bin/engine -addr 127.0.0.1:8080 -oe-addr 0.0.0.0:9000 -data "$(mktemp -d)"
+	exec bin/engine -addr 127.0.0.1:8080 -oe-addr 0.0.0.0:9000 -data "$(mktemp -d)" -keys "$keys/keys"
 }
 
 # publish masks the results, packs the masked copy, prints the log copy of the
@@ -195,7 +217,7 @@ client() {
 	done
 	for n in $(seq "${RUNS:-5}"); do
 		echo "== run $n"
-		bin/loadgen -oe "$ENGINE_ADDR" -rate "${RATE:-10000}" -warmup "${WARMUP:-10s}" -duration "${DURATION:-60s}" \
+		bin/loadgen -oe "$ENGINE_ADDR" -key-file "$keys/key" -rate "${RATE:-10000}" -warmup "${WARMUP:-10s}" -duration "${DURATION:-60s}" \
 			-out "results/run-$n.json" > "results/run-$n.txt" 2>&1 || true
 	done
 	publish
@@ -205,14 +227,14 @@ supervise() {
 	local work
 	work=$(mktemp -d)
 	envtxt | tee "$work/engine-env.txt"
-	exec bin/pairrun supervise -engine bin/engine -loadgen bin/loadgen -listen :9100 -work "$work" -env "$work/engine-env.txt"
+	exec bin/pairrun supervise -engine bin/engine -loadgen bin/loadgen -keys "$keys/keys" -key-file "$keys/key" -listen :9100 -work "$work" -env "$work/engine-env.txt"
 }
 
 matrix() {
 	: "${ENGINE_OE:?}" "${ENGINE_HTTP:?}" "${ENGINE_CTL:?}" "${RESULT_PATH:?}"
 	mkdir -p results
 	envtxt > results/env.txt
-	bin/pairrun client -loadgen bin/loadgen -oe "$ENGINE_OE" -http "$ENGINE_HTTP" -ctl "$ENGINE_CTL" -out results \
+	bin/pairrun client -loadgen bin/loadgen -key-file "$keys/key" -oe "$ENGINE_OE" -http "$ENGINE_HTTP" -ctl "$ENGINE_CTL" -out results \
 		${DEADLINE:+-deadline "$DEADLINE"} ${DEADLINE_MARGIN:+-deadline-margin "$DEADLINE_MARGIN"} || echo "pair: pairrun client failed with status $?"
 	publish
 }
@@ -225,14 +247,14 @@ local_matrix() {
 	mkdir -p results
 	taskset -pc "0-$((n / 2 - 1))" $$ > /dev/null
 	envtxt > "$work/engine-env.txt"
-	bin/pairrun supervise -engine bin/engine -loadgen bin/loadgen -listen 127.0.0.1:9100 -work "$work" -env "$work/engine-env.txt" &
+	bin/pairrun supervise -engine bin/engine -loadgen bin/loadgen -keys "$keys/keys" -key-file "$keys/key" -listen 127.0.0.1:9100 -work "$work" -env "$work/engine-env.txt" &
 	sup=$!
 	# Without the explicit exit, the script would end with the stopped
 	# supervisor's status instead of the client's.
 	trap 'st=$?; kill "$sup" 2>/dev/null; wait "$sup" || true; exit "$st"' EXIT
 	taskset -pc "$((n / 2))-$((n - 1))" $$ > /dev/null
 	envtxt > results/env.txt
-	bin/pairrun client -loadgen bin/loadgen -oe 127.0.0.1:9000 -http 127.0.0.1:8080 -ctl 127.0.0.1:9100 -out results
+	bin/pairrun client -loadgen bin/loadgen -key-file "$keys/key" -oe 127.0.0.1:9000 -http 127.0.0.1:8080 -ctl 127.0.0.1:9100 -out results
 }
 
 selftest() {
@@ -246,22 +268,27 @@ case ${1:-} in
 boot) boot ;;
 engine)
 	build
+	keyfiles engine
 	engine
 	;;
 client)
 	build
+	keyfiles client
 	client
 	;;
 supervise)
 	build
+	keyfiles supervise
 	supervise
 	;;
 matrix)
 	build
+	keyfiles matrix
 	matrix
 	;;
 local)
 	build
+	keyfiles local
 	local_matrix
 	;;
 selftest) selftest ;;

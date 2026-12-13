@@ -47,7 +47,7 @@ func TestLoopbackRunsBeforeReady(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Errorf("/start during the loopback run answered %d, want 503", resp.StatusCode)
 	}
-	if want := []string{"-addr", st.httpAddr, "-oe-addr", st.oeAddr, "-data", dir}; !reflect.DeepEqual(rep.Args, want) {
+	if want := []string{"-addr", st.httpAddr, "-oe-addr", st.oeAddr, "-data", dir, "-keys", st.keys}; !reflect.DeepEqual(rep.Args, want) {
 		t.Errorf("loopback engine args %v, want %v", rep.Args, want)
 	}
 	if len(rep.Env) != 0 {
@@ -58,7 +58,7 @@ func TestLoopbackRunsBeforeReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 8 CPUs allowed: loadgen takes the two highest, the engine the other six.
-	if want := fmt.Sprintf("-c 0-5 %s -addr %s -oe-addr %s -data %s\n", st.engineBin, st.httpAddr, st.oeAddr, dir); string(tasksetArgs) != want {
+	if want := fmt.Sprintf("-c 0-5 %s -addr %s -oe-addr %s -data %s -keys %s\n", st.engineBin, st.httpAddr, st.oeAddr, dir, st.keys); string(tasksetArgs) != want {
 		t.Errorf("taskset got %q, want %q", tasksetArgs, want)
 	}
 
@@ -89,7 +89,7 @@ func TestLoopbackRunsBeforeReady(t *testing.T) {
 		t.Fatalf("%v: %s", err, logged)
 	}
 	wantArgs := []string{"-oe", dialAddr(st.oeAddr), "-ioc", "-http", dialAddr(st.httpAddr), "-max-send-lag", "20us",
-		"-rate", "2000", "-warmup", "1s", "-duration", "3s", "-out", filepath.Join(st.work, "loopback.json")}
+		"-rate", "2000", "-warmup", "1s", "-duration", "3s", "-out", filepath.Join(st.work, "loopback.json"), "-key-file", st.keyFile}
 	if !reflect.DeepEqual(args, wantArgs) {
 		t.Errorf("loopback loadgen args %v, want %v", args, wantArgs)
 	}

@@ -27,11 +27,13 @@ async function main() {
   let engine, loadgen, browser;
   try {
     execFileSync("go", ["build", "-o", tmp, "./cmd/engine", "./cmd/loadgen"], { stdio: "inherit" });
-    engine = spawn(exe("engine"), ["-addr", "127.0.0.1:0", "-data", path.join(tmp, "data"), "-symbols", "BTC-USD"],
+    const keys = path.join(tmp, "keys"), key = path.join(tmp, "key");
+    execFileSync(exe("engine"), ["keygen", "-keys", keys, "1", key], { stdio: "inherit" });
+    engine = spawn(exe("engine"), ["-addr", "127.0.0.1:0", "-data", path.join(tmp, "data"), "-symbols", "BTC-USD", "-keys", keys],
       { stdio: ["ignore", "pipe", "ignore"] });
     const addr = await listening(engine);
     browser = await chromium.launch();
-    loadgen = spawn(exe("loadgen"), ["-addr", addr, "-rate", "2000", "-warmup", "0s", "-duration", "10m"], { stdio: "ignore" });
+    loadgen = spawn(exe("loadgen"), ["-addr", addr, "-key-file", key, "-rate", "2000", "-warmup", "0s", "-duration", "10m"], { stdio: "ignore" });
     const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1, colorScheme: "dark" });
     await page.goto(`http://${addr}/`);
     await page.waitForFunction(() => document.getElementById("status").dataset.state === "live");
