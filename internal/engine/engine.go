@@ -323,9 +323,16 @@ func (e *Engine) Close() error {
 	return errors.Join(append(errs, e.errLock)...)
 }
 
+// Account identifies who sent a command. The engine logs it with every
+// command, and only the account that placed an order may cancel it (D061).
+// The API takes it from the key a client presents (D060); the engine gives
+// no value a special meaning.
+type Account uint32
+
 // NewOrder is a client's new order. The engine assigns its ID and
 // timestamp.
 type NewOrder struct {
+	Account  Account
 	Symbol   string
 	Side     book.Side
 	Type     book.OrderType
@@ -358,7 +365,7 @@ func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 	if err != nil {
 		return Result{OrderID: cmd.OrderID}, err
 	}
-	resp, err := e.send(ctx, m, request{kind: reqCommand, cmd: cmd, clientID: o.ClientID}, orBusy)
+	resp, err := e.send(ctx, m, request{kind: reqCommand, cmd: cmd, account: o.Account, clientID: o.ClientID}, orBusy)
 	return Result{OrderID: cmd.OrderID, Events: resp.events, Status: resp.status}, err
 }
 
@@ -368,12 +375,12 @@ func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 // or not yet reached, or no such symbol) returns ErrUnknownOrder without
 // reaching a book; an issued ID that is not resting gives a Rejected event
 // with ReasonUnknownOrder.
-func (e *Engine) CancelOrder(ctx context.Context, id book.OrderID) (Result, error) {
+func (e *Engine) CancelOrder(ctx context.Context, account Account, id book.OrderID) (Result, error) {
 	m, cmd, err := e.prepareCancel(id)
 	if err != nil {
 		return Result{OrderID: id}, err
 	}
-	resp, err := e.send(ctx, m, request{kind: reqCommand, cmd: cmd}, orBusy)
+	resp, err := e.send(ctx, m, request{kind: reqCommand, cmd: cmd, account: account}, orBusy)
 	return Result{OrderID: id, Events: resp.events, Status: resp.status}, err
 }
 

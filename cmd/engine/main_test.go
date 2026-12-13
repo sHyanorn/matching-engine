@@ -9,6 +9,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 	"github.com/sHyanorn/matching-engine/internal/oe"
 )
@@ -84,7 +87,7 @@ func start(t *testing.T, dir string, flags ...string) *instance {
 	in := &instance{cancel: cancel, done: make(chan struct{})}
 	pr, pw := io.Pipe()
 	go func() {
-		in.err = run(ctx, append([]string{"-addr", "127.0.0.1:0", "-data", dir, "-symbols", symbol}, flags...), pw)
+		in.err = run(ctx, append([]string{"-addr", "127.0.0.1:0", "-data", dir, "-symbols", symbol, "-keys", keysFile(t)}, flags...), pw)
 		_ = pw.Close() // a pipe writer's Close never fails
 		close(in.done)
 	}()
@@ -163,14 +166,37 @@ func (in *instance) stop(t *testing.T) error {
 	}
 }
 
-// newClient returns a client that never uses a proxy and bounds every
-// request by 3*waitFor. With keepAlive false every request has a
-// connection of its own.
+// testKey is the key of account 1, which every client of these tests
+// presents.
+var testKey = auth.NewKey()
+
+// keysFile writes a keys file that lists testKey and returns its path.
+func keysFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "keys")
+	if err := os.WriteFile(path, []byte(auth.Line(1, testKey)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// withKey adds testKey to every request.
+type withKey struct{ http.RoundTripper }
+
+func (k withKey) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+testKey.String())
+	return k.RoundTripper.RoundTrip(r)
+}
+
+// newClient returns a client that presents testKey, never uses a proxy and
+// bounds every request by 3*waitFor. With keepAlive false every request
+// has a connection of its own.
 func newClient(t *testing.T, keepAlive bool) *http.Client {
 	t.Helper()
 	tr := &http.Transport{DisableKeepAlives: !keepAlive}
 	t.Cleanup(tr.CloseIdleConnections)
-	return &http.Client{Transport: tr, Timeout: 3 * waitFor}
+	return &http.Client{Transport: withKey{tr}, Timeout: 3 * waitFor}
 }
 
 // outcome is what one request got: a status and body, or a transport
@@ -525,7 +551,7 @@ func TestOEServed(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 	_ = conn.SetDeadline(time.Now().Add(waitFor))
 	var out []byte
-	out = oe.Login{Version: oe.Version}.Append(out)
+	out = oe.Login{Version: oe.Version, Key: testKey}.Append(out)
 	out = oe.Ping{ClientSeq: 1}.Append(out)
 	if _, err := conn.Write(out); err != nil {
 		t.Fatal(err)
@@ -612,7 +638,7 @@ func TestOEOrdersReachTheBook(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	var buf []byte
-	first := oeDone(t, conn, &buf, 1, oe.Login{Version: oe.Version}.Append(nil),
+	first := oeDone(t, conn, &buf, 1, oe.Login{Version: oe.Version, Key: testKey}.Append(nil),
 		oe.NewOrder{ClientSeq: 1, Symbol: 0, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 1000, Qty: 5}.Append(nil))
 	if first.Status != oe.StatusOK || first.State != engine.StateOpen || first.OrderID == 0 {
 		t.Fatalf("NewOrder: %+v, want ok and open", first)
@@ -659,7 +685,7 @@ func TestOECommandsAreCounted(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	var buf []byte
-	sell := oeDone(t, conn, &buf, 1, oe.Login{Version: oe.Version}.Append(nil),
+	sell := oeDone(t, conn, &buf, 1, oe.Login{Version: oe.Version, Key: testKey}.Append(nil),
 		oe.NewOrder{ClientSeq: 1, Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: 1000, Qty: 5}.Append(nil))
 	buy := oeDone(t, conn, &buf, 2, oe.NewOrder{ClientSeq: 2, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 1000, Qty: 2}.Append(nil))
 	cancel := oeDone(t, conn, &buf, 3, oe.Cancel{ClientSeq: 3, OrderID: sell.OrderID}.Append(nil))

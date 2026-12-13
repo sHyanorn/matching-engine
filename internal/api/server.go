@@ -16,11 +16,15 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
 // Options configures a Server.
 type Options struct {
+	// Keys are the keys that may place, cancel and look up orders (D060).
+	// Without them every such request is refused.
+	Keys *auth.Keys
 	// SubscriberBuffer is the capacity of each WebSocket channel's engine
 	// subscription (default: the engine's, 1024). A client that falls this
 	// many updates behind is disconnected.
@@ -64,9 +68,9 @@ func New(eng *engine.Engine, opts Options) *Server {
 		metrics: newMetrics(eng, opts.FsyncTimes),
 		streams: make(map[*stream]struct{}),
 	}
-	s.handle("POST /v1/orders", s.placeOrder)
-	s.handle("DELETE /v1/orders/{id}", s.cancelOrder)
-	s.handle("GET /v1/orders/{id}", s.getOrder)
+	s.handle("POST /v1/orders", s.authorized(s.placeOrder))
+	s.handle("DELETE /v1/orders/{id}", s.authorized(s.cancelOrder))
+	s.handle("GET /v1/orders/{id}", s.authorized(s.getOrder))
 	s.handle("GET /v1/books/{symbol}", s.getBook)
 	s.handle("GET /healthz", s.health)
 	s.mux.Handle("GET /metrics", promhttp.HandlerFor(s.metrics.reg, promhttp.HandlerOpts{}))
@@ -127,6 +131,39 @@ func (s *Server) handle(pattern string, h http.HandlerFunc) {
 		h(rec, r)
 		s.metrics.latency.WithLabelValues(pattern, strconv.Itoa(rec.code)).Observe(time.Since(start).Seconds())
 	})
+}
+
+// authorized lets a request through to h only if it presents a configured
+// key, as "Authorization: Bearer KEY" with the key in hex, and passes h the
+// key's account. It runs before anything else reads the request, so a
+// request without a valid key learns nothing about the order it names and
+// takes no order ID. A missing and an unknown key get the same answer, and
+// the connection is closed: otherwise net/http reads up to 256 KB of an
+// unread body before it answers.
+func (s *Server) authorized(h func(http.ResponseWriter, *http.Request, engine.Account)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		account, ok := s.account(r)
+		if !ok {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			w.Header().Set("Connection", "close")
+			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or unknown key")
+			return
+		}
+		h(w, r, account)
+	}
+}
+
+// account returns the account of the key r presents.
+func (s *Server) account(r *http.Request) (engine.Account, bool) {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || s.opts.Keys == nil {
+		return 0, false
+	}
+	key, err := auth.ParseKey(token)
+	if err != nil {
+		return 0, false
+	}
+	return s.opts.Keys.Account(key)
 }
 
 type statusRecorder struct {

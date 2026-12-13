@@ -12,12 +12,14 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/flow"
 )
 
 // config is one measurement: the flow offered to the engine at addr at a
 // fixed rate.
 type config struct {
+	key      auth.Key // presented with every order and cancel, and at the OE1 Login
 	addr     string
 	symbol   string
 	rate     float64 // requests per second
@@ -112,12 +114,13 @@ type job struct {
 
 // loader is the state the workers and the stream reader share.
 type loader struct {
-	cfg  config
-	base string
-	end  time.Time       // of the measurement window
-	ids  []atomic.Uint64 // order ID by flow order number, once its reply is in
-	join tradeJoin
-	tape tape
+	cfg           config
+	base          string
+	authorization string          // the Authorization header of every request
+	end           time.Time       // of the measurement window
+	ids           []atomic.Uint64 // order ID by flow order number, once its reply is in
+	join          tradeJoin
+	tape          tape
 }
 
 // measure offers cfg's flow and measures it. Every request is due at a
@@ -127,7 +130,7 @@ type loader struct {
 // in flight (D030). Requests due during the warmup are sent but not
 // counted.
 func measure(ctx context.Context, cfg config) (report, error) {
-	l := &loader{cfg: cfg, base: "http://" + cfg.addr}
+	l := &loader{cfg: cfg, base: "http://" + cfg.addr, authorization: "Bearer " + cfg.key.String()}
 	l.join.init()
 
 	tradesBefore, metricsErr := l.tradesTotal(ctx)

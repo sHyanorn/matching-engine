@@ -24,7 +24,7 @@ const (
 
 var orderFields = jsonNames(orderRequest{})
 
-func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request) {
+func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
 	var req orderRequest
 	if !decodeBody(w, r, &req, orderFields) {
 		return
@@ -45,7 +45,7 @@ func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request) {
 	err := engine.ErrClosed
 	if !s.stopping.Load() { // see BeginShutdown
 		res, err = s.eng.PlaceOrder(r.Context(), engine.NewOrder{
-			Symbol: req.Symbol, Side: side, Type: typ, TIF: tif,
+			Account: account, Symbol: req.Symbol, Side: side, Type: typ, TIF: tif,
 			Price: book.Price(req.Price), Qty: book.Qty(req.Qty), ClientID: req.ClientID,
 		})
 		extendWriteDeadline(w, r)
@@ -54,7 +54,7 @@ func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request) {
 	s.writeResult(w, res, err)
 }
 
-func (s *Server) cancelOrder(w http.ResponseWriter, r *http.Request) {
+func (s *Server) cancelOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
 	id, ok := pathOrderID(w, r)
 	if !ok {
 		return
@@ -62,7 +62,7 @@ func (s *Server) cancelOrder(w http.ResponseWriter, r *http.Request) {
 	var res engine.Result
 	err := engine.ErrClosed
 	if !s.stopping.Load() { // see BeginShutdown
-		res, err = s.eng.CancelOrder(r.Context(), id)
+		res, err = s.eng.CancelOrder(r.Context(), account, id)
 		extendWriteDeadline(w, r)
 	}
 	out := cancelOutcome(res, err)
@@ -193,7 +193,7 @@ func (s *Server) countCancel(id book.OrderID, out outcome) {
 	}
 }
 
-func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
+func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
 	id, ok := pathOrderID(w, r)
 	if !ok {
 		return
@@ -202,7 +202,9 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 		s.writeEngineError(w, err)
-	case !found:
+	case !found || st.Account != account:
+		// Another account's order is answered as one that does not exist
+		// (D061).
 		writeError(w, http.StatusNotFound, "unknown_order", fmt.Sprintf("order %d is unknown", id))
 	default:
 		writeJSON(w, http.StatusOK, toOrderJSON(st))

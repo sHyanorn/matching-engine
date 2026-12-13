@@ -40,15 +40,33 @@ func TestMethodNotAllowedListsMethods(t *testing.T) {
 
 // A body over the limit is refused as soon as the limit is reached, and the
 // connection is closed rather than read to the end of the declared length.
+// So is a request without a key, whatever its body.
 func TestOversizedBodyRefusedAtOnce(t *testing.T) {
 	env := newEnv(t, envConfig{})
+	for _, tc := range []struct {
+		name, authorization string
+		status              int
+	}{
+		{"with a key", "Authorization: Bearer " + env.key.String() + "\r\n", http.StatusRequestEntityTooLarge},
+		{"without a key", "", http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			head := "POST /v1/orders HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n" + tc.authorization + "Content-Length: 100000\r\n\r\n"
+			refusedAtOnce(t, env, head+"{"+strings.Repeat(" ", 4999), tc.status)
+		})
+	}
+}
+
+// refusedAtOnce sends the start of a request and wants status, with the
+// connection closed, while the rest of the request is unsent.
+func refusedAtOnce(t *testing.T, env *testEnv, start string, status int) {
+	t.Helper()
 	conn, err := net.Dial("tcp", env.http.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	head := "POST /v1/orders HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n"
-	if _, err := io.WriteString(conn, head+"{"+strings.Repeat(" ", 4999)); err != nil {
+	if _, err := io.WriteString(conn, start); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.SetReadDeadline(time.Now().Add(waitFor)); err != nil {
@@ -59,8 +77,8 @@ func TestOversizedBodyRefusedAtOnce(t *testing.T) {
 		t.Fatalf("no reply while the rest of the body is unsent: %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusRequestEntityTooLarge || !resp.Close {
-		t.Errorf("status %d, close %v; want 413 and the connection closed", resp.StatusCode, resp.Close)
+	if resp.StatusCode != status || !resp.Close {
+		t.Errorf("status %d, close %v; want %d and the connection closed", resp.StatusCode, resp.Close, status)
 	}
 }
 

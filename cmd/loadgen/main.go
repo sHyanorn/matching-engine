@@ -34,6 +34,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/sHyanorn/matching-engine/internal/auth"
 )
 
 func main() {
@@ -49,6 +51,7 @@ func main() {
 func run(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("loadgen", flag.ContinueOnError)
 	var cfg config
+	keyFile := fs.String("key-file", "", "file holding the key to present, in hex, as engine keygen writes it (required)")
 	fs.StringVar(&cfg.addr, "addr", "localhost:8080", "engine address")
 	fs.StringVar(&cfg.symbol, "symbol", "BTC-USD", "symbol to trade")
 	fs.Float64Var(&cfg.rate, "rate", 50_000, "requests per second; orders per second with -ioc and -ack-cancel")
@@ -84,6 +87,14 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		return fmt.Errorf("loadgen: -rate %v, -duration %v, -conns %d, -warmup %v, -sd %v (%.0f requests): want -rate, -duration and -conns above 0, -warmup and -sd not below 0, and under 2^31 requests",
 			cfg.rate, cfg.duration, cfg.conns, cfg.warmup, cfg.sd, requests)
 	}
+	if *keyFile == "" {
+		return errors.New("loadgen: -key-file is required: the engine takes orders, cancels and OE1 logins only with a key")
+	}
+	key, err := auth.ReadKeyFile(*keyFile)
+	if err != nil {
+		return fmt.Errorf("loadgen: -key-file: %w", err)
+	}
+	cfg.key = key
 	if *cpuProfile != "" {
 		f, err := os.Create(*cpuProfile)
 		if err != nil {

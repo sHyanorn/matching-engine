@@ -107,7 +107,7 @@ func queued(t *testing.T, c *conn) []frame {
 // for a symbol that does not exist are not counted.
 func TestEveryAnswerIsCountedOnce(t *testing.T) {
 	fe, rec := &fakeEngine{}, &recorder{}
-	srv := NewServer(ServerOptions{Engine: fe, Counts: rec, Symbols: testSymbols})
+	srv := NewServer(ServerOptions{Keys: testKeys, Engine: fe, Counts: rec, Symbols: testSymbols})
 	c := attached(t, srv)
 	rec.next = func() uint64 { return c.ss.nextServerSeq } // the test has the only goroutine
 	refuse := func(err error) {
@@ -189,7 +189,7 @@ func TestEveryAnswerIsCountedOnce(t *testing.T) {
 // counted, as the book has applied it.
 func TestAnAnswerAfterTheSessionIsDroppedIsCounted(t *testing.T) {
 	fe, rec := &fakeEngine{hold: true}, &recorder{}
-	srv := NewServer(ServerOptions{Engine: fe, Counts: rec, Symbols: testSymbols,
+	srv := NewServer(ServerOptions{Keys: testKeys, Engine: fe, Counts: rec, Symbols: testSymbols,
 		afterFunc: func(time.Duration, func()) func() bool { return func() bool { return true } }})
 	c := attached(t, srv)
 	ss := c.ss

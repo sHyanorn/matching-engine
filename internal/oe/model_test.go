@@ -233,7 +233,7 @@ func runModel(t *testing.T, src opSource) {
 	t.Helper()
 	m := &model{t: t, src: src, fe: &fakeEngine{hold: true}, rec: &recorder{}, kind: map[uint64]byte{}, answered: map[uint64]int{},
 		seen: map[uint64]bool{}, refuse: map[uint64]string{}, nextSeq: 1}
-	srv := NewServer(ServerOptions{Engine: m.fe, Counts: m.rec, Symbols: testSymbols, Held: 700,
+	srv := NewServer(ServerOptions{Keys: testKeys, Engine: m.fe, Counts: m.rec, Symbols: testSymbols, Held: 700,
 		afterFunc: func(time.Duration, func()) func() bool { return func() bool { return true } }})
 	m.srv = srv
 	m.c = attached(t, srv)

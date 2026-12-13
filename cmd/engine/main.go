@@ -1,4 +1,8 @@
 // Command engine serves the matching engine over HTTP and WebSocket.
+//
+//	engine -keys FILE [flags]               serve
+//	engine keygen [-keys FILE] ACCOUNT KEYFILE   make a key for ACCOUNT
+//	engine healthcheck [-addr ADDR]         ask a running engine for /healthz
 package main
 
 import (
@@ -19,6 +23,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/matching-engine/internal/api"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 	"github.com/sHyanorn/matching-engine/internal/oe"
 	"github.com/sHyanorn/matching-engine/internal/spin"
@@ -28,9 +33,12 @@ const defaultAddr = ":8080"
 
 func main() {
 	var err error
-	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+	switch {
+	case len(os.Args) > 1 && os.Args[1] == "healthcheck":
 		err = healthcheck(os.Args[2:])
-	} else {
+	case len(os.Args) > 1 && os.Args[1] == "keygen":
+		err = keygen(os.Args[2:], os.Stdout)
+	default:
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		err = run(ctx, os.Args[1:], os.Stdout)
 		stop()
@@ -84,6 +92,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	fs := flag.NewFlagSet("engine", flag.ContinueOnError)
 	addr := fs.String("addr", defaultAddr, "listen address")
 	data := fs.String("data", "data", "directory for the command logs")
+	keysPath := fs.String("keys", "", "file of the keys that may place, cancel and look up orders, one \"ACCOUNT SHA256\" line per key (required; see keygen)")
 	symbols := fs.String("symbols", "BTC-USD,ETH-USD", "comma-separated symbols; their order must not change between runs")
 	syncInterval := fs.Duration("sync-interval", engine.DefaultSyncInterval, "how often to fsync the command logs; negative: after every batch")
 	queueSize := fs.Int("queue-size", engine.DefaultQueueSize, "capacity of each symbol's command queue")
@@ -98,10 +107,17 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return fmt.Errorf("engine: unexpected argument %q, want flags only (healthcheck only as the first argument)", fs.Arg(0))
+		return fmt.Errorf("engine: unexpected argument %q, want flags only (healthcheck and keygen only as the first argument)", fs.Arg(0))
 	}
 	if *oeSpin && *oeAddr == "" {
 		return errors.New("engine: -oe-spin needs -oe-addr: it spins the OE1 path, which is off without it")
+	}
+	if *keysPath == "" {
+		return errors.New("engine: -keys is required: orders and cancels need a key (make one with: engine keygen -keys FILE ACCOUNT KEYFILE)")
+	}
+	keys, err := auth.Load(*keysPath)
+	if err != nil {
+		return fmt.Errorf("engine: -keys: %w", err)
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	var spinPool *spin.Pool // nil without -oe-spin
@@ -130,7 +146,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 			logger.Info("stopped")
 		}
 	}()
-	srv := api.New(eng, api.Options{Logger: logger, FsyncTimes: fsyncTimes})
+	srv := api.New(eng, api.Options{Keys: keys, Logger: logger, FsyncTimes: fsyncTimes})
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
@@ -165,7 +181,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		if oeLn, err = net.Listen("tcp", *oeAddr); err != nil {
 			return errors.Join(err, ln.Close())
 		}
-		oeSrv = oe.NewServer(oe.ServerOptions{Engine: eng, Counts: srv, Symbols: eng.Symbols(), Logger: logger, Spin: spinPool})
+		oeSrv = oe.NewServer(oe.ServerOptions{Engine: eng, Keys: keys, Counts: srv, Symbols: eng.Symbols(), Logger: logger, Spin: spinPool})
 		go func() {
 			if err := oeSrv.Serve(oeLn); err != nil {
 				logger.Error("oe listener failed", "err", err)

@@ -24,10 +24,11 @@ func (s OrderState) String() string {
 
 // OrderStatus is what the engine knows about one order: the book's view
 // of it (for a finished order, as it was when it finished, with Remaining
-// 0), its symbol and client_id, its state and, for a canceled or rejected
-// order, why.
+// 0), the account that placed it, its symbol and client_id, its state and,
+// for a canceled or rejected order, why.
 type OrderStatus struct {
 	book.Order
+	Account  Account
 	Symbol   string
 	ClientID string
 	State    OrderState
@@ -71,10 +72,11 @@ func (t *orderTracker) lookup(id book.OrderID) (OrderStatus, bool) {
 	return OrderStatus{}, false
 }
 
-// track updates the statuses for one applied command and its events, and
-// returns the status of the order the command concerns: the new order, or
-// the order a cancel named (whether or not it was still resting).
-func (t *orderTracker) track(c book.Command, clientID string, evs []book.Event) (OrderStatus, bool) {
+// track updates the statuses for one applied command, sent by account, and
+// its events, and returns the status of the order the command concerns: the
+// new order, or the order a cancel named (whether or not it was still
+// resting).
+func (t *orderTracker) track(c book.Command, account Account, clientID string, evs []book.Event) (OrderStatus, bool) {
 	var taker *OrderStatus
 	if c.Kind == book.CommandNewOrder {
 		if n := len(t.free); n > 0 {
@@ -87,7 +89,7 @@ func (t *orderTracker) track(c book.Command, clientID string, evs []book.Event) 
 				ID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF,
 				Price: c.Price, Qty: c.Qty, Timestamp: c.Timestamp,
 			},
-			Symbol: t.symbol, ClientID: clientID,
+			Account: account, Symbol: t.symbol, ClientID: clientID,
 		}
 	}
 	for _, e := range evs {

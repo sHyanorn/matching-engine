@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,6 +44,14 @@ func (l *loader) newWorker(ctx context.Context) (*worker, error) {
 	status, _, err := w.do(ctx, http.MethodGet, "/healthz", nil)
 	if err == nil && status != http.StatusOK {
 		err = fmt.Errorf("/healthz answered %d", status)
+	}
+	if err != nil {
+		return w, err
+	}
+	// The key is checked before the run: without it every order would fail.
+	// Order 1 may or may not exist; only 401 matters.
+	if status, _, err = w.do(ctx, http.MethodGet, "/v1/orders/1", nil); err == nil && status == http.StatusUnauthorized {
+		err = errors.New("the engine refused the key of -key-file (401)")
 	}
 	return w, err
 }
@@ -173,6 +182,7 @@ func (w *worker) do(ctx context.Context, method, path string, body []byte) (int,
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	req.Header.Set("Authorization", w.l.authorization)
 	res, err := w.client.Do(req)
 	if err != nil {
 		return 0, nil, err

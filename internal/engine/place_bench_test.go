@@ -47,7 +47,7 @@ func BenchmarkPlaceOrder(b *testing.B) {
 	for range b.N {
 		op := g.Next()
 		if op.Cancel {
-			if _, err := e.CancelOrder(ctx, ids[op.Order]); err != nil {
+			if _, err := e.CancelOrder(ctx, 0, ids[op.Order]); err != nil {
 				b.Fatal(err)
 			}
 			continue

@@ -21,7 +21,7 @@ import (
 // read what it queues.
 func attached(t testing.TB, srv *Server) *conn {
 	t.Helper()
-	ss, err := srv.newSession()
+	ss, err := srv.newSession(1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,11 +44,12 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 // fakeCall is a command the fake engine took.
 type fakeCall struct {
-	sink   engine.Sink
-	tag    uint64
-	cancel bool
-	order  engine.NewOrder
-	id     book.OrderID // the new order's, or the one the cancel named
+	sink    engine.Sink
+	tag     uint64
+	cancel  bool
+	order   engine.NewOrder
+	account engine.Account // of a cancel
+	id      book.OrderID   // the new order's, or the one the cancel named
 }
 
 // fakeEngine takes commands and answers them as the test says: at once, or,
@@ -94,8 +95,8 @@ func (f *fakeEngine) SendOrder(s engine.Sink, tag uint64, o engine.NewOrder) (bo
 	return f.take(fakeCall{sink: s, tag: tag, order: o})
 }
 
-func (f *fakeEngine) SendCancel(s engine.Sink, tag uint64, id book.OrderID) error {
-	_, err := f.take(fakeCall{sink: s, tag: tag, cancel: true, id: id})
+func (f *fakeEngine) SendCancel(s engine.Sink, tag uint64, account engine.Account, id book.OrderID) error {
+	_, err := f.take(fakeCall{sink: s, tag: tag, cancel: true, account: account, id: id})
 	return err
 }
 
@@ -193,8 +194,10 @@ func TestOrdersAndCancelsAreAnswered(t *testing.T) {
 
 	fe.mu.Lock()
 	defer fe.mu.Unlock()
-	want := engine.NewOrder{Symbol: "ETH-USD", Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 5}
-	if len(fe.calls) != 2 || fe.calls[0].order != want || fe.calls[0].tag != 1 || !fe.calls[1].cancel || fe.calls[1].id != 1 || fe.calls[1].tag != 2 {
+	// The session's commands are those of the account its key is of.
+	want := engine.NewOrder{Account: 1, Symbol: "ETH-USD", Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 5}
+	if len(fe.calls) != 2 || fe.calls[0].order != want || fe.calls[0].tag != 1 ||
+		!fe.calls[1].cancel || fe.calls[1].id != 1 || fe.calls[1].tag != 2 || fe.calls[1].account != 1 {
 		t.Errorf("the engine took %+v", fe.calls)
 	}
 }
@@ -411,7 +414,7 @@ func TestAPassIsWrittenOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	var writes atomic.Int64
-	s := NewServer(ServerOptions{Engine: fe, Symbols: testSymbols, Heartbeat: time.Hour})
+	s := NewServer(ServerOptions{Keys: testKeys, Engine: fe, Symbols: testSymbols, Heartbeat: time.Hour})
 	go func() { _ = s.Serve(countListener{ln, &writes}) }()
 	t.Cleanup(func() { _ = s.Close() })
 
@@ -449,7 +452,7 @@ func TestRepliesDoNotWaitForAClientThatDoesNotRead(t *testing.T) {
 	// The login is a write that waits for the client to read, so replies
 	// pile up behind it.
 	var b []byte
-	b = Login{Version: Version}.Append(b)
+	b = Login{Version: Version, Key: testKey}.Append(b)
 	for seq := uint64(1); seq <= 20; seq++ {
 		b = buyOrder(seq).Append(b)
 	}
@@ -541,7 +544,7 @@ func (e *echoEngine) SendOrder(s engine.Sink, tag uint64, o engine.NewOrder) (bo
 	return id, nil
 }
 
-func (e *echoEngine) SendCancel(s engine.Sink, tag uint64, id book.OrderID) error {
+func (e *echoEngine) SendCancel(s engine.Sink, tag uint64, _ engine.Account, id book.OrderID) error {
 	s.Reply(tag, engine.Reply{Kind: book.CommandCancel, OrderID: id, Events: e.events[:1], Status: engine.OrderStatus{State: engine.StateCanceled}})
 	s.Flush()
 	return nil
@@ -564,7 +567,7 @@ func TestCommandsAllocateNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	counts := api.New(eng, api.Options{})
-	srv := NewServer(ServerOptions{Engine: &echoEngine{}, Counts: counts, Symbols: testSymbols})
+	srv := NewServer(ServerOptions{Keys: testKeys, Engine: &echoEngine{}, Counts: counts, Symbols: testSymbols})
 	c := attached(t, srv)
 	c.out = make([]byte, 0, 1024)
 	buf := make([]byte, 0, 64)

@@ -86,6 +86,12 @@ jobs:
       # A run is valid with 1% of its window missing, so a 30 s window
       # survives a stall of the runner of up to about 300 ms.
       - run: docker compose run --rm loadgen -rate 500 -warmup 2s -duration 30s
+      # Orders need the key compose made: without it 401, with it 200.
+      - run: |
+          docker compose cp keys:/keys/client.key client.key
+          order='{"symbol":"BTC-USD","side":"buy","type":"limit","price":1,"qty":1}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/orders -d "$order")" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat client.key)" localhost:8080/v1/orders -d "$order")" = 200
       - if: always()
         run: docker compose logs engine && docker compose down -v
 

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/internal/api"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
@@ -29,7 +30,12 @@ func TestAppliedOrderReportedWhenSyncFails(t *testing.T) {
 		}
 	})
 	engine.FailSyncs(e)
-	hs := httptest.NewServer(api.New(e, api.Options{}).Handler())
+	key := auth.NewKey()
+	keys, err := auth.Parse(strings.NewReader(auth.Line(1, key)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(api.New(e, api.Options{Keys: keys}).Handler())
 	t.Cleanup(hs.Close)
 
 	type reply struct {
@@ -48,6 +54,7 @@ func TestAppliedOrderReportedWhenSyncFails(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		req.Header.Set("Authorization", "Bearer "+key.String())
 		resp, err := hs.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)

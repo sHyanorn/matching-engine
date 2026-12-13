@@ -1,0 +1,112 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+
+	"github.com/sHyanorn/matching-engine/internal/auth"
+	"github.com/sHyanorn/matching-engine/internal/engine"
+)
+
+// keygen makes sure the file KEYFILE holds a key for ACCOUNT, and that the
+// keys file given with -keys lists it. A missing KEYFILE gets a new key
+// from crypto/rand, readable by its owner only; an existing one is kept, so
+// running keygen again changes nothing. Without -keys the key's line for a
+// keys file is printed instead.
+func keygen(args []string, stdout io.Writer) error {
+	flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
+	keysPath := flags.String("keys", "", "keys file to add the key's line to, created if missing; without it the line is printed")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "usage: engine keygen [-keys FILE] ACCOUNT KEYFILE")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 2 {
+		return errors.New("keygen: want ACCOUNT KEYFILE")
+	}
+	account, err := auth.ParseAccount(flags.Arg(0))
+	if err != nil {
+		return fmt.Errorf("keygen: %w", err)
+	}
+	keyPath := flags.Arg(1)
+	key, err := auth.ReadKeyFile(keyPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		key = auth.NewKey()
+		err = writeNew(keyPath, key.String()+"\n")
+	}
+	if err != nil {
+		return fmt.Errorf("keygen: %w", err)
+	}
+	line := auth.Line(account, key)
+	if *keysPath == "" {
+		_, err := fmt.Fprintln(stdout, line)
+		return err
+	}
+	if err := addLine(*keysPath, account, key, line); err != nil {
+		return fmt.Errorf("keygen: %w", err)
+	}
+	return nil
+}
+
+// writeNew writes data to a new file at path, readable by its owner only.
+func writeNew(path, data string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// addLine appends line, for key of account, to the keys file at path,
+// unless the file already lists the key. A key listed for another account,
+// or a file that is not a keys file, is an error.
+func addLine(path string, account engine.Account, key auth.Key, line string) error {
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	keys, err := auth.Parse(bytes.NewReader(data))
+	switch {
+	case errors.Is(err, auth.ErrNoKeys):
+	case err != nil:
+		return fmt.Errorf("%s: %w", path, err)
+	default:
+		if a, ok := keys.Account(key); ok {
+			if a != account {
+				return fmt.Errorf("%s lists this key for account %d, not %d", path, a, account)
+			}
+			return nil
+		}
+	}
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		line = "\n" + line
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(line + "\n"); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}

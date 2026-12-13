@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
@@ -18,7 +19,7 @@ type frame interface{ Append([]byte) []byte }
 // wireSize is each frame type's length on the wire, from the tables in
 // docs/API.md, kept apart from bodySize so that each checks the other.
 var wireSize = map[Type]int{
-	TypeLogin: 21, TypeNewOrder: 31, TypeCancel: 19, TypePing: 31, TypeHeartbeat: 3, TypeLogout: 3,
+	TypeLogin: 53, TypeLoginV1: 21, TypeNewOrder: 31, TypeCancel: 19, TypePing: 31, TypeHeartbeat: 3, TypeLogout: 3,
 	TypeLoginAccepted: 27, TypeLoginRejected: 4, TypeSymbol: 36, TypeEvent: 83, TypeDone: 30, TypePong: 30,
 	TypeEndOfSession: 3,
 }
@@ -28,6 +29,8 @@ func decode(t Type, body []byte) frame {
 	switch t {
 	case TypeLogin:
 		return DecodeLogin(body)
+	case TypeLoginV1:
+		return DecodeLoginV1(body)
 	case TypeNewOrder:
 		return DecodeNewOrder(body)
 	case TypeCancel:
@@ -64,7 +67,11 @@ var golden = []struct {
 	f   frame
 	hex string
 }{
-	{Login{Version: 1, Session: 0x0807060504030201, NextServerSeq: 0x1817161514131211},
+	{Login{Version: 2, Session: 0x0807060504030201, NextServerSeq: 0x1817161514131211, Key: auth.Key{
+		0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30,
+		0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40}},
+		"3300 4b 0200 0102030405060708 1112131415161718 2122232425262728292a2b2c2d2e2f30 3132333435363738393a3b3c3d3e3f40"},
+	{LoginV1{Version: 1, Session: 0x0807060504030201, NextServerSeq: 0x1817161514131211},
 		"1300 4c 0100 0102030405060708 1112131415161718"},
 	{NewOrder{ClientSeq: 0x0807060504030201, Symbol: 0x21, Side: book.Buy, Type: book.Market, TIF: book.FOK,
 		Price: 0x3837363534333231, Qty: 0x4847464544434241},
@@ -167,7 +174,8 @@ func TestNames(t *testing.T) {
 		{Status(11).String(), "Status(11)"},
 		{RejectBadVersion.String(), "bad_version"},
 		{RejectTooManySessions.String(), "too_many_sessions"},
-		{RejectReason(5).String(), "RejectReason(5)"},
+		{RejectBadKey.String(), "bad_key"},
+		{RejectReason(6).String(), "RejectReason(6)"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("got %q, want %q", tc.got, tc.want)
@@ -213,7 +221,11 @@ func randomFrame(r *rand.Rand) frame {
 	b := func() uint8 { return uint8(r.Uint32()) }
 	switch r.IntN(len(wireSize)) {
 	case 0:
-		return Login{Version: uint16(r.Uint32()), Session: u(), NextServerSeq: u()}
+		m := Login{Version: uint16(r.Uint32()), Session: u(), NextServerSeq: u()}
+		for i := range m.Key {
+			m.Key[i] = b()
+		}
+		return m
 	case 1:
 		return NewOrder{ClientSeq: u(), Symbol: b(), Side: book.Side(b()), Type: book.OrderType(b()), TIF: book.TIF(b()),
 			Price: book.Price(u()), Qty: book.Qty(u())}
@@ -249,6 +261,8 @@ func randomFrame(r *rand.Rand) frame {
 			OrderID: book.OrderID(u()), State: engine.OrderState(b())}
 	case 11:
 		return Pong{ClientSeq: u()}
+	case 12:
+		return LoginV1{Version: uint16(r.Uint32()), Session: u(), NextServerSeq: u()}
 	default:
 		return EndOfSession{}
 	}
@@ -302,6 +316,7 @@ func TestEncodeDecodeAllocateNothing(t *testing.T) {
 	body := func() []byte { _, b, _, _ := Next(buf); return b }
 	var (
 		login  Login
+		v1     LoginV1
 		order  NewOrder
 		cancel Cancel
 		ping   Ping
@@ -316,6 +331,7 @@ func TestEncodeDecodeAllocateNothing(t *testing.T) {
 		fn   func()
 	}{
 		{"Login", func() { buf = login.Append(buf[:0]); login = DecodeLogin(body()) }},
+		{"LoginV1", func() { buf = v1.Append(buf[:0]); v1 = DecodeLoginV1(body()) }},
 		{"NewOrder", func() { buf = order.Append(buf[:0]); order = DecodeNewOrder(body()) }},
 		{"Cancel", func() { buf = cancel.Append(buf[:0]); cancel = DecodeCancel(body()) }},
 		{"Ping", func() { buf = ping.Append(buf[:0]); ping = DecodePing(body()) }},

@@ -139,7 +139,9 @@ func restDo(t *testing.T, h http.Handler, method, path string, body any) restRep
 		rd = bytes.NewReader(nil)
 	}
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(method, path, rd))
+	req := httptest.NewRequest(method, path, rd)
+	req.Header.Set("Authorization", "Bearer "+testKey.String()) // the account of the OE1 session's key
+	h.ServeHTTP(w, req)
 	r := restReply{code: w.Code}
 	if w.Code != http.StatusOK {
 		var e struct{ Error struct{ Code string } }
@@ -207,7 +209,7 @@ func TestMatchesREST(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := api.New(a, api.Options{}).Handler()
+	h := api.New(a, api.Options{Keys: testKeys}).Handler()
 	counts := api.New(b, api.Options{})
 	srv, addr := startServer(t, ServerOptions{Engine: b, Counts: counts, Symbols: b.Symbols()})
 	c := dial(t, addr)

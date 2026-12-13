@@ -1,10 +1,19 @@
 services:
+  # Makes a key for account 1 on the first start, which loadgen uses, and
+  # lists it in the engine's keys file; later starts keep both (D060).
+  keys:
+    image: matching-engine # built by the engine service
+    pull_policy: never
+    entrypoint: ["/usr/local/bin/engine", "keygen", "-keys=/keys/keys", "1", "/keys/client.key"]
+    volumes: [keys:/keys]
+
   engine:
     build: .
     image: matching-engine
     pull_policy: build
+    command: ["-keys=/keys/keys"]
     ports: ["127.0.0.1:8080:8080"]
-    volumes: [data:/data]
+    volumes: [data:/data, keys:/keys:ro]
     healthcheck:
       test: ["CMD", "/usr/local/bin/engine", "healthcheck"]
       interval: 10s
@@ -16,14 +25,19 @@ services:
     # (the 10s write timeout, then the close frame's 5s and the handshake's
     # 5s).
     stop_grace_period: 35s
+    depends_on:
+      keys:
+        condition: service_completed_successfully
 
   loadgen:
     image: matching-engine
     profiles: [load]
-    entrypoint: ["/usr/local/bin/loadgen", "-addr=engine:8080"]
+    entrypoint: ["/usr/local/bin/loadgen", "-addr=engine:8080", "-key-file=/keys/client.key"]
+    volumes: [keys:/keys:ro]
     depends_on:
       engine:
         condition: service_healthy
 
 volumes:
   data:
+  keys:

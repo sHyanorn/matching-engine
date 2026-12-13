@@ -26,6 +26,7 @@ const (
 type request struct {
 	kind     reqKind
 	cmd      book.Command
+	account  Account
 	clientID string
 	n        int
 	id       book.OrderID
@@ -93,7 +94,7 @@ func openMarket(path, symbol string, index int, cfg Config) (*market, uint64, er
 			maxCounter = max(maxCounter, counterOf(c.OrderID))
 		}
 		m.out = m.book.Apply(c, m.out[:0])
-		m.orders.track(c, rec.clientID, m.out)
+		m.orders.track(c, rec.account, rec.clientID, m.out)
 		if cfg.onReplay != nil {
 			cfg.onReplay(symbol, slices.Clone(m.out))
 		}
@@ -196,7 +197,7 @@ func (m *market) process(batch []request) {
 	for i := range batch {
 		if r := &batch[i]; r.kind == reqCommand {
 			r.cmd.Timestamp = m.clock()
-			m.logBuf = appendRecord(m.logBuf, logRecord{cmd: r.cmd, clientID: r.clientID})
+			m.logBuf = appendRecord(m.logBuf, logRecord{cmd: r.cmd, account: r.account, clientID: r.clientID})
 			m.recEnds = append(m.recEnds, len(m.logBuf))
 		}
 	}
@@ -221,7 +222,7 @@ func (m *market) process(batch []request) {
 				// sink uses the events before it returns.
 				resp.events = slices.Clone(m.out)
 			}
-			resp.status, resp.found = m.orders.track(r.cmd, r.clientID, resp.events)
+			resp.status, resp.found = m.orders.track(r.cmd, r.account, r.clientID, resp.events)
 			resp.err = unsynced
 			m.publish(resp.events)
 		case reqDepth:

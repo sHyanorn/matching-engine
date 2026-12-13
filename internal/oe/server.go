@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 	"github.com/sHyanorn/matching-engine/internal/spin"
 )
@@ -18,6 +19,7 @@ import (
 // value docs/API.md gives.
 type ServerOptions struct {
 	Engine  Commands     // takes the sessions' orders and cancels; nil: none are served
+	Keys    *auth.Keys   // the keys a Login may present (D060); nil: every Login is refused
 	Counts  Counts       // is told of the orders and cancels answered; nil: none are counted
 	Symbols []string     // the engine's symbols, in index order
 	Logger  *slog.Logger // nil: no logging
@@ -43,7 +45,7 @@ type ServerOptions struct {
 // Commands is what a Server needs of the engine; *engine.Engine has it.
 type Commands interface {
 	SendOrder(s engine.Sink, tag uint64, o engine.NewOrder) (book.OrderID, error)
-	SendCancel(s engine.Sink, tag uint64, id book.OrderID) error
+	SendCancel(s engine.Sink, tag uint64, account engine.Account, id book.OrderID) error
 	SymbolOf(id book.OrderID) (string, bool)
 }
 
@@ -337,10 +339,14 @@ func (c *conn) read() error {
 
 func (c *conn) handle(t Type, body []byte) error {
 	if c.ss == nil {
-		if t != TypeLogin {
+		switch t {
+		case TypeLogin:
+			return c.login(DecodeLogin(body))
+		case TypeLoginV1:
+			return c.refuseLogin(RejectBadVersion, "a Login of version 1")
+		default:
 			return fmt.Errorf("oe: %q frame before Login", byte(t))
 		}
-		return c.login(DecodeLogin(body))
 	}
 	switch t {
 	case TypeNewOrder:
@@ -367,18 +373,31 @@ func (c *conn) handle(t Type, body []byte) error {
 	}
 }
 
-// login opens a new session or resumes one, or queues why not.
+// refuseLogin queues a LoginRejected and ends the connection.
+func (c *conn) refuseLogin(reason RejectReason, detail string) error {
+	c.out = LoginRejected{Reason: reason}.Append(c.out)
+	return fmt.Errorf("%w: login refused: %v (%s)", errEnd, reason, detail)
+}
+
+// login opens a new session or resumes one, as the account of the key, or
+// queues why not. A session can be resumed only with a key of the account
+// that opened it; with another, it is answered as one not held.
 func (c *conn) login(m Login) error {
 	s := c.srv
-	refuse := func(reason RejectReason, detail string) error {
-		c.out = LoginRejected{Reason: reason}.Append(c.out)
-		return fmt.Errorf("%w: login refused: %v (%s)", errEnd, reason, detail)
-	}
+	refuse := c.refuseLogin
 	if m.Version != Version {
 		return refuse(RejectBadVersion, fmt.Sprintf("version %d, want %d", m.Version, Version))
 	}
+	var account engine.Account
+	ok := false
+	if s.opts.Keys != nil {
+		account, ok = s.opts.Keys.Account(m.Key)
+	}
+	if !ok {
+		return refuse(RejectBadKey, "a key the server does not have")
+	}
 	if m.Session == 0 {
-		ss, err := s.newSession()
+		ss, err := s.newSession(account)
 		if err != nil {
 			return err
 		}
@@ -396,7 +415,7 @@ func (c *conn) login(m Login) error {
 	s.mu.Lock()
 	ss := s.sessions[m.Session]
 	s.mu.Unlock()
-	if ss == nil {
+	if ss == nil || ss.account != account {
 		return refuse(RejectUnknownSession, fmt.Sprintf("session %d is not held", m.Session))
 	}
 	ss.attach.Lock() // one Login at a time takes the session over

@@ -1,0 +1,23 @@
+# 2026-12-13T06:24:47Z, go version go1.27.5 linux/amd64, 4 vCPUs, Intel(R) Xeon(R) Processor @ 2.10GHz
+# go test -run='^$' -bench=Account -benchmem -count=5 ./internal/auth
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/auth
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkAccount/keys=1-4         	10882156	       103.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=1-4         	11331703	       108.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=1-4         	 9416065	       109.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=1-4         	10968619	       107.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=1-4         	11492457	       106.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=10-4        	 3998534	       302.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=10-4        	 4077780	       295.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=10-4        	 3890659	       304.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=10-4        	 4053186	       294.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=10-4        	 3965876	       307.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=100-4       	  478170	      2354 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=100-4       	  477901	      2365 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=100-4       	  501378	      2383 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=100-4       	  477631	      2394 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccount/keys=100-4       	  490003	      2461 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/sHyanorn/matching-engine/internal/auth	17.634s

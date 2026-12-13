@@ -111,8 +111,8 @@ func TestSendMatchesPlace(t *testing.T) {
 		var wantErr error
 		var sendErr error
 		if op.Cancel {
-			want, wantErr = a.CancelOrder(ctx, ids[op.Order])
-			sendErr = b.SendCancel(s, uint64(i), ids[op.Order])
+			want, wantErr = a.CancelOrder(ctx, 0, ids[op.Order])
+			sendErr = b.SendCancel(s, uint64(i), 0, ids[op.Order])
 		} else {
 			o := limitOrder("BTC-USD", book.Sell, book.Price(op.Price), book.Qty(op.Qty))
 			if op.Buy {
@@ -168,10 +168,10 @@ func TestSendErrorsAreReturned(t *testing.T) {
 	if id, err := e.SendOrder(s, 3, long); id != 0 || !errors.Is(err, ErrClientIDLen) {
 		t.Errorf("long client_id: ID %d, %v", id, err)
 	}
-	if err := e.SendCancel(s, 4, 0); !errors.As(err, &inv) || inv.Reason != book.ReasonInvalidOrderID {
+	if err := e.SendCancel(s, 4, 0, 0); !errors.As(err, &inv) || inv.Reason != book.ReasonInvalidOrderID {
 		t.Errorf("cancel of ID 0: %v", err)
 	}
-	if err := e.SendCancel(s, 5, makeOrderID(1<<30, 0)); !errors.Is(err, ErrUnknownOrder) {
+	if err := e.SendCancel(s, 5, 0, makeOrderID(1<<30, 0)); !errors.Is(err, ErrUnknownOrder) {
 		t.Errorf("cancel of an ID never issued: %v", err)
 	}
 	if err := e.Close(); err != nil {
@@ -180,7 +180,7 @@ func TestSendErrorsAreReturned(t *testing.T) {
 	if id, err := e.SendOrder(s, 6, limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrClosed) || id == 0 {
 		t.Errorf("after Close: ID %d, %v; want ErrClosed", id, err)
 	}
-	if err := e.SendCancel(s, 7, makeOrderID(1, 0)); !errors.Is(err, ErrClosed) {
+	if err := e.SendCancel(s, 7, 0, makeOrderID(1, 0)); !errors.Is(err, ErrClosed) {
 		t.Errorf("cancel after Close: %v", err)
 	}
 	rec.mu.Lock()
@@ -215,7 +215,7 @@ func TestSendFullQueueReturnsBusy(t *testing.T) {
 	if _, err := e.SendOrder(s, 9, limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrBusy) {
 		t.Fatalf("send to a full queue: %v, want ErrBusy", err)
 	}
-	if err := e.SendCancel(s, 10, makeOrderID(1, 0)); !errors.Is(err, ErrBusy) {
+	if err := e.SendCancel(s, 10, 0, makeOrderID(1, 0)); !errors.Is(err, ErrBusy) {
 		t.Fatalf("cancel to a full queue: %v, want ErrBusy", err)
 	}
 	release()
@@ -303,7 +303,7 @@ func TestSendEventsReachSubscribers(t *testing.T) {
 		op := g.Next()
 		var err error
 		if op.Cancel {
-			err = e.SendCancel(s, uint64(i), ids[op.Order])
+			err = e.SendCancel(s, uint64(i), 0, ids[op.Order])
 		} else {
 			o := limitOrder("A", book.Sell, book.Price(op.Price), book.Qty(op.Qty))
 			if op.Buy {
@@ -385,7 +385,7 @@ func sendAllocatesNothing(t *testing.T, pool *spin.Pool, allocsPerRun func(int, 
 		op := g.Next()
 		var err error
 		if op.Cancel {
-			err = e.SendCancel(s, 0, ids[op.Order])
+			err = e.SendCancel(s, 0, 0, ids[op.Order])
 		} else {
 			o := limitOrder("A", book.Sell, book.Price(op.Price), book.Qty(op.Qty))
 			if op.Buy {

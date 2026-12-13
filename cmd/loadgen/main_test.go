@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/matching-engine/internal/api"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 	"github.com/sHyanorn/matching-engine/internal/testclock"
 )
@@ -28,6 +29,26 @@ import (
 // its address. clock, if not nil, stamps the engine's commands. The log is
 // almost never fsynced: these tests measure loadgen, not the disk. They run
 // a load in real time, for seconds each, so -short skips them.
+// testKeys lists the zero key, of account 1, for the engines of these tests:
+// their configs leave config.key at its zero value.
+var testKeys = func() *auth.Keys {
+	k, err := auth.Parse(strings.NewReader(auth.Line(1, auth.Key{})))
+	if err != nil {
+		panic(err)
+	}
+	return k
+}()
+
+// keyFile writes k to a key file and returns its path.
+func keyFile(t *testing.T, k auth.Key) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "loadgen.key")
+	if err := os.WriteFile(path, []byte(k.String()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func startEngine(t *testing.T, clock func() int64) string {
 	t.Helper()
 	if testing.Short() {
@@ -39,7 +60,7 @@ func startEngine(t *testing.T, clock func() int64) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := api.New(eng, api.Options{})
+	srv := api.New(eng, api.Options{Keys: testKeys})
 	hs := httptest.NewServer(srv.Handler())
 	t.Cleanup(func() {
 		srv.CloseStreams()
@@ -189,7 +210,8 @@ func TestRunWritesReport(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "r.json")
 	var stdout bytes.Buffer
 	err := run(context.Background(), []string{
-		"-addr", startEngine(t, nil), "-rate", "1000", "-warmup", "200ms", "-duration", "4s", "-conns", "16", "-out", out,
+		"-addr", startEngine(t, nil), "-key-file", keyFile(t, auth.Key{}),
+		"-rate", "1000", "-warmup", "200ms", "-duration", "4s", "-conns", "16", "-out", out,
 	}, &stdout)
 	data, readErr := os.ReadFile(out)
 	if readErr != nil {
@@ -215,6 +237,18 @@ func TestRunWritesReport(t *testing.T) {
 		if err := run(context.Background(), []string{"-rate", rate}, &stdout); err == nil {
 			t.Errorf("run accepted -rate %s", rate)
 		}
+	}
+}
+
+// A run needs a key, and stops before it starts if the engine refuses it.
+func TestRunNeedsAKey(t *testing.T) {
+	if err := run(context.Background(), []string{"-rate", "100"}, io.Discard); err == nil || !strings.Contains(err.Error(), "-key-file is required") {
+		t.Errorf("run without -key-file = %v", err)
+	}
+	addr := startEngine(t, nil)
+	err := run(context.Background(), []string{"-addr", addr, "-key-file", keyFile(t, auth.NewKey()), "-rate", "100", "-warmup", "0s", "-duration", "1s"}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "refused the key") {
+		t.Errorf("run with an unknown key = %v, want the key refused", err)
 	}
 }
 

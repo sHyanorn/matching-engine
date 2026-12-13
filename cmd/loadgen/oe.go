@@ -263,7 +263,7 @@ func (r *oeRun) login() error {
 		return err
 	}
 	defer func() { _ = r.conn.SetDeadline(time.Time{}) }()
-	if _, err := r.conn.Write(oe.Login{Version: oe.Version}.Append(nil)); err != nil {
+	if _, err := r.conn.Write(oe.Login{Version: oe.Version, Key: r.cfg.key}.Append(nil)); err != nil {
 		return err
 	}
 	r.in = make([]byte, 0, 64<<10)

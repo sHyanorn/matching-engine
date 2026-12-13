@@ -25,9 +25,10 @@ var errNoEngine = errors.New("oe: no engine to take commands")
 // It is the engine's Sink: replies are queued, on the goroutine of the
 // symbol, to the connection it has now, if any.
 type session struct {
-	srv    *Server
-	id     uint64
-	attach sync.Mutex // one Login at a time takes the session over
+	srv     *Server
+	id      uint64
+	account engine.Account // of the key it logged in with; its commands are this account's
+	attach  sync.Mutex     // one Login at a time takes the session over
 
 	mu            sync.Mutex
 	room          sync.Cond // on mu: where a reader without a core waits for wakeReaderLocked
@@ -48,8 +49,8 @@ type session struct {
 // newSession opens a session with a random number other than 0. Numbers
 // counted from 1 would start again after a restart, and a Login that named
 // one from the earlier process could then name another client's session.
-func (s *Server) newSession() (*session, error) {
-	ss := &session{srv: s, nextServerSeq: 1, held: held{limit: s.opts.Held}}
+func (s *Server) newSession(account engine.Account) (*session, error) {
+	ss := &session{srv: s, account: account, nextServerSeq: 1, held: held{limit: s.opts.Held}}
 	ss.room.L = &ss.mu
 	for {
 		var b [8]byte
@@ -214,7 +215,7 @@ func (c *conn) newOrder(m NewOrder) error {
 		return c.refuse(m.ClientSeq, book.CommandNewOrder, m.Symbol, 0, engine.ErrUnknownSymbol)
 	}
 	id, err := opts.Engine.SendOrder(c.ss, m.ClientSeq, engine.NewOrder{
-		Symbol: opts.Symbols[m.Symbol], Side: m.Side, Type: m.Type, TIF: m.TIF, Price: m.Price, Qty: m.Qty,
+		Account: c.ss.account, Symbol: opts.Symbols[m.Symbol], Side: m.Side, Type: m.Type, TIF: m.TIF, Price: m.Price, Qty: m.Qty,
 	})
 	if err != nil {
 		return c.refuse(m.ClientSeq, book.CommandNewOrder, m.Symbol, id, err)
@@ -231,7 +232,7 @@ func (c *conn) cancel(m Cancel) error {
 	if ok, err := c.admit(m.ClientSeq, book.CommandCancel, 0, m.OrderID); !ok {
 		return err
 	}
-	if err := opts.Engine.SendCancel(c.ss, m.ClientSeq, m.OrderID); err != nil {
+	if err := opts.Engine.SendCancel(c.ss, m.ClientSeq, c.ss.account, m.OrderID); err != nil {
 		return c.refuse(m.ClientSeq, book.CommandCancel, 0, m.OrderID, err)
 	}
 	return nil

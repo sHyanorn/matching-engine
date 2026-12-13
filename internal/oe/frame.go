@@ -20,9 +20,12 @@ type Type byte
 
 // The frame types. Sent by the client: Login, NewOrder, Cancel, Ping,
 // Heartbeat and Logout; by the server: LoginAccepted, LoginRejected,
-// Symbol, Event, Done, Pong, Heartbeat and EndOfSession.
+// Symbol, Event, Done, Pong, Heartbeat and EndOfSession. LoginV1 is the
+// Login of version 1, which had no key; the server answers it with
+// RejectBadVersion.
 const (
-	TypeLogin         Type = 'L'
+	TypeLogin         Type = 'K'
+	TypeLoginV1       Type = 'L'
 	TypeNewOrder      Type = 'N'
 	TypeCancel        Type = 'C'
 	TypePing          Type = 'P'
@@ -45,6 +48,8 @@ const HeaderSize = 3
 func bodySize(t Type) (int, bool) {
 	switch t {
 	case TypeLogin:
+		return 18 + 32, true // a version 1 Login and a key
+	case TypeLoginV1:
 		return 18, true
 	case TypeNewOrder, TypePing:
 		return 28, true // a Ping is the size of a NewOrder

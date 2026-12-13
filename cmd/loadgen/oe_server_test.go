@@ -26,7 +26,7 @@ func TestOEAgainstServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := oe.NewServer(oe.ServerOptions{Symbols: []string{"BTC-USD"}})
+	srv := oe.NewServer(oe.ServerOptions{Keys: testKeys, Symbols: []string{"BTC-USD"}})
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 
@@ -68,8 +68,8 @@ func serveEngine(t *testing.T, opts oe.ServerOptions) (*engine.Engine, *api.Serv
 	if err != nil {
 		t.Fatal(err)
 	}
-	counts := api.New(eng, api.Options{})
-	opts.Engine, opts.Counts, opts.Symbols = eng, counts, eng.Symbols()
+	counts := api.New(eng, api.Options{Keys: testKeys})
+	opts.Engine, opts.Counts, opts.Symbols, opts.Keys = eng, counts, eng.Symbols(), testKeys
 	srv := oe.NewServer(opts)
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() {

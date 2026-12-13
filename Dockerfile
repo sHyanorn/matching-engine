@@ -13,6 +13,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 COPY --from=build /out/engine /out/loadgen /usr/local/bin/
+# Both made here are owned by the nonroot user, and so are the named
+# volumes compose mounts on them: the command logs, and the keys.
+WORKDIR /keys
 WORKDIR /data
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/engine", "-data=/data"]

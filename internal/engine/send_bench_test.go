@@ -31,7 +31,7 @@ func BenchmarkSendOrder(b *testing.B) {
 		s.tokens <- struct{}{}
 		var err error
 		if op.Cancel {
-			err = e.SendCancel(s, 0, ids[op.Order])
+			err = e.SendCancel(s, 0, 0, ids[op.Order])
 		} else {
 			var id book.OrderID
 			id, err = e.SendOrder(s, 0, flowOrder(op))

@@ -67,7 +67,7 @@ func TestHeldAddAllocatesNothing(t *testing.T) {
 // queue.
 func BenchmarkResume(b *testing.B) {
 	srv := NewServer(ServerOptions{})
-	ss, err := srv.newSession()
+	ss, err := srv.newSession(1)
 	if err != nil {
 		b.Fatal(err)
 	}

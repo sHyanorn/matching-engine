@@ -27,7 +27,7 @@ func randomTraffic(t *testing.T, e *Engine, symbol string, seed uint64, n int) (
 		var res Result
 		var err error
 		if len(ids) > 0 && r.IntN(4) == 0 {
-			res, err = e.CancelOrder(context.Background(), ids[r.IntN(len(ids))])
+			res, err = e.CancelOrder(context.Background(), 0, ids[r.IntN(len(ids))])
 		} else {
 			o := NewOrder{Symbol: symbol, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: book.Price(1_000 + r.IntN(11) - 5), Qty: book.Qty(1 + r.IntN(9))}
 			if r.IntN(2) == 0 {

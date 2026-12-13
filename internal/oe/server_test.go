@@ -5,14 +5,38 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/spin"
 )
 
 var testSymbols = []string{"BTC-USD", "ETH-USD"}
+
+// The tests log in with testKey, of account 1; otherKey is of account 2.
+var (
+	testKey, otherKey = auth.NewKey(), auth.NewKey()
+	testKeys          = mustKeys(auth.Line(1, testKey) + "\n" + auth.Line(2, otherKey))
+)
+
+func mustKeys(file string) *auth.Keys {
+	k, err := auth.Parse(strings.NewReader(file))
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+// withKeys gives opts the tests' keys, unless it has keys of its own.
+func withKeys(opts ServerOptions) ServerOptions {
+	if opts.Keys == nil {
+		opts.Keys = testKeys
+	}
+	return opts
+}
 
 // startServer serves opts on a loopback port until the test ends.
 func startServer(t *testing.T, opts ServerOptions) (*Server, string) {
@@ -24,7 +48,7 @@ func startServer(t *testing.T, opts ServerOptions) (*Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewServer(opts)
+	s := NewServer(withKeys(opts))
 	served := make(chan error, 1)
 	go func() { served <- s.Serve(ln) }()
 	t.Cleanup(func() {
@@ -128,7 +152,7 @@ func isReset(err error) bool {
 // login opens a session and reads the server's answer.
 func (c *client) login() uint64 {
 	c.t.Helper()
-	c.send(Login{Version: Version})
+	c.send(Login{Version: Version, Key: testKey})
 	f, err := c.next()
 	acc, ok := f.(LoginAccepted)
 	if err != nil || !ok || acc.Session == 0 || acc.NextServerSeq != 1 || acc.LastClientSeq != 0 {
@@ -158,11 +182,15 @@ func TestLoginPingLogout(t *testing.T) {
 func TestLoginRefused(t *testing.T) {
 	_, addr := startServer(t, ServerOptions{})
 	for _, tc := range []struct {
-		login Login
+		login frame
 		want  RejectReason
 	}{
-		{Login{Version: 2}, RejectBadVersion},
-		{Login{Version: Version, Session: 1}, RejectUnknownSession},
+		{LoginV1{Version: 1}, RejectBadVersion},
+		{LoginV1{Version: Version}, RejectBadVersion},
+		{Login{Version: 1, Key: testKey}, RejectBadVersion},
+		{Login{Version: Version}, RejectBadKey},
+		{Login{Version: Version, Key: auth.NewKey()}, RejectBadKey},
+		{Login{Version: Version, Key: testKey, Session: 1}, RejectUnknownSession},
 	} {
 		c := dial(t, addr)
 		c.send(tc.login)
@@ -193,7 +221,7 @@ func TestProtocolErrorsClose(t *testing.T) {
 	}{
 		{"NewOrder with no engine", NewOrder{ClientSeq: 1}},
 		{"Cancel with no engine", Cancel{ClientSeq: 1, OrderID: 1}},
-		{"a second Login", Login{Version: Version}},
+		{"a second Login", Login{Version: Version, Key: testKey}},
 		{"a server frame", Pong{ClientSeq: 1}},
 		{"a wrong length", rawFrame{0x02, 0x00, byte(TypePing), 0}},
 		{"an unknown type", rawFrame{0x01, 0x00, 'x'}},
@@ -280,7 +308,7 @@ func (l *pipeListener) Addr() net.Addr { return &net.TCPAddr{} }
 func servePipes(t *testing.T, opts ServerOptions) *pipeListener {
 	t.Helper()
 	opts.Symbols = testSymbols
-	s, ln := NewServer(opts), newPipeListener()
+	s, ln := NewServer(withKeys(opts)), newPipeListener()
 	go func() { _ = s.Serve(ln) }()
 	t.Cleanup(func() { _ = s.Close() })
 	return ln
@@ -294,7 +322,7 @@ func TestSlowConsumer(t *testing.T) {
 		// The client never reads, so the server's first write, its 99-byte
 		// answer to the Login, waits, and the unsent output passes 1000
 		// bytes with the 31st Pong of 30 bytes.
-		if _, err := c.Write(Login{Version: Version}.Append(nil)); err != nil {
+		if _, err := c.Write(Login{Version: Version, Key: testKey}.Append(nil)); err != nil {
 			t.Fatal(err)
 		}
 		_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
@@ -314,7 +342,7 @@ func TestSlowConsumer(t *testing.T) {
 		c := ln.dial()
 		defer func() { _ = c.Close() }()
 		start := time.Now()
-		if _, err := c.Write(Login{Version: Version}.Append(nil)); err != nil {
+		if _, err := c.Write(Login{Version: Version, Key: testKey}.Append(nil)); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(300 * time.Millisecond) // reads nothing meanwhile
@@ -443,4 +471,19 @@ func TestPingAllocatesNothing(t *testing.T) {
 	if c.ss.lastClientSeq < 1000 {
 		t.Fatalf("took %d Pings", c.ss.lastClientSeq)
 	}
+}
+
+// A server given no keys refuses every Login.
+func TestLoginRefusedWithoutKeys(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(ServerOptions{Symbols: testSymbols})
+	go func() { _ = s.Serve(ln) }()
+	t.Cleanup(func() { _ = s.Close() })
+	c := dial(t, ln.Addr().String())
+	c.send(Login{Version: Version, Key: testKey})
+	c.expect(LoginRejected{Reason: RejectBadKey})
+	c.expectClosed()
 }

@@ -7,13 +7,14 @@ import (
 	"strconv"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
 var le = binary.LittleEndian
 
-// Version is the protocol version a Login names.
-const Version = 1
+// Version is the protocol version a Login names. Version 2 added the key.
+const Version = 2
 
 // SymbolNameSize is the space for a symbol's name in a Symbol frame, the
 // longest name the engine accepts.
@@ -63,6 +64,7 @@ const (
 	RejectUnknownSession  RejectReason = 2 // no such session is held
 	RejectReplayLost      RejectReason = 3 // the output the client missed is no longer held
 	RejectTooManySessions RejectReason = 4
+	RejectBadKey          RejectReason = 5 // the key is not one the server has
 )
 
 var rejectNames = [...]string{
@@ -70,6 +72,7 @@ var rejectNames = [...]string{
 	RejectUnknownSession:  "unknown_session",
 	RejectReplayLost:      "replay_lost",
 	RejectTooManySessions: "too_many_sessions",
+	RejectBadKey:          "bad_key",
 }
 
 func (r RejectReason) String() string { return name(rejectNames[:], r, "RejectReason") }
@@ -81,24 +84,49 @@ func name[E ~uint8](names []string, v E, typeName string) string {
 	return typeName + "(" + strconv.Itoa(int(v)) + ")"
 }
 
-// Login opens a session: Session 0 asks for a new one.
+// Login opens a session, as the account of Key: Session 0 asks for a new
+// one.
 type Login struct {
 	Version       uint16
 	Session       uint64
 	NextServerSeq uint64 // the server_seq the client expects next
+	Key           auth.Key
 }
 
 func (m Login) Append(dst []byte) []byte {
 	dst = header(dst, TypeLogin)
 	dst = le.AppendUint16(dst, m.Version)
 	dst = le.AppendUint64(dst, m.Session)
-	return le.AppendUint64(dst, m.NextServerSeq)
+	dst = le.AppendUint64(dst, m.NextServerSeq)
+	return append(dst, m.Key[:]...)
 }
 
 // DecodeLogin reads the body of a Login frame, as [Next] returns it; the
 // other Decode functions take their type's body likewise.
 func DecodeLogin(b []byte) Login {
-	return Login{Version: le.Uint16(b), Session: le.Uint64(b[2:]), NextServerSeq: le.Uint64(b[10:])}
+	m := Login{Version: le.Uint16(b), Session: le.Uint64(b[2:]), NextServerSeq: le.Uint64(b[10:])}
+	copy(m.Key[:], b[18:])
+	return m
+}
+
+// LoginV1 is the Login of version 1. Clients no longer send it; it is here
+// to test that the server refuses it.
+type LoginV1 struct {
+	Version       uint16
+	Session       uint64
+	NextServerSeq uint64
+}
+
+func (m LoginV1) Append(dst []byte) []byte {
+	dst = header(dst, TypeLoginV1)
+	dst = le.AppendUint16(dst, m.Version)
+	dst = le.AppendUint64(dst, m.Session)
+	return le.AppendUint64(dst, m.NextServerSeq)
+}
+
+// DecodeLoginV1 reads the body of a LoginV1 frame.
+func DecodeLoginV1(b []byte) LoginV1 {
+	return LoginV1{Version: le.Uint16(b), Session: le.Uint64(b[2:]), NextServerSeq: le.Uint64(b[10:])}
 }
 
 // NewOrder is POST /v1/orders without client_id. Symbol is the index a

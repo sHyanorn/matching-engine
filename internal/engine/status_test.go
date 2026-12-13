@@ -51,7 +51,7 @@ func TestOrderStatusLifecycle(t *testing.T) {
 
 	// A cancel of a finished order is rejected by the book, but its Result
 	// still carries the order's final status.
-	c, err := e.CancelOrder(ctx, full.OrderID)
+	c, err := e.CancelOrder(ctx, 0, full.OrderID)
 	if err != nil || c.Events[0].Reason != book.ReasonUnknownOrder || c.Status.State != StateFilled {
 		t.Fatalf("cancel of a filled order: %+v, %v", c, err)
 	}

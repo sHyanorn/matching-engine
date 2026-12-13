@@ -89,7 +89,7 @@ func (r *rawClient) next() (Type, []byte) {
 // LoginAccepted and a Symbol for each of symbols.
 func (r *rawClient) login(symbols int) {
 	r.t.Helper()
-	r.send(Login{Version: Version})
+	r.send(Login{Version: Version, Key: testKey})
 	for range 1 + symbols {
 		r.next()
 	}

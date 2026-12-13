@@ -60,7 +60,7 @@ func TestOESpinServed(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	var buf []byte
-	first := oeDone(t, conn, &buf, 1, oe.Login{Version: oe.Version}.Append(nil),
+	first := oeDone(t, conn, &buf, 1, oe.Login{Version: oe.Version, Key: testKey}.Append(nil),
 		oe.NewOrder{ClientSeq: 1, Symbol: 0, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 1000, Qty: 5}.Append(nil))
 	if first.Status != oe.StatusOK || first.State != engine.StateOpen || first.OrderID == 0 {
 		t.Fatalf("NewOrder: %+v, want ok and open", first)

@@ -69,7 +69,7 @@ func startProcess(t *testing.T, bin, dir string) *process {
 // it wrote before it exited or waitFor passed.
 func tryStart(t *testing.T, bin, dir string) (*process, string) {
 	t.Helper()
-	p := &process{cmd: exec.Command(bin, "-addr", "127.0.0.1:0", "-data", dir, "-symbols", symbol)}
+	p := &process{cmd: exec.Command(bin, "-addr", "127.0.0.1:0", "-data", dir, "-symbols", symbol, "-keys", keysFile(t))}
 	p.cmd.Stderr = &p.stderr
 	stdout, err := p.cmd.StdoutPipe()
 	if err != nil {

@@ -28,7 +28,7 @@ func ordersAnswered(n uint64) []frame {
 }
 
 func (c *client) resume(session, next uint64) {
-	c.send(Login{Version: Version, Session: session, NextServerSeq: next})
+	c.send(Login{Version: Version, Key: testKey, Session: session, NextServerSeq: next})
 }
 
 func TestResumeReplaysWhatTheClientMissed(t *testing.T) {
@@ -51,6 +51,27 @@ func TestResumeReplaysWhatTheClientMissed(t *testing.T) {
 	if n := fe.taken(); n != 4 {
 		t.Errorf("the engine took %d commands, want 4: each once", n)
 	}
+}
+
+// A session is resumed only with a key of the account that opened it: with
+// another account's key it is answered as a session that is not held, and
+// stays as it was for its own account.
+func TestResumeNeedsTheSameAccount(t *testing.T) {
+	_, addr := startServer(t, ServerOptions{Engine: &fakeEngine{}})
+	a := dial(t, addr)
+	id := a.login()
+	a.send(buyOrder(1))
+	a.expect(answers(1, 1)...)
+	_ = a.c.Close()
+
+	b := dial(t, addr)
+	b.send(Login{Version: Version, Key: otherKey, Session: id, NextServerSeq: 4})
+	b.expect(LoginRejected{Reason: RejectUnknownSession})
+	b.expectClosed()
+
+	c := dial(t, addr)
+	c.resume(id, 4)
+	c.expect(LoginAccepted{Session: id, NextServerSeq: 4, LastClientSeq: 1})
 }
 
 func TestResumeGetsRepliesProducedWhileDetached(t *testing.T) {
@@ -325,7 +346,7 @@ func TestResumeAfterABrokenConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c1.Write(Login{Version: Version}.Append(nil)); err != nil {
+	if _, err := c1.Write(Login{Version: Version, Key: testKey}.Append(nil)); err != nil {
 		t.Fatal(err)
 	}
 	go func() { // writes until the connection breaks
@@ -344,7 +365,7 @@ func TestResumeAfterABrokenConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c2.Close() })
-	if _, err := c2.Write(Login{Version: Version, Session: session, NextServerSeq: lastSeen + 1}.Append(nil)); err != nil {
+	if _, err := c2.Write(Login{Version: Version, Key: testKey, Session: session, NextServerSeq: lastSeen + 1}.Append(nil)); err != nil {
 		t.Fatal(err)
 	}
 	gotAccepted := false
@@ -391,7 +412,7 @@ func takenOverUnread(t *testing.T, opts ServerOptions, answered, inFlight uint64
 	fe = &fakeEngine{}
 	opts.Engine, opts.Symbols = fe, testSymbols
 	opts.Heartbeat = time.Hour // no Heartbeat among the frames and bytes the tests count
-	s, ln := NewServer(opts), newPipeListener()
+	s, ln := NewServer(withKeys(opts)), newPipeListener()
 	go func() { _ = s.Serve(ln) }()
 	t.Cleanup(func() { _ = s.Close() })
 	a := &client{t: t, c: ln.dial()}

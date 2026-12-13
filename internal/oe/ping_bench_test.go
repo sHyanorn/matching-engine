@@ -28,7 +28,7 @@ func benchLogin(b *testing.B, opts ServerOptions) *benchConn {
 	if err != nil {
 		b.Fatal(err)
 	}
-	s := NewServer(opts)
+	s := NewServer(withKeys(opts))
 	go func() { _ = s.Serve(ln) }()
 	b.Cleanup(func() { _ = s.Close() })
 	c, err := net.Dial("tcp", ln.Addr().String())
@@ -37,7 +37,7 @@ func benchLogin(b *testing.B, opts ServerOptions) *benchConn {
 	}
 	b.Cleanup(func() { _ = c.Close() })
 	bc := &benchConn{b: b, c: c, in: make([]byte, 64<<10)}
-	bc.out = Login{Version: Version}.Append(bc.out)
+	bc.out = Login{Version: Version, Key: testKey}.Append(bc.out)
 	bc.flush()
 	bc.read(1+len(opts.Symbols), func(t Type, _ []byte) bool { return true }) // LoginAccepted and the Symbols
 	return bc

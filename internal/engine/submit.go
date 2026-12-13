@@ -84,17 +84,17 @@ func (e *Engine) SendOrder(s Sink, tag uint64, o NewOrder) (book.OrderID, error)
 	if err != nil {
 		return cmd.OrderID, err
 	}
-	return cmd.OrderID, e.enqueue(m, request{kind: reqCommand, cmd: cmd, clientID: o.ClientID, sink: s, tag: tag})
+	return cmd.OrderID, e.enqueue(m, request{kind: reqCommand, cmd: cmd, account: o.Account, clientID: o.ClientID, sink: s, tag: tag})
 }
 
 // SendCancel is CancelOrder without the wait, as SendOrder is for
 // PlaceOrder.
-func (e *Engine) SendCancel(s Sink, tag uint64, id book.OrderID) error {
+func (e *Engine) SendCancel(s Sink, tag uint64, account Account, id book.OrderID) error {
 	m, cmd, err := e.prepareCancel(id)
 	if err != nil {
 		return err
 	}
-	return e.enqueue(m, request{kind: reqCommand, cmd: cmd, sink: s, tag: tag})
+	return e.enqueue(m, request{kind: reqCommand, cmd: cmd, account: account, sink: s, tag: tag})
 }
 
 // enqueue puts r on m's queue without waiting. It holds the read lock while

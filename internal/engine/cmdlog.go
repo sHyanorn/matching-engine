@@ -23,8 +23,11 @@ import (
 //	         symbol length u8 | symbol
 //	record:  payload length u32 | payload | CRC-32C of payload u32
 //	payload: kind u8 | side u8 | type u8 | tif u8 | order ID u64 |
-//	         price i64 | qty i64 | timestamp i64 |
+//	         price i64 | qty i64 | timestamp i64 | account u32 |
 //	         client_id length u8 | client_id
+//
+// The account is the one that placed a new order, or that asked for a
+// cancel (D061); version 2 added it. A log of any other version is refused.
 //
 // A crash can leave the last record incomplete. Reading stops there and
 // reports a torn tail, which the engine truncates; damage anywhere before
@@ -32,9 +35,9 @@ import (
 
 const (
 	logMagic   = "MECMDLOG"
-	logVersion = 1
+	logVersion = 2
 
-	payloadFixed = 4 + 4*8 + 1 // enums, four 64-bit fields, client_id length
+	payloadFixed = 4 + 4*8 + 4 + 1 // enums, four 64-bit fields, account, client_id length
 	payloadMax   = payloadFixed + MaxClientIDLen
 )
 
@@ -46,6 +49,7 @@ var ErrCorruptLog = errors.New("engine: corrupt command log")
 // logRecord is one command as stored in the log.
 type logRecord struct {
 	cmd      book.Command
+	account  Account
 	clientID string
 }
 
@@ -89,6 +93,7 @@ func appendRecord(dst []byte, rec logRecord) []byte {
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.Price))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.Qty))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.Timestamp))
+	dst = binary.LittleEndian.AppendUint32(dst, uint32(rec.account))
 	dst = append(dst, byte(len(rec.clientID)))
 	dst = append(dst, rec.clientID...)
 	payload := dst[start+4:]
@@ -110,6 +115,7 @@ func decodePayload(p []byte) (logRecord, error) {
 			Qty:       book.Qty(le.Uint64(p[20:])),
 			Timestamp: int64(le.Uint64(p[28:])),
 		},
+		account:  Account(le.Uint32(p[36:])),
 		clientID: string(p[payloadFixed:]),
 	}, nil
 }

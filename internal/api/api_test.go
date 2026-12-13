@@ -25,6 +25,7 @@ import (
 
 	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/api"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 	"github.com/sHyanorn/matching-engine/internal/testclock"
 )
@@ -59,13 +60,16 @@ type envConfig struct {
 }
 
 // testEnv is an engine serving BTC-USD and ETH-USD behind an api.Server on
-// an httptest.Server.
+// an httptest.Server. Requests present key, of account 1, unless a test
+// says otherwise; other is a key of account 2.
 type testEnv struct {
 	dir   string // the engine's DataDir
 	eng   *engine.Engine
 	srv   *api.Server
 	http  *httptest.Server
 	clock *testclock.Clock
+	key   auth.Key
+	other auth.Key
 }
 
 func newEnv(t *testing.T, cfg envConfig) *testEnv {
@@ -88,7 +92,12 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 			t.Errorf("engine.Close: %v", err)
 		}
 	})
-	srv := api.New(eng, api.Options{SubscriberBuffer: cfg.subscriberBuffer, WriteTimeout: cfg.writeTimeout, FsyncTimes: fsync})
+	key, other := auth.NewKey(), auth.NewKey()
+	keys, err := auth.Parse(strings.NewReader(auth.Line(1, key) + "\n" + auth.Line(2, other)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := api.New(eng, api.Options{Keys: keys, SubscriberBuffer: cfg.subscriberBuffer, WriteTimeout: cfg.writeTimeout, FsyncTimes: fsync})
 	hs := httptest.NewUnstartedServer(srv.Handler())
 	hs.Config.ReadTimeout, hs.Config.WriteTimeout = cfg.httpTimeout, cfg.httpTimeout
 	if cfg.listener != nil {
@@ -103,7 +112,7 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 	// then the HTTP server, then the engine.
 	t.Cleanup(srv.CloseStreams)
 	t.Cleanup(clock.ReleaseAll)
-	return &testEnv{dir: dir, eng: eng, srv: srv, http: hs, clock: clock}
+	return &testEnv{dir: dir, eng: eng, srv: srv, http: hs, clock: clock, key: key, other: other}
 }
 
 // redial dials, retrying a refused connection for a while: Windows refuses
@@ -133,6 +142,12 @@ type httpResult struct {
 // never answers fails the test instead of hanging it; that is well above
 // any wait a test step expects.
 func (e *testEnv) send(method, path, body string) (httpResult, error) {
+	return e.sendAs("Bearer "+e.key.String(), method, path, body)
+}
+
+// sendAs is send with authorization as the Authorization header, none if
+// it is empty.
+func (e *testEnv) sendAs(authorization, method, path, body string) (httpResult, error) {
 	var r io.Reader
 	if body != "" {
 		r = strings.NewReader(body)
@@ -145,6 +160,9 @@ func (e *testEnv) send(method, path, body string) (httpResult, error) {
 	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
 	}
 	resp, err := e.http.Client().Do(req)
 	if err != nil {

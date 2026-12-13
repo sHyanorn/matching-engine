@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 	"github.com/sHyanorn/matching-engine/internal/flow"
 	"github.com/sHyanorn/matching-engine/internal/oe"
@@ -828,7 +829,7 @@ func runOEReportWith(t *testing.T, f fakeOE, flags ...string) (string, report) {
 	var stdout bytes.Buffer
 	// The send lag bound is far above this machine's noise: the run is
 	// valid unless the tool fails.
-	args := append([]string{"-oe", ln.Addr().String(), "-rate", "1000", "-warmup", "0s",
+	args := append([]string{"-oe", ln.Addr().String(), "-key-file", keyFile(t, auth.Key{}), "-rate", "1000", "-warmup", "0s",
 		"-duration", "500ms", "-max-send-lag", "1h", "-out", out}, flags...)
 	runErr := run(context.Background(), args, &stdout)
 	data, err := os.ReadFile(out)

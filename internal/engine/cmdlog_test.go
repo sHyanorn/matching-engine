@@ -23,9 +23,9 @@ import (
 
 func sampleRecords() []logRecord {
 	return []logRecord{
-		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(1, 0), Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 5, Timestamp: 1}, clientID: "c-1"},
-		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(2, 0), Side: book.Sell, Type: book.Market, TIF: book.FOK, Qty: book.MaxQty, Timestamp: math.MaxInt64}},
-		{cmd: book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(1, 0), Timestamp: math.MinInt64}, clientID: strings.Repeat("x", MaxClientIDLen)},
+		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(1, 0), Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 5, Timestamp: 1}, account: 1, clientID: "c-1"},
+		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(2, 0), Side: book.Sell, Type: book.Market, TIF: book.FOK, Qty: book.MaxQty, Timestamp: math.MaxInt64}, account: math.MaxUint32},
+		{cmd: book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(1, 0), Timestamp: math.MinInt64}, account: 1, clientID: strings.Repeat("x", MaxClientIDLen)},
 		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(1<<45-1, 0), Side: book.Buy, Type: book.Limit, TIF: book.IOC, Price: book.MaxPrice, Qty: 1, Timestamp: -7}},
 	}
 }
@@ -85,7 +85,8 @@ func TestLogHeaderMismatch(t *testing.T) {
 		{"other symbol", data, "B", 0, `for symbol "A" at index 0`},
 		{"other index", data, "A", 1, `for symbol "A" at index 0`},
 		{"not a log", []byte("hello, world!!!"), "A", 0, `not a command log: magic "hello, w", want "MECMDLOG"`},
-		{"version", append([]byte("MECMDLOG\x02\x00"), data[10:]...), "A", 0, "version 2"},
+		{"version 1", append([]byte("MECMDLOG\x01\x00"), data[10:]...), "A", 0, "version 1, this engine reads 2"},
+		{"version 3", append([]byte("MECMDLOG\x03\x00"), data[10:]...), "A", 0, "version 3, this engine reads 2"},
 		{"short", data[:5], "A", 0, "header"},
 	} {
 		_, err := readHeader(bytes.NewReader(tc.data), tc.symbol, tc.index)
@@ -169,6 +170,8 @@ func TestLogDamage(t *testing.T) {
 		good int64
 	}{
 		{"payload of the first record", flip(starts[0] + 10), false, starts[0]},
+		{"account of the first record", flip(starts[0] + 4 + 36), false, starts[0]},
+		{"account of the last record", flip(starts[3] + 4 + 39), true, starts[3]},
 		{"checksum of a middle record", flip(starts[2] - 1), false, starts[1]},
 		{"implausible length", flip(starts[1] + 2), false, starts[1]},
 		{"payload of the last record", flip(int64(len(data)) - 6), true, starts[3]},
@@ -354,19 +357,48 @@ func mustClose(t *testing.T, e *Engine) {
 
 // TestLogFormatGolden pins the on-disk format byte for byte. The expected
 // bytes were produced by an independent implementation of the layout
-// documented in cmdlog.go. Any change here needs a new logVersion.
+// documented in cmdlog.go, which also reproduces logV1 from the records
+// without their accounts. Any change here needs a new logVersion.
 func TestLogFormatGolden(t *testing.T) {
 	recs := []logRecord{
-		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Sell, Type: book.Limit, TIF: book.IOC, OrderID: makeOrderID(7, 3), Price: 100, Qty: 5, Timestamp: -2}, clientID: "c-1"},
-		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Buy, Type: book.Market, TIF: book.FOK, OrderID: makeOrderID(8, 3), Qty: 9, Timestamp: 1730000000000000000}},
+		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Sell, Type: book.Limit, TIF: book.IOC, OrderID: makeOrderID(7, 3), Price: 100, Qty: 5, Timestamp: -2}, account: 7, clientID: "c-1"},
+		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Buy, Type: book.Market, TIF: book.FOK, OrderID: makeOrderID(8, 3), Qty: 9, Timestamp: 1730000000000000000}, account: 0xfffffffe},
 	}
 	buf := appendHeader(nil, "A", 3)
 	for _, r := range recs {
 		buf = appendRecord(buf, r)
 	}
-	const want = "4d45434d444c4f470100030001412800000001020102030700000000000064000000000000000500000000000000feffffffffffffff03632d31f6d76ffc250000000101020303080000000000000000000000000000090000000000000000006d85d531021800afdb0d44"
+	const want = "4d45434d444c4f470200030001412c00000001020102030700000000000064000000000000000500000000000000feffffffffffffff0700000003632d31feb0f7c3290000000101020303080000000000000000000000000000090000000000000000006d85d5310218feffffff002f6f7808"
 	if got := hex.EncodeToString(buf); got != want {
 		t.Fatalf("log bytes changed:\n got %s\nwant %s", got, want)
+	}
+}
+
+// logV1 is the log of TestLogFormatGolden in version 1, which had no
+// accounts: symbol "A" at index 3, then the same two records.
+const logV1 = "4d45434d444c4f470100030001412800000001020102030700000000000064000000000000000500000000000000feffffffffffffff03632d31f6d76ffc250000000101020303080000000000000000000000000000090000000000000000006d85d531021800afdb0d44"
+
+// A version 1 log cannot say who placed its orders, so the engine refuses
+// it (D061) and leaves the file as it was.
+func TestEngineRefusesLogV1(t *testing.T) {
+	data, err := hex.DecodeString(logV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "A.log")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e, err := New(Config{Symbols: []string{"X", "Y", "Z", "A"}, DataDir: dir})
+	if err == nil {
+		mustClose(t, e)
+	}
+	if err == nil || !strings.Contains(err.Error(), "command log version 1, this engine reads 2") {
+		t.Fatalf("New err = %v, want a refusal of version 1", err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, data) {
+		t.Fatalf("the refused log changed: err %v, %d bytes, want %d", err, len(after), len(data))
 	}
 }
 

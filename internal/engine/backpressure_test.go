@@ -68,7 +68,7 @@ func TestFullQueueReturnsBusy(t *testing.T) {
 	if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrBusy) {
 		t.Fatalf("order on a full queue: err = %v, want ErrBusy", err)
 	}
-	if _, err := e.CancelOrder(ctx, makeOrderID(1, a.index)); !errors.Is(err, ErrBusy) {
+	if _, err := e.CancelOrder(ctx, 0, makeOrderID(1, a.index)); !errors.Is(err, ErrBusy) {
 		t.Fatalf("cancel on a full queue: err = %v, want ErrBusy", err)
 	}
 	if d := time.Since(start); d > time.Second {
