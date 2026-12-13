@@ -197,7 +197,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D032 A distroless image with a built-in health check
 - Date: 2026-11-05
-- Decision: The image builds the engine and loadgen with `CGO_ENABLED=0` in `golang:1.24.7` (`golang:1.27.4`, see D037) and runs them on `gcr.io/distroless/static-debian13:nonroot`, both pinned by digest. The engine has a `healthcheck` subcommand that GETs `/healthz`, which compose uses. Compose keeps the data in a named volume, publishes the port on 127.0.0.1 only, and allows 35 s to stop, more than the engine's worst case: 10 s for HTTP requests, then up to 20 s to close stalled WebSocket connections. loadgen runs from the same image under the `load` profile
+- Decision: The image builds the engine and loadgen with `CGO_ENABLED=0` in `golang:1.24.7` (`golang:1.27.5`, see D037) and runs them on `gcr.io/distroless/static-debian13:nonroot`, both pinned by digest. The engine has a `healthcheck` subcommand that GETs `/healthz`, which compose uses. Compose keeps the data in a named volume, publishes the port on 127.0.0.1 only, and allows 35 s to stop, more than the engine's worst case: 10 s for HTTP requests, then up to 20 s to close stalled WebSocket connections. loadgen runs from the same image under the `load` profile
 - Rationale: The image holds two static binaries and no shell, about 30 MB. With no curl in it, the binary checks itself, as Traefik's `healthcheck` command does. A named volume is owned by the image's user and avoids slow bind mounts from a Windows file system. The API has no authentication, so it is not published beyond the host
 - Alternatives: an Alpine base with curl (a shell and more packages to patch); a bind-mounted data directory (permissions and speed depend on the host)
 
@@ -232,6 +232,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: stay on Go 1.24 (out of support); move only the image (local builds and CI would test another compiler than the one shipped)
 - Update: raised to Go 1.27.4 for GO-2026-6859 (net/http MaxBytesReader race that can crash the HTTP/1 server); govulncheck reports it as reachable from internal/api/rest.go.
 - Update 2026-11-14: the matching core figures and the comparison with other engines in docs/BENCHMARKS.md, and the README lines drawn from them, were measured with Go 1.27.4 on a second VM (D038, D039, D040); the other published figures stay those measured with Go 1.24.7
+- Update 2026-12-13: raised to Go 1.27.5, which carries security fixes to encoding/json and net/http, both used by internal/api. The image builds in `golang:1.27.5`, pinned by the index digest Docker Hub served on that day. Every published figure keeps the Go version it was measured with
 
 ## D038 Resting orders indexed by an open-addressing table
 - Date: 2026-11-14

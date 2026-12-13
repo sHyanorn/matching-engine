@@ -65,7 +65,7 @@ docker compose up -d --wait
 docker compose run --rm loadgen -rate 2000 -warmup 0s -duration 60s
 ```
 
-Open http://localhost:8080 for the live book. With Go 1.27.4 or later, from the repository root, `go run ./cmd/engine` starts the engine and `go run ./cmd/loadgen -rate 2000 -warmup 0s -duration 60s` sends it order flow. To place an order by hand:
+Open http://localhost:8080 for the live book. With Go 1.27.5 or later, from the repository root, `go run ./cmd/engine` starts the engine and `go run ./cmd/loadgen -rate 2000 -warmup 0s -duration 60s` sends it order flow. To place an order by hand:
 
 ```bash
 curl -s localhost:8080/v1/orders -d '{"symbol":"BTC-USD","side":"buy","type":"limit","price":10000,"qty":5}'

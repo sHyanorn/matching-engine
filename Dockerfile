@@ -2,7 +2,7 @@
 # Needs BuildKit (the default builder), for the mounts below and for
 # WORKDIR to create /data owned by the image's nonroot user.
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 RUN --mount=type=cache,target=/go/pkg/mod \

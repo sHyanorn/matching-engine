@@ -88,3 +88,11 @@ Check off each item when it is done. All tests must pass at the end of every mil
 ## Latency on one machine
 - [x] End-to-end sweep on a laptop in WSL2, up to 71,429 requests/s (D053, `bench-results/laptop-e2e`)
 - Not done, ended after 2 of its 5 rounds by the stop rule of D050: Pilot matrix over loopback on the same laptop; every OE1 run failed the send lag bound (D053, `bench-results/laptop-matrix`)
+
+## M9 Public package and order entry keys
+- [x] Build with Go 1.27.5
+- [ ] The matching core is the public package `book`, with a package example and a CI job that gets it from a fresh module (D059)
+- [ ] Command log version 2 records each command's account; a cancel by another account is refused, and replay refuses it again (D061)
+- [ ] Orders and cancels need a key, over REST and over OE1 version 2 (D060)
+- [ ] loadgen, compose, the scripts and the pair runner send keys
+- [ ] Release workflow: a two-platform image with licences and provenance, and release notes (D062)
