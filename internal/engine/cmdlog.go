@@ -71,7 +71,12 @@ func readHeader(r io.Reader, symbol string, index int) (int64, error) {
 		return 0, fmt.Errorf("%w: not a command log: magic %q, want %q", ErrCorruptLog, fixed[:len(logMagic)], logMagic)
 	}
 	rest := fixed[len(logMagic):]
-	if v := binary.LittleEndian.Uint16(rest); v != logVersion {
+	if v := binary.LittleEndian.Uint16(rest); v < logVersion {
+		// An older log cannot be converted (D061), so the way on is to start
+		// from no logs.
+		return 0, fmt.Errorf("engine: command log version %d, this engine reads %d and cannot convert it: "+
+			"remove the data directory, or with compose run docker compose down -v, to start with empty books", v, logVersion)
+	} else if v > logVersion {
 		return 0, fmt.Errorf("engine: command log version %d, this engine reads %d", v, logVersion)
 	}
 	name := make([]byte, rest[4])

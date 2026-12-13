@@ -85,7 +85,7 @@ func TestLogHeaderMismatch(t *testing.T) {
 		{"other symbol", data, "B", 0, `for symbol "A" at index 0`},
 		{"other index", data, "A", 1, `for symbol "A" at index 0`},
 		{"not a log", []byte("hello, world!!!"), "A", 0, `not a command log: magic "hello, w", want "MECMDLOG"`},
-		{"version 1", append([]byte("MECMDLOG\x01\x00"), data[10:]...), "A", 0, "version 1, this engine reads 2"},
+		{"version 1", append([]byte("MECMDLOG\x01\x00"), data[10:]...), "A", 0, "version 1, this engine reads 2 and cannot convert it: remove the data directory, or with compose run docker compose down -v"},
 		{"version 3", append([]byte("MECMDLOG\x03\x00"), data[10:]...), "A", 0, "version 3, this engine reads 2"},
 		{"short", data[:5], "A", 0, "header"},
 	} {
@@ -93,6 +93,11 @@ func TestLogHeaderMismatch(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", tc.name, err, tc.want)
 		}
+	}
+	// A newer log needs a newer engine, not its data removed.
+	_, err := readHeader(bytes.NewReader(append([]byte("MECMDLOG\x03\x00"), data[10:]...)), "A", 0)
+	if err == nil || strings.Contains(err.Error(), "remove") {
+		t.Errorf("version 3: err = %v, want no advice to remove the data", err)
 	}
 }
 
