@@ -79,8 +79,9 @@ type Config struct {
 	// negative value fsyncs after every batch, before its replies (D017).
 	SyncInterval time.Duration
 
-	// QueueSize is the capacity of each symbol's request queue
-	// (default 4096).
+	// QueueSize is the capacity of each symbol's request queue. The
+	// default is 4,096 up to 256 symbols, and above that 1,048,576 divided
+	// among the symbols (D067).
 	QueueSize int
 
 	// MaxBatch is how many queued requests a symbol's goroutine takes at
@@ -95,7 +96,9 @@ type Config struct {
 	Clock func() int64
 
 	// History is how many finished orders each symbol remembers for
-	// Order (default 100,000). Open orders are always known (D022).
+	// Order. The default is 100,000 up to 256 symbols, and above that
+	// 25,600,000 divided among the symbols (D067). The memory for them is
+	// taken as orders finish. Open orders are always known (D022).
 	History int
 
 	// Logger receives the engine's logs: at startup a command log that
@@ -119,11 +122,24 @@ type Config struct {
 	onReplay func(symbol string, evs []book.Event)
 }
 
-// Defaults of the Config fields a command-line flag can set.
+// DefaultSyncInterval is the default of Config.SyncInterval.
+const DefaultSyncInterval = 10 * time.Millisecond
+
+// The defaults of QueueSize and History keep the engine-wide totals of 256
+// symbols when there are more (D067).
 const (
-	DefaultQueueSize    = 4096
-	DefaultSyncInterval = 10 * time.Millisecond
+	maxDefaultQueueSize = 4096
+	maxDefaultHistory   = 100_000
+	totalQueued         = 256 * maxDefaultQueueSize
+	totalHistory        = 256 * maxDefaultHistory
 )
+
+// defaultQueueSize is the queue capacity of each of n symbols by default.
+func defaultQueueSize(n int) int { return min(maxDefaultQueueSize, totalQueued/n) }
+
+// defaultHistory is how many finished orders each of n symbols remembers
+// by default.
+func defaultHistory(n int) int { return min(maxDefaultHistory, totalHistory/n) }
 
 const defaultMaxBatch = 256
 
@@ -156,7 +172,7 @@ func (c *Config) normalize() error {
 		return fmt.Errorf("engine: negative QueueSize %d", c.QueueSize)
 	}
 	if c.QueueSize == 0 {
-		c.QueueSize = DefaultQueueSize
+		c.QueueSize = defaultQueueSize(len(c.Symbols))
 	}
 	if c.SyncInterval == 0 {
 		c.SyncInterval = DefaultSyncInterval
@@ -165,7 +181,7 @@ func (c *Config) normalize() error {
 		return fmt.Errorf("engine: negative History %d", c.History)
 	}
 	if c.History == 0 {
-		c.History = defaultHistory
+		c.History = defaultHistory(len(c.Symbols))
 	}
 	if c.MaxBatch < 0 {
 		return fmt.Errorf("engine: negative MaxBatch %d", c.MaxBatch)

@@ -38,26 +38,29 @@ type OrderStatus struct {
 // Finished reports whether the order can no longer trade.
 func (s OrderStatus) Finished() bool { return s.State != StateOpen }
 
-const defaultHistory = 100_000
+// historyBlock is the size of a symbol's first block of finished orders;
+// each later one doubles it, up to the symbol's limit.
+const historyBlock = 1024
 
 // orderTracker follows every order of one market from its events: the
 // resting ones, and the most recently finished ones in a ring buffer
 // (D022). It is owned by the market's goroutine and rebuilt by replay.
 type orderTracker struct {
-	symbol string
-	open   map[book.OrderID]*OrderStatus
-	ring   []OrderStatus // finished orders, oldest overwritten first
-	next   int           // ring index the next finished order goes to
-	index  map[book.OrderID]int
-	free   []*OrderStatus // statuses of finished orders, ready for new ones
+	symbol  string
+	open    map[book.OrderID]*OrderStatus
+	ring    []OrderStatus // finished orders, oldest overwritten first once full
+	history int           // the most finished orders ring holds
+	next    int           // ring index the next finished order goes to
+	index   map[book.OrderID]int
+	free    []*OrderStatus // statuses of finished orders, ready for new ones
 }
 
 func newOrderTracker(symbol string, history int) *orderTracker {
 	return &orderTracker{
-		symbol: symbol,
-		open:   make(map[book.OrderID]*OrderStatus),
-		ring:   make([]OrderStatus, 0, history),
-		index:  make(map[book.OrderID]int, history),
+		symbol:  symbol,
+		open:    make(map[book.OrderID]*OrderStatus),
+		history: history,
+		index:   make(map[book.OrderID]int),
 	}
 }
 
@@ -155,14 +158,21 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, e
 func (t *orderTracker) finish(s *OrderStatus) {
 	delete(t.open, s.ID)
 	s.Remaining = 0
-	if len(t.ring) < cap(t.ring) {
+	if len(t.ring) < t.history {
+		if len(t.ring) == cap(t.ring) {
+			// Grow by doubling, so a symbol with few orders holds little
+			// memory (D067), and never past history.
+			grown := make([]OrderStatus, len(t.ring), min(max(2*cap(t.ring), historyBlock), t.history))
+			copy(grown, t.ring)
+			t.ring = grown
+		}
 		t.ring = append(t.ring, *s)
 		t.index[s.ID] = len(t.ring) - 1
 	} else {
 		delete(t.index, t.ring[t.next].ID)
 		t.ring[t.next] = *s
 		t.index[s.ID] = t.next
-		t.next = (t.next + 1) % cap(t.ring)
+		t.next = (t.next + 1) % t.history
 	}
 	t.free = append(t.free, s)
 }
