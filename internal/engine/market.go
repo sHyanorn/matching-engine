@@ -75,7 +75,7 @@ type market struct {
 // openMarket opens symbol's command log at path and replays it into a
 // fresh book. It returns the market and the highest order-ID counter value
 // of a logged new order.
-func openMarket(path, symbol string, index int, cfg Config, names *clientIDs) (*market, uint64, error) {
+func openMarket(path, symbol string, index int, cfg Config, places chan struct{}, names *clientIDs) (*market, uint64, error) {
 	m := &market{
 		symbol:   symbol,
 		index:    index,
@@ -87,7 +87,7 @@ func openMarket(path, symbol string, index int, cfg Config, names *clientIDs) (*
 		names:    names,
 	}
 	var maxCounter uint64
-	log, err := openLog(path, symbol, index, cfg, func(rec logRecord) error {
+	log, err := openLog(path, symbol, index, cfg, places, func(rec logRecord) error {
 		c := rec.cmd
 		if r := c.Validate(); r != book.ReasonNone {
 			return fmt.Errorf("logged command is invalid: %v", r) // the engine never logs one
@@ -125,10 +125,10 @@ func openMarket(path, symbol string, index int, cfg Config, names *clientIDs) (*
 func (m *market) run(core *spin.Lease) {
 	defer core.Release()
 	defer m.shutdown()
-	syncDue := m.log.start()
+	m.log.start()
 	spinning := core.Pin()
 	for {
-		r, open, tick := m.next(syncDue, spinning)
+		r, open, tick := m.next(m.log.due(), spinning)
 		if tick {
 			m.log.tick()
 			continue

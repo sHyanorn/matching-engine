@@ -453,3 +453,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: By default a symbol queues min(4,096, 1,048,576 / symbols) requests and remembers min(100,000, 25,600,000 / symbols) finished orders: the old values up to 256 symbols, and the totals of 256 symbols above that. The history starts empty and grows by doubling from 1,024 entries up to its limit. `-queue-size` defaults to 0, the engine's default; `-symbols-file` lists one symbol per line. Above 256 symbols `-oe-addr` is refused. With every history full the engine holds 25.6 million finished orders, measured at 3.6 GB (141 bytes each) at 10,000 symbols, on top of the books and the open orders
 - Rationale: Each symbol held 14.1 MB from the start, 141 GB at 10,000 symbols. OE1 names a symbol in one byte. Growing by doubling copies each finished order about once
 - Alternatives: one shared history (a lock every symbol takes); growth in fixed blocks of 1,024 (copies the ring about 100 times on the way to 100,000); a 2-byte OE1 symbol (a protocol change no Done criterion needs)
+
+## D068 At most 32 log fsyncs at once; no fsync timer for an idle symbol
+- Date: 2026-12-14
+- Decision: Every fsync of an open log, from a symbol's goroutine, its helper or Close, first takes one of 32 engine-wide places. A symbol sets its fsync timer only while its log has unsynced writes or fsyncs whose result it has not taken up. New creates the missing logs 32 at a time and syncs the directory once, before it replays any log
+- Rationale: An fsync holds an OS thread, and a Go process ends past 10,000 threads. 10,000 idle tickers took 1.75 cores of 4 in a test container; with the timer only while needed, 0.06. A crash before the directory sync loses only logs that hold a header, which the next start creates again. The bound of D031 adds the wait for a place
+- Alternatives: syncfs per interval (Linux only, the whole file system); one log for many symbols (changes D016)
