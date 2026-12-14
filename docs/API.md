@@ -58,7 +58,7 @@ A FOK order that cannot fill in full also returns `200`, with `"status": "reject
 
 ### `GET /v1/orders/{id}`
 
-`200 OK` with the order status. Resting orders are always found; each symbol remembers its 100,000 most recently finished orders. Another account's order gets `404 unknown_order`, the answer for an order that does not exist.
+`200 OK` with the order status. Resting orders are always found; each symbol remembers its most recently finished orders, 100,000 of them up to 256 symbols and 25,600,000 divided by the number of symbols above that ([D067](DECISIONS.md)). Another account's order gets `404 unknown_order`, the answer for an order that does not exist.
 
 ### Order status
 

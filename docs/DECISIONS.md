@@ -457,7 +457,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D068 At most 32 log fsyncs at once; no fsync timer for an idle symbol
 - Date: 2026-12-14
 - Decision: Every fsync of an open log, from a symbol's goroutine, its helper or Close, first takes one of 32 engine-wide places. A symbol sets its fsync timer only while its log has unsynced writes or fsyncs whose result it has not taken up. New creates the missing logs 32 at a time and syncs the directory once, before it replays any log
-- Rationale: An fsync holds an OS thread, and a Go process ends past 10,000 threads. 10,000 idle tickers took 1.75 cores of 4 in a test container; with the timer only while needed, 0.06. A crash before the directory sync loses only logs that hold a header, which the next start creates again. The bound of D031 adds the wait for a place
+- Rationale: An fsync holds an OS thread, and a Go process ends past 10,000 threads. A 10 ms ticker on each of 10,000 symbols wakes the process 1,000,000 times a second; with the timer only while needed, an idle symbol has none (TestIdleLogHasNoTimer), and BenchmarkEngineIdle measures what is left (D069). A crash before the directory sync loses only logs that hold a header, which the next start creates again. The bound of D031 adds the wait for a place
 - Alternatives: syncfs per interval (Linux only, the whole file system); one log for many symbols (changes D016)
 
 ## D069 Throughput and memory from 1 to 10,000 symbols
