@@ -423,7 +423,7 @@ func BenchmarkEngineSymbolsMemory(b *testing.B) {
 }
 
 // BenchmarkEngineIdle starts an engine with 10,000 symbols, rests one
-// order on each, waits a second for their fsyncs and then reports the CPU
+// order on each, waits for their fsyncs to finish and then reports the CPU
 // the process uses in -idle-time with no commands, and the fsyncs in it.
 func BenchmarkEngineIdle(b *testing.B) {
 	const n = 10_000
@@ -434,6 +434,7 @@ func BenchmarkEngineIdle(b *testing.B) {
 		var fsyncs int64
 		for range b.N {
 			e := symbolsEngine(b, names, b.TempDir(), &syncs)
+			base := syncs.Load()
 			_, err := runSenders(e, func(j int, s *windowSender) error {
 				for i := j; i < n; i += symbolSenders {
 					o := engine.NewOrder{Symbol: names[i], Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: flow.Mid + 1_000, Qty: 10}
@@ -446,7 +447,14 @@ func BenchmarkEngineIdle(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			time.Sleep(time.Second)
+			// Each symbol's one write makes one fsync, through the places of
+			// D068. The window starts once they have all finished, or after
+			// a minute; the fsyncs metric counts any that fall in it.
+			for limit := time.Now().Add(time.Minute); syncs.Load() < base+n && time.Now().Before(limit); {
+				time.Sleep(10 * time.Millisecond)
+			}
+			// The timers set with the last fsyncs fire once more and stop.
+			time.Sleep(100 * time.Millisecond)
 			cpu0, syncs0, t0 := cpuSeconds(), syncs.Load(), time.Now()
 			time.Sleep(*idleTime)
 			cpu += cpuSeconds() - cpu0
