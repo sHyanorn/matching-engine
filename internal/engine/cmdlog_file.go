@@ -264,10 +264,16 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 // failure is taken up without waiting for another write.
 func (l *cmdLog) tick() {
 	l.armed = false
+	// done is read before the error is taken up. The helper stores its
+	// error before it counts the fsync done, so an fsync counted here has
+	// its error taken up below, and one not yet counted keeps the timer
+	// set. In the other order an fsync could fail and be counted between
+	// the two reads, and its error would wait for the next write.
+	pending := l.done.Load() < l.asked
 	l.takeHelperErr()
 	if l.dirty {
 		l.sync()
-	} else if l.done.Load() < l.asked {
+	} else if pending {
 		l.arm(l.interval)
 	}
 }
