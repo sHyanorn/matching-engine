@@ -85,8 +85,8 @@ func TestLogHeaderMismatch(t *testing.T) {
 		{"other symbol", data, "B", 0, `for symbol "A" at index 0`},
 		{"other index", data, "A", 1, `for symbol "A" at index 0`},
 		{"not a log", []byte("hello, world!!!"), "A", 0, `not a command log: magic "hello, w", want "MECMDLOG"`},
-		{"version 1", append([]byte("MECMDLOG\x01\x00"), data[10:]...), "A", 0, "version 1, this engine reads 2 and cannot convert it: remove the data directory, or with compose run docker compose down -v"},
-		{"version 3", append([]byte("MECMDLOG\x03\x00"), data[10:]...), "A", 0, "version 3, this engine reads 2"},
+		{"version 2", append([]byte("MECMDLOG\x02\x00"), data[10:]...), "A", 0, "version 2, this engine reads 3 and cannot convert it: to start with empty books, remove the *.log files from the data directory and keep its ids file"},
+		{"version 4", append([]byte("MECMDLOG\x04\x00"), data[10:]...), "A", 0, "version 4, this engine reads 3"},
 		{"short", data[:5], "A", 0, "header"},
 	} {
 		_, err := readHeader(bytes.NewReader(tc.data), tc.symbol, tc.index)
@@ -95,9 +95,9 @@ func TestLogHeaderMismatch(t *testing.T) {
 		}
 	}
 	// A newer log needs a newer engine, not its data removed.
-	_, err := readHeader(bytes.NewReader(append([]byte("MECMDLOG\x03\x00"), data[10:]...)), "A", 0)
+	_, err := readHeader(bytes.NewReader(append([]byte("MECMDLOG\x04\x00"), data[10:]...)), "A", 0)
 	if err == nil || strings.Contains(err.Error(), "remove") {
-		t.Errorf("version 3: err = %v, want no advice to remove the data", err)
+		t.Errorf("version 4: err = %v, want no advice to remove the data", err)
 	}
 }
 
@@ -362,8 +362,9 @@ func mustClose(t *testing.T, e *Engine) {
 
 // TestLogFormatGolden pins the on-disk format byte for byte. The expected
 // bytes were produced by an independent implementation of the layout
-// documented in cmdlog.go, which also reproduces logV1 from the records
-// without their accounts. Any change here needs a new logVersion.
+// documented in cmdlog.go, which also reproduces logV2 from the same
+// commands with 8-bit symbol indexes and logV1 from the records without
+// their accounts. Any change here needs a new logVersion.
 func TestLogFormatGolden(t *testing.T) {
 	recs := []logRecord{
 		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Sell, Type: book.Limit, TIF: book.IOC, OrderID: makeOrderID(7, 3), Price: 100, Qty: 5, Timestamp: -2}, account: 7, clientID: "c-1"},
@@ -373,11 +374,18 @@ func TestLogFormatGolden(t *testing.T) {
 	for _, r := range recs {
 		buf = appendRecord(buf, r)
 	}
-	const want = "4d45434d444c4f470200030001412c00000001020102030700000000000064000000000000000500000000000000feffffffffffffff0700000003632d31feb0f7c3290000000101020303080000000000000000000000000000090000000000000000006d85d5310218feffffff002f6f7808"
+	const want = logV3
 	if got := hex.EncodeToString(buf); got != want {
 		t.Fatalf("log bytes changed:\n got %s\nwant %s", got, want)
 	}
 }
+
+// logV3 is the log of TestLogFormatGolden.
+const logV3 = "4d45434d444c4f47030003001001412c00000001020102030007000000000064000000000000000500000000000000feffffffffffffff0700000003632d3195a04fee290000000101020303000800000000000000000000000000090000000000000000006d85d5310218feffffff00d7032998"
+
+// logV2 is the log of TestLogFormatGolden in version 2, whose order IDs
+// held the symbol in 8 bits.
+const logV2 = "4d45434d444c4f470200030001412c00000001020102030700000000000064000000000000000500000000000000feffffffffffffff0700000003632d31feb0f7c3290000000101020303080000000000000000000000000000090000000000000000006d85d5310218feffffff002f6f7808"
 
 // logV1 is the log of TestLogFormatGolden in version 1, which had no
 // accounts: symbol "A" at index 3, then the same two records.
@@ -399,7 +407,7 @@ func TestEngineRefusesLogV1(t *testing.T) {
 	if err == nil {
 		mustClose(t, e)
 	}
-	if err == nil || !strings.Contains(err.Error(), "command log version 1, this engine reads 2") {
+	if err == nil || !strings.Contains(err.Error(), "command log version 1, this engine reads 3") {
 		t.Fatalf("New err = %v, want a refusal of version 1", err)
 	}
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, data) {
@@ -434,7 +442,7 @@ func TestRestartCounterFromNewOrdersOnly(t *testing.T) {
 		want uint64 // counter of the next ID
 	}{
 		{"cancel of a lower ID last", []logRecord{order(1), order(2), cancelOf(makeOrderID(1, 0))}, 3},
-		{"cancel of a huge ID", []logRecord{order(1), cancelOf(makeOrderID(1<<50, 0)), cancelOf(0xFFFFFFFFFFFFFF00)}, 2},
+		{"cancel of a huge ID", []logRecord{order(1), cancelOf(makeOrderID(1<<40, 0)), cancelOf(0xFFFFFFFFFFFFFF00)}, 2},
 	} {
 		dir := t.TempDir()
 		writeLog(t, dir, tc.recs...)

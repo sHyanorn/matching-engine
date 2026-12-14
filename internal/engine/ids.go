@@ -3,7 +3,7 @@ package engine
 import "github.com/sHyanorn/matching-engine/book"
 
 // An order ID is one engine-wide counter value shifted left by symbolBits,
-// with the index of the order's symbol in the low bits:
+// with the index of the order's symbol in the low bits (D065):
 //
 //	id = counter<<symbolBits | symbolIndex
 //
@@ -11,9 +11,10 @@ import "github.com/sHyanorn/matching-engine/book"
 // and DELETE or GET /v1/orders/{id}, which name no symbol, are routed to
 // the right book from the ID alone, with no lookup table and no lock.
 // IDs stay below 2^53, exact in JavaScript clients, for the first
-// 2^45 - 1 orders (about 35 trillion).
+// 2^37 - 1 orders (about 137 billion). Command logs record symbolBits in
+// their header (D066).
 const (
-	symbolBits = 8
+	symbolBits = 16
 	// MaxSymbols is how many symbols one engine can serve.
 	MaxSymbols = 1 << symbolBits
 )

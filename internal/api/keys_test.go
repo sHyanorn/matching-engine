@@ -49,7 +49,7 @@ func TestOrderRoutesNeedAKey(t *testing.T) {
 		}
 	}
 	after := env.place(t, limitOrder("buy", 100, 1)).Order.OrderID
-	if after>>8 != before>>8+1 {
+	if after>>16 != before>>16+1 {
 		t.Errorf("orders %d and %d around the refused ones: an ID was taken between them", before, after)
 	}
 	if st := env.getOrder(t, before); st.Status != "open" {

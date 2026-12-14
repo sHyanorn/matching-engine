@@ -102,3 +102,12 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The SPEC §9 flow capped at a number of resting orders, so histories of any length end with the same live state (`flow.Capped`)
 - [ ] Log segments, the snapshot file and its writer, and the log truncated behind each snapshot
 - [ ] Restart time at 1M, 10M and 100M commands, with and without a snapshot
+
+## M10 Scale to 10,000 symbols
+- [x] Order IDs carry the symbol's index in 16 bits; command log version 3 names the layout, and older logs are refused (D065, D066)
+- [ ] Per-symbol queue and history defaults keep the totals of 256 symbols; `-symbols-file`; OE1 refused above 256 symbols (D067)
+- [ ] At most 32 log fsyncs at once, no fsync timer for an idle symbol, missing logs created in parallel (D068)
+- [ ] Replay of every symbol compared byte for byte: 300 symbols under the race detector, 10,000 in CI
+- [ ] loadgen `-symbols-file`; end-to-end run in CI at 10,000 symbols with every book compared across a restart
+- [ ] Throughput and memory from 1 to 10,000 symbols on the laptop (D069)
+- [ ] README, BENCHMARKS and release notes
