@@ -95,6 +95,24 @@ jobs:
       - if: always()
         run: docker compose logs engine && docker compose down -v
 
+  # 10,000 symbols: every symbol's state replayed byte for byte, then the
+  # end-to-end run of scripts/e2e-symbols.sh with every book compared
+  # across a restart that replays the logs.
+  symbols:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: go test -run '^TestScaleReplay$' -count=1 ./internal/engine -args -scale-symbols=10000
+      - run: scripts/e2e-symbols.sh e2e-symbols
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-symbols
+          path: e2e-symbols
+
   # The release image as release.yml builds it, for both platforms but not
   # pushed; then the amd64 image, loaded, must hold the licences and run as
   # the release notes run it (D062).
