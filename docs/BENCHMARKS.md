@@ -28,7 +28,7 @@ On the second machine the matching core handles 6.25M to 8.88M commands per seco
 
 Every change in time per command is significant (p < 0.001): 24% to 56% less. The SPEC target of 1M operations per second on one symbol holds with 6 to 9 times to spare.
 
-**Memory.** In the matching core alone, 1,000,000 resting orders on 1,000 price levels per side hold 123.7 MiB of heap, 129.7 bytes per order, against 127.7 MiB and 133.9 bytes with Go's map (`BenchmarkRestingOrders`). A book keeps the memory its orders took at its deepest point. The engine process holds more, among it the status of every resting order and of the last 100,000 finished ones per symbol up to 256 symbols, and of 25,600,000 shared among the symbols above that (D022, D065).
+**Memory.** In the matching core alone, 1,000,000 resting orders on 1,000 price levels per side hold 123.7 MiB of heap, 129.7 bytes per order, against 127.7 MiB and 133.9 bytes with Go's map (`BenchmarkRestingOrders`). A book keeps the memory its orders took at its deepest point. The engine process holds more, among it the status of every resting order and of the last finished ones of each symbol: 100,000 up to 256 symbols, and above that 25,600,000 divided by the number of symbols (D022, D065).
 
 **Level nodes reused, on the laptop, 2026-12-07.** In Part D of the slot of [D058](DECISIONS.md), test binaries of ce354a5 (B) and of 42a1ba7 (L, which reuses the nodes of price levels that leave the book, [D056](DECISIONS.md)) ran alternately in 10 rounds. Medians of the 10 runs ([`benchstat.txt`](../bench-results/level-reuse/slot/D/benchstat.txt)):
 
