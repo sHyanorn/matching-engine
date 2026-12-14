@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -47,23 +48,88 @@ type cmdLog struct {
 	failed   error                 // the first failure (wraps ErrLogFailed)
 	failure  atomic.Pointer[error] // failed, for other goroutines
 
+	// places holds one token per fsync in progress in the engine: an fsync
+	// takes a place first, so at most cap(places) run at once (D066).
+	places chan struct{}
+
+	// timer fires when unsynced writes are due an fsync, or when the
+	// helper's fsyncs are to be checked; armed says it is set, so an idle
+	// log has none running (D066).
+	timer *time.Timer
+	armed bool
+	asked uint64        // fsyncs handed to the helper
+	done  atomic.Uint64 // fsyncs the helper finished
+
 	// The helper: wake has it call file.Sync and onSync, so neither may
 	// change after start; it reports a failure in helperErr, which the
 	// log takes up, and closes stopped when it ends.
-	ticker    *time.Ticker
 	wake      chan struct{}
 	stopped   chan struct{}
 	helperErr atomic.Pointer[error]
 }
 
-// createLog creates a log holding only its header, unless path exists, and
-// reports whether it did, even if it then returns an error. The header
-// goes to a temporary file that is synced and then renamed into place, so
-// a crash never leaves a log with a partial header.
-func createLog(path, symbol string, index int) (bool, error) {
-	if _, err := os.Stat(path); err == nil || !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+// maxSyncs is how many log fsyncs an engine runs at once (D066). Each
+// holds an OS thread while it runs, and a Go process ends past 10,000.
+const maxSyncs = 32
+
+func logPath(dir, symbol string) string { return filepath.Join(dir, symbol+".log") }
+
+// createLogs creates the log of each symbol that has none in dir, holding
+// only its header, maxSyncs at a time, then fsyncs dir once. It returns the
+// paths it created, even if it then returns an error.
+func createLogs(dir string, symbols []string) ([]string, error) {
+	var missing []int
+	for i, s := range symbols {
+		_, err := os.Stat(logPath(dir, s))
+		if errors.Is(err, fs.ErrNotExist) {
+			missing = append(missing, i)
+		} else if err != nil {
+			return nil, err
+		}
 	}
+	var (
+		mu      sync.Mutex
+		created []string
+		errs    []error
+		next    = make(chan int)
+		wg      sync.WaitGroup
+	)
+	for range min(maxSyncs, len(missing)) {
+		wg.Go(func() {
+			for i := range next {
+				path := logPath(dir, symbols[i])
+				err := createLog(path, symbols[i], i)
+				mu.Lock()
+				if err == nil {
+					created = append(created, path)
+				} else {
+					errs = append(errs, err)
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	for _, i := range missing {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return created, err
+	}
+	if len(created) == 0 {
+		return nil, nil
+	}
+	// One directory fsync makes every new entry durable. A crash before it
+	// can lose only logs that hold a header, which the next start creates
+	// again.
+	return created, syncDir(dir)
+}
+
+// createLog creates a log at path holding only its header. The header goes
+// to a temporary file that is synced and then renamed into place, so a
+// crash never leaves a log with a partial header.
+func createLog(path, symbol string, index int) error {
 	tmp := path + ".tmp"
 	err := writeFileSync(tmp, appendHeader(nil, symbol, index))
 	if err == nil {
@@ -71,9 +137,8 @@ func createLog(path, symbol string, index int) (bool, error) {
 	}
 	if err != nil {
 		_ = os.Remove(tmp) // best effort; err is the one to report
-		return false, err
 	}
-	return true, syncDir(filepath.Dir(path))
+	return err
 }
 
 // writeFileSync writes data to a new or truncated file and fsyncs it.
@@ -92,7 +157,7 @@ func writeFileSync(path string, data []byte) error {
 // openLog opens symbol's log at path, checks its header and hands every
 // record to apply, in order. A torn last record is truncated away. The
 // log it returns appends after the last good record.
-func openLog(path, symbol string, index int, cfg Config, apply func(logRecord) error) (*cmdLog, error) {
+func openLog(path, symbol string, index int, cfg Config, places chan struct{}, apply func(logRecord) error) (*cmdLog, error) {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return nil, err
@@ -108,6 +173,7 @@ func openLog(path, symbol string, index int, cfg Config, apply func(logRecord) e
 		interval:   cfg.SyncInterval,
 		logger:     cfg.Logger,
 		onSync:     cfg.OnSync,
+		places:     places,
 		lastSync:   time.Now(),
 	}, nil
 }
@@ -141,17 +207,25 @@ func replayLog(f *os.File, symbol string, index int, logger *slog.Logger, apply 
 	return err
 }
 
-// start begins the interval fsyncs and returns the channel that says when
-// one may be due, on which the owner calls tick. If every batch is
-// fsynced it starts nothing and returns nil.
-func (l *cmdLog) start() <-chan time.Time {
+// start begins the interval fsyncs. If every batch is fsynced it starts
+// nothing.
+func (l *cmdLog) start() {
 	if l.everyBatch {
-		return nil
+		return
 	}
-	l.ticker = time.NewTicker(l.interval)
+	l.timer = time.NewTimer(l.interval)
+	l.timer.Stop()
 	l.wake, l.stopped = make(chan struct{}, 1), make(chan struct{})
 	go l.syncLoop(l.wake)
-	return l.ticker.C
+}
+
+// due returns the channel that says when unsynced writes are due an fsync,
+// on which the owner calls tick, or nil while there are none.
+func (l *cmdLog) due() <-chan time.Time {
+	if !l.armed {
+		return nil
+	}
+	return l.timer.C
 }
 
 // write appends one batch's records: buf holds them back to back and
@@ -176,6 +250,8 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 		l.fail("write", err)
 	case l.everyBatch || time.Since(l.lastSync) >= l.interval:
 		l.sync()
+	case l.dirty:
+		l.arm(l.interval - time.Since(l.lastSync))
 	}
 	if l.everyBatch {
 		return logged, l.failed
@@ -183,11 +259,24 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 	return logged, nil
 }
 
-// tick has pending writes fsynced; the owner calls it every interval.
+// tick has pending writes fsynced; the owner calls it when due fires. It
+// sets the timer again while the helper has fsyncs to finish, so their
+// failure is taken up without waiting for another write.
 func (l *cmdLog) tick() {
+	l.armed = false
 	l.takeHelperErr()
 	if l.dirty {
 		l.sync()
+	} else if l.done.Load() < l.asked {
+		l.arm(l.interval)
+	}
+}
+
+// arm sets the timer to fire in d, unless it is set already.
+func (l *cmdLog) arm(d time.Duration) {
+	if !l.armed {
+		l.timer.Reset(d)
+		l.armed = true
 	}
 }
 
@@ -199,8 +288,10 @@ func (l *cmdLog) sync() {
 	if l.wake != nil {
 		select {
 		case l.wake <- struct{}{}:
+			l.asked++
 		default: // an fsync is already due to start, and covers these writes
 		}
+		l.arm(l.interval)
 		return
 	}
 	if err := l.fsync(); err != nil {
@@ -216,6 +307,7 @@ func (l *cmdLog) syncLoop(wake <-chan struct{}) {
 		if err := l.fsync(); err != nil {
 			l.helperErr.CompareAndSwap(nil, &err)
 		}
+		l.done.Add(1)
 	}
 }
 
@@ -226,8 +318,11 @@ func (l *cmdLog) takeHelperErr() {
 	}
 }
 
-// fsync flushes the log and reports how long it took.
+// fsync waits for a place, then flushes the log and reports how long the
+// flush took.
 func (l *cmdLog) fsync() error {
+	l.places <- struct{}{}
+	defer func() { <-l.places }()
 	start := time.Now()
 	err := l.file.Sync()
 	if l.onSync != nil {
@@ -261,7 +356,8 @@ func (l *cmdLog) err() error {
 // any, with that of the close.
 func (l *cmdLog) close() error {
 	if l.wake != nil {
-		l.ticker.Stop()
+		l.timer.Stop()
+		l.armed = false
 		close(l.wake)
 		<-l.stopped
 		l.wake = nil

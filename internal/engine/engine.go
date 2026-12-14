@@ -266,21 +266,23 @@ func New(cfg Config) (*Engine, error) {
 	// deleted log, unless the symbol is new to this directory.
 	_, statErr := os.Stat(e.ids.path)
 	hasState := statErr == nil
+	created, err = createLogs(cfg.DataDir, cfg.Symbols)
+	if err != nil {
+		return fail(err)
+	}
+	isNew := make(map[string]bool, len(created))
+	for _, path := range created {
+		isNew[path] = true
+	}
+	places := make(chan struct{}, maxSyncs)
 	var maxCounter uint64
 	for i, s := range cfg.Symbols {
-		path := filepath.Join(cfg.DataDir, s+".log")
-		isNew, err := createLog(path, s, i)
-		if isNew {
-			created = append(created, path)
-		}
+		path := logPath(cfg.DataDir, s)
+		m, counter, err := openMarket(path, s, i, cfg, places)
 		if err != nil {
 			return fail(err)
 		}
-		m, counter, err := openMarket(path, s, i, cfg)
-		if err != nil {
-			return fail(err)
-		}
-		if isNew && hasState {
+		if isNew := isNew[path]; isNew && hasState {
 			cfg.Logger.Warn("command log missing from a data directory with earlier state, possibly a wrong volume or a deleted log; starting with an empty book", "symbol", s, "path", path)
 		} else if isNew {
 			cfg.Logger.Info("command log not found; starting with an empty book", "symbol", s, "path", path)
