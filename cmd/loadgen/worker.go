@@ -161,7 +161,8 @@ func (w *worker) orderBody(j job) []byte {
 		side = "buy"
 	}
 	w.body = append(w.body[:0], `{"symbol":`...)
-	w.body = strconv.AppendQuote(w.body, w.l.cfg.symbol)
+	symbols := w.l.cfg.symbols // measure sets at least one
+	w.body = strconv.AppendQuote(w.body, symbols[(j.op.Order-1)%len(symbols)])
 	w.body = append(w.body, `,"side":"`...)
 	w.body = append(w.body, side...)
 	w.body = append(w.body, `","type":"limit","price":`...)
@@ -265,6 +266,9 @@ func (l *loader) report(workers []*worker, replied tradeSum, missing int, stream
 		Symbol: l.cfg.symbol, TargetRate: l.cfg.rate, Warmup: l.cfg.warmup.Seconds(), Duration: l.cfg.duration.Seconds(),
 		Conns: l.cfg.conns, Seed: l.cfg.seed, SD: l.cfg.sd, Go: runtime.Version(), CPUs: runtime.NumCPU(),
 		Outcomes: map[string]int{},
+	}
+	if len(l.cfg.symbols) > 1 {
+		r.Symbol, r.Symbols = "", len(l.cfg.symbols)
 	}
 	var sent, warmupFailed int
 	var firstErr string

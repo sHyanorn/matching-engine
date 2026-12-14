@@ -54,6 +54,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	keyFile := fs.String("key-file", "", "file holding the key to present, in hex, as engine keygen writes it (required)")
 	fs.StringVar(&cfg.addr, "addr", "localhost:8080", "engine address")
 	fs.StringVar(&cfg.symbol, "symbol", "BTC-USD", "symbol to trade")
+	symbolsFile := fs.String("symbols-file", "", "over REST: file of symbols, one per line, that new orders go to in turn, in place of -symbol; each one's trades are checked")
 	fs.Float64Var(&cfg.rate, "rate", 50_000, "requests per second; orders per second with -ioc and -ack-cancel")
 	fs.DurationVar(&cfg.warmup, "warmup", 10*time.Second, "how long to run before measuring")
 	fs.DurationVar(&cfg.duration, "duration", 30*time.Second, "how long to measure")
@@ -80,6 +81,23 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	if err := checkFlows(cfg, set); err != nil {
 		return err
+	}
+	if *symbolsFile != "" {
+		if set["symbol"] || cfg.oeAddr != "" {
+			return errors.New("loadgen: -symbols-file is for REST runs and replaces -symbol: set neither -symbol nor -oe with it")
+		}
+		data, err := os.ReadFile(*symbolsFile)
+		if err != nil {
+			return fmt.Errorf("loadgen: -symbols-file: %w", err)
+		}
+		for line := range strings.Lines(string(data)) {
+			if s := strings.TrimSpace(line); s != "" {
+				cfg.symbols = append(cfg.symbols, s)
+			}
+		}
+		if len(cfg.symbols) == 0 {
+			return errors.New("loadgen: -symbols-file lists no symbol")
+		}
 	}
 	// The comparisons are written so that NaN fails them.
 	requests := cfg.rate * (cfg.warmup + cfg.duration).Seconds()

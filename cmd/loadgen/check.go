@@ -56,22 +56,28 @@ func (s tradeSum) plus(o tradeSum) tradeSum { return tradeSum{s.n + o.n, s.sum +
 // touches it, except pushed, which the run polls while it waits.
 type tape struct {
 	pushed  atomic.Int64
-	sum     uint64 // of the pushes' hashes
-	seq     uint64 // of the last push
-	bookSeq uint64 // of the last push
-	problem string // the first push out of sequence
+	sum     uint64               // of the pushes' hashes
+	last    map[string]lastTrade // of each channel
+	problem string               // the first push out of sequence
 }
 
-// push checks one trade push, numbered seq on the channel.
-func (t *tape) push(seq uint64, tr trade) {
+// lastTrade is the seq and book_seq of a channel's last push.
+type lastTrade struct{ seq, bookSeq uint64 }
+
+// push checks one trade push, numbered seq on its channel.
+func (t *tape) push(channel string, seq uint64, tr trade) {
+	if t.last == nil {
+		t.last = map[string]lastTrade{}
+	}
+	last := t.last[channel]
 	switch {
 	case t.problem != "":
-	case seq != t.seq+1:
-		t.problem = fmt.Sprintf("trade push seq %d after %d", seq, t.seq)
-	case tr.bookSeq <= t.bookSeq:
-		t.problem = fmt.Sprintf("trade push book_seq %d after %d", tr.bookSeq, t.bookSeq)
+	case seq != last.seq+1:
+		t.problem = fmt.Sprintf("trade push seq %d after %d on %s", seq, last.seq, channel)
+	case tr.bookSeq <= last.bookSeq:
+		t.problem = fmt.Sprintf("trade push book_seq %d after %d on %s", tr.bookSeq, last.bookSeq, channel)
 	}
-	t.seq, t.bookSeq = seq, tr.bookSeq
+	t.last[channel] = lastTrade{seq, tr.bookSeq}
 	t.sum += tr.hash()
 	t.pushed.Add(1)
 }
@@ -180,9 +186,9 @@ func (l *loader) tradeProblems(replied tradeSum, streamed bool, missing int, str
 	return counts, problems
 }
 
-// tradesTotal reads the engine's matching_engine_trades_total for symbol.
-// The engine exports the series from its start, at 0, so a missing line
-// is an error.
+// tradesTotal reads the engine's matching_engine_trades_total, summed over
+// the symbols the orders go to. The engine exports each series from its
+// start, at 0, so a missing line is an error.
 func (l *loader) tradesTotal(ctx context.Context) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.base+"/metrics", nil)
 	if err != nil {
@@ -196,16 +202,34 @@ func (l *loader) tradesTotal(ctx context.Context) (int, error) {
 	if res.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("/metrics answered %d", res.StatusCode)
 	}
-	prefix := []byte(`matching_engine_trades_total{symbol=` + strconv.Quote(l.cfg.symbol) + `} `)
+	want := map[string]bool{}
+	for _, s := range l.cfg.restSymbols() {
+		want[strconv.Quote(s)] = true
+	}
+	prefix := []byte(`matching_engine_trades_total{symbol=`)
+	total := 0
 	sc := bufio.NewScanner(res.Body)
 	for sc.Scan() {
-		if v, ok := bytes.CutPrefix(sc.Bytes(), prefix); ok {
-			f, err := strconv.ParseFloat(string(v), 64)
-			return int(f), err
+		rest, ok := bytes.CutPrefix(sc.Bytes(), prefix)
+		quoted, v, ok2 := bytes.Cut(rest, []byte("} "))
+		if !ok || !ok2 || !want[string(quoted)] {
+			continue
 		}
+		f, err := strconv.ParseFloat(string(v), 64)
+		if err != nil {
+			return 0, err
+		}
+		total += int(f)
+		delete(want, string(quoted))
 	}
 	if err := sc.Err(); err != nil {
 		return 0, err
 	}
-	return 0, fmt.Errorf("/metrics has no matching_engine_trades_total line for symbol %q", l.cfg.symbol)
+	for quoted := range want {
+		if len(want) > 1 {
+			return 0, fmt.Errorf("/metrics has no matching_engine_trades_total line for %d symbols, among them %s", len(want), quoted)
+		}
+		return 0, fmt.Errorf("/metrics has no matching_engine_trades_total line for symbol %s", quoted)
+	}
+	return total, nil
 }
