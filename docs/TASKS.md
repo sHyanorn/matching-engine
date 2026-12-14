@@ -99,7 +99,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 
 ## M10 Scale to 10,000 symbols
 - [x] Order IDs carry the symbol's index in 16 bits; command log version 3 names the layout, and older logs are refused (D063, D064)
-- [ ] Per-symbol queue and history defaults keep the totals of 256 symbols; `-symbols-file`; OE1 refused above 256 symbols (D065)
+- [x] Per-symbol queue and history defaults keep the totals of 256 symbols; `-symbols-file`; OE1 refused above 256 symbols (D065)
 - [ ] At most 32 log fsyncs at once, no fsync timer for an idle symbol, missing logs created in parallel (D066)
 - [ ] Replay of every symbol compared byte for byte: 300 symbols under the race detector, 10,000 in CI
 - [ ] loadgen `-symbols-file`; end-to-end run in CI at 10,000 symbols with every book compared across a restart

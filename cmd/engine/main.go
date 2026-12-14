@@ -81,6 +81,34 @@ func healthcheck(args []string) error {
 	return nil
 }
 
+// oeMaxSymbols is how many symbols OE1 can name: one byte each (D065).
+const oeMaxSymbols = 256
+
+// symbolsFrom returns the symbols of -symbols-file if it is set, one per
+// line with blank lines skipped, and those of -symbols otherwise. Setting
+// both is an error.
+func symbolsFrom(fs *flag.FlagSet, list, file string) ([]string, error) {
+	if file == "" {
+		return strings.Split(list, ","), nil
+	}
+	both := false
+	fs.Visit(func(f *flag.Flag) { both = both || f.Name == "symbols" })
+	if both {
+		return nil, errors.New("engine: set -symbols or -symbols-file, not both")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("engine: -symbols-file: %w", err)
+	}
+	var symbols []string
+	for line := range strings.Lines(string(data)) {
+		if s := strings.TrimSpace(line); s != "" {
+			symbols = append(symbols, s)
+		}
+	}
+	return symbols, nil
+}
+
 // run starts the engine and the HTTP server and serves until ctx ends,
 // then shuts down gracefully: /healthz answers 503, the server stops
 // accepting and finishes in-flight requests (up to -shutdown-timeout),
@@ -94,8 +122,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	data := fs.String("data", "data", "directory for the command logs")
 	keysPath := fs.String("keys", "", "file of the keys that may place, cancel and look up orders, one \"ACCOUNT SHA256\" line per key (required; see keygen)")
 	symbols := fs.String("symbols", "BTC-USD,ETH-USD", "comma-separated symbols; their order must not change between runs")
+	symbolsFile := fs.String("symbols-file", "", "file of the symbols, one per line, in place of -symbols; their order must not change between runs")
 	syncInterval := fs.Duration("sync-interval", engine.DefaultSyncInterval, "how often to fsync the command logs; negative: after every batch")
-	queueSize := fs.Int("queue-size", engine.DefaultQueueSize, "capacity of each symbol's command queue")
+	queueSize := fs.Int("queue-size", 0, "capacity of each symbol's command queue; 0: 4096, or 1048576 divided among the symbols above 256")
 	shutdownTimeout := fs.Duration("shutdown-timeout", 10*time.Second, "how long to wait for in-flight requests on shutdown")
 	pprofAddr := fs.String("pprof", "", "address to serve net/http/pprof on, apart from the API; off if empty")
 	oeAddr := fs.String("oe-addr", "", "address to serve OE1 binary order entry on (docs/API.md); off if empty")
@@ -111,6 +140,13 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	}
 	if *oeSpin && *oeAddr == "" {
 		return errors.New("engine: -oe-spin needs -oe-addr: it spins the OE1 path, which is off without it")
+	}
+	symbolList, err := symbolsFrom(fs, *symbols, *symbolsFile)
+	if err != nil {
+		return err
+	}
+	if *oeAddr != "" && len(symbolList) > oeMaxSymbols {
+		return fmt.Errorf("engine: -oe-addr serves at most %d symbols, as OE1 names a symbol in one byte; %d configured", oeMaxSymbols, len(symbolList))
 	}
 	if *keysPath == "" {
 		return errors.New("engine: -keys is required: orders and cancels need a key (make one with: engine keygen -keys FILE ACCOUNT KEYFILE)")
@@ -129,7 +165,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 
 	fsyncTimes := api.NewFsyncTimes()
 	eng, err := engine.New(engine.Config{
-		Symbols:      strings.Split(*symbols, ","),
+		Symbols:      symbolList,
 		DataDir:      *data,
 		SyncInterval: *syncInterval,
 		QueueSize:    *queueSize,
