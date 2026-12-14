@@ -77,9 +77,9 @@ func parityCommands(n int) []parityCommand {
 		cancelOf(3), // the order that was filled
 		// The first order's counter with the other symbol's index: that
 		// book rejects it.
-		cancelID(1<<8|1),
-		cancelID(book.OrderID(1<<40)<<8),
-		cancelID(book.OrderID(1<<20)<<8|5), // a symbol index that is not configured
+		cancelID(1<<16|1),
+		cancelID(book.OrderID(1<<40)<<16),
+		cancelID(book.OrderID(1<<20)<<16|5), // a symbol index that is not configured
 		cancelID(0),
 	)
 	for i, seed := range []uint64{1, 2} {

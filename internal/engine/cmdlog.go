@@ -20,14 +20,16 @@ import (
 // File layout, all integers little-endian:
 //
 //	header:  magic "MECMDLOG" | version u16 | symbol index u16 |
-//	         symbol length u8 | symbol
+//	         ID symbol bits u8 | symbol length u8 | symbol
 //	record:  payload length u32 | payload | CRC-32C of payload u32
 //	payload: kind u8 | side u8 | type u8 | tif u8 | order ID u64 |
 //	         price i64 | qty i64 | timestamp i64 | account u32 |
 //	         client_id length u8 | client_id
 //
 // The account is the one that placed a new order, or that asked for a
-// cancel (D061); version 2 added it. A log of any other version is refused.
+// cancel (D061); version 2 added it. Version 3 added the number of low bits
+// of an order ID that hold its symbol's index (D063, D064). A log of any
+// other version or ID layout is refused.
 //
 // A crash can leave the last record incomplete. Reading stops there and
 // reports a torn tail, which the engine truncates; damage anywhere before
@@ -35,7 +37,7 @@ import (
 
 const (
 	logMagic   = "MECMDLOG"
-	logVersion = 2
+	logVersion = 3
 
 	payloadFixed = 4 + 4*8 + 4 + 1 // enums, four 64-bit fields, account, client_id length
 	payloadMax   = payloadFixed + MaxClientIDLen
@@ -57,13 +59,13 @@ func appendHeader(dst []byte, symbol string, index int) []byte {
 	dst = append(dst, logMagic...)
 	dst = binary.LittleEndian.AppendUint16(dst, logVersion)
 	dst = binary.LittleEndian.AppendUint16(dst, uint16(index))
-	dst = append(dst, byte(len(symbol)))
+	dst = append(dst, symbolBits, byte(len(symbol)))
 	return append(dst, symbol...)
 }
 
 // readHeader reads and checks the file header, and returns its length.
 func readHeader(r io.Reader, symbol string, index int) (int64, error) {
-	var fixed [len(logMagic) + 2 + 2 + 1]byte
+	var fixed [len(logMagic) + 2 + 2 + 1 + 1]byte
 	if _, err := io.ReadFull(r, fixed[:]); err != nil {
 		return 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
 	}
@@ -72,14 +74,18 @@ func readHeader(r io.Reader, symbol string, index int) (int64, error) {
 	}
 	rest := fixed[len(logMagic):]
 	if v := binary.LittleEndian.Uint16(rest); v < logVersion {
-		// An older log cannot be converted (D061), so the way on is to start
-		// from no logs.
+		// An older log cannot be converted (D061, D064). Its IDs have the
+		// symbol in 8 bits; with the ids file kept, every new ID is above
+		// every one issued before, so none is issued twice.
 		return 0, fmt.Errorf("engine: command log version %d, this engine reads %d and cannot convert it: "+
-			"remove the data directory, or with compose run docker compose down -v, to start with empty books", v, logVersion)
+			"to start with empty books, remove the *.log files from the data directory and keep its ids file", v, logVersion)
 	} else if v > logVersion {
 		return 0, fmt.Errorf("engine: command log version %d, this engine reads %d", v, logVersion)
 	}
-	name := make([]byte, rest[4])
+	if bits := rest[4]; bits != symbolBits {
+		return 0, fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, this engine uses %d", bits, symbolBits)
+	}
+	name := make([]byte, rest[5])
 	if _, err := io.ReadFull(r, name); err != nil {
 		return 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
 	}

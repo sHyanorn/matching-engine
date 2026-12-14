@@ -1285,7 +1285,7 @@ func TestNeverIssuedOrder(t *testing.T) {
 	env := newEnv(t, envConfig{})
 	r := env.place(t, limitOrder("buy", 100, 1))
 	id := r.Order.OrderID
-	// D019: an ID's low 8 bits are its symbol's index (BTC-USD is 0), so
+	// D019, D063: an ID's low 16 bits are its symbol's index (BTC-USD is 0), so
 	// the same counter value with ETH-USD's index was never issued, though
 	// it routes to a real book.
 	if id&0xff != 0 {
