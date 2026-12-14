@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,7 +23,8 @@ type config struct {
 	key      auth.Key // presented with every order and cancel, and at the OE1 Login
 	addr     string
 	symbol   string
-	rate     float64 // requests per second
+	symbols  []string // over REST, new orders go to these in turn; symbol alone if empty
+	rate     float64  // requests per second
 	warmup   time.Duration
 	duration time.Duration
 	conns    int
@@ -73,6 +75,7 @@ type report struct {
 	SpinRead   bool               `json:"spin_read,omitempty"`   // the reader spun on the socket
 	Pinned     []int              `json:"pinned_cpus,omitempty"` // of the pacer and the reader; -1: not pinned
 	Symbol     string             `json:"symbol,omitempty"`
+	Symbols    int                `json:"symbols,omitempty"` // with -symbols-file: how many, and Symbol is empty
 	TargetRate float64            `json:"target_rate"`
 	Achieved   float64            `json:"achieved_rate"`
 	Warmup     float64            `json:"warmup_s"`
@@ -130,13 +133,14 @@ type loader struct {
 // in flight (D030). Requests due during the warmup are sent but not
 // counted.
 func measure(ctx context.Context, cfg config) (report, error) {
+	cfg.symbols = cfg.restSymbols()
 	l := &loader{cfg: cfg, base: "http://" + cfg.addr, authorization: "Bearer " + cfg.key.String()}
 	l.join.init()
 
 	tradesBefore, metricsErr := l.tradesTotal(ctx)
 	stream, err := l.subscribe(ctx)
 	if err != nil {
-		return report{}, fmt.Errorf("subscribing to trades:%s: %w", cfg.symbol, err)
+		return report{}, fmt.Errorf("subscribing to trades: %w", err)
 	}
 	var closing atomic.Bool
 	streamErr := make(chan error, 1)
@@ -242,28 +246,57 @@ func wokeLate(late []int64, d time.Duration) []int64 {
 	return late
 }
 
-// subscribe opens the stream and subscribes to the symbol's trades.
+// restSymbols returns the symbols new orders go to over REST, in turn.
+func (c config) restSymbols() []string {
+	if len(c.symbols) > 0 {
+		return c.symbols
+	}
+	return []string{c.symbol}
+}
+
+// subscribeBatch is how many channels one subscribe names, so that the
+// message stays under the server's 4 KiB and the acknowledgements under
+// its queue of 256 messages.
+const subscribeBatch = 100
+
+// subscribe opens the stream and subscribes to the trades of every symbol
+// the orders go to, a batch at a time, reading each channel's
+// acknowledgement before the next batch.
 func (l *loader) subscribe(ctx context.Context) (*websocket.Conn, error) {
 	c, _, err := websocket.Dial(ctx, "ws://"+l.cfg.addr+"/v1/stream", nil)
 	if err != nil {
 		return nil, err
 	}
-	msg, _ := json.Marshal(map[string]any{"op": "subscribe", "channels": []string{"trades:" + l.cfg.symbol}})
-	if err := c.Write(ctx, websocket.MessageText, msg); err != nil {
-		_ = c.CloseNow()
-		return nil, err
-	}
-	_, data, err := c.Read(ctx)
-	if err != nil {
-		_ = c.CloseNow()
-		return nil, err
-	}
-	var m struct{ Type string }
-	if err := json.Unmarshal(data, &m); err != nil || m.Type != "subscribed" {
-		_ = c.CloseNow()
-		return nil, fmt.Errorf("got %s, want subscribed", data)
+	for batch := range slices.Chunk(l.cfg.restSymbols(), subscribeBatch) {
+		channels := make([]string, len(batch))
+		for i, s := range batch {
+			channels[i] = "trades:" + s
+		}
+		if err := subscribeTo(ctx, c, channels); err != nil {
+			_ = c.CloseNow()
+			return nil, err
+		}
 	}
 	return c, nil
+}
+
+// subscribeTo subscribes c to channels and reads their acknowledgements.
+func subscribeTo(ctx context.Context, c *websocket.Conn, channels []string) error {
+	msg, _ := json.Marshal(map[string]any{"op": "subscribe", "channels": channels})
+	if err := c.Write(ctx, websocket.MessageText, msg); err != nil {
+		return err
+	}
+	for range channels {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			return err
+		}
+		var m struct{ Type string }
+		if err := json.Unmarshal(data, &m); err != nil || m.Type != "subscribed" {
+			return fmt.Errorf("got %s, want subscribed", data)
+		}
+	}
+	return nil
 }
 
 // readTrades checks every trade push on l.tape and notes when the first
@@ -282,6 +315,7 @@ func (l *loader) readTrades(c *websocket.Conn, closing *atomic.Bool) error {
 		}
 		var m struct {
 			Type          string
+			Channel       string
 			Seq           uint64
 			BookSeq       uint64 `json:"book_seq"`
 			Price, Qty    int64
@@ -294,7 +328,7 @@ func (l *loader) readTrades(c *websocket.Conn, closing *atomic.Bool) error {
 		}
 		switch m.Type {
 		case "trade":
-			l.tape.push(m.Seq, trade{bookSeq: m.BookSeq, taker: m.TakerOrderID, maker: m.MakerOrderID, price: m.Price, qty: m.Qty})
+			l.tape.push(m.Channel, m.Seq, trade{bookSeq: m.BookSeq, taker: m.TakerOrderID, maker: m.MakerOrderID, price: m.Price, qty: m.Qty})
 			if m.TakerOrderID != last { // one order's trades come together
 				last = m.TakerOrderID
 				l.join.push(m.TakerOrderID, at)
