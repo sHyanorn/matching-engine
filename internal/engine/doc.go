@@ -5,7 +5,9 @@
 // its results are deterministic (D003, SPEC §4). For every command it:
 //
 //  1. stamps the command with the time and appends it to the symbol's
-//     command log (cmdlog.go), before applying anything (write-ahead);
+//     command log (cmdlog.go), before applying anything (write-ahead),
+//     unless it is a new order whose account and client_id already name an
+//     order, which is answered with that order instead (clientid.go);
 //  2. applies it to the book, unless it is a cancel of an order that does
 //     not rest or that another account placed, which changes nothing
 //     (D061);

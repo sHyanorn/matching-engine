@@ -50,6 +50,10 @@ func engineStatus(err error) (int, string) {
 		return http.StatusNotFound, "unknown_symbol"
 	case errors.Is(err, engine.ErrUnknownOrder):
 		return http.StatusNotFound, "unknown_order"
+	case errors.Is(err, engine.ErrOrderFinished):
+		return http.StatusConflict, "order_finished"
+	case errors.Is(err, engine.ErrClientIDReused):
+		return http.StatusConflict, "client_id_reused"
 	case errors.Is(err, engine.ErrBusy):
 		return http.StatusServiceUnavailable, "busy"
 	case errors.Is(err, engine.ErrClosed), errors.Is(err, context.Canceled):

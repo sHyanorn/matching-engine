@@ -22,7 +22,7 @@ Every error has the same shape:
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `not_found` | No such symbol, order or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
-| 409 | `order_finished` | The caller's own order is filled, canceled or rejected |
+| 409 | `order_finished`, `client_id_reused` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied |
 | 413 | `body_too_large` | The request body is over 4 KB |
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
 | 503 | `busy` (with `Retry-After: 1`), `shutting_down` | Try again later; nothing was applied |
@@ -41,7 +41,7 @@ A `log_failed` reply to `POST` or `DELETE` that also holds `order` (when there i
 - `side`: `buy` or `sell`. `type`: `limit` or `market`.
 - `tif`: `gtc`, `ioc` or `fok`; optional, defaulting to `gtc` for limit orders and `ioc` for market orders.
 - `price`: required for limit orders, omitted or 0 for market orders.
-- `client_id`: optional, at most 64 bytes, echoed back in order status. It is not checked for uniqueness: a retried request places a second order.
+- `client_id`: optional, at most 64 bytes, echoed back in order status. Within an account it names one order, also across restarts, so a request retried after a timeout is safe: a request whose `client_id` already names an order places nothing and gets `200` with that order's current status and no events, or `409 order_finished` once its status has been forgotten. The same `client_id` with another symbol, side, type, tif, price or qty gets `409 client_id_reused` ([D063](DECISIONS.md)).
 - The body is one JSON object. Field names are case-sensitive; unknown and repeated fields are rejected.
 
 `200 OK` once the order has been matched, with the order's status and the events it produced:
@@ -188,7 +188,7 @@ A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by inde
 
 ### Disconnects
 
-Orders stay on the book when a connection closes: there is no cancel on disconnect. An engine restart ends every session: as for a REST client whose connection broke before the reply, the outcome of a command whose `Done` never arrived is then unknown.
+Orders stay on the book when a connection closes: there is no cancel on disconnect. An engine restart ends every session, and the outcome of a command whose `Done` never arrived is then unknown. A client that must be able to retry an order across a restart sends it over REST with a `client_id`.
 
 A session is kept for 60 s after its connection ends, whatever ended it other than `Logout` and shutdown. A client that reconnects within that time resumes it: it logs in with a key of the account that opened the session, the session and the next server_seq it expects. The server answers `LoginAccepted` with that number as next_server_seq and the last client_seq it took, then sends every `Event` and `Done` the client missed, then live traffic. The `Symbol` frames are not sent again, and a `Pong` lost with a connection is not either. The client sends again its own frames above that client_seq; each command is then applied once and answered once. An accepted `Login` for a session whose connection is still attached takes it over, and the server closes the earlier connection. The server holds the last 1 MB of a session's `Event` and `Done` frames. A `Login` that names no session held, a session another account opened, or a session that a `Logout` or a shutdown is ending, or that has a next_server_seq of 0 or above the next one the session will send, gets `LoginRejected` with `unknown_session`. One below the oldest frame held gets `replay_lost`, and the client can look up the order IDs it knows with `GET /v1/orders/{id}`. A refused `Login` leaves the session and its connection as they were.
 
@@ -207,7 +207,7 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 
 | Metric | Type | Labels |
 |---|---|---|
-| `matching_engine_orders_total` | counter | `symbol`, `result`: `accepted`, `rejected`, `invalid`, `busy`, `failed` |
+| `matching_engine_orders_total` | counter | `symbol`, `result`: `accepted`, `rejected`, `invalid`, `busy`, `retried`, `failed` |
 | `matching_engine_cancels_total` | counter | `symbol`, `result`: `canceled`, `unknown`, `finished`, `busy`, `failed` |
 | `matching_engine_trades_total` | counter | `symbol` |
 | `matching_engine_queue_length` | gauge | `symbol` |
@@ -220,4 +220,4 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 
 The Go runtime and process metrics (`go_*`, `process_*`) are served too.
 
-The three counters of orders, cancels and trades count REST requests and OE1 commands by the same rules, and a command is counted before its answer is sent. An OE1 command is counted once: a frame sent again and a frame replayed on a resume are not counted again, and a command the engine answers is counted even if its session has no connection left or has ended. `rejected` counts orders the book refused (for example `fok_unfillable`); `failed` counts commands not applied because of a log failure or shutdown, and REST requests not applied because the server saw the client's connection closed before it queued the command. A command that took effect counts as `accepted`, `rejected` or its cancel result even if its log then failed. Requests that name no configured symbol are not counted, nor is a cancel of an ID whose counter the engine has not issued yet ([D019](DECISIONS.md)). Any other cancel goes to the symbol the ID's low byte names, even if that symbol did not issue it: it is written to that symbol's command log, answered `404 unknown_order`, and counted there as `unknown`.
+The three counters of orders, cancels and trades count REST requests and OE1 commands by the same rules, and a command is counted before its answer is sent. An OE1 command is counted once: a frame sent again and a frame replayed on a resume are not counted again, and a command the engine answers is counted even if its session has no connection left or has ended. `rejected` counts orders the book refused (for example `fok_unfillable`); `retried` counts orders answered by the order their `client_id` already names, and `invalid` includes `client_id_reused`; `failed` counts commands not applied because of a log failure or shutdown, and REST requests not applied because the server saw the client's connection closed before it queued the command. A command that took effect counts as `accepted`, `rejected` or its cancel result even if its log then failed. Requests that name no configured symbol are not counted, nor is a cancel of an ID whose counter the engine has not issued yet ([D019](DECISIONS.md)). Any other cancel goes to the symbol the ID's low byte names, even if that symbol did not issue it: it is written to that symbol's command log, answered `404 unknown_order`, and counted there as `unknown`.

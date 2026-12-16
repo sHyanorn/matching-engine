@@ -1229,6 +1229,28 @@ func TestRequestErrors(t *testing.T) {
 	}
 }
 
+// TestRetriedOrder: a POST sent again with the same client_id gets the
+// order the first one placed, with no events, and places nothing; the same
+// client_id for another order gets 409 client_id_reused.
+func TestRetriedOrder(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	before := env.metrics(t)
+	o := limitOrder("sell", 100, 5).with("client_id", "c-1")
+	first := env.place(t, o)
+	again := env.place(t, o)
+	if again.Order != first.Order || len(again.Events) != 0 {
+		t.Errorf("retry = %+v with %d events, want %+v with none", again.Order, len(again.Events), first.Order)
+	}
+	expectError(t, env.do(t, http.MethodPost, "/v1/orders", o.with("qty", 6).body()), http.StatusConflict, "client_id_reused")
+	if bk := env.book(t, btc, ""); len(bk.Asks) != 1 || bk.Asks[0].Qty != 5 || bk.Seq != 2 {
+		t.Errorf("book after the retry: %+v, want one order of 5 at seq 2", bk)
+	}
+	env.metricsAfter(t, before,
+		rise{"matching_engine_orders_total", []string{"symbol", btc, "result", "accepted"}, 1},
+		rise{"matching_engine_orders_total", []string{"symbol", btc, "result", "retried"}, 1},
+		rise{"matching_engine_orders_total", []string{"symbol", btc, "result", "invalid"}, 1})
+}
+
 // ---------------------------------------------------------------------------
 // DELETE and GET /v1/orders/{id}
 

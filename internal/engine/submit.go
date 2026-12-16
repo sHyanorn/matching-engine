@@ -79,7 +79,8 @@ func (e *Engine) prepareCancel(id book.OrderID) (*market, book.Command, error) {
 // validates the order and queues it, and returns the ID. The reply, with
 // tag, goes to s once the order has been applied. An error returned here
 // means nothing was queued and s gets no reply; the ID is the one taken, 0
-// if none was (see PlaceOrder for the errors).
+// if none was (see PlaceOrder for the errors). The reply to an order whose
+// client_id names an earlier order carries that order's ID.
 func (e *Engine) SendOrder(s Sink, tag uint64, o NewOrder) (book.OrderID, error) {
 	m, cmd, err := e.prepareOrder(context.Background(), o)
 	if err != nil {

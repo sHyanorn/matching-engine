@@ -21,13 +21,18 @@ var (
 	ErrUnknownSymbol = errors.New("engine: unknown symbol")
 	ErrUnknownOrder  = errors.New("engine: unknown order")
 	// ErrOrderFinished is returned for a cancel of the caller's own order
-	// that has already finished and is still in the history.
+	// that has already finished and is still in the history, and for a new
+	// order whose client_id names a finished order no longer in it.
 	ErrOrderFinished = errors.New("engine: order finished")
 	ErrClosed        = errors.New("engine: closed")
 	// ErrBusy is returned at once when a symbol's command queue is full
 	// (SPEC §4: backpressure); the caller may retry later.
 	ErrBusy        = errors.New("engine: busy, command queue full")
 	ErrClientIDLen = fmt.Errorf("engine: client_id longer than %d bytes", MaxClientIDLen)
+	// ErrClientIDReused is returned for a new order whose account and
+	// client_id name an order with another symbol, side, type, tif, price
+	// or quantity (D063).
+	ErrClientIDReused = errors.New("engine: client_id names an order with other parameters")
 	// ErrLogFailed reports that a symbol's command log could not be
 	// written or synced. The symbol accepts no more commands. A command
 	// answered with it and no events was not applied and never will be;
@@ -191,6 +196,7 @@ type Engine struct {
 	// reservation, or nil if it succeeded.
 	reserveErr atomic.Pointer[error]
 	ids        idStore
+	names      *clientIDs
 	logger     *slog.Logger
 	lock       *os.File // held on DataDir until Close (D028)
 	unlock     sync.Once
@@ -222,6 +228,7 @@ func New(cfg Config) (*Engine, error) {
 	e := &Engine{
 		bySymbol: make(map[string]*market, len(cfg.Symbols)),
 		ids:      idStore{path: filepath.Join(cfg.DataDir, "ids")},
+		names:    newClientIDs(),
 		lock:     lock,
 		logger:   cfg.Logger,
 	}
@@ -260,7 +267,7 @@ func New(cfg Config) (*Engine, error) {
 		if err != nil {
 			return fail(err)
 		}
-		m, counter, err := openMarket(path, s, i, cfg)
+		m, counter, err := openMarket(path, s, i, cfg, e.names)
 		if err != nil {
 			return fail(err)
 		}
@@ -363,13 +370,24 @@ type Result struct {
 // only the submission: if it is already done PlaceOrder submits nothing,
 // and once the order is queued PlaceOrder waits for its result (D020). See
 // ErrLogFailed for what a log failure means.
+//
+// Within an account, a client_id names one order, across restarts (D063).
+// An order whose account and client_id already name an order is not placed
+// again: PlaceOrder returns that order's ID and status and no events, or
+// ErrOrderFinished with its ID if the history no longer holds it. If the
+// two differ in symbol, side, type, tif, price or quantity, it returns
+// ErrClientIDReused instead.
 func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 	m, cmd, err := e.prepareOrder(ctx, o)
 	if err != nil {
 		return Result{OrderID: cmd.OrderID}, err
 	}
 	resp, err := e.send(ctx, m, request{kind: reqCommand, cmd: cmd, account: o.Account, clientID: o.ClientID}, orBusy)
-	return Result{OrderID: cmd.OrderID, Events: resp.events, Status: resp.status}, err
+	id := cmd.OrderID
+	if resp.id != 0 {
+		id = resp.id
+	}
+	return Result{OrderID: id, Events: resp.events, Status: resp.status}, err
 }
 
 // CancelOrder submits a cancel of order id, sent by account, to the symbol

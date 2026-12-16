@@ -45,6 +45,9 @@ func TestCountOrderAndCountCancel(t *testing.T) {
 	s.CountOrder(btc, nil, engine.ErrBusy)
 	s.CountOrder(btc, nil, engine.ErrClosed)
 	s.CountOrder(btc, nil, engine.ErrLogFailed)
+	s.CountOrder(btc, nil, nil)                      // answered by the order its client_id names
+	s.CountOrder(btc, nil, engine.ErrOrderFinished)  // the same, forgotten
+	s.CountOrder(btc, nil, engine.ErrClientIDReused) // refused
 	s.CountOrder("NOPE", accepted, nil)
 	s.CountOrder("NOPE", nil, engine.ErrClosed)
 	s.CountCancel(id, canceled, none, nil)
@@ -59,8 +62,9 @@ func TestCountOrderAndCountCancel(t *testing.T) {
 	want := map[string]float64{
 		sampleKey("matching_engine_orders_total", "symbol", btc, "result", "accepted"):  2,
 		sampleKey("matching_engine_orders_total", "symbol", eth, "result", "rejected"):  1,
-		sampleKey("matching_engine_orders_total", "symbol", btc, "result", "invalid"):   1,
+		sampleKey("matching_engine_orders_total", "symbol", btc, "result", "invalid"):   2,
 		sampleKey("matching_engine_orders_total", "symbol", btc, "result", "busy"):      1,
+		sampleKey("matching_engine_orders_total", "symbol", btc, "result", "retried"):   2,
 		sampleKey("matching_engine_orders_total", "symbol", btc, "result", "failed"):    2,
 		sampleKey("matching_engine_trades_total", "symbol", btc):                        4,
 		sampleKey("matching_engine_cancels_total", "symbol", btc, "result", "canceled"): 1,

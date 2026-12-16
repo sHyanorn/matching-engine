@@ -18,6 +18,8 @@ const (
 	reqOrder                          // look up a resting order
 	reqSubscribe                      // add sub to the subscribers
 	reqUnsubscribe                    // remove sub
+	reqRetry                          // a new order whose client_id names order id: answer with it
+	reqReused                         // the same, but id is another order: refuse it
 )
 
 // request is one unit of work for a market's goroutine, passed by value. A
@@ -38,6 +40,7 @@ type request struct {
 }
 
 type response struct {
+	id     book.OrderID // of the order a retry's client_id names
 	events []book.Event
 	depth  Depth
 	status OrderStatus
@@ -64,6 +67,7 @@ type market struct {
 	out      []book.Event // reused output buffer for book.Apply
 	subs     []*Subscription
 	orders   *orderTracker
+	names    *clientIDs // shared by every market
 
 	closeErr error // set by shutdown, read by Engine.Close after run returns
 }
@@ -71,7 +75,7 @@ type market struct {
 // openMarket opens symbol's command log at path and replays it into a
 // fresh book. It returns the market and the highest order-ID counter value
 // of a logged new order.
-func openMarket(path, symbol string, index int, cfg Config) (*market, uint64, error) {
+func openMarket(path, symbol string, index int, cfg Config, names *clientIDs) (*market, uint64, error) {
 	m := &market{
 		symbol:   symbol,
 		index:    index,
@@ -80,6 +84,7 @@ func openMarket(path, symbol string, index int, cfg Config) (*market, uint64, er
 		clock:    cfg.Clock,
 		book:     book.New(),
 		orders:   newOrderTracker(symbol, cfg.History),
+		names:    names,
 	}
 	var maxCounter uint64
 	log, err := openLog(path, symbol, index, cfg, func(rec logRecord) error {
@@ -93,6 +98,11 @@ func openMarket(path, symbol string, index int, cfg Config) (*market, uint64, er
 				return fmt.Errorf("order %d was issued for another symbol: index %d, this log is %q at index %d", c.OrderID, symbolIndexOf(c.OrderID), symbol, index)
 			}
 			maxCounter = max(maxCounter, counterOf(c.OrderID))
+			if rec.clientID != "" {
+				// A log written before D063 can hold the same name twice;
+				// both orders are replayed, and the first keeps the name.
+				m.names.claim(rec.account, rec.clientID, c)
+			}
 		}
 		if _, _, err := m.apply(c, rec.account, rec.clientID); err == nil && cfg.onReplay != nil {
 			cfg.onReplay(symbol, slices.Clone(m.out))
@@ -182,7 +192,8 @@ func (m *market) drain() bool {
 // process handles one batch. The batch's commands are stamped and written
 // to the log with one write before any of them is applied (write-ahead);
 // then every request is handled in arrival order, so a query sees the book
-// as the commands before it left it.
+// as the commands before it left it. A new order whose account and
+// client_id already name an order is not logged (D063).
 //
 // Only commands whose records are wholly in the log reach the book, and
 // apply decides which of them do from the logged command alone, so the book
@@ -195,11 +206,22 @@ func (m *market) drain() bool {
 func (m *market) process(batch []request) {
 	m.logBuf, m.recEnds = m.logBuf[:0], m.recEnds[:0]
 	for i := range batch {
-		if r := &batch[i]; r.kind == reqCommand {
-			r.cmd.Timestamp = m.clock()
-			m.logBuf = appendRecord(m.logBuf, logRecord{cmd: r.cmd, account: r.account, clientID: r.clientID})
-			m.recEnds = append(m.recEnds, len(m.logBuf))
+		r := &batch[i]
+		if r.kind != reqCommand {
+			continue
 		}
+		if r.clientID != "" && r.cmd.Kind == book.CommandNewOrder {
+			if prior, named := m.names.claim(r.account, r.clientID, r.cmd); named {
+				r.kind, r.id = reqRetry, prior.OrderID
+				if !sameOrder(prior, r.cmd) {
+					r.kind = reqReused
+				}
+				continue
+			}
+		}
+		r.cmd.Timestamp = m.clock()
+		m.logBuf = appendRecord(m.logBuf, logRecord{cmd: r.cmd, account: r.account, clientID: r.clientID})
+		m.recEnds = append(m.recEnds, len(m.logBuf))
 	}
 	logged, unsynced := m.log.write(m.logBuf, m.recEnds)
 
@@ -232,6 +254,8 @@ func (m *market) process(batch []request) {
 				Asks:    m.book.Depth(book.Sell, r.n, nil),
 				LastSeq: m.book.LastSeq(),
 			}
+		case reqRetry, reqReused:
+			resp = m.retry(r)
 		case reqOrder:
 			resp.status, resp.found = m.orders.lookup(r.id)
 		case reqSubscribe:
@@ -240,7 +264,11 @@ func (m *market) process(batch []request) {
 			m.unsubscribe(r.sub)
 		}
 		if r.sink != nil {
-			r.sink.Reply(r.tag, Reply{Kind: r.cmd.Kind, OrderID: r.cmd.OrderID, Events: resp.events, Status: resp.status, Err: resp.err})
+			id := r.cmd.OrderID
+			if resp.id != 0 {
+				id = resp.id
+			}
+			r.sink.Reply(r.tag, Reply{Kind: r.cmd.Kind, OrderID: id, Events: resp.events, Status: resp.status, Err: resp.err})
 			if n := len(m.touched); n == 0 || m.touched[n-1] != r.sink {
 				m.touched = append(m.touched, r.sink)
 			}
@@ -253,6 +281,24 @@ func (m *market) process(batch []request) {
 		m.touched[i] = nil
 	}
 	m.touched = m.touched[:0]
+}
+
+// retry answers r, a new order whose account and client_id name order
+// r.id, without logging it: with that order's status if r asks for the
+// same order, and an error otherwise. After a log failure it gets that
+// failure, as every command does.
+func (m *market) retry(r *request) response {
+	switch {
+	case m.log.failed != nil:
+		return response{err: m.log.failed}
+	case r.kind == reqReused:
+		return response{err: fmt.Errorf("%w: order %d", ErrClientIDReused, r.id)}
+	}
+	st, found := m.orders.lookup(r.id)
+	if !found { // finished, and no longer in the history
+		return response{id: r.id, err: fmt.Errorf("%w: order %d", ErrOrderFinished, r.id)}
+	}
+	return response{id: r.id, status: st, found: true}
 }
 
 // apply applies one logged command, sent by account, to the book and the

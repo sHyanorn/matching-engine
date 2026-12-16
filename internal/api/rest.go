@@ -114,26 +114,33 @@ const (
 	unknown                     // the engine does not know the order to cancel
 	invalid                     // the new order failed validation
 	busy                        // the symbol's queue was full
+	retried                     // the client_id names an earlier order, which answers the new one
 	failed                      // anything else: shutdown, a log failure, a bug
 )
 
 // The result labels of matching_engine_orders_total and
 // matching_engine_cancels_total.
 var (
-	orderLabels  = map[outcome]string{applied: "accepted", rejected: "rejected", invalid: "invalid", busy: "busy", failed: "failed"}
+	orderLabels  = map[outcome]string{applied: "accepted", rejected: "rejected", invalid: "invalid", busy: "busy", retried: "retried", failed: "failed"}
 	cancelLabels = map[outcome]string{applied: "canceled", unknown: "unknown", finished: "finished", busy: "busy", failed: "failed"}
 )
 
 // orderOutcome classifies a new order. A command with events reached the
-// book, even if its log failed afterwards.
+// book, even if its log failed afterwards. One with neither events nor an
+// error, or with ErrOrderFinished, was answered by the earlier order its
+// client_id names (D063).
 func orderOutcome(res engine.Result, err error) outcome {
 	switch {
 	case len(res.Events) > 0 && res.Events[0].Kind == book.EventRejected:
 		return rejected
 	case len(res.Events) > 0:
 		return applied
+	case err == nil, errors.Is(err, engine.ErrOrderFinished):
+		return retried
 	case errors.Is(err, engine.ErrBusy):
 		return busy
+	case errors.Is(err, engine.ErrClientIDReused):
+		return invalid
 	}
 	// engineStatus allocates, so it is asked only here: an order with
 	// events is counted on its symbol's goroutine (CountOrder).
