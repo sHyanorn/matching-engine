@@ -456,6 +456,10 @@ func TestSpinPathAllocatesNothing(t *testing.T) {
 	out, in := make([]byte, 0, 64), make([]byte, 64)
 	pong := len(Pong{}.Append(nil))
 	var seq uint64
+	// The deadline login left on the connection is for one frame; the
+	// test counts allocations, and on a busy machine the 2,000 round trips
+	// take longer than that.
+	_ = c.c.SetReadDeadline(time.Time{})
 	allocs := spintest.AllocsPerRun(2000, func() {
 		seq++
 		out = Ping{ClientSeq: seq}.Append(out[:0])
