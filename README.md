@@ -133,6 +133,7 @@ The caller numbers the orders and stamps the commands; the book only matches the
 - 50k requests/s is near saturation, and its p99 depends on the machine.
 - The end-to-end figures of the cloud VM and of the laptop differ in hardware, Go version and engine code, and nothing measured here says which of these accounts for the difference.
 - A crash of the machine or a power loss can lose acknowledged commands: those of the last fsync interval, plus those taken while an fsync was still running (D017, D031).
+- A data directory made by v0.2.0 or earlier keeps its resting orders, order IDs and `client_id`s, so a retry gets the order it already placed. Its IDs keep the symbol in 8 bits, so it serves at most 256 symbols: started with more, the engine refuses and leaves it as it was, and more symbols need a new data directory ([D070](docs/DECISIONS.md)).
 - Trade pushes carry the maker's and the taker's order IDs, so the ID of an order that traded is public.
 - Keys cross the network in clear: none of REST, WebSocket and OE1 has TLS, and compose publishes the port on 127.0.0.1 only (D060). The engine reads its keys only when it starts, so changing one takes a restart, which ends OE1 sessions.
 

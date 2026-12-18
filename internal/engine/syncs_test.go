@@ -114,10 +114,10 @@ func TestSyncsSharePlaces(t *testing.T) {
 // not wake up (D068).
 func TestIdleLogHasNoTimer(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "A.log")
-	if err := createLog(path, "A", 0); err != nil {
+	if err := createLog(path, "A", 0, layout16); err != nil {
 		t.Fatal(err)
 	}
-	l, err := openLog(path, "A", 0, Config{SyncInterval: time.Hour, Logger: slog.New(slog.DiscardHandler)}, make(chan struct{}, 1), func(logRecord) error { return nil })
+	l, err := openLog(path, "A", 0, layout16, Config{SyncInterval: time.Hour, Logger: slog.New(slog.DiscardHandler)}, make(chan struct{}, 1), func(logRecord) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestCreateLogsLeavesExistingOnes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	created, err := createLogs(dir, symbols)
+	created, err := createLogs(dir, symbols, layout16)
 	if err != nil || len(created) != 90 {
 		t.Fatalf("createLogs: %d created, %v; want 90", len(created), err)
 	}
@@ -178,12 +178,12 @@ func TestCreateLogsLeavesExistingOnes(t *testing.T) {
 			if string(b[:n]) != "kept" {
 				t.Errorf("%s: existing log now holds %q", s, b[:n])
 			}
-		} else if _, err := readHeader(f, s, i); err != nil {
+		} else if _, _, err := readHeader(f, s, i); err != nil {
 			t.Errorf("%s: %v", s, err)
 		}
 		_ = f.Close()
 	}
-	if again, err := createLogs(dir, symbols); err != nil || len(again) != 0 {
+	if again, err := createLogs(dir, symbols, layout16); err != nil || len(again) != 0 {
 		t.Errorf("second createLogs: %d created, %v; want none", len(again), err)
 	}
 }

@@ -28,8 +28,10 @@ import (
 //
 // The account is the one that placed a new order, or that asked for a
 // cancel (D061); version 2 added it. Version 3 added the number of low bits
-// of an order ID that hold its symbol's index (D065, D066). A log of any
-// other version or ID layout is refused.
+// of an order ID that hold its symbol's index, 8 or 16 (D065, D066). A
+// version 2 log, whose header has no such byte and whose IDs hold the
+// symbol in 8 bits, is read and appended to as it is (D070); a log of
+// version 1 or of a later version is refused.
 //
 // A crash can leave the last record incomplete. Reading stops there and
 // reports a torn tail, which the engine truncates; damage anywhere before
@@ -55,44 +57,53 @@ type logRecord struct {
 	clientID string
 }
 
-func appendHeader(dst []byte, symbol string, index int) []byte {
+func appendHeader(dst []byte, symbol string, index int, layout idLayout) []byte {
 	dst = append(dst, logMagic...)
 	dst = binary.LittleEndian.AppendUint16(dst, logVersion)
 	dst = binary.LittleEndian.AppendUint16(dst, uint16(index))
-	dst = append(dst, symbolBits, byte(len(symbol)))
+	dst = append(dst, byte(layout), byte(len(symbol)))
 	return append(dst, symbol...)
 }
 
-// readHeader reads and checks the file header, and returns its length.
-func readHeader(r io.Reader, symbol string, index int) (int64, error) {
-	var fixed [len(logMagic) + 2 + 2 + 1 + 1]byte
-	if _, err := io.ReadFull(r, fixed[:]); err != nil {
-		return 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
+// readHeader reads and checks the file header, and returns its length and
+// the layout of the log's order IDs.
+func readHeader(r io.Reader, symbol string, index int) (int64, idLayout, error) {
+	var fixed [len(logMagic) + 2 + 2 + 2]byte
+	start := fixed[:len(fixed)-1] // a version 2 header has no layout byte
+	if _, err := io.ReadFull(r, start); err != nil {
+		return 0, 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
 	}
 	if string(fixed[:len(logMagic)]) != logMagic {
-		return 0, fmt.Errorf("%w: not a command log: magic %q, want %q", ErrCorruptLog, fixed[:len(logMagic)], logMagic)
+		return 0, 0, fmt.Errorf("%w: not a command log: magic %q, want %q", ErrCorruptLog, fixed[:len(logMagic)], logMagic)
 	}
 	rest := fixed[len(logMagic):]
-	if v := binary.LittleEndian.Uint16(rest); v < logVersion {
-		// An older log cannot be converted (D061, D066). Its IDs have the
-		// symbol in 8 bits; with the ids file kept, every new ID is above
-		// every one issued before, so none is issued twice.
-		return 0, fmt.Errorf("engine: command log version %d, this engine reads %d and cannot convert it: "+
-			"to start with empty books, remove the *.log files from the data directory and keep its ids file", v, logVersion)
-	} else if v > logVersion {
-		return 0, fmt.Errorf("engine: command log version %d, this engine reads %d", v, logVersion)
+	layout, nameLen := layout8, rest[4]
+	switch v := binary.LittleEndian.Uint16(rest); {
+	case v < 2:
+		// A version 1 log cannot be converted (D061), so the way on is to
+		// start from no logs.
+		return 0, 0, fmt.Errorf("engine: command log version %d, this engine reads 2 and %d and cannot convert it: "+
+			"remove the data directory, or with compose run docker compose down -v, to start with empty books", v, logVersion)
+	case v > logVersion:
+		return 0, 0, fmt.Errorf("engine: command log version %d, this engine reads 2 and %d", v, logVersion)
+	case v == logVersion:
+		if _, err := io.ReadFull(r, fixed[len(start):]); err != nil {
+			return 0, 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
+		}
+		layout, nameLen = idLayout(rest[4]), rest[5]
+		if layout != layout8 && layout != layout16 {
+			return 0, 0, fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, this engine reads 8 and 16", layout)
+		}
+		start = fixed[:]
 	}
-	if bits := rest[4]; bits != symbolBits {
-		return 0, fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, this engine uses %d", bits, symbolBits)
-	}
-	name := make([]byte, rest[5])
+	name := make([]byte, nameLen)
 	if _, err := io.ReadFull(r, name); err != nil {
-		return 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
+		return 0, 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
 	}
 	if got := int(binary.LittleEndian.Uint16(rest[2:])); string(name) != symbol || got != index {
-		return 0, fmt.Errorf("engine: command log is for symbol %q at index %d, configured %q at index %d", name, got, symbol, index)
+		return 0, 0, fmt.Errorf("engine: command log is for symbol %q at index %d, configured %q at index %d", name, got, symbol, index)
 	}
-	return int64(len(fixed) + len(name)), nil
+	return int64(len(start) + len(name)), layout, nil
 }
 
 func appendRecord(dst []byte, rec logRecord) []byte {

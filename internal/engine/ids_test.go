@@ -6,6 +6,12 @@ import (
 	"github.com/sHyanorn/matching-engine/book"
 )
 
+// makeOrderID, symbolIndexOf and counterOf are the layout of a new data
+// directory.
+func makeOrderID(counter uint64, sym int) book.OrderID { return layout16.orderID(counter, sym) }
+func symbolIndexOf(id book.OrderID) int                { return layout16.symbol(id) }
+func counterOf(id book.OrderID) uint64                 { return layout16.counter(id) }
+
 func TestOrderIDLayout(t *testing.T) {
 	for _, tc := range []struct {
 		counter uint64
@@ -26,5 +32,9 @@ func TestOrderIDLayout(t *testing.T) {
 	}
 	if symbolIndexOf(book.OrderID(0x1_0000)) != 0 || counterOf(book.OrderID(0x1_0000)) != 1 {
 		t.Error("ID 65536 is counter 1 of symbol 0")
+	}
+	// A data directory of v0.2.0 keeps the symbol in 8 bits (D070).
+	if id := layout8.orderID(5, 1); id != 1281 || layout8.symbol(id) != 1 || layout8.counter(id) != 5 {
+		t.Errorf("layout8: counter 5 of symbol 1 is %d, want 1281", id)
 	}
 }

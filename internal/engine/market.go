@@ -54,6 +54,7 @@ type response struct {
 type market struct {
 	symbol string
 	index  int
+	layout idLayout // of the engine's order IDs
 	in     chan request
 
 	maxBatch int
@@ -75,10 +76,11 @@ type market struct {
 // openMarket opens symbol's command log at path and replays it into a
 // fresh book. It returns the market and the highest order-ID counter value
 // of a logged new order.
-func openMarket(path, symbol string, index int, cfg Config, places chan struct{}, names *clientIDs) (*market, uint64, error) {
+func openMarket(path, symbol string, index int, layout idLayout, cfg Config, places chan struct{}, names *clientIDs) (*market, uint64, error) {
 	m := &market{
 		symbol:   symbol,
 		index:    index,
+		layout:   layout,
 		in:       make(chan request, cfg.QueueSize),
 		maxBatch: cfg.MaxBatch,
 		clock:    cfg.Clock,
@@ -87,17 +89,17 @@ func openMarket(path, symbol string, index int, cfg Config, places chan struct{}
 		names:    names,
 	}
 	var maxCounter uint64
-	log, err := openLog(path, symbol, index, cfg, places, func(rec logRecord) error {
+	log, err := openLog(path, symbol, index, layout, cfg, places, func(rec logRecord) error {
 		c := rec.cmd
 		if r := c.Validate(); r != book.ReasonNone {
 			return fmt.Errorf("logged command is invalid: %v", r) // the engine never logs one
 		}
 		if c.Kind == book.CommandNewOrder {
 			// Only new orders consume IDs; a cancel may name any ID.
-			if symbolIndexOf(c.OrderID) != index {
-				return fmt.Errorf("order %d was issued for another symbol: index %d, this log is %q at index %d", c.OrderID, symbolIndexOf(c.OrderID), symbol, index)
+			if i := layout.symbol(c.OrderID); i != index {
+				return fmt.Errorf("order %d was issued for another symbol: index %d, this log is %q at index %d", c.OrderID, i, symbol, index)
 			}
-			maxCounter = max(maxCounter, counterOf(c.OrderID))
+			maxCounter = max(maxCounter, layout.counter(c.OrderID))
 			if rec.clientID != "" {
 				// A log written before D063 can hold the same name twice;
 				// both orders are replayed, and the first keeps the name.
@@ -213,7 +215,7 @@ func (m *market) process(batch []request) {
 		if r.clientID != "" && r.cmd.Kind == book.CommandNewOrder {
 			if prior, named := m.names.claim(r.account, r.clientID, r.cmd); named {
 				r.kind, r.id = reqRetry, prior.OrderID
-				if !sameOrder(prior, r.cmd) {
+				if !sameOrder(m.layout, prior, r.cmd) {
 					r.kind = reqReused
 				}
 				continue

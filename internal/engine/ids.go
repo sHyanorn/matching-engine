@@ -2,29 +2,38 @@ package engine
 
 import "github.com/sHyanorn/matching-engine/book"
 
-// An order ID is one engine-wide counter value shifted left by symbolBits,
-// with the index of the order's symbol in the low bits (D065):
+// An order ID is one engine-wide counter value shifted left by the bits of
+// its layout, with the index of the order's symbol in those low bits
+// (D065):
 //
-//	id = counter<<symbolBits | symbolIndex
+//	id = counter<<bits | symbolIndex
 //
 // Every ID is unique across symbols because the counter is shared (D007),
 // and DELETE or GET /v1/orders/{id}, which name no symbol, are routed to
 // the right book from the ID alone, with no lookup table and no lock.
-// IDs stay below 2^53, exact in JavaScript clients, for the first
-// 2^37 - 1 orders (about 137 billion). Command logs record symbolBits in
-// their header (D066).
+// A data directory keeps the layout of its logs, whose headers record it
+// (D066): 16 bits, or 8 in one made by v0.2.0 or earlier (D070). With 16
+// bits, IDs stay below 2^53, exact in JavaScript clients, for the first
+// 2^37 - 1 orders (about 137 billion).
+type idLayout uint8
+
 const (
-	symbolBits = 16
-	// MaxSymbols is how many symbols one engine can serve.
-	MaxSymbols = 1 << symbolBits
+	layout8  idLayout = 8  // version 2 logs, of v0.2.0 and earlier
+	layout16 idLayout = 16 // a new data directory
 )
 
-// makeOrderID returns the ID for a counter value and the index sym of the
+// MaxSymbols is how many symbols one engine can serve.
+const MaxSymbols = 1 << layout16
+
+// orderID returns the ID for a counter value and the index sym of the
 // order's symbol. The counter starts at 1, so no ID is 0.
-func makeOrderID(counter uint64, sym int) book.OrderID {
-	return book.OrderID(counter<<symbolBits | uint64(sym))
+func (l idLayout) orderID(counter uint64, sym int) book.OrderID {
+	return book.OrderID(counter<<l | uint64(sym))
 }
 
-func symbolIndexOf(id book.OrderID) int { return int(id & (MaxSymbols - 1)) }
+func (l idLayout) symbol(id book.OrderID) int { return int(id & (1<<l - 1)) }
 
-func counterOf(id book.OrderID) uint64 { return uint64(id) >> symbolBits }
+func (l idLayout) counter(id book.OrderID) uint64 { return uint64(id) >> l }
+
+// maxSymbols is how many symbol indexes an ID of layout l can hold.
+func (l idLayout) maxSymbols() int { return 1 << l }

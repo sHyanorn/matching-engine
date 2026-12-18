@@ -77,7 +77,7 @@ func logPath(dir, symbol string) string { return filepath.Join(dir, symbol+".log
 // createLogs creates the log of each symbol that has none in dir, holding
 // only its header, maxSyncs at a time, then fsyncs dir once. It returns the
 // paths it created, even if it then returns an error.
-func createLogs(dir string, symbols []string) ([]string, error) {
+func createLogs(dir string, symbols []string, layout idLayout) ([]string, error) {
 	var missing []int
 	for i, s := range symbols {
 		_, err := os.Stat(logPath(dir, s))
@@ -98,7 +98,7 @@ func createLogs(dir string, symbols []string) ([]string, error) {
 		wg.Go(func() {
 			for i := range next {
 				path := logPath(dir, symbols[i])
-				err := createLog(path, symbols[i], i)
+				err := createLog(path, symbols[i], i, layout)
 				mu.Lock()
 				if err == nil {
 					created = append(created, path)
@@ -126,12 +126,34 @@ func createLogs(dir string, symbols []string) ([]string, error) {
 	return created, syncDir(dir)
 }
 
+// dirLayout returns the layout of the order IDs in data directory dir: that
+// of the first of symbols' logs found there, or 16 bits if it holds none
+// (D070).
+func dirLayout(dir string, symbols []string) (idLayout, error) {
+	for i, s := range symbols {
+		path := logPath(dir, s)
+		f, err := os.Open(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return 0, err
+		}
+		_, layout, err := readHeader(f, s, i)
+		_ = f.Close() // read only
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", path, err)
+		}
+		return layout, nil
+	}
+	return layout16, nil
+}
+
 // createLog creates a log at path holding only its header. The header goes
 // to a temporary file that is synced and then renamed into place, so a
 // crash never leaves a log with a partial header.
-func createLog(path, symbol string, index int) error {
+func createLog(path, symbol string, index int, layout idLayout) error {
 	tmp := path + ".tmp"
-	err := writeFileSync(tmp, appendHeader(nil, symbol, index))
+	err := writeFileSync(tmp, appendHeader(nil, symbol, index, layout))
 	if err == nil {
 		err = os.Rename(tmp, path)
 	}
@@ -154,15 +176,16 @@ func writeFileSync(path string, data []byte) error {
 	return errors.Join(err, f.Close())
 }
 
-// openLog opens symbol's log at path, checks its header and hands every
-// record to apply, in order. A torn last record is truncated away. The
-// log it returns appends after the last good record.
-func openLog(path, symbol string, index int, cfg Config, places chan struct{}, apply func(logRecord) error) (*cmdLog, error) {
+// openLog opens symbol's log at path, checks its header, whose ID layout
+// must be layout, and hands every record to apply, in order. A torn last
+// record is truncated away. The log it returns appends after the last good
+// record.
+func openLog(path, symbol string, index int, layout idLayout, cfg Config, places chan struct{}, apply func(logRecord) error) (*cmdLog, error) {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return nil, err
 	}
-	if err := replayLog(f, symbol, index, cfg.Logger, apply); err != nil {
+	if err := replayLog(f, symbol, index, layout, cfg.Logger, apply); err != nil {
 		_ = f.Close() // the replay error is the one to report
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -180,14 +203,17 @@ func openLog(path, symbol string, index int, cfg Config, places chan struct{}, a
 
 // replayLog reads f from its header to its end and leaves it positioned
 // for appending.
-func replayLog(f *os.File, symbol string, index int, logger *slog.Logger, apply func(logRecord) error) error {
+func replayLog(f *os.File, symbol string, index int, layout idLayout, logger *slog.Logger, apply func(logRecord) error) error {
 	info, err := f.Stat()
 	if err != nil {
 		return err
 	}
-	start, err := readHeader(f, symbol, index)
+	start, l, err := readHeader(f, symbol, index)
 	if err != nil {
 		return err
+	}
+	if l != layout {
+		return fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", l, layout)
 	}
 	good, torn, err := readRecords(f, start, info.Size(), apply)
 	if err != nil {

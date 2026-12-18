@@ -53,7 +53,7 @@ func (e *Engine) prepareOrder(ctx context.Context, o NewOrder) (m *market, cmd b
 		return nil, cmd, err
 	}
 	cmd = book.Command{
-		Kind: book.CommandNewOrder, OrderID: makeOrderID(counter, m.index),
+		Kind: book.CommandNewOrder, OrderID: m.layout.orderID(counter, m.index),
 		Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty,
 	}
 	if r := cmd.Validate(); r != book.ReasonNone {

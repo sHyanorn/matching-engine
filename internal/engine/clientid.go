@@ -43,7 +43,7 @@ func (n *clientIDs) claim(account Account, id string, c book.Command) (book.Comm
 
 // sameOrder reports whether new orders a and b ask for the same thing: the
 // same symbol, side, type, tif, price and quantity.
-func sameOrder(a, b book.Command) bool {
-	return symbolIndexOf(a.OrderID) == symbolIndexOf(b.OrderID) &&
+func sameOrder(l idLayout, a, b book.Command) bool {
+	return l.symbol(a.OrderID) == l.symbol(b.OrderID) &&
 		a.Side == b.Side && a.Type == b.Type && a.TIF == b.TIF && a.Price == b.Price && a.Qty == b.Qty
 }

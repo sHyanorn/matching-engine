@@ -212,6 +212,7 @@ type Engine struct {
 	// reservation, or nil if it succeeded.
 	reserveErr atomic.Pointer[error]
 	ids        idStore
+	layout     idLayout // of the order IDs, the data directory's (D070)
 	names      *clientIDs
 	logger     *slog.Logger
 	lock       *os.File // held on DataDir until Close (D028)
@@ -273,7 +274,15 @@ func New(cfg Config) (*Engine, error) {
 	// deleted log, unless the symbol is new to this directory.
 	_, statErr := os.Stat(e.ids.path)
 	hasState := statErr == nil
-	created, err = createLogs(cfg.DataDir, cfg.Symbols)
+	e.layout, err = dirLayout(cfg.DataDir, cfg.Symbols)
+	if err != nil {
+		return fail(err)
+	}
+	if n := len(cfg.Symbols); n > e.layout.maxSymbols() {
+		return fail(fmt.Errorf("engine: the data directory's order IDs hold the symbol in %d bits, as v0.2.0 and earlier made them, "+
+			"so it serves at most %d symbols; %d configured: use a new data directory for more", e.layout, e.layout.maxSymbols(), n))
+	}
+	created, err = createLogs(cfg.DataDir, cfg.Symbols, e.layout)
 	if err != nil {
 		return fail(err)
 	}
@@ -285,7 +294,7 @@ func New(cfg Config) (*Engine, error) {
 	var maxCounter uint64
 	for i, s := range cfg.Symbols {
 		path := logPath(cfg.DataDir, s)
-		m, counter, err := openMarket(path, s, i, cfg, places, e.names)
+		m, counter, err := openMarket(path, s, i, e.layout, cfg, places, e.names)
 		if err != nil {
 			return fail(err)
 		}
@@ -508,8 +517,8 @@ func (e *Engine) QueueLen(symbol string) (int, bool) {
 // marketOf returns the market an order ID was issued for, if the engine
 // can have issued it.
 func (e *Engine) marketOf(id book.OrderID) (*market, bool) {
-	i := symbolIndexOf(id)
-	if c := counterOf(id); c == 0 || c > e.lastIssued.Load() || i >= len(e.markets) {
+	i := e.layout.symbol(id)
+	if c := e.layout.counter(id); c == 0 || c > e.lastIssued.Load() || i >= len(e.markets) {
 		return nil, false
 	}
 	return e.markets[i], true

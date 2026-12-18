@@ -33,7 +33,7 @@ func sampleRecords() []logRecord {
 // encodeLog returns a log file for symbol "A" at index 0 holding recs, and
 // the offset where each record starts.
 func encodeLog(recs []logRecord) ([]byte, []int64) {
-	buf := appendHeader(nil, "A", 0)
+	buf := appendHeader(nil, "A", 0, layout16)
 	var starts []int64
 	for _, r := range recs {
 		starts = append(starts, int64(len(buf)))
@@ -46,7 +46,7 @@ func encodeLog(recs []logRecord) ([]byte, []int64) {
 func decodeLog(t *testing.T, data []byte) (recs []logRecord, good int64, torn bool, err error) {
 	t.Helper()
 	r := bytes.NewReader(data)
-	start, err := readHeader(r, "A", 0)
+	start, _, err := readHeader(r, "A", 0)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -68,13 +68,13 @@ func TestLogRoundTrip(t *testing.T) {
 		t.Fatalf("decoded\n%+v\nwant\n%+v", got, want)
 	}
 	// An empty log is just a header.
-	if got, _, torn, err := decodeLog(t, appendHeader(nil, "A", 0)); err != nil || torn || len(got) != 0 {
+	if got, _, torn, err := decodeLog(t, appendHeader(nil, "A", 0, layout16)); err != nil || torn || len(got) != 0 {
 		t.Fatalf("empty log: %v, %v, %v", got, torn, err)
 	}
 }
 
 func TestLogHeaderMismatch(t *testing.T) {
-	data := appendHeader(nil, "A", 0)
+	data := appendHeader(nil, "A", 0, layout16)
 	for _, tc := range []struct {
 		name   string
 		data   []byte
@@ -85,19 +85,40 @@ func TestLogHeaderMismatch(t *testing.T) {
 		{"other symbol", data, "B", 0, `for symbol "A" at index 0`},
 		{"other index", data, "A", 1, `for symbol "A" at index 0`},
 		{"not a log", []byte("hello, world!!!"), "A", 0, `not a command log: magic "hello, w", want "MECMDLOG"`},
-		{"version 2", append([]byte("MECMDLOG\x02\x00"), data[10:]...), "A", 0, "version 2, this engine reads 3 and cannot convert it: to start with empty books, remove the *.log files from the data directory and keep its ids file"},
-		{"version 4", append([]byte("MECMDLOG\x04\x00"), data[10:]...), "A", 0, "version 4, this engine reads 3"},
+		{"version 1", append([]byte("MECMDLOG\x01\x00"), data[10:]...), "A", 0, "version 1, this engine reads 2 and 3 and cannot convert it: remove the data directory"},
+		{"version 4", append([]byte("MECMDLOG\x04\x00"), data[10:]...), "A", 0, "version 4, this engine reads 2 and 3"},
+		{"ID layout", append(slices.Clone(data[:12]), append([]byte{12}, data[13:]...)...), "A", 0, "symbol in 12 bits, this engine reads 8 and 16"},
 		{"short", data[:5], "A", 0, "header"},
 	} {
-		_, err := readHeader(bytes.NewReader(tc.data), tc.symbol, tc.index)
+		_, _, err := readHeader(bytes.NewReader(tc.data), tc.symbol, tc.index)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", tc.name, err, tc.want)
 		}
 	}
 	// A newer log needs a newer engine, not its data removed.
-	_, err := readHeader(bytes.NewReader(append([]byte("MECMDLOG\x04\x00"), data[10:]...)), "A", 0)
+	_, _, err := readHeader(bytes.NewReader(append([]byte("MECMDLOG\x04\x00"), data[10:]...)), "A", 0)
 	if err == nil || strings.Contains(err.Error(), "remove") {
 		t.Errorf("version 4: err = %v, want no advice to remove the data", err)
+	}
+}
+
+// A version 2 header has no layout byte: its IDs hold the symbol in 8 bits
+// (D070).
+func TestReadHeaderLayout(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		log    string
+		size   int64
+		layout idLayout
+	}{{"version 2", logV2, 14, layout8}, {"version 3", logV3, 15, layout16}} {
+		data, err := hex.DecodeString(tc.log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size, layout, err := readHeader(bytes.NewReader(data), "A", 3)
+		if err != nil || size != tc.size || layout != tc.layout {
+			t.Errorf("%s: header of %d bytes, layout %d, %v; want %d bytes, layout %d", tc.name, size, layout, err, tc.size, tc.layout)
+		}
 	}
 }
 
@@ -285,7 +306,7 @@ func TestEngineRefusesDamagedLength(t *testing.T) {
 			Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: price, Qty: 1, Timestamp: 1,
 		}}
 	}
-	data := appendHeader(nil, "A", 0)
+	data := appendHeader(nil, "A", 0, layout16)
 	data = appendRecord(data, order(1, 100))
 	second := len(data)
 	data = appendRecord(data, order(2, 101))
@@ -332,7 +353,7 @@ func TestEngineRefusesBadLogs(t *testing.T) {
 	}
 	// A log written for another symbol order.
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "A.log"), appendHeader(nil, "A", 1), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "A.log"), appendHeader(nil, "A", 1, layout16), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := New(Config{Symbols: []string{"A"}, DataDir: dir}); err == nil || !strings.Contains(err.Error(), "index 1") {
@@ -370,7 +391,7 @@ func TestLogFormatGolden(t *testing.T) {
 		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Sell, Type: book.Limit, TIF: book.IOC, OrderID: makeOrderID(7, 3), Price: 100, Qty: 5, Timestamp: -2}, account: 7, clientID: "c-1"},
 		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Buy, Type: book.Market, TIF: book.FOK, OrderID: makeOrderID(8, 3), Qty: 9, Timestamp: 1730000000000000000}, account: 0xfffffffe},
 	}
-	buf := appendHeader(nil, "A", 3)
+	buf := appendHeader(nil, "A", 3, layout16)
 	for _, r := range recs {
 		buf = appendRecord(buf, r)
 	}
@@ -407,7 +428,7 @@ func TestEngineRefusesLogV1(t *testing.T) {
 	if err == nil {
 		mustClose(t, e)
 	}
-	if err == nil || !strings.Contains(err.Error(), "command log version 1, this engine reads 3") {
+	if err == nil || !strings.Contains(err.Error(), "command log version 1, this engine reads 2 and 3") {
 		t.Fatalf("New err = %v, want a refusal of version 1", err)
 	}
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, data) {
@@ -520,7 +541,7 @@ func TestLeftoverTempLog(t *testing.T) {
 	}
 	mustClose(t, e)
 	data, _ := os.ReadFile(filepath.Join(dir, "A.log"))
-	if !bytes.Equal(data, appendHeader(nil, "A", 0)) {
+	if !bytes.Equal(data, appendHeader(nil, "A", 0, layout16)) {
 		t.Fatalf("A.log = %x, want just a header", data)
 	}
 }
