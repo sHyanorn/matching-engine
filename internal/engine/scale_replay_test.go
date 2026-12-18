@@ -22,10 +22,17 @@ import (
 
 var scaleSymbols = flag.Int("scale-symbols", 300, "symbols in TestScaleReplay")
 
+// namedOrder is the order that scaleTraffic sends symbol sym, at index i,
+// last: it rests, named by a client_id of sym's owner.
+func namedOrder(sym string, i int) NewOrder {
+	return NewOrder{Account: Account(1 + i%5), Symbol: sym, ClientID: fmt.Sprintf("n-%d", i),
+		Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 900, Qty: 1}
+}
+
 // scaleTraffic sends symbol sym, at index i, a fixed mix of every order
 // type, invalid orders, and cancels by the owner and by another account,
-// and checks that a cancel by ID reaches sym. It returns the results of
-// the commands that reached the book.
+// and checks that a cancel by ID reaches sym; then namedOrder. It returns
+// the results of the commands that reached the book, namedOrder's last.
 func scaleTraffic(e *Engine, sym string, i int) ([]Result, error) {
 	ctx := context.Background()
 	r := rand.New(rand.NewPCG(uint64(i), 0x5ca1e))
@@ -115,7 +122,11 @@ func scaleTraffic(e *Engine, sym string, i int) ([]Result, error) {
 			return results, fmt.Errorf("%s: cancel of finished order %d: %w, want ErrOrderFinished", sym, finished[0], err)
 		}
 	}
-	return results, nil
+	res, err := e.PlaceOrder(ctx, namedOrder(sym, i))
+	if err != nil || res.Status.State != StateOpen {
+		return results, fmt.Errorf("%s: named order: %v, %w; want it resting", sym, res.Status.State, err)
+	}
+	return append(results, res), nil
 }
 
 // dumpMarket encodes the state of m in fixed binary: the book's last Seq,
@@ -245,11 +256,31 @@ func differing(symbols []string, a, b scaleState) []string {
 	return diff
 }
 
+// forEachSymbol calls f for each of n symbol indexes, from 32 goroutines.
+func forEachSymbol(n int, f func(i int)) {
+	var wg sync.WaitGroup
+	work := make(chan int)
+	for range 32 {
+		wg.Go(func() {
+			for i := range work {
+				f(i)
+			}
+		})
+	}
+	for i := range n {
+		work <- i
+	}
+	close(work)
+	wg.Wait()
+}
+
 // TestScaleReplay runs every order type and cancels by owners and others
 // on many symbols (300 by default, -scale-symbols to change), then checks
-// that two replays of the logs give every symbol's state byte for byte,
-// its events and its log unchanged. As a control, a record rewritten with
-// a valid checksum in one symbol's log shows in that symbol alone.
+// that after a restart each symbol's order named by a client_id is placed
+// once (D063), and that two replays of the logs give every symbol's state
+// byte for byte, its events and its log unchanged. As a control, a record
+// rewritten with a valid checksum in one symbol's log shows in that symbol
+// alone.
 func TestScaleReplay(t *testing.T) {
 	n := *scaleSymbols
 	symbols := make([]string, n)
@@ -262,24 +293,16 @@ func TestScaleReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make([][]book.Event, n)
-	var wg sync.WaitGroup
-	work := make(chan int)
-	for range 32 {
-		wg.Go(func() {
-			for i := range work {
-				results, err := scaleTraffic(e, symbols[i], i)
-				if err != nil {
-					t.Error(err)
-				}
-				events[i] = stream(t, results)
-			}
-		})
-	}
-	for i := range symbols {
-		work <- i
-	}
-	close(work)
-	wg.Wait()
+	named := make([]book.OrderID, n)
+	forEachSymbol(n, func(i int) {
+		results, err := scaleTraffic(e, symbols[i], i)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		events[i] = stream(t, results)
+		named[i] = results[len(results)-1].OrderID
+	})
 	if t.Failed() {
 		mustClose(t, e)
 		t.FailNow()
@@ -297,6 +320,32 @@ func TestScaleReplay(t *testing.T) {
 		}
 	}
 
+	// After a restart a retry of each named order gets its ID and no
+	// events; the name with another quantity or on another symbol is
+	// refused. None is logged, as the replays below check.
+	ctx := context.Background()
+	if e, err = New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	forEachSymbol(n, func(i int) {
+		o := namedOrder(symbols[i], i)
+		if r, err := e.PlaceOrder(ctx, o); err != nil || r.OrderID != named[i] || len(r.Events) != 0 || r.Status.State != StateOpen {
+			t.Errorf("%s: retry = order %d %v with %d events, %v; want order %d open with none", symbols[i], r.OrderID, r.Status.State, len(r.Events), err, named[i])
+		}
+		o.Qty++
+		if _, err := e.PlaceOrder(ctx, o); !errors.Is(err, ErrClientIDReused) {
+			t.Errorf("%s: the name with another qty: %v, want ErrClientIDReused", symbols[i], err)
+		}
+		o = namedOrder(symbols[(i+1)%n], i)
+		if _, err := e.PlaceOrder(ctx, o); !errors.Is(err, ErrClientIDReused) {
+			t.Errorf("%s: the name on %s: %v, want ErrClientIDReused", symbols[i], o.Symbol, err)
+		}
+	})
+	mustClose(t, e)
+	if t.Failed() {
+		t.FailNow()
+	}
+
 	for run := 1; run <= 2; run++ {
 		if diff := differing(symbols, live, replayScale(t, cfg)); len(diff) > 0 {
 			t.Fatalf("replay %d differs from the run on %d symbols, the first %s", run, len(diff), diff[0])
@@ -310,7 +359,7 @@ func TestScaleReplay(t *testing.T) {
 	for i, s := range symbols {
 		log := slices.Clone(live.logs[i])
 		if i == k {
-			rewriteFirstQty(t, log, len(appendHeader(nil, s, i)))
+			rewriteFirstQty(t, log, len(appendHeader(nil, s, i, layout16)))
 		}
 		if err := os.WriteFile(filepath.Join(dir, s+".log"), log, 0o644); err != nil {
 			t.Fatal(err)
