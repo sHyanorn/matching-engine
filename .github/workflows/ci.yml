@@ -199,6 +199,7 @@ jobs:
         include:
           - { target: FuzzBook, pkg: book }
           - { target: FuzzCommandValidate, pkg: book }
+          - { target: FuzzSnapshot, pkg: book }
           - { target: FuzzCheckKeys, pkg: internal/api }
           - { target: FuzzDecode, pkg: internal/oe }
           - { target: FuzzSession, pkg: internal/oe }

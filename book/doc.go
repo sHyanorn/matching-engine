@@ -16,8 +16,8 @@
 // whose other packages are internal.
 //
 //   - book: the domain types and their wire names, stateless validation
-//     ([Command.Validate]), matching, and the meaning, order and numbering of
-//     events.
+//     ([Command.Validate]), matching, the meaning, order and numbering of
+//     events, and a book's snapshot ([Book.Orders], [Restore]).
 //   - [engine]: OrderID allocation (one counter shared by all symbols, called
 //     by the API before it validates a new order), timestamps, the command
 //     log with its format version and replay, client_id, order history and

@@ -180,7 +180,8 @@ func ParseTIF(s string) (TIF, bool) { return parseEnum[TIF](tifNames[:], s) }
 // An incoming order that does not rest, and a resting order that is filled
 // or canceled, is forgotten; the engine keeps its history for
 // GET /v1/orders/{id}. A snapshot of the book is its resting Orders, level by
-// level in queue order, plus the last Event.Seq.
+// level in queue order ([Book.Orders]), plus the last Event.Seq; [Restore]
+// rebuilds the book from it.
 //
 // For every resting order Qty = Filled + Remaining, because a cancel removes
 // the whole order. The package documentation gives the form of SPEC §7's

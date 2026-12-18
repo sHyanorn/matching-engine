@@ -96,3 +96,8 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] Orders and cancels need a key, over REST and over OE1 version 2 (D060)
 - [x] loadgen, compose, the scripts and the pair runner send keys
 - [x] Release workflow: a two-platform image with licences and provenance, and release notes (D062)
+
+## Snapshots and log truncation
+- [x] A book is saved as its resting orders and restored from them: `Book.Orders`, `book.Restore` (D064)
+- [ ] Log segments, the snapshot file and its writer, and the log truncated behind each snapshot
+- [ ] Restart time at 1M, 10M and 100M commands, with and without a snapshot
