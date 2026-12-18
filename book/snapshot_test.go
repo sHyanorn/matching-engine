@@ -118,6 +118,7 @@ func TestRestoreRefuses(t *testing.T) {
 		{"negative filled", func(o []Order) []Order { o[1].Filled, o[1].Remaining = -1, 5; return o }, 6, "order 2"},
 		{"never rested", func(o []Order) []Order { o[0].RestedSeq = 0; return o }, 6, "order 1"},
 		{"rested after LastSeq", func(o []Order) []Order { return o }, 5, "order 3"},
+		{"LastSeq at 2^63", func(o []Order) []Order { return o }, 1 << 63, "LastSeq"},
 		{"time priority", func(o []Order) []Order { o[0], o[1] = o[1], o[0]; return o }, 6, "order 1"},
 		{"crossed", func(o []Order) []Order { o[2].Price = 99; return o }, 6, "crossed"},
 	}

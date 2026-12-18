@@ -28,8 +28,13 @@ func (b *Book) Orders(dst []Order) []Order {
 // new order ([Command.Validate]) or not Limit GTC, two orders with one ID,
 // and every state [Book.CheckInvariants] rejects, such as quantities that
 // do not add up, a broken time priority, a RestedSeq above lastSeq or a
-// crossed book.
+// crossed book. It refuses a lastSeq at or above 2^63, and so any RestedSeq
+// there: a book takes about 29,000 years at ten million events a second to
+// get there, and from near 2^64 a later event's Seq would wrap to 0.
 func Restore(orders []Order, lastSeq uint64) (*Book, error) {
+	if lastSeq >= 1<<63 {
+		return nil, fmt.Errorf("book: restore: LastSeq %d is at or above 2^63", lastSeq)
+	}
 	b := New()
 	b.seq = lastSeq
 	for _, ord := range orders {
