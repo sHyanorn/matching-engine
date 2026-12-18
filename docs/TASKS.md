@@ -99,5 +99,6 @@ Check off each item when it is done. All tests must pass at the end of every mil
 
 ## Snapshots and log truncation
 - [x] A book is saved as its resting orders and restored from them: `Book.Orders`, `book.Restore` (D064)
+- [x] The SPEC §9 flow capped at a number of resting orders, so histories of any length end with the same live state (`flow.Capped`)
 - [ ] Log segments, the snapshot file and its writer, and the log truncated behind each snapshot
 - [ ] Restart time at 1M, 10M and 100M commands, with and without a snapshot

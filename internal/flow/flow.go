@@ -2,7 +2,7 @@
 // orders whose prices are normally distributed around a mid price, and
 // about 30% cancels of earlier orders, some of them already filled. The
 // matching core benchmarks and cmd/loadgen both use it, so they measure
-// the same flow.
+// the same flow. Capped holds it at a number of resting orders.
 package flow
 
 import "math/rand/v2"
@@ -52,4 +52,45 @@ func (g *Generator) Next() Op {
 		p += 2
 	}
 	return Op{Order: g.orders, Buy: buy, Price: p, Qty: int64(1 + g.r.IntN(100))}
+}
+
+// Book is what Capped reads of the book its ops are applied to. Each op
+// must be applied before the next is drawn.
+type Book interface {
+	// Resting returns how many orders rest in the book.
+	Resting() int
+	// Rests reports whether the order numbered order (see Op.Order) rests
+	// in the book.
+	Rests(order int) bool
+}
+
+// Capped is the flow with at most limit orders resting. The flow alone lets
+// them grow with its length, because its cancels name any earlier order,
+// most of them long finished; Capped gives a history of any length the same
+// live state. While the book holds limit resting orders or more, the next op
+// cancels the order that rested first, the lowest-numbered one still
+// resting, since an order rests only when it is placed. Otherwise the next
+// op is the flow's own.
+type Capped struct {
+	g      *Generator
+	limit  int
+	book   Book
+	oldest int // no order numbered below it rests
+}
+
+// NewCapped returns the flow of New(seed, sd), capped at limit resting
+// orders in b. limit must be at least 1.
+func NewCapped(seed uint64, sd float64, limit int, b Book) *Capped {
+	return &Capped{g: New(seed, sd), limit: limit, book: b, oldest: 1}
+}
+
+// Next returns the next op.
+func (c *Capped) Next() Op {
+	if c.book.Resting() < c.limit {
+		return c.g.Next()
+	}
+	for !c.book.Rests(c.oldest) {
+		c.oldest++
+	}
+	return Op{Cancel: true, Order: c.oldest}
 }
