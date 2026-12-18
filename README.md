@@ -72,6 +72,8 @@ curl -s localhost:8080/v1/orders -H "Authorization: Bearer $(cat client.key)" \
   -d '{"symbol":"BTC-USD","side":"buy","type":"limit","price":10000,"qty":5}'
 ```
 
+An order with a `client_id` can be sent again safely, after a timeout for example: the second request places nothing and returns the first order ([API](docs/API.md#post-v1orders)).
+
 `make help` lists the test, benchmark, fuzz and load-test targets.
 
 ## Use the matching core
@@ -123,7 +125,7 @@ seq 7 trade order 3 maker 2: 2 @ 102
 ask 102: 3 in 1 order(s)
 ```
 
-The caller numbers the orders and stamps the commands; the book only matches them. The [package documentation](book/doc.go) gives the events each command produces and the rules they keep. CI gets the package from a fresh module on every push, runs its examples and this program, and compares the output with the one above.
+The caller numbers the orders and stamps the commands; the book only matches them. The [package documentation](book/doc.go) gives the events each command produces and the rules they keep. CI gets the package from a fresh module on every push, runs its examples and this program, and compares the output with the one above. [`Book.Orders`](book/snapshot.go) saves a book as its resting orders and [`Restore`](book/snapshot.go) rebuilds it from them ([D064](docs/DECISIONS.md)).
 
 ## Limits
 
