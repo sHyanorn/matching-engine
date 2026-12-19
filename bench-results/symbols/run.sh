@@ -172,10 +172,10 @@ head=$(git -C "$R" rev-parse HEAD)
 if ! grep -q '^## D069 ' "$R/docs/DECISIONS.md"; then echo "docs/DECISIONS.md at $head has no D069; nothing runs"; exit 2; fi
 if [ $mode != dry ] && [ -n "$(git -C "$R" status --porcelain)" ]; then echo "the clone has uncommitted changes; nothing runs"; exit 2; fi
 
-# 10,000 command logs are open at once.
+# 10,000 symbols hold up to two files open each.
 soft=$(ulimit -Sn) hard=$(ulimit -Hn)
-if [ "$hard" != unlimited ] && [ "$hard" -lt 10240 ]; then
-	echo "the hard limit on open files is $hard, below the 10,240 that 10,000 symbols need; raise it and start again"
+if [ "$hard" != unlimited ] && [ "$hard" -lt 20048 ]; then
+	echo "the hard limit on open files is $hard, below the 20,048 that 10,000 symbols need (D072); raise it and start again"
 	exit 2
 fi
 

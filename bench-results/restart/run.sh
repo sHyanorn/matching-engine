@@ -146,8 +146,8 @@ if [ $erounds -gt 0 ]; then
 fi
 
 soft=$(ulimit -Sn) hard=$(ulimit -Hn)
-if [ "$hard" != unlimited ] && [ "$hard" -lt 10240 ]; then
-	echo "the hard limit on open files is $hard, below the 10,240 that 10,000 symbols need; raise it and start again"
+if [ "$hard" != unlimited ] && [ "$hard" -lt 20048 ]; then
+	echo "the hard limit on open files is $hard, below the 20,048 that 10,000 symbols need (D072); raise it and start again"
 	exit 2
 fi
 rm -rf "$B/sets" "${TMPDIR:?}"/*

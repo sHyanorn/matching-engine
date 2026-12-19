@@ -345,6 +345,33 @@ func TestSegmentHoldsARecord(t *testing.T) {
 	}
 }
 
+// TestHelperFailureNamesItsStep: a log stopped by its helper names the step
+// that failed. Here <symbol>.next is a directory, so the helper fails to
+// create the next segment.
+func TestHelperFailureNamesItsStep(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = e.Close() }() // the log's failure
+	if err := os.Mkdir(nextPath(cfg.DataDir, "A"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g := newTraffic("A", 0, layout16, 2)
+	for start := time.Now(); e.LogErr("A") == nil; {
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("the log did not fail in 10s")
+		}
+		if _, err := g.send(e, 1); err != nil && !errors.Is(err, ErrLogFailed) {
+			t.Fatal(err)
+		}
+	}
+	if err := e.LogErr("A"); !strings.Contains(err.Error(), ": create the next segment: ") {
+		t.Errorf("LogErr %v, want it to name the creation of the next segment", err)
+	}
+}
+
 // heldSyncs is a segment whose fsyncs wait, while hold is set, until
 // release is closed.
 type heldSyncs struct {

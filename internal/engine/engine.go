@@ -237,6 +237,23 @@ func (c *Config) normalize() error {
 	return nil
 }
 
+// openFiles is the most files an engine of n symbols holds open: two for
+// each symbol, its segment and the next one, created ahead or not yet
+// closed after a seal (D072), one for each fsync place, which opens the
+// directory to fsync it, and a few of the engine's own and of any process.
+func openFiles(n int) uint64 { return 2*uint64(n) + maxSyncs + 16 }
+
+// checkOpenFiles refuses n symbols where the process may open fewer files
+// than they need, so that no symbol's log fails later for want of one.
+func checkOpenFiles(n int) error {
+	limit, ok := openFileLimit()
+	if need := openFiles(n); ok && limit < need {
+		return fmt.Errorf("engine: %d symbols need up to %d open files, and the limit on open files (RLIMIT_NOFILE) is %d: "+
+			"raise it, with ulimit -n or LimitNOFILE in a systemd unit, or serve fewer symbols", n, need, limit)
+	}
+	return nil
+}
+
 // Engine runs one order book per symbol, each on its own goroutine that
 // owns the book and processes requests one at a time (D003), so books need
 // no locks and every book's result is deterministic. All Engine methods are
@@ -274,6 +291,9 @@ type Engine struct {
 // read or written nothing in it.
 func New(cfg Config) (*Engine, error) {
 	if err := cfg.normalize(); err != nil {
+		return nil, err
+	}
+	if err := checkOpenFiles(len(cfg.Symbols)); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {

@@ -86,7 +86,7 @@ type cmdLog struct {
 	// changes hfile while it runs.
 	wake      chan struct{}
 	stopped   chan struct{}
-	helperErr atomic.Pointer[error]
+	helperErr atomic.Pointer[helperFailure]
 	hfile     logFile
 	pending   atomic.Pointer[sealJob]
 
@@ -103,6 +103,12 @@ const (
 	nextWanted
 	nextReady
 )
+
+// helperFailure is the helper's first failure and the step that failed.
+type helperFailure struct {
+	op  string
+	err error
+}
 
 // sealJob is a seal the helper finishes: the sealed segment, its first
 // record, and the next segment, open as <symbol>.next, and its first.
@@ -810,9 +816,9 @@ func (l *cmdLog) sync() {
 func (l *cmdLog) syncLoop(wake <-chan struct{}) {
 	defer close(l.stopped)
 	for range wake {
-		var err error
+		op, err := "fsync", error(nil)
 		if job := l.pending.Load(); job != nil {
-			err = l.finishSeal(job)
+			op, err = "seal", l.finishSeal(job)
 			l.pending.Store(nil)
 		} else {
 			err = l.fsync(l.hfile)
@@ -822,21 +828,21 @@ func (l *cmdLog) syncLoop(wake <-chan struct{}) {
 		// the next segment was wanted, and the wake it sent finishes it
 		// first.
 		if err == nil && l.next.Load() == nextWanted && l.pending.Load() == nil {
-			if err = l.createNext(); err == nil {
+			if op, err = "create the next segment", l.createNext(); err == nil {
 				l.next.Store(nextReady)
 			}
 		}
 		if err != nil {
-			l.helperErr.CompareAndSwap(nil, &err)
+			l.helperErr.CompareAndSwap(nil, &helperFailure{op, err})
 		}
 		l.done.Add(1)
 	}
 }
 
-// takeHelperErr takes up a failed fsync of the helper.
+// takeHelperErr takes up a failure of the helper.
 func (l *cmdLog) takeHelperErr() {
-	if err := l.helperErr.Load(); err != nil {
-		l.fail("fsync", *err)
+	if f := l.helperErr.Load(); f != nil {
+		l.fail(f.op, f.err)
 	}
 }
 
