@@ -1,0 +1,342 @@
+package engine
+
+import (
+	"cmp"
+	"encoding/binary"
+	"fmt"
+	"hash/crc32"
+	"slices"
+
+	"github.com/sHyanorn/matching-engine/book"
+)
+
+// A snapshot holds one symbol's state after the first records of its
+// command log: everything a later command reads (D073). Starting from it and
+// replaying the records after it gives the state that replaying the whole
+// log gives.
+//
+// File layout, all integers little-endian:
+//
+//	header:   magic "MESNAPSH" | version u16 | symbol index u16 |
+//	          ID symbol bits u8 | symbol length u8 | symbol |
+//	          records covered u64 | highest order-ID counter u64 |
+//	          history u32 | last Seq u64
+//	resting:  count u32, then each resting order in queue order
+//	          (book.Book.Orders): order | account u32 |
+//	          client_id length u8 | client_id
+//	finished: count u32 | next u32, then the ring of finished orders as it
+//	          lies in memory: order | state u8 | reason u8 | account u32 |
+//	          client_id length u8 | client_id
+//	names:    count u32, then each client_id name its orders took, by
+//	          account and client_id: account u32 | client_id length u8 |
+//	          client_id | order ID u64 | side u8 | type u8 | tif u8 |
+//	          price i64 | qty i64
+//	order:    side u8 | type u8 | tif u8 | order ID u64 | price i64 |
+//	          qty i64 | filled i64 | timestamp i64 | rested Seq u64
+//	CRC-32C of everything before it, u32
+//
+// A resting order's remaining quantity is its quantity less its fills, and
+// a finished order's is 0. history is the limit the ring was kept under.
+
+const (
+	snapMagic   = "MESNAPSH"
+	snapVersion = 1
+
+	snapOrderSize = 3 + 6*8
+	snapNameMin   = 4 + 1 + 1 + 8 + 3 + 8 + 8 // with a client_id of one byte
+)
+
+// clientName is one client_id name and the new order that took it, with
+// the fields a retry reads (D063).
+type clientName struct {
+	clientKey
+	cmd book.Command
+}
+
+func compareNames(a, b clientName) int {
+	return cmp.Or(cmp.Compare(a.account, b.account), cmp.Compare(a.clientID, b.clientID))
+}
+
+// of returns the names that orders of the symbol at index i took, sorted by
+// account and client_id.
+func (n *clientIDs) of(l idLayout, i int) []clientName {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var names []clientName
+	for k, c := range n.orders {
+		if l.symbol(c.OrderID) == i {
+			names = append(names, clientName{k, book.Command{
+				Kind: book.CommandNewOrder, OrderID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF, Price: c.Price, Qty: c.Qty,
+			}})
+		}
+	}
+	slices.SortFunc(names, compareNames)
+	return names
+}
+
+// appendSnapshot appends to dst the snapshot of m after the first covered
+// records of its log, holding names, the names its orders took (see
+// clientIDs.of). No goroutine may run m meanwhile. It refuses an order
+// status that disagrees with the book, which would be an engine bug.
+func (m *market) appendSnapshot(dst []byte, names []clientName, covered uint64) ([]byte, error) {
+	le := binary.LittleEndian
+	start := len(dst)
+	dst = append(dst, snapMagic...)
+	dst = le.AppendUint16(dst, snapVersion)
+	dst = le.AppendUint16(dst, uint16(m.index))
+	dst = append(dst, byte(m.layout), byte(len(m.symbol)))
+	dst = append(dst, m.symbol...)
+	dst = le.AppendUint64(dst, covered)
+	dst = le.AppendUint64(dst, m.counter)
+	t := m.orders
+	dst = le.AppendUint32(dst, uint32(t.history))
+	dst = le.AppendUint64(dst, m.book.LastSeq())
+
+	resting := m.book.Orders(nil)
+	if len(resting) != len(t.open) {
+		return nil, fmt.Errorf("engine: snapshot of %s: %d orders rest in the book and %d are open", m.symbol, len(resting), len(t.open))
+	}
+	dst = le.AppendUint32(dst, uint32(len(resting)))
+	for _, o := range resting {
+		s := t.open[o.ID]
+		if s == nil || s.Order != o {
+			return nil, fmt.Errorf("engine: snapshot of %s: order %d rests in the book as %+v, its status is %+v", m.symbol, o.ID, o, s)
+		}
+		dst = appendSnapOrder(dst, o)
+		dst = appendClient(dst, s.Account, s.ClientID)
+	}
+	dst = le.AppendUint32(dst, uint32(len(t.ring)))
+	dst = le.AppendUint32(dst, uint32(t.next))
+	for _, s := range t.ring {
+		dst = appendSnapOrder(dst, s.Order)
+		dst = append(dst, byte(s.State), byte(s.Reason))
+		dst = appendClient(dst, s.Account, s.ClientID)
+	}
+	dst = le.AppendUint32(dst, uint32(len(names)))
+	for _, n := range names {
+		c := n.cmd
+		dst = appendClient(dst, n.account, n.clientID)
+		dst = le.AppendUint64(dst, uint64(c.OrderID))
+		dst = append(dst, byte(c.Side), byte(c.Type), byte(c.TIF))
+		dst = le.AppendUint64(dst, uint64(c.Price))
+		dst = le.AppendUint64(dst, uint64(c.Qty))
+	}
+	return le.AppendUint32(dst, crc32.Checksum(dst[start:], castagnoli)), nil
+}
+
+func appendSnapOrder(dst []byte, o book.Order) []byte {
+	dst = append(dst, byte(o.Side), byte(o.Type), byte(o.TIF))
+	for _, v := range [...]uint64{uint64(o.ID), uint64(o.Price), uint64(o.Qty), uint64(o.Filled), uint64(o.Timestamp), o.RestedSeq} {
+		dst = binary.LittleEndian.AppendUint64(dst, v)
+	}
+	return dst
+}
+
+func appendClient(dst []byte, a Account, clientID string) []byte {
+	dst = binary.LittleEndian.AppendUint32(dst, uint32(a))
+	dst = append(dst, byte(len(clientID)))
+	return append(dst, clientID...)
+}
+
+// snapReader reads a snapshot's fields in order. Past the end it returns
+// zeros and sets short.
+type snapReader struct {
+	b     []byte
+	short bool
+}
+
+func (r *snapReader) bytes(n int) []byte {
+	if n > len(r.b) {
+		r.short, r.b = true, nil
+		return make([]byte, n)
+	}
+	p := r.b[:n]
+	r.b = r.b[n:]
+	return p
+}
+
+func (r *snapReader) u8() uint8   { return r.bytes(1)[0] }
+func (r *snapReader) u16() uint16 { return binary.LittleEndian.Uint16(r.bytes(2)) }
+func (r *snapReader) u32() uint32 { return binary.LittleEndian.Uint32(r.bytes(4)) }
+func (r *snapReader) u64() uint64 { return binary.LittleEndian.Uint64(r.bytes(8)) }
+
+// count reads a count of entries of at least size bytes each, and refuses
+// one the bytes left cannot hold, before anything is allocated for it.
+func (r *snapReader) count(size int) (int, error) {
+	n := int(r.u32())
+	if n > len(r.b)/size {
+		return 0, fmt.Errorf("%d entries of at least %d bytes in %d bytes", n, size, len(r.b))
+	}
+	return n, nil
+}
+
+func (r *snapReader) order() book.Order {
+	o := book.Order{Side: book.Side(r.u8()), Type: book.OrderType(r.u8()), TIF: book.TIF(r.u8())}
+	o.ID = book.OrderID(r.u64())
+	o.Price = book.Price(r.u64())
+	o.Qty = book.Qty(r.u64())
+	o.Filled = book.Qty(r.u64())
+	o.Timestamp = int64(r.u64())
+	o.RestedSeq = r.u64()
+	return o
+}
+
+func (r *snapReader) client() (Account, string, error) {
+	a, n := Account(r.u32()), int(r.u8())
+	if n > MaxClientIDLen {
+		return 0, "", fmt.Errorf("client_id of %d bytes, at most %d", n, MaxClientIDLen)
+	}
+	return a, string(r.bytes(n)), nil
+}
+
+// restore gives m, a market with an empty book and order history, the state
+// of snapshot b and claims its names in m.names. It returns how many
+// records of the log the snapshot covers. If the snapshot was written under
+// another history limit than m's, m keeps its newest finished orders, as
+// many as both limits allow. Damage is ErrCorruptLog.
+func (m *market) restore(b []byte) (covered uint64, err error) {
+	bad := func(format string, args ...any) (uint64, error) {
+		return 0, fmt.Errorf("%w: snapshot: %s", ErrCorruptLog, fmt.Sprintf(format, args...))
+	}
+	if len(b) < len(snapMagic)+2+4 || string(b[:len(snapMagic)]) != snapMagic {
+		return bad("%d bytes beginning %q, want the magic %q", len(b), b[:min(len(b), len(snapMagic))], snapMagic)
+	}
+	if v := binary.LittleEndian.Uint16(b[len(snapMagic):]); v != snapVersion {
+		return 0, fmt.Errorf("engine: snapshot version %d, this engine reads %d", v, snapVersion)
+	}
+	body := b[:len(b)-4]
+	if sum, stored := crc32.Checksum(body, castagnoli), binary.LittleEndian.Uint32(b[len(body):]); sum != stored {
+		return bad("checksum mismatch: stored %08x, computed %08x", stored, sum)
+	}
+	r := &snapReader{b: body[len(snapMagic)+2:]}
+	index, layout := int(r.u16()), idLayout(r.u8())
+	symbol := string(r.bytes(int(r.u8())))
+	if r.short {
+		return bad("header cut short")
+	}
+	if symbol != m.symbol || index != m.index || layout != m.layout {
+		return 0, fmt.Errorf("engine: snapshot is for symbol %q at index %d with the symbol in %d bits of an order ID, configured %q at index %d with %d",
+			symbol, index, layout, m.symbol, m.index, m.layout)
+	}
+	covered, counter, history, lastSeq := r.u64(), r.u64(), int(r.u32()), r.u64()
+	if history < 1 {
+		return bad("history limit 0")
+	}
+	ours := func(id book.OrderID) bool {
+		c := m.layout.counter(id)
+		return m.layout.symbol(id) == m.index && c > 0 && c <= counter
+	}
+
+	n, err := r.count(snapOrderSize + 5)
+	if err != nil {
+		return bad("resting orders: %v", err)
+	}
+	resting := make([]book.Order, n)
+	open := make([]OrderStatus, n)
+	for i := range resting {
+		o := r.order()
+		o.Remaining = o.Qty - o.Filled
+		a, id, err := r.client()
+		if err != nil {
+			return bad("%v", err)
+		}
+		if !ours(o.ID) {
+			return bad("order %d is not one of this symbol's up to counter %d", o.ID, counter)
+		}
+		resting[i] = o
+		open[i] = OrderStatus{Order: o, Account: a, Symbol: m.symbol, ClientID: id, State: StateOpen}
+	}
+	bk, err := book.Restore(resting, lastSeq)
+	if err != nil {
+		return bad("%v", err)
+	}
+
+	n, err = r.count(snapOrderSize + 7)
+	if err != nil {
+		return bad("finished orders: %v", err)
+	}
+	next := int(r.u32())
+	if n > history || (n < history && next != 0) || (n == history && next >= history) {
+		return bad("%d finished orders, next %d, under a history limit of %d", n, next, history)
+	}
+	ring := make([]OrderStatus, n)
+	for i := range ring {
+		s := &ring[i]
+		s.Order = r.order()
+		s.State, s.Reason = OrderState(r.u8()), book.Reason(r.u8())
+		if s.Account, s.ClientID, err = r.client(); err != nil {
+			return bad("%v", err)
+		}
+		s.Symbol = m.symbol
+		if s.State < StateFilled || s.State > StateRejected || !ours(s.ID) {
+			return bad("finished order %d in state %v is not one of this symbol's up to counter %d", s.ID, s.State, counter)
+		}
+	}
+
+	n, err = r.count(snapNameMin)
+	if err != nil {
+		return bad("names: %v", err)
+	}
+	names := make([]clientName, n)
+	for i := range names {
+		nm := &names[i]
+		if nm.account, nm.clientID, err = r.client(); err != nil {
+			return bad("%v", err)
+		}
+		nm.cmd = book.Command{Kind: book.CommandNewOrder, OrderID: book.OrderID(r.u64()), Side: book.Side(r.u8()), Type: book.OrderType(r.u8()), TIF: book.TIF(r.u8())}
+		nm.cmd.Price, nm.cmd.Qty = book.Price(r.u64()), book.Qty(r.u64())
+		if nm.clientID == "" || (i > 0 && compareNames(names[i-1], *nm) >= 0) || !ours(nm.cmd.OrderID) {
+			return bad("name %d, %q of account %d for order %d: empty, out of order or not this symbol's", i, nm.clientID, nm.account, nm.cmd.OrderID)
+		}
+	}
+	if r.short || len(r.b) > 0 {
+		return bad("%d bytes do not hold the sections their counts give", len(b))
+	}
+	// Each order once, in the book or the history.
+	seen := make(map[book.OrderID]bool, len(resting)+len(ring))
+	for _, o := range slices.Concat(resting, ringOrders(ring)) {
+		if seen[o.ID] {
+			return bad("order %d appears twice", o.ID)
+		}
+		seen[o.ID] = true
+	}
+
+	m.book, m.counter = bk, counter
+	t := m.orders
+	for i := range open {
+		t.open[open[i].ID] = &open[i]
+	}
+	if history != t.history {
+		// Oldest first, then the newest that fit.
+		ring = slices.Concat(ring[next:], ring[:next])
+		ring, next = ring[len(ring)-min(len(ring), t.history):], 0
+	}
+	t.ring = make([]OrderStatus, len(ring), ringCap(len(ring), t.history))
+	copy(t.ring, ring)
+	t.next = next
+	for i, s := range t.ring {
+		t.index[s.ID] = i
+	}
+	for _, nm := range names {
+		m.names.claim(nm.account, nm.clientID, nm.cmd)
+	}
+	return covered, nil
+}
+
+func ringOrders(ring []OrderStatus) []book.Order {
+	orders := make([]book.Order, len(ring))
+	for i, s := range ring {
+		orders[i] = s.Order
+	}
+	return orders
+}
+
+// ringCap is the capacity of the ring of finished orders once it holds n
+// under history limit h: it grows by doubling, as finish grows it.
+func ringCap(n, h int) int {
+	c := 0
+	for c < n {
+		c = min(max(2*c, historyBlock), h)
+	}
+	return c
+}

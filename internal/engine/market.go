@@ -69,15 +69,15 @@ type market struct {
 	subs     []*Subscription
 	orders   *orderTracker
 	names    *clientIDs // shared by every market
+	counter  uint64     // highest order-ID counter of a new order replayed on startup
 
 	closeErr error // set by shutdown, read by Engine.Close after run returns
 }
 
-// openMarket opens symbol's command log at path and replays it into a
-// fresh book. It returns the market and the highest order-ID counter value
-// of a logged new order.
-func openMarket(path, symbol string, index int, layout idLayout, cfg Config, places chan struct{}, names *clientIDs) (*market, uint64, error) {
-	m := &market{
+// newMarket returns the market of symbol, at index, with an empty book and
+// order history, and no log.
+func newMarket(symbol string, index int, layout idLayout, cfg Config, names *clientIDs) *market {
+	return &market{
 		symbol:   symbol,
 		index:    index,
 		layout:   layout,
@@ -88,34 +88,46 @@ func openMarket(path, symbol string, index int, layout idLayout, cfg Config, pla
 		orders:   newOrderTracker(symbol, cfg.History),
 		names:    names,
 	}
-	var maxCounter uint64
+}
+
+// openMarket opens symbol's command log at path and replays it into a
+// fresh book. It returns the market and the highest order-ID counter value
+// of a logged new order.
+func openMarket(path, symbol string, index int, layout idLayout, cfg Config, places chan struct{}, names *clientIDs) (*market, uint64, error) {
+	m := newMarket(symbol, index, layout, cfg, names)
 	log, err := openLog(path, symbol, index, layout, cfg, places, func(rec logRecord) error {
-		c := rec.cmd
-		if r := c.Validate(); r != book.ReasonNone {
-			return fmt.Errorf("logged command is invalid: %v", r) // the engine never logs one
-		}
-		if c.Kind == book.CommandNewOrder {
-			// Only new orders consume IDs; a cancel may name any ID.
-			if i := layout.symbol(c.OrderID); i != index {
-				return fmt.Errorf("order %d was issued for another symbol: index %d, this log is %q at index %d", c.OrderID, i, symbol, index)
-			}
-			maxCounter = max(maxCounter, layout.counter(c.OrderID))
-			if rec.clientID != "" {
-				// A log written before D063 can hold the same name twice;
-				// both orders are replayed, and the first keeps the name.
-				m.names.claim(rec.account, rec.clientID, c)
-			}
-		}
-		if _, _, err := m.apply(c, rec.account, rec.clientID); err == nil && cfg.onReplay != nil {
-			cfg.onReplay(symbol, slices.Clone(m.out))
-		}
-		return nil
+		return m.replay(rec, cfg.onReplay)
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	m.log = log
-	return m, maxCounter, nil
+	return m, m.counter, nil
+}
+
+// replay applies one logged record on startup, as it was applied live, and
+// hands its events to onReplay if set. A new order's client_id is claimed
+// again; a log written before D063 can hold the same name twice, and then
+// both orders are replayed and the first keeps the name.
+func (m *market) replay(rec logRecord, onReplay func(symbol string, evs []book.Event)) error {
+	c := rec.cmd
+	if r := c.Validate(); r != book.ReasonNone {
+		return fmt.Errorf("logged command is invalid: %v", r) // the engine never logs one
+	}
+	if c.Kind == book.CommandNewOrder {
+		// Only new orders consume IDs; a cancel may name any ID.
+		if i := m.layout.symbol(c.OrderID); i != m.index {
+			return fmt.Errorf("order %d was issued for another symbol: index %d, this log is %q at index %d", c.OrderID, i, m.symbol, m.index)
+		}
+		m.counter = max(m.counter, m.layout.counter(c.OrderID))
+		if rec.clientID != "" {
+			m.names.claim(rec.account, rec.clientID, c)
+		}
+	}
+	if _, _, err := m.apply(c, rec.account, rec.clientID); err == nil && onReplay != nil {
+		onReplay(m.symbol, slices.Clone(m.out))
+	}
+	return nil
 }
 
 // run is the market's event loop. It takes the next request, then up to
