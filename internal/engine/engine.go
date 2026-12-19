@@ -150,15 +150,15 @@ type Config struct {
 
 	// trace, if set, is told of each step whose order D072 and D074 rest
 	// on, once it is done: the seal of a segment on its symbol's
-	// goroutine, and the fsyncs, renames, directory fsyncs and removals of
-	// a seal's helper, of the snapshotter and of a start. Tests check the
-	// order.
+	// goroutine, the fsyncs, renames, directory fsyncs and removals of a
+	// seal's helper, of the snapshotter and of a start, and the links and
+	// files an upgrade makes. Tests check the order.
 	trace tracer
 }
 
-// tracer is Config.trace: op is "seal", "fsync", "rename", "syncdir" or
-// "remove", and name is the base name of the file the step changed or
-// made durable, the directory's for "syncdir".
+// tracer is Config.trace: op is "seal", "fsync", "rename", "syncdir",
+// "remove", "link" or "create", and name is the base name of the file the
+// step changed or made durable, the directory's for "syncdir".
 type tracer func(op, name string)
 
 // step tells t of op on path if err is nil, and returns err.
@@ -332,8 +332,9 @@ func New(cfg Config) (*Engine, error) {
 	}
 	// A failed start removes the logs and segments it created, which hold
 	// only a header: one left behind would bind its symbol to this
-	// attempt's index and reject the corrected configuration.
-	var created []string
+	// attempt's index and reject the corrected configuration. It puts back
+	// the logs it upgraded, so that an older engine reads them as before.
+	var created, upgraded []string
 	fail := func(err error) (*Engine, error) {
 		for _, m := range e.markets {
 			_ = m.log.close() // err is the error to report
@@ -341,7 +342,8 @@ func New(cfg Config) (*Engine, error) {
 		for _, path := range created {
 			_ = os.Remove(path)
 		}
-		if len(created) > 0 {
+		_ = undoUpgrade(cfg.DataDir, upgraded) // err is the one to report
+		if len(created)+len(upgraded) > 0 {
 			_ = syncDir(cfg.DataDir)
 		}
 		_ = unlockDir(lock)
@@ -367,7 +369,7 @@ func New(cfg Config) (*Engine, error) {
 		return fail(fmt.Errorf("engine: the data directory's order IDs hold the symbol in %d bits, as v0.2.0 and earlier made them, "+
 			"so it serves at most %d symbols; %d configured: use a new data directory for more", e.layout, e.layout.maxSymbols(), n))
 	}
-	created, err = prepareLogs(cfg.DataDir, cfg.Symbols, e.layout, files, cfg.Logger)
+	created, upgraded, err = prepareLogs(cfg.DataDir, cfg.Symbols, e.layout, files, cfg.Logger, cfg.trace)
 	if err != nil {
 		return fail(err)
 	}

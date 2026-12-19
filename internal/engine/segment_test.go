@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -196,8 +197,9 @@ func TestSegmentRefusals(t *testing.T) {
 // beside a version 4 log of the directory's ID layout; every order keeps
 // its ID and status, a retry of each named order gets its ID back, and the
 // log goes on into new segments that a restart replays. A start that a
-// crash interrupted after the renames, with no version 4 log yet and its
-// temporary file left, ends in the same state.
+// crash interrupted after renames, as on a file system with no hard links,
+// with no version 4 log yet and its temporary file left, ends in the same
+// state.
 func TestUpgradeFromV020AndM10(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -288,6 +290,62 @@ func TestUpgradeFromV020AndM10(t *testing.T) {
 		}
 		if diff := differing(symbols, clean, upgrade(dir)); len(diff) > 0 {
 			t.Errorf("%s: the interrupted upgrade differs on %v", tc.dir, diff)
+		}
+	}
+}
+
+// TestUpgradeOrder: an upgrade links each log of version 2 or 3 to its
+// first segment and fsyncs the directory before a version 4 log takes an
+// old log's name, and fsyncs the directory once they have, so that a crash
+// at any step leaves each symbol its old log or a version 4 log beside its
+// first segment. TestCrashPoints starts from each of those states.
+func TestUpgradeOrder(t *testing.T) {
+	var st steps
+	dir := copyDir(t, filepath.Join("testdata", "v0.2.0"))
+	e, err := New(Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir, trace: st.trace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustClose(t, e)
+	got, d := st.take(), filepath.Base(dir)
+	want := []string{"link BTC-USD.0000000000000001.seg", "link ETH-USD.0000000000000001.seg", "syncdir " + d,
+		"create BTC-USD.log", "create ETH-USD.log", "syncdir " + d}
+	if len(got) == len(want) {
+		slices.Sort(got[3:5]) // created at once
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("steps\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestFailedUpgradeLeavesDirectory: a start that fails after it upgraded
+// the logs of a data directory of v0.2.0 puts them back, so the directory
+// is as it was and an older engine reads it as before (D066), with hard
+// links and on a file system with none.
+func TestFailedUpgradeLeavesDirectory(t *testing.T) {
+	files := dirContents(t, filepath.Join("testdata", "v0.2.0"))
+	h, err := readHeaderFile(filepath.Join("testdata", "v0.2.0", "ETH-USD.log"), "ETH-USD", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := []byte(files["ETH-USD.log"])
+	b[h.size+10] ^= 0xff // in the first record, which others follow
+	files["ETH-USD.log"] = string(b)
+	defer func() { link = os.Link }()
+	for _, links := range []bool{true, false} {
+		if !links {
+			link = func(string, string) error { return errInjected }
+		}
+		dir := writeDir(t, files)
+		e, err := New(Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir})
+		if err == nil {
+			mustClose(t, e)
+		}
+		if !errors.Is(err, ErrCorruptLog) {
+			t.Fatalf("hard links %v: New err = %v, want ErrCorruptLog", links, err)
+		}
+		if got := dirContents(t, dir); !maps.Equal(got, files) {
+			t.Errorf("hard links %v: after the failed start the directory holds %v, want %v", links, slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(files)))
 		}
 	}
 }

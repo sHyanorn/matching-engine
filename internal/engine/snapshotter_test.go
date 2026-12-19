@@ -579,6 +579,7 @@ func TestDurableOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	st.take() // the creation of the log and first segment
 	dir := filepath.Base(cfg.DataDir)
 	seg := func(first uint64) string { return filepath.Base(segPath("", "A", first)) }
 	snap := func(covered uint64) string { return filepath.Base(snapPath("", "A", covered)) }
@@ -737,6 +738,11 @@ func TestCrashPoints(t *testing.T) {
 		renamed[segPath("", s, 1)] = renamed[s+".log"]
 		delete(renamed, s+".log")
 	}
+	// The same, linked where the file system makes hard links, and with
+	// the first coin's version 4 log written.
+	links := map[string]string{segPath("", coins[0], 1): coins[0] + ".log", segPath("", coins[1], 1): coins[1] + ".log"}
+	v4 := string(appendHeader(nil, coins[0], 0, layout8))
+	oneDone := with(with(v020, coins[0]+".log", v4), segPath("", coins[0], 1), v020[coins[0]+".log"])
 
 	const tmpLog, coveredLog = "removed a temporary file a crash left", "removed the files a snapshot covers"
 	const nextNamed, nextRemoved = "named the next segment a crash left", "removed a next segment a crash left"
@@ -745,6 +751,7 @@ func TestCrashPoints(t *testing.T) {
 		name    string
 		symbols []string
 		files   map[string]string
+		links   map[string]string // hard links to make, to the file named
 		want    map[string]string // what a whole replay starts from, nil if refused
 		refusal string
 		log     string
@@ -764,8 +771,12 @@ func TestCrashPoints(t *testing.T) {
 		{name: "snapshot: renamed, the directory not synced, kept", files: with(beforeSnapshot, snap(last), all[snap(last)]), want: whole(full), log: coveredLog},
 		{name: "snapshot: covered segments left", files: state(append(segsFrom(after), snap(last))...), want: whole(full), log: coveredLog},
 		{name: "snapshot: older snapshot left", files: with(end, snap(prev), all[snap(prev)]), want: whole(full), log: coveredLog},
-		{name: "upgrade: segment 1 renamed, no version 4 log", symbols: coins, files: renamed, want: v020},
-		{name: "upgrade: the version 4 log's temporary file left", symbols: coins, files: with(renamed, "BTC-USD.log.tmp", "MECMD"), want: v020, log: tmpLog},
+		{name: "upgrade: first segments linked", symbols: coins, files: v020, links: links, want: v020},
+		{name: "upgrade: linked, a version 4 log's temporary file partial", symbols: coins, files: with(v020, "BTC-USD.log.tmp", v4[:5]), links: links, want: v020, log: tmpLog},
+		{name: "upgrade: linked, a version 4 log's temporary file whole", symbols: coins, files: with(v020, "BTC-USD.log.tmp", v4), links: links, want: v020, log: tmpLog},
+		{name: "upgrade: one version 4 log written, the other linked", symbols: coins, files: oneDone, links: map[string]string{segPath("", coins[1], 1): coins[1] + ".log"}, want: v020},
+		{name: "upgrade, no hard links: segment 1 renamed, no version 4 log", symbols: coins, files: renamed, want: v020},
+		{name: "upgrade, no hard links: the version 4 log's temporary file left", symbols: coins, files: with(renamed, "BTC-USD.log.tmp", "MECMD"), want: v020, log: tmpLog},
 		{name: "log: torn last record", files: cut(end, seg(full), 3), want: cut(whole(full), seg(full), 3)},
 		{name: "log: zero tail", files: with(end, seg(full), all[seg(full)]+strings.Repeat("\x00", 30)), want: whole(full)},
 		{name: "log: torn sealed segment", files: cut(beforeSnapshot, seg(after[0]), 3), refusal: "another follows"},
@@ -779,6 +790,11 @@ func TestCrashPoints(t *testing.T) {
 		}
 		var logs lockedBuffer
 		got := Config{Symbols: symbols, DataDir: writeDir(t, tc.files), SegmentSize: 1024, Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+		for name, to := range tc.links {
+			if err := os.Link(filepath.Join(got.DataDir, to), filepath.Join(got.DataDir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if tc.want == nil {
 			e, err := New(got)
 			if err == nil {
@@ -803,9 +819,12 @@ func TestCrashPoints(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range left {
+		for i, f := range left {
 			if len(f.temps) > 0 || f.next || len(f.snaps) > 1 || (len(f.snaps) == 1 && f.segs[0] != f.snaps[0]+1) {
 				t.Errorf("%s: left %+v, want no temporary or next file and nothing a snapshot covers", tc.name, f)
+			}
+			if h, err := readHeaderFile(logPath(got.DataDir, symbols[i]), symbols[i], i); err != nil || h.version != logVersion || linked(got.DataDir, symbols[i], f) {
+				t.Errorf("%s: %s's log: version %d, %v, the same file as segment 1 %v; want version %d and a file of its own", tc.name, symbols[i], h.version, err, linked(got.DataDir, symbols[i], f), logVersion)
 			}
 		}
 		if tc.log != "" && !strings.Contains(logs.String(), tc.log) {

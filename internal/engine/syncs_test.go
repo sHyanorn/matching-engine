@@ -176,7 +176,7 @@ func TestCreateLogsLeavesExistingOnes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		created, err := prepareLogs(dir, symbols, layout16, files, slog.New(slog.DiscardHandler))
+		created, _, err := prepareLogs(dir, symbols, layout16, files, slog.New(slog.DiscardHandler), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

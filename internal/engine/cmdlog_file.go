@@ -268,15 +268,21 @@ func readFile(path string, read func(io.Reader) (logHeader, error)) (logHeader, 
 // prepareLogs readies the logs of symbols in dir, which holds files, and
 // updates files to match. It checks every log's header first, and changes
 // nothing in dir if one is refused. Then it removes the temporary files a
-// crash left, renames each log of version 2 or 3 to its symbol's first
-// segment as it is and fsyncs dir (D072), and creates the logs and first
-// segments missing, maxSyncs at a time, with one more fsync of dir. It
-// returns the paths it created, even if it then returns an error.
-func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFiles, logger *slog.Logger) ([]string, error) {
+// crash left, upgrades each log of version 2 or 3 (D072), and creates the
+// logs and first segments missing, maxSyncs at a time, with one more
+// fsync of dir. An upgrade links the log to its symbol's first segment, or
+// renames it where the file system makes no hard link, fsyncs dir, and
+// then writes the version 4 log in the old one's place, so that until
+// then an older engine reads the old log as before. A log of version 2 or
+// 3 that is the same file as its symbol's only segment is an upgrade a
+// crash interrupted, which goes on. It returns the paths it created and
+// the symbols it upgraded, whose version 4 logs are not among the paths,
+// even if it then returns an error.
+func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFiles, logger *slog.Logger, trace tracer) (created, upgraded []string, err error) {
 	var old []int
 	for i, s := range symbols {
 		if f := files[i]; len(f.snaps) > 0 && len(f.segs) == 0 {
-			return nil, fmt.Errorf("%s: %w: a snapshot with no segment", snapPath(dir, s, f.snaps[len(f.snaps)-1]), ErrCorruptLog)
+			return nil, nil, fmt.Errorf("%s: %w: a snapshot with no segment", snapPath(dir, s, f.snaps[len(f.snaps)-1]), ErrCorruptLog)
 		}
 		if !files[i].log {
 			continue
@@ -285,11 +291,11 @@ func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFi
 		h, err := readHeaderFile(path, s, i)
 		switch {
 		case err != nil:
-			return nil, err
+			return nil, nil, err
 		case h.layout != layout:
-			return nil, fmt.Errorf("%s: engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", path, h.layout, layout)
-		case h.version < logVersion && len(files[i].segs)+len(files[i].snaps) > 0:
-			return nil, fmt.Errorf("%s: %w: a log of version %d beside segments", path, ErrCorruptLog, h.version)
+			return nil, nil, fmt.Errorf("%s: engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", path, h.layout, layout)
+		case h.version < logVersion && len(files[i].segs)+len(files[i].snaps) > 0 && !linked(dir, s, files[i]):
+			return nil, nil, fmt.Errorf("%s: %w: a log of version %d beside segments", path, ErrCorruptLog, h.version)
 		case h.version < logVersion:
 			old = append(old, i)
 		}
@@ -297,21 +303,32 @@ func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFi
 	for i := range files {
 		for _, name := range files[i].temps {
 			if err := os.Remove(filepath.Join(dir, name)); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			logger.Info("removed a temporary file a crash left", "symbol", symbols[i], "path", filepath.Join(dir, name))
 		}
 	}
+	replaced := make(map[string]bool, len(old))
 	for _, i := range old {
-		if err := os.Rename(logPath(dir, symbols[i]), segPath(dir, symbols[i], 1)); err != nil {
-			return nil, err
+		s := symbols[i]
+		if len(files[i].segs) == 0 {
+			seg := segPath(dir, s, 1)
+			err := trace.step("link", seg, link(logPath(dir, s), seg))
+			if err != nil {
+				err = trace.step("rename", seg, os.Rename(logPath(dir, s), seg))
+			}
+			if err != nil {
+				return nil, upgraded, err
+			}
 		}
+		upgraded, replaced[logPath(dir, s)] = append(upgraded, s), true
 		files[i].log, files[i].segs = false, []uint64{1}
 	}
-	// The renames are durable before a new log takes the old one's name.
+	// The first segments are durable before a version 4 log takes the old
+	// one's name.
 	if len(old) > 0 {
-		if err := syncDir(dir); err != nil {
-			return nil, err
+		if err := trace.step("syncdir", dir, syncDir(dir)); err != nil {
+			return nil, upgraded, err
 		}
 	}
 	var missing []string
@@ -327,13 +344,49 @@ func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFi
 			f.log = true
 		}
 	}
-	return createLogs(dir, missing, headers)
+	created, err = createLogs(dir, missing, headers, trace)
+	return slices.DeleteFunc(created, func(path string) bool { return replaced[path] }), upgraded, err
+}
+
+// link makes a hard link; tests make it fail, as a file system with no
+// hard links does.
+var link = os.Link
+
+// linked says whether symbol's log is the same file as its only segment,
+// as an upgrade a crash interrupted leaves it.
+func linked(dir, symbol string, f symbolFiles) bool {
+	if len(f.snaps) > 0 || !slices.Equal(f.segs, []uint64{1}) || f.next {
+		return false
+	}
+	log, err := os.Stat(logPath(dir, symbol))
+	if err != nil {
+		return false
+	}
+	seg, err := os.Stat(segPath(dir, symbol, 1))
+	return err == nil && os.SameFile(log, seg)
+}
+
+// undoUpgrade puts back the logs of version 2 or 3 that a failed start
+// upgraded for symbols, so that an older engine reads them as before
+// (D066): a first segment that is still the same file as the old log is
+// removed, and any other takes the log's name back.
+func undoUpgrade(dir string, symbols []string) error {
+	var errs []error
+	for _, s := range symbols {
+		log, seg := logPath(dir, s), segPath(dir, s, 1)
+		if linked(dir, s, symbolFiles{segs: []uint64{1}}) {
+			errs = append(errs, os.Remove(seg))
+		} else {
+			errs = append(errs, os.Rename(seg, log))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // createLogs creates each file of paths holding its header, maxSyncs at a
 // time, then fsyncs dir once. It returns the paths it created, even if it
 // then returns an error.
-func createLogs(dir string, paths []string, headers [][]byte) ([]string, error) {
+func createLogs(dir string, paths []string, headers [][]byte, trace tracer) ([]string, error) {
 	var (
 		mu      sync.Mutex
 		created []string
@@ -344,7 +397,7 @@ func createLogs(dir string, paths []string, headers [][]byte) ([]string, error) 
 	for range min(maxSyncs, len(paths)) {
 		wg.Go(func() {
 			for i := range next {
-				err := createLog(paths[i], headers[i])
+				err := trace.step("create", paths[i], createLog(paths[i], headers[i]))
 				mu.Lock()
 				if err == nil {
 					created = append(created, paths[i])
@@ -368,8 +421,8 @@ func createLogs(dir string, paths []string, headers [][]byte) ([]string, error) 
 	}
 	// One directory fsync makes every new entry durable. A crash before it
 	// can lose only files that hold a header, which the next start creates
-	// again.
-	return created, syncDir(dir)
+	// again, and version 4 logs, whose upgrade then goes on.
+	return created, trace.step("syncdir", dir, syncDir(dir))
 }
 
 // createLog creates a log or segment at path holding only header. The
