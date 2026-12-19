@@ -1632,6 +1632,7 @@ func TestMetrics(t *testing.T) {
 		"matching_engine_queue_length":                  "gauge",
 		"matching_engine_log_failed":                    "gauge",
 		"matching_engine_snapshot_failed":               "gauge",
+		"matching_engine_removal_failed":                "gauge",
 		"matching_engine_order_ids_failed":              "gauge",
 		"matching_engine_log_fsync_duration_seconds":    "histogram",
 		"matching_engine_ws_disconnects_total":          "counter",
@@ -1643,7 +1644,7 @@ func TestMetrics(t *testing.T) {
 			t.Errorf("# TYPE %s is %q, want %q", name, got, typ)
 		}
 	}
-	for _, name := range []string{"matching_engine_log_failed", "matching_engine_snapshot_failed"} {
+	for _, name := range []string{"matching_engine_log_failed", "matching_engine_snapshot_failed", "matching_engine_removal_failed"} {
 		if v, ok := after.values[sampleKey(name, "symbol", btc)]; !ok || v != 0 {
 			t.Errorf("%s{symbol=%q} = %v (present %v), want 0", name, btc, v, ok)
 		}

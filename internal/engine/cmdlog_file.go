@@ -745,7 +745,10 @@ func (l *cmdLog) rotateNow() {
 	}
 	var f *os.File
 	if err == nil {
-		f, err = os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0)
+		f, err = os.OpenFile(path, os.O_RDWR, 0) // without O_APPEND (D027)
+	}
+	if err == nil {
+		_, err = f.Seek(0, io.SeekEnd)
 	}
 	if err == nil {
 		err = l.file.Close()
@@ -773,9 +776,7 @@ func (l *cmdLog) finishSeal(job *sealJob) error {
 	l.hfile = job.file
 	err := l.withPlace(func() error {
 		err := l.trace.step("fsync", segPath(l.dir, l.symbol, job.first), l.syncFile(job.old))
-		if err == nil {
-			err = job.old.Close()
-		}
+		err = errors.Join(err, job.old.Close())
 		if err == nil {
 			err = l.trace.step("fsync", nextPath(l.dir, l.symbol), l.syncFile(job.file))
 		}

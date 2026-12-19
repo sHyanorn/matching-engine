@@ -171,7 +171,10 @@ func (s *snapshotter) run() {
 			st.err = err
 			s.running = false
 			s.mu.Unlock()
-			if err != nil {
+			switch {
+			case durable && err != nil:
+				s.logger.Error("removing the files a snapshot covers failed; the next start removes them", "symbol", s.symbols[i], "err", err)
+			case err != nil:
 				s.logger.Error("snapshot failed; the segments it would cover are kept, and the next seal tries again", "symbol", s.symbols[i], "err", err)
 			}
 			if s.onSnap != nil {
@@ -237,7 +240,10 @@ func (s *snapshotter) take(i int, covered uint64, sealed []uint64, end uint64) (
 	for _, first := range sealed {
 		errs = append(errs, s.removeFile(segPath(s.dir, symbol, first)))
 	}
-	return true, errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		return true, fmt.Errorf("%w: %w", ErrRemovalFailed, err)
+	}
+	return true, nil
 }
 
 // replaySealed replays the sealed segment at path, whose first record is

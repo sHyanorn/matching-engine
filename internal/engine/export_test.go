@@ -18,6 +18,10 @@ func LogPayload(cmd book.Command) []byte {
 	return rec[4 : len(rec)-4]
 }
 
+// FailRemovals has the engine of c fail to remove every file a snapshot
+// covers.
+func FailRemovals(c *Config) { c.remove = func(string) error { return errInjected } }
+
 // FailSnapshots makes every snapshot fail to write its file.
 func FailSnapshots(e *Engine) {
 	e.snaps.mu.Lock()

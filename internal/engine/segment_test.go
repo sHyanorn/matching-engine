@@ -430,6 +430,75 @@ func TestHelperFailureNamesItsStep(t *testing.T) {
 	}
 }
 
+// failedSyncs is a segment whose fsyncs fail once fail is set, and which
+// counts its closes.
+type failedSyncs struct {
+	*os.File
+	fail   atomic.Bool
+	closes atomic.Int32
+}
+
+func (f *failedSyncs) Sync() error {
+	if f.fail.Load() {
+		return errInjected
+	}
+	return f.File.Sync()
+}
+
+func (f *failedSyncs) Close() error {
+	f.closes.Add(1)
+	return f.File.Close()
+}
+
+// TestFailedSealClosesSegment: a seal whose fsync of the sealed segment
+// fails stops the log, naming the seal, and closes that segment.
+func TestFailedSealClosesSegment(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, SyncInterval: time.Hour, sealAtSize: true}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = e.Close() }() // the log's failure
+	m := e.markets[0]
+	f := &failedSyncs{File: m.log.file.(*os.File)}
+	m.log.file, m.log.hfile = f, f
+	g := newTraffic("A", 0, layout16, 6)
+	// Half a segment, and the next one ready: the fsyncs before the seal
+	// are done.
+	for {
+		info, err := os.Stat(segPath(cfg.DataDir, "A", 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Size() >= cfg.SegmentSize/2 {
+			break
+		}
+		if _, err := g.send(e, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for start := time.Now(); m.log.next.Load() != nextReady; time.Sleep(time.Millisecond) {
+		if time.Since(start) > time.Minute {
+			t.Fatal("the next segment was not ready a minute after the segment was half full")
+		}
+	}
+	f.fail.Store(true)
+	for start := time.Now(); e.LogErr("A") == nil; {
+		if time.Since(start) > time.Minute {
+			t.Fatal("the log did not fail in a minute")
+		}
+		if _, err := g.send(e, 1); err != nil && !errors.Is(err, ErrLogFailed) {
+			t.Fatal(err)
+		}
+	}
+	if err := e.LogErr("A"); !strings.Contains(err.Error(), ": seal: ") {
+		t.Errorf("LogErr %v, want it to name the seal", err)
+	}
+	if n := f.closes.Load(); n != 1 {
+		t.Errorf("the sealed segment was closed %d times, want once", n)
+	}
+}
+
 // heldSyncs is a segment whose fsyncs wait, while hold is set, until
 // release is closed.
 type heldSyncs struct {
@@ -480,11 +549,13 @@ func TestSealWaitsForNoFsync(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for m.log.next.Load() != nextReady {
+	for start := time.Now(); m.log.next.Load() != nextReady; time.Sleep(time.Millisecond) {
 		if m.log.helperErr.Load() != nil {
 			t.Fatal("the helper failed before the next segment was ready")
 		}
-		time.Sleep(time.Millisecond)
+		if time.Since(start) > time.Minute {
+			t.Fatal("the next segment was not ready a minute after the segment was half full")
+		}
 	}
 
 	h.hold.Store(true)

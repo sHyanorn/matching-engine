@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -102,7 +103,15 @@ func newMetrics(eng *engine.Engine, fsync *FsyncTimes) *metrics {
 			Name: "matching_engine_snapshot_failed", Help: "1 while a symbol's last snapshot has failed; its segments are kept until one succeeds.",
 			ConstLabels: prometheus.Labels{"symbol": s},
 		}, func() float64 {
-			if eng.SnapshotErr(s) != nil {
+			if err := eng.SnapshotErr(s); err != nil && !errors.Is(err, engine.ErrRemovalFailed) {
+				return 1
+			}
+			return 0
+		}), prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "matching_engine_removal_failed", Help: "1 while the files a symbol's last snapshot covers could not be removed; the next start removes them.",
+			ConstLabels: prometheus.Labels{"symbol": s},
+		}, func() float64 {
+			if errors.Is(eng.SnapshotErr(s), engine.ErrRemovalFailed) {
 				return 1
 			}
 			return 0

@@ -25,6 +25,49 @@ func openNow(t *testing.T) int {
 	return len(fds) - 1 // the one ReadDir opened
 }
 
+// TestSegmentsOpenedWithoutAppend: the segment the log writes after a seal
+// is open without O_APPEND, with interval fsyncs and with an fsync of every
+// batch, as D027 has every log opened.
+func TestSegmentsOpenedWithoutAppend(t *testing.T) {
+	for _, interval := range []time.Duration{0, -1} {
+		cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, SyncInterval: interval, sealAtSize: true}
+		e, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := newTraffic("A", 0, layout16, 8)
+		for {
+			f, err := scanDir(cfg.DataDir, cfg.Symbols)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(f[0].segs) > 1 {
+				break
+			}
+			if _, err := g.send(e, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waitSnapshots(t, e) // after the batches and the seal
+		fdinfo, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", e.markets[0].log.file.(*os.File).Fd()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var flags int
+		for line := range strings.Lines(string(fdinfo)) {
+			if v, ok := strings.CutPrefix(line, "flags:"); ok {
+				if _, err := fmt.Sscanf(strings.TrimSpace(v), "%o", &flags); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if flags&syscall.O_APPEND != 0 {
+			t.Errorf("SyncInterval %v: the segment after the seal is open with flags %o, which hold O_APPEND", interval, flags)
+		}
+		mustClose(t, e)
+	}
+}
+
 // TestOpenFiles measures the files an engine of 1,000 symbols holds open at
 // the worst point of D072: every segment past half full with the next one
 // created ahead, then every symbol sealed while the test holds every fsync

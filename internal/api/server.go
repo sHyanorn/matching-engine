@@ -4,6 +4,7 @@ package api
 
 import (
 	"embed"
+	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -183,13 +184,14 @@ type healthBody struct {
 	Status         string   `json:"status"`
 	LogFailed      []string `json:"log_failed,omitempty"`
 	SnapshotFailed []string `json:"snapshot_failed,omitempty"`
+	RemovalFailed  []string `json:"removal_failed,omitempty"`
 	OrderIDsFailed bool     `json:"order_ids_failed,omitempty"`
 }
 
-// health reports shutdown with 503. A symbol whose log failed or whose last
-// snapshot failed, or failing order-ID reservations, make the status
-// "degraded" but keep 200: cancels and queries, and the other symbols,
-// still serve (D029, D073).
+// health reports shutdown with 503. A symbol whose log failed, whose last
+// snapshot failed or whose last snapshot left the files it covers, or
+// failing order-ID reservations, make the status "degraded" but keep 200:
+// cancels and queries, and the other symbols, still serve (D029, D073).
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	if s.stopping.Load() {
 		writeJSON(w, http.StatusServiceUnavailable, healthBody{Status: "shutting_down"})
@@ -200,12 +202,14 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 		if s.eng.LogErr(sym) != nil {
 			b.LogFailed = append(b.LogFailed, sym)
 		}
-		if s.eng.SnapshotErr(sym) != nil {
+		if err := s.eng.SnapshotErr(sym); errors.Is(err, engine.ErrRemovalFailed) {
+			b.RemovalFailed = append(b.RemovalFailed, sym)
+		} else if err != nil {
 			b.SnapshotFailed = append(b.SnapshotFailed, sym)
 		}
 	}
 	b.OrderIDsFailed = s.eng.ReservationErr() != nil
-	if b.LogFailed != nil || b.SnapshotFailed != nil || b.OrderIDsFailed {
+	if b.LogFailed != nil || b.SnapshotFailed != nil || b.RemovalFailed != nil || b.OrderIDsFailed {
 		b.Status = "degraded"
 	}
 	writeJSON(w, http.StatusOK, b)
