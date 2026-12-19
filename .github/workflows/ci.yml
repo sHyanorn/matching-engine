@@ -190,6 +190,11 @@ jobs:
       GOPROXY: direct
       GONOSUMDB: github.com/sHyanorn/matching-engine
       GOFLAGS: -mod=mod
+      # No maintenance in the background after Go's git fetches: with it the
+      # get failed with "shallow file has changed since we read it".
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
