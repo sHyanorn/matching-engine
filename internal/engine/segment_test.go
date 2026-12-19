@@ -335,10 +335,11 @@ func TestSealWaitsForNoFsync(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for start := time.Now(); time.Since(start) < 2*time.Second; time.Sleep(time.Millisecond) {
-		if _, err := os.Stat(nextPath(cfg.DataDir, "A")); err == nil {
-			break
+	for m.log.next.Load() != nextReady {
+		if m.log.helperErr.Load() != nil {
+			t.Fatal("the helper failed before the next segment was ready")
 		}
+		time.Sleep(time.Millisecond)
 	}
 
 	h.hold.Store(true)
