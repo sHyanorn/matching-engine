@@ -102,9 +102,10 @@ func (w *snapWorker) run(c *http.Client, base string) {
 
 // linkSegments hard-links every segment that appears in dir into twin
 // until stop is closed, so that the records the engine removes stay
-// replayable. It signals tmp when a snapshot's temporary file appears and
-// snap when a new snapshot does.
-func linkSegments(dir, twin string, stop <-chan struct{}, tmp, snap chan<- struct{}) error {
+// replayable. It signals tmp when a snapshot's temporary file appears, snap
+// when a new snapshot does and next while a next segment created ahead is
+// there.
+func linkSegments(dir, twin string, stop <-chan struct{}, tmp, snap, next chan<- struct{}) error {
 	linked, snaps := map[string]bool{}, map[string]bool{}
 	signal := func(c chan<- struct{}) {
 		select {
@@ -139,6 +140,8 @@ func linkSegments(dir, twin string, stop <-chan struct{}, tmp, snap chan<- struc
 			case strings.HasSuffix(name, ".snap") && !snaps[name]:
 				snaps[name] = true
 				signal(snap)
+			case strings.HasSuffix(name, ".next"):
+				signal(next)
 			}
 		}
 		time.Sleep(200 * time.Microsecond)
@@ -147,13 +150,14 @@ func linkSegments(dir, twin string, stop <-chan struct{}, tmp, snap chan<- struc
 
 // TestKillDuringSnapshot kills the engine twenty times under load, with
 // segments of 16 KiB so that it seals segments and takes snapshots all the
-// time: at random moments, once a snapshot's temporary file appears and
-// once a new snapshot appears. Every acknowledged command must survive
-// every kill. The startup logs must show a kill that left a snapshot's
-// temporary file and one that left files a snapshot covers; up to 100 kills
-// are made for them. At the end
-// a start from the data directory must equal a start that replays every
-// record the engine wrote, kept in hard links.
+// time: at random moments, once a snapshot's temporary file appears, once a
+// new snapshot appears and while a next segment created ahead is there.
+// Every acknowledged command must survive every kill. The startup logs must
+// show a kill that left a snapshot's temporary file, one that left files a
+// snapshot covers and one that left a next segment, which the start
+// removes; up to 100 kills are made for them. At the end a start from the
+// data directory must equal a start that replays every record the engine
+// wrote, kept in hard links.
 func TestKillDuringSnapshot(t *testing.T) {
 	const (
 		workers  = 8
@@ -164,8 +168,8 @@ func TestKillDuringSnapshot(t *testing.T) {
 	dir, twin := t.TempDir(), t.TempDir()
 	flags := []string{"-segment-size", "16384"}
 	stop, watched := make(chan struct{}), make(chan error, 1)
-	tmpSeen, snapSeen := make(chan struct{}, 1), make(chan struct{}, 1)
-	go func() { watched <- linkSegments(dir, twin, stop, tmpSeen, snapSeen) }()
+	tmpSeen, snapSeen, nextSeen := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	go func() { watched <- linkSegments(dir, twin, stop, tmpSeen, snapSeen, nextSeen) }()
 	var once sync.Once
 	var watchErr error
 	stopWatching := func() error {
@@ -185,7 +189,7 @@ func TestKillDuringSnapshot(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	// What the start of each process removed, which the kill before it
 	// left, read once the process has ended.
-	leftTmp, leftCovered := 0, 0
+	leftTmp, leftCovered, leftNext, namedNext := 0, 0, 0, 0
 	removed := func(p *process) {
 		for line := range strings.Lines(p.stderr.String()) {
 			switch {
@@ -193,10 +197,14 @@ func TestKillDuringSnapshot(t *testing.T) {
 				leftTmp++
 			case strings.Contains(line, "removed the files a snapshot covers"):
 				leftCovered++
+			case strings.Contains(line, "removed a next segment a crash left"):
+				leftNext++
+			case strings.Contains(line, "named the next segment a crash left"):
+				namedNext++
 			}
 		}
 	}
-	for k := 0; k < kills || (k < maxKills && (leftTmp == 0 || leftCovered == 0)); k++ {
+	for k := 0; k < kills || (k < maxKills && (leftTmp == 0 || leftCovered == 0 || leftNext == 0)); k++ {
 		p := startProcess(t, bin, dir, flags...)
 		for _, w := range ws {
 			w.settle(t, client, p.base)
@@ -210,6 +218,10 @@ func TestKillDuringSnapshot(t *testing.T) {
 		case <-snapSeen:
 		default:
 		}
+		select {
+		case <-nextSeen:
+		default:
+		}
 		var wg sync.WaitGroup
 		for _, w := range ws {
 			wg.Go(func() { w.run(newClient(t, true), p.base) })
@@ -217,10 +229,12 @@ func TestKillDuringSnapshot(t *testing.T) {
 		// Past the twenty, only kills at what no start has removed yet.
 		var wait <-chan struct{}
 		switch {
-		case k >= kills && leftTmp == 0, k < kills && k%3 == 1:
+		case k >= kills && leftTmp == 0, k < kills && k%4 == 1:
 			wait = tmpSeen
-		case k >= kills, k%3 == 2:
+		case k >= kills && leftCovered == 0, k < kills && k%4 == 2:
 			wait = snapSeen
+		case k >= kills, k%4 == 3:
+			wait = nextSeen
 		}
 		select {
 		case <-wait:
@@ -252,10 +266,10 @@ func TestKillDuringSnapshot(t *testing.T) {
 	}
 	p.kill(t)
 	removed(p)
-	if leftTmp == 0 || leftCovered == 0 {
-		t.Fatalf("starts removed a snapshot's temporary file %d times and files a snapshot covers %d times, want both", leftTmp, leftCovered)
+	if leftTmp == 0 || leftCovered == 0 || leftNext == 0 {
+		t.Fatalf("starts removed a snapshot's temporary file %d times, files a snapshot covers %d times and a next segment %d times, want each", leftTmp, leftCovered, leftNext)
 	}
-	t.Logf("%d orders checked; starts removed a snapshot's temporary file %d times and files a snapshot covers %d times", orders, leftTmp, leftCovered)
+	t.Logf("%d orders checked; starts removed a snapshot's temporary file %d times, files a snapshot covers %d times and a next segment %d times, and named a next segment %d times", orders, leftTmp, leftCovered, leftNext, namedNext)
 
 	// The start from the snapshot equals the replay of every record.
 	if err := stopWatching(); err != nil {

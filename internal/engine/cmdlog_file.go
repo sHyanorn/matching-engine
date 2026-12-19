@@ -35,8 +35,10 @@ type logFile interface {
 //     them (D031).
 //
 // Once a batch leaves the segment at the segment size or over, the segment
-// is sealed and the next one created (D072). The first failed write, fsync
-// or rotation stops the log: nothing is written after it, since its
+// is sealed and writes go on in the next one (D072). With interval fsyncs
+// the helper creates the next segment ahead, as <symbol>.next, and names it
+// after the seal, so the seal waits for no fsync. The first failed write,
+// fsync or rotation stops the log: nothing is written after it, since its
 // durability could not be promised (D017). Except for err, the methods are
 // for the market's goroutine only.
 type cmdLog struct {
@@ -54,6 +56,12 @@ type cmdLog struct {
 	logger     *slog.Logger
 	onSync     func(symbol string, took time.Duration)
 	onSeal     func(symbol string, took time.Duration)
+	sealAtSize bool // see Config.sealAtSize
+
+	// notify, if set, is told of each sealed segment, from its first
+	// record, and the first record of the segment after it, once both are
+	// durable under their names.
+	notify func(first, next uint64)
 
 	dirty    bool                  // written since the last fsync was started or asked for
 	lastSync time.Time             // when it was
@@ -72,12 +80,37 @@ type cmdLog struct {
 	asked uint64        // fsyncs handed to the helper
 	done  atomic.Uint64 // fsyncs the helper finished
 
-	// The helper: wake has it call file.Sync and onSync, so neither may
-	// change while it runs; it reports a failure in helperErr, which the
-	// log takes up, and closes stopped when it ends.
+	// The helper: wake has it fsync hfile, the segment it knows, or finish
+	// the seal in pending first; it reports a failure in helperErr, which
+	// the log takes up, and closes stopped when it ends. Only the helper
+	// changes hfile while it runs.
 	wake      chan struct{}
 	stopped   chan struct{}
 	helperErr atomic.Pointer[error]
+	hfile     logFile
+	pending   atomic.Pointer[sealJob]
+
+	// next is the state of <symbol>.next: nextNone, nextWanted once the
+	// segment is half full, and nextReady once the helper has created it
+	// and left it open in nextFile.
+	next     atomic.Int32
+	nextFile logFile
+}
+
+// The states of cmdLog.next.
+const (
+	nextNone int32 = iota
+	nextWanted
+	nextReady
+)
+
+// sealJob is a seal the helper finishes: the sealed segment, its first
+// record, and the next segment, open as <symbol>.next, and its first.
+type sealJob struct {
+	old       logFile
+	first     uint64
+	file      logFile
+	nextFirst uint64
 }
 
 // maxSyncs is how many log fsyncs an engine runs at once (D068). Each
@@ -100,6 +133,9 @@ func segPath(dir, symbol string, first uint64) string {
 	return filepath.Join(dir, fmt.Sprintf("%s.%016x.seg", symbol, first))
 }
 
+// nextPath is the path of symbol's next segment before it is named.
+func nextPath(dir, symbol string) string { return filepath.Join(dir, symbol+".next") }
+
 // snapPath is the path of symbol's snapshot of its first covered records.
 func snapPath(dir, symbol string, covered uint64) string {
 	return filepath.Join(dir, fmt.Sprintf("%s.%016x.snap", symbol, covered))
@@ -107,12 +143,14 @@ func snapPath(dir, symbol string, covered uint64) string {
 
 // symbolFiles is what a data directory holds of one symbol: whether its
 // log exists, the first record of each segment and the records each
-// snapshot covers, in order, and the temporary files a crash left.
+// snapshot covers, in order, the temporary files a crash left, and whether
+// a next segment created ahead exists.
 type symbolFiles struct {
 	log   bool
 	segs  []uint64
 	snaps []uint64
 	temps []string
+	next  bool
 }
 
 // scanDir lists dir once and returns the files of each of symbols.
@@ -139,6 +177,8 @@ func scanDir(dir string, symbols []string) ([]symbolFiles, error) {
 			f.temps = append(f.temps, e.Name())
 		case kind == ".log":
 			f.log = true
+		case kind == ".next":
+			f.next = true
 		case kind == ".seg":
 			f.segs = append(f.segs, n)
 		default:
@@ -152,13 +192,15 @@ func scanDir(dir string, symbols []string) ([]symbolFiles, error) {
 	return files, nil
 }
 
-// parseName splits the name of a log, segment or snapshot into its symbol,
-// its kind, ".log", ".seg" or ".snap", and the number a segment or
-// snapshot name holds. A symbol may hold dots, so the number is read from
-// the end.
+// parseName splits the name of a log, next segment, segment or snapshot
+// into its symbol, its kind, ".log", ".next", ".seg" or ".snap", and the
+// number a segment or snapshot name holds. A symbol may hold dots, so the
+// number is read from the end.
 func parseName(name string) (symbol, kind string, n uint64, ok bool) {
-	if s, ok := strings.CutSuffix(name, ".log"); ok {
-		return s, ".log", 0, true
+	for _, kind := range []string{".log", ".next"} {
+		if s, ok := strings.CutSuffix(name, kind); ok {
+			return s, kind, 0, true
+		}
 	}
 	for _, kind := range []string{".seg", ".snap"} {
 		s, ok := strings.CutSuffix(name, kind)
@@ -355,9 +397,12 @@ func writeFileSync(path string, data []byte) error {
 // first covered records, whose first records are segs, in order, handing
 // every record to apply. A torn last record of the last segment is
 // truncated away; a torn record in another segment, or a segment that does
-// not start where the records before it end, is ErrCorruptLog. The log it
-// returns appends to the last segment.
-func openLog(dir, symbol string, index int, layout idLayout, covered uint64, segs []uint64, cfg Config, places chan struct{}, apply func(logRecord) error) (*cmdLog, error) {
+// not start where the records before it end, is ErrCorruptLog. If next,
+// dir holds <symbol>.next, which a crash left: whole and beginning at the
+// record after the segments, it is named and replayed as the last segment;
+// otherwise it is removed (D072). The log it returns appends to the last
+// segment, and segs gains the segment named.
+func openLog(dir, symbol string, index int, layout idLayout, covered uint64, segs []uint64, next bool, cfg Config, places chan struct{}, apply func(logRecord) error) (*cmdLog, []uint64, error) {
 	l := &cmdLog{
 		dir:        dir,
 		symbol:     symbol,
@@ -369,6 +414,7 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
 		logger:     cfg.Logger,
 		onSync:     cfg.OnSync,
 		onSeal:     cfg.onSeal,
+		sealAtSize: cfg.sealAtSize,
 		places:     places,
 		lastSync:   time.Now(),
 		records:    covered,
@@ -380,11 +426,11 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
 	for k, first := range segs {
 		path := segPath(dir, symbol, first)
 		if first != l.records+1 {
-			return nil, fmt.Errorf("%s: %w: the segment starts at record %d, the segments before it end at %d", path, ErrCorruptLog, first, l.records)
+			return nil, nil, fmt.Errorf("%s: %w: the segment starts at record %d, the segments before it end at %d", path, ErrCorruptLog, first, l.records)
 		}
 		f, err := os.OpenFile(path, os.O_RDWR, 0)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		last := k == len(segs)-1
 		size, err := replaySegment(f, symbol, index, layout, first, last, cfg.Logger, count)
@@ -393,11 +439,68 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
 		}
 		if err != nil {
 			_ = f.Close() // err is the one to report
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
 		l.file, l.first, l.size = f, first, size
 	}
-	return l, nil
+	if next {
+		named, err := l.takeNext(count)
+		if err != nil {
+			_ = l.file.Close() // err is the one to report
+			return nil, nil, err
+		}
+		if named {
+			segs = append(segs, l.first)
+		}
+	}
+	l.hfile = l.file
+	return l, segs, nil
+}
+
+// takeNext names <symbol>.next a crash left and replays it as the last
+// segment if its header is whole and gives the record after the segments
+// replayed as its first, and removes it otherwise: it was created ahead and
+// not yet used, or written after records a machine crash lost, which a
+// sealed segment never lacks (D072). It reports whether it named it.
+func (l *cmdLog) takeNext(apply func(logRecord) error) (bool, error) {
+	path, first := nextPath(l.dir, l.symbol), l.records+1
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	_, layout, err := readSegHeader(f, l.symbol, l.index, first)
+	if cerr := f.Close(); cerr != nil {
+		return false, cerr
+	}
+	if err != nil || layout != l.layout {
+		if err := os.Remove(path); err != nil {
+			return false, err
+		}
+		l.logger.Info("removed a next segment a crash left", "symbol", l.symbol, "path", path)
+		return false, nil
+	}
+	final := segPath(l.dir, l.symbol, first)
+	if err := os.Rename(path, final); err != nil {
+		return false, err
+	}
+	if err := syncDir(l.dir); err != nil {
+		return false, err
+	}
+	f, err = os.OpenFile(final, os.O_RDWR, 0)
+	if err != nil {
+		return false, err
+	}
+	size, err := replaySegment(f, l.symbol, l.index, l.layout, first, true, l.logger, apply)
+	if err == nil {
+		err = l.file.Close()
+	}
+	if err != nil {
+		_ = f.Close() // err is the one to report
+		return false, fmt.Errorf("%s: %w", final, err)
+	}
+	l.logger.Info("named the next segment a crash left", "symbol", l.symbol, "path", final)
+	l.file, l.first, l.size = f, first, size
+	return true, nil
 }
 
 // replaySegment reads segment f from its header to its end and returns its
@@ -494,6 +597,15 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 	if n > 0 {
 		l.dirty = true
 	}
+	if l.wake != nil && l.size >= l.segSize/2 && l.next.CompareAndSwap(nextNone, nextWanted) {
+		// The helper creates the next segment once woken.
+		select {
+		case l.wake <- struct{}{}:
+			l.asked++
+			l.arm(l.interval)
+		default: // the helper is woken already
+		}
+	}
 	switch {
 	case err != nil:
 		l.fail("write", err)
@@ -508,27 +620,59 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 	return logged, nil
 }
 
-// rotate seals the segment once it has reached the segment size: it waits
-// for the helper's fsyncs, fsyncs the segment, creates the next one, fsyncs
-// the directory and closes the sealed segment. It returns the first record
-// of the segment it sealed, or 0 if it sealed none; a failure stops the
-// log.
-func (l *cmdLog) rotate() (sealed uint64) {
+// rotate seals the segment once it has reached the segment size. With the
+// helper running it writes the next segment's header to <symbol>.next,
+// which the helper created ahead, goes on in it and leaves the rest of the
+// seal to the helper (finishSeal); with no next segment ready yet it seals
+// after a later batch, or with sealAtSize waits for it. Without the helper
+// it does every step itself (D072). A failure stops the log.
+func (l *cmdLog) rotate() {
 	if l.size < l.segSize || l.failed != nil {
-		return 0
+		return
 	}
 	start := time.Now()
-	l.stopHelper()
-	if l.failed == nil {
-		if err := l.fsync(); err != nil {
-			l.fail("fsync", err)
+	if l.wake == nil {
+		l.rotateNow()
+	} else {
+		if l.next.Load() != nextReady {
+			if !l.sealAtSize {
+				return
+			}
+			for l.next.Load() != nextReady && l.helperErr.Load() == nil {
+				time.Sleep(10 * time.Microsecond)
+			}
+			if l.takeHelperErr(); l.failed != nil {
+				return
+			}
 		}
+		first := l.records + 1
+		header := appendSegHeader(nil, l.symbol, l.index, l.layout, first)
+		f := l.nextFile
+		if _, err := f.Write(header); err != nil {
+			l.fail("rotate", err)
+			return
+		}
+		l.next.Store(nextNone)
+		l.pending.Store(&sealJob{old: l.file, first: l.first, file: f, nextFirst: first})
+		l.file, l.first, l.size = f, first, int64(len(header))
+		l.sync()
 	}
-	if l.failed != nil {
-		return 0
+	if l.failed == nil && l.onSeal != nil {
+		l.onSeal(l.symbol, time.Since(start))
 	}
-	path := segPath(l.dir, l.symbol, l.records+1)
-	header := appendSegHeader(nil, l.symbol, l.index, l.layout, l.records+1)
+}
+
+// rotateNow seals the segment on the market's goroutine: it fsyncs the
+// segment, creates the next one, fsyncs the directory and closes the
+// sealed segment.
+func (l *cmdLog) rotateNow() {
+	if err := l.fsync(l.file); err != nil {
+		l.fail("fsync", err)
+		return
+	}
+	first := l.records + 1
+	path := segPath(l.dir, l.symbol, first)
+	header := appendSegHeader(nil, l.symbol, l.index, l.layout, first)
 	err := l.withPlace(func() error { return createLog(path, header) })
 	if err == nil {
 		err = l.withPlace(func() error { return syncDir(l.dir) })
@@ -545,18 +689,71 @@ func (l *cmdLog) rotate() (sealed uint64) {
 			_ = f.Close() // err is the one to report
 		}
 		l.fail("rotate", err)
-		return 0
+		return
 	}
-	sealed = l.first
-	l.file, l.first, l.size = f, l.records+1, int64(len(header))
+	sealed := l.first
+	l.file, l.hfile, l.first, l.size = f, f, first, int64(len(header))
 	l.dirty, l.lastSync = false, time.Now()
-	if !l.everyBatch {
-		l.startHelper()
+	if l.notify != nil {
+		l.notify(sealed, first)
 	}
-	if l.onSeal != nil {
-		l.onSeal(l.symbol, time.Since(start))
+}
+
+// finishSeal is the helper's part of a seal: it fsyncs the sealed segment
+// and closes it, fsyncs the next one, names it and fsyncs the directory,
+// so that the name is durable only after every record before it. The
+// steps share one place, as each holds a thread while it runs (D068).
+func (l *cmdLog) finishSeal(job *sealJob) error {
+	l.hfile = job.file
+	err := l.withPlace(func() error {
+		err := l.syncFile(job.old)
+		if err == nil {
+			err = job.old.Close()
+		}
+		if err == nil {
+			err = l.syncFile(job.file)
+		}
+		if err == nil {
+			err = os.Rename(nextPath(l.dir, l.symbol), segPath(l.dir, l.symbol, job.nextFirst))
+		}
+		if err == nil {
+			err = syncDir(l.dir)
+		}
+		return err
+	})
+	if err == nil && l.notify != nil {
+		l.notify(job.first, job.nextFirst)
 	}
-	return sealed
+	return err
+}
+
+// createNext creates <symbol>.next empty, fsyncs it and the directory, and
+// leaves it open in nextFile, under one place. It opens the file through
+// an os.Root, which on Windows opens a file that can be renamed while
+// open, as finishSeal renames it.
+func (l *cmdLog) createNext() error {
+	return l.withPlace(func() error {
+		r, err := os.OpenRoot(l.dir)
+		if err != nil {
+			return err
+		}
+		f, err := r.OpenFile(filepath.Base(nextPath(l.dir, l.symbol)), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
+		err = errors.Join(err, r.Close())
+		if err == nil {
+			err = f.Sync()
+		}
+		if err == nil {
+			err = syncDir(l.dir)
+		}
+		if err != nil {
+			if f != nil {
+				_ = f.Close() // err is the one to report
+			}
+			return err
+		}
+		l.nextFile = f
+		return nil
+	})
 }
 
 // tick has pending writes fsynced; the owner calls it when due fires. It
@@ -600,17 +797,34 @@ func (l *cmdLog) sync() {
 		l.arm(l.interval)
 		return
 	}
-	if err := l.fsync(); err != nil {
+	if err := l.fsync(l.file); err != nil {
 		l.fail("fsync", err)
 	}
 }
 
-// syncLoop is the helper: it runs an fsync for each wake, until wake is
-// closed.
+// syncLoop is the helper: for each wake, until wake is closed, it
+// finishes a pending seal or fsyncs its segment, and then creates the next
+// segment if it is wanted.
 func (l *cmdLog) syncLoop(wake <-chan struct{}) {
 	defer close(l.stopped)
 	for range wake {
-		if err := l.fsync(); err != nil {
+		var err error
+		if job := l.pending.Load(); job != nil {
+			err = l.finishSeal(job)
+			l.pending.Store(nil)
+		} else {
+			err = l.fsync(l.hfile)
+		}
+		// The segment of a seal not yet finished is still named
+		// <symbol>.next, so the next one waits: the seal was stored before
+		// the next segment was wanted, and the wake it sent finishes it
+		// first.
+		if err == nil && l.next.Load() == nextWanted && l.pending.Load() == nil {
+			if err = l.createNext(); err == nil {
+				l.next.Store(nextReady)
+			}
+		}
+		if err != nil {
 			l.helperErr.CompareAndSwap(nil, &err)
 		}
 		l.done.Add(1)
@@ -624,17 +838,20 @@ func (l *cmdLog) takeHelperErr() {
 	}
 }
 
-// fsync flushes the segment, once it has a place, and reports how long the
-// flush took.
-func (l *cmdLog) fsync() error {
-	return l.withPlace(func() error {
-		start := time.Now()
-		err := l.file.Sync()
-		if l.onSync != nil {
-			l.onSync(l.symbol, time.Since(start))
-		}
-		return err
-	})
+// fsync flushes segment f, once it has a place.
+func (l *cmdLog) fsync(f logFile) error {
+	return l.withPlace(func() error { return l.syncFile(f) })
+}
+
+// syncFile flushes segment f and reports how long the flush took. The
+// caller holds a place.
+func (l *cmdLog) syncFile(f logFile) error {
+	start := time.Now()
+	err := f.Sync()
+	if l.onSync != nil {
+		l.onSync(l.symbol, time.Since(start))
+	}
+	return err
 }
 
 // withPlace runs f, an fsync, once it has a place.
@@ -664,13 +881,20 @@ func (l *cmdLog) err() error {
 	return nil
 }
 
-// close stops the helper once its fsyncs are done, flushes what was
-// written since and closes the file. It returns the log's failure, if
-// any, with that of the close.
+// close stops the helper once its fsyncs and seals are done, flushes what
+// was written since and closes the file, and removes a next segment
+// created ahead. It returns the log's failure, if any, with that of the
+// close.
 func (l *cmdLog) close() error {
 	l.stopHelper()
 	if l.dirty {
 		l.sync()
 	}
-	return errors.Join(l.failed, l.file.Close())
+	err := l.file.Close()
+	if l.next.Load() == nextReady {
+		err = errors.Join(err, l.withPlace(func() error {
+			return errors.Join(l.nextFile.Close(), os.Remove(nextPath(l.dir, l.symbol)))
+		}))
+	}
+	return errors.Join(l.failed, err)
 }

@@ -72,7 +72,9 @@ type Config struct {
 	DataDir string
 
 	// SegmentSize is the size in bytes at which a symbol's log segment is
-	// sealed and the next begun. The default is 64 MiB up to 16 symbols,
+	// sealed and the next begun. With interval fsyncs the next segment is
+	// created ahead, and a segment that is full before it is ready is
+	// sealed after a later batch. The default is 64 MiB up to 16 symbols,
 	// and above that 1 GiB divided among the symbols (D072).
 	SegmentSize int64
 
@@ -139,6 +141,11 @@ type Config struct {
 	// onSeal, if set, gets the time each seal of a segment held its
 	// symbol's goroutine. Benchmarks use it.
 	onSeal func(symbol string, took time.Duration)
+
+	// sealAtSize has a full segment wait for the next segment the helper
+	// creates, so that segments are sealed at the segment size. Tests use
+	// it.
+	sealAtSize bool
 }
 
 // DefaultSyncInterval is the default of Config.SyncInterval.

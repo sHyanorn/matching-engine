@@ -97,9 +97,9 @@ func (s *snapshotter) start() {
 	}
 }
 
-// sealed queues a snapshot of symbol i, whose goroutine has sealed the
-// segment from record first, with record next beginning the segment after
-// it. It never waits for a snapshot.
+// sealed queues a snapshot of symbol i, whose log has sealed the segment
+// from record first, with record next beginning the segment after it, both
+// durable under their names. It never waits for a snapshot.
 func (s *snapshotter) sealed(i int, first, next uint64) {
 	s.mu.Lock()
 	st := &s.state[i]

@@ -126,11 +126,16 @@ func openMarket(dir, symbol string, index int, layout idLayout, files symbolFile
 		}
 		segs = segs[k:]
 	}
-	log, err := openLog(dir, symbol, index, layout, covered, segs, cfg, places, func(rec logRecord) error {
+	log, segs, err := openLog(dir, symbol, index, layout, covered, segs, files.next, cfg, places, func(rec logRecord) error {
 		return m.replay(rec, cfg.onReplay)
 	})
 	if err != nil {
 		return nil, 0, nil, err
+	}
+	log.notify = func(first, next uint64) {
+		if m.snaps != nil {
+			m.snaps.sealed(m.index, first, next)
+		}
 	}
 	m.log = log
 	if len(covers) > 0 {
@@ -261,7 +266,8 @@ func (m *market) drain() bool {
 // then every request is handled in arrival order, so a query sees the book
 // as the commands before it left it. A new order whose account and
 // client_id already name an order is not logged (D063). Once every reply
-// is out, a full segment is sealed (D072) and the snapshotter told.
+// is out, a full segment is sealed (D072); the snapshotter is told once
+// the seal is durable.
 //
 // Only commands whose records are wholly in the log reach the book, and
 // apply decides which of them do from the logged command alone, so the book
@@ -349,9 +355,7 @@ func (m *market) process(batch []request) {
 		m.touched[i] = nil
 	}
 	m.touched = m.touched[:0]
-	if first := m.log.rotate(); first != 0 && m.snaps != nil {
-		m.snaps.sealed(m.index, first, m.log.first)
-	}
+	m.log.rotate()
 }
 
 // retry answers r, a new order whose account and client_id name order

@@ -63,7 +63,7 @@ func (l *faultyLog) Close() error { return l.f.Close() }
 func injectFault(e *Engine, l *faultyLog) {
 	m := e.markets[0]
 	l.f = m.log.file.(*os.File)
-	m.log.file = l
+	m.log.file, m.log.hfile = l, l
 }
 
 // recordSize is the encoded size of a command with no client_id.

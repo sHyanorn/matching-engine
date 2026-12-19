@@ -9,7 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
 )
@@ -78,7 +81,7 @@ func segmentRecords(t *testing.T, path, symbol string, index int, first uint64) 
 // and with the snapshots removed a restart must replay them to the state
 // and events of the run, leaving every segment as it was.
 func TestLogRotates(t *testing.T) {
-	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 4096}
+	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 4096, sealAtSize: true}
 	keepSegments(&cfg)
 	e, err := New(cfg)
 	if err != nil {
@@ -125,7 +128,7 @@ func TestLogRotates(t *testing.T) {
 // a segment that another follows, and a segment header that disagrees with
 // its name stop New, which never starts with part of a log.
 func TestSegmentRefusals(t *testing.T) {
-	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024}
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true}
 	keepSegments(&cfg)
 	e, err := New(cfg)
 	if err != nil {
@@ -171,7 +174,7 @@ func TestSegmentRefusals(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		e, err := New(Config{Symbols: cfg.Symbols, DataDir: dir, SegmentSize: 1024})
+		e, err := New(Config{Symbols: cfg.Symbols, DataDir: dir, SegmentSize: 1024, sealAtSize: true})
 		if err == nil {
 			mustClose(t, e)
 		}
@@ -216,7 +219,7 @@ func TestUpgradeFromV020AndM10(t *testing.T) {
 		// of every symbol after more orders, which seal segment 1.
 		upgrade := func(dir string) scaleState {
 			t.Helper()
-			cfg := Config{Symbols: symbols, DataDir: dir, SegmentSize: 256, Clock: func() int64 { return 1 }}
+			cfg := Config{Symbols: symbols, DataDir: dir, SegmentSize: 256, sealAtSize: true, Clock: func() int64 { return 1 }}
 			keepSegments(&cfg)
 			e, err := New(cfg)
 			if err != nil {
@@ -280,4 +283,93 @@ func TestUpgradeFromV020AndM10(t *testing.T) {
 			t.Errorf("%s: the interrupted upgrade differs on %v", tc.dir, diff)
 		}
 	}
+}
+
+// heldSyncs is a segment whose fsyncs wait, while hold is set, until
+// release is closed.
+type heldSyncs struct {
+	*os.File
+	hold    atomic.Bool
+	release chan struct{}
+}
+
+func (h *heldSyncs) Sync() error {
+	if h.hold.Load() {
+		<-h.release
+	}
+	return h.File.Sync()
+}
+
+// TestSealWaitsForNoFsync: with interval fsyncs a symbol's goroutine waits
+// for no fsync at a seal. While every fsync of the full segment waits, it
+// seals the segment into the next one, which the helper created ahead,
+// and answers every order; the seal after that waits for the helper, and
+// the log replays to the same book (D072).
+func TestSealWaitsForNoFsync(t *testing.T) {
+	var seals atomic.Int64
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, onSeal: func(string, time.Duration) { seals.Add(1) }}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := e.markets[0]
+	h := &heldSyncs{File: m.log.file.(*os.File), release: make(chan struct{})}
+	m.log.file, m.log.hfile = h, h
+	var once sync.Once
+	release := func() { once.Do(func() { close(h.release) }) }
+	defer func() {
+		release()
+		mustClose(t, e)
+	}()
+	g := newTraffic("A", 0, layout16, 11)
+	// Half a segment, after which the helper creates the next one.
+	for {
+		info, err := os.Stat(segPath(cfg.DataDir, "A", 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Size() >= cfg.SegmentSize/2 {
+			break
+		}
+		if _, err := g.send(e, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for start := time.Now(); time.Since(start) < 2*time.Second; time.Sleep(time.Millisecond) {
+		if _, err := os.Stat(nextPath(cfg.DataDir, "A")); err == nil {
+			break
+		}
+	}
+
+	h.hold.Store(true)
+	sent := make(chan error, 1)
+	go func() {
+		_, err := g.send(e, int(3*cfg.SegmentSize/recordSize))
+		sent <- err
+	}()
+	select {
+	case err := <-sent:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("orders not answered in 10s while the segment's fsyncs waited: a seal waited for them")
+	}
+	if n := seals.Load(); n != 1 {
+		t.Fatalf("%d seals while the fsyncs waited, want 1", n)
+	}
+	release()
+	for seals.Load() < 2 {
+		if _, err := g.send(e, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := e.Depth(context.Background(), "A", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sameDepth(t, cfg, want)
 }

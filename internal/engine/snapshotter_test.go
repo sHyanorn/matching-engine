@@ -148,15 +148,17 @@ func (r *replyLog) CancelOrder(ctx context.Context, account Account, id book.Ord
 func waitSnapshots(t testing.TB, e *Engine) {
 	t.Helper()
 	// A depth query returns after the batches before it, and after the
-	// seals they led to.
+	// seals they began; the helper finishes a seal and tells the
+	// snapshotter before it clears pending.
 	for _, s := range e.Symbols() {
 		if _, err := e.Depth(context.Background(), s, 1); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for start := time.Now(); ; time.Sleep(time.Millisecond) {
+		busy := slices.ContainsFunc(e.markets, func(m *market) bool { return m.log.pending.Load() != nil })
 		e.snaps.mu.Lock()
-		busy := len(e.snaps.queue) > 0 || e.snaps.running
+		busy = busy || len(e.snaps.queue) > 0 || e.snaps.running
 		e.snaps.mu.Unlock()
 		if !busy {
 			return
@@ -246,7 +248,7 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 		symbols[i] = fmt.Sprintf("S%05d", i)
 	}
 	twin := t.TempDir()
-	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 4096, Clock: func() int64 { return 7 }}
+	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 4096, sealAtSize: true, Clock: func() int64 { return 7 }}
 	if n > 300 {
 		cfg.SegmentSize = 1024
 	}
@@ -358,7 +360,7 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 // finished ones, as the run did.
 func TestHistoryChangeAtRestart(t *testing.T) {
 	twin := t.TempDir()
-	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, History: 50}
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, History: 50, sealAtSize: true}
 	keepIn(&cfg, twin)
 	e, err := New(cfg)
 	if err != nil {
@@ -401,7 +403,7 @@ func TestRestartReplaysOnlyTail(t *testing.T) {
 	header := len(appendSegHeader(nil, "A", 0, layout16, 1))
 	record := len(appendRecord(nil, logRecord{cmd: book.Command{Kind: book.CommandNewOrder}}))
 	for _, segs := range []int{2, 20} {
-		cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: int64(header + 100*record)}
+		cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: int64(header + 100*record), sealAtSize: true}
 		e, err := New(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -442,7 +444,7 @@ func TestFailedSnapshotKeepsSegments(t *testing.T) {
 		err     error
 	}
 	snaps := make(chan done, 10)
-	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024,
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true,
 		onSnapshot: func(_ string, covered uint64, err error) { snaps <- done{covered, err} }}
 	e, err := New(cfg)
 	if err != nil {
@@ -473,17 +475,22 @@ func TestFailedSnapshotKeepsSegments(t *testing.T) {
 	e.snaps.mu.Lock()
 	e.snaps.writeFile = writeFileSync
 	e.snaps.mu.Unlock()
-	for len(files().segs) < 3 {
+	// The snapshot may remove the sealed segments before they are seen,
+	// and a seal under way may follow.
+	last := f.segs[len(f.segs)-1]
+	for f.segs[len(f.segs)-1] == last {
 		if _, err := g.send(e, 1); err != nil {
 			t.Fatal(err)
 		}
+		f = files()
 	}
 	for d = <-snaps; d.err != nil; d = <-snaps {
 	}
 	waitSnapshots(t, e)
+	sealed := f.segs[len(f.segs)-1]
 	f = files()
-	if e.SnapshotErr("A") != nil || len(f.snaps) != 1 || f.snaps[0] != d.covered || f.segs[0] != d.covered+1 {
-		t.Fatalf("SnapshotErr %v, files %+v, covered %d; want one snapshot and the segments after it", e.SnapshotErr("A"), f, d.covered)
+	if e.SnapshotErr("A") != nil || d.covered != sealed-1 || len(f.snaps) != 1 || f.snaps[0] < d.covered || f.segs[0] != f.snaps[0]+1 {
+		t.Fatalf("SnapshotErr %v, files %+v, covered %d; want a snapshot of the %d records before segment %d, one snapshot and the segments after it", e.SnapshotErr("A"), f, d.covered, sealed-1, sealed)
 	}
 }
 
@@ -506,7 +513,7 @@ func writeDir(t *testing.T, files map[string]string) string {
 func TestCrashPoints(t *testing.T) {
 	// The reference run, which keeps every file its snapshots cover.
 	twin := t.TempDir()
-	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, Clock: func() int64 { return 7 }}
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true, Clock: func() int64 { return 7 }}
 	keepIn(&cfg, twin)
 	e, err := New(cfg)
 	if err != nil {
@@ -596,6 +603,8 @@ func TestCrashPoints(t *testing.T) {
 	}
 
 	const tmpLog, coveredLog = "removed a temporary file a crash left", "removed the files a snapshot covers"
+	const nextNamed, nextRemoved = "named the next segment a crash left", "removed a next segment a crash left"
+	next := filepath.Base(nextPath("", "A"))
 	for _, tc := range []struct {
 		name    string
 		symbols []string
@@ -608,6 +617,11 @@ func TestCrashPoints(t *testing.T) {
 		{name: "rotation: next segment's temporary file partial", files: with(beforeRotation, seg(full)+".tmp", header[:10]), want: whole(sealed), log: tmpLog},
 		{name: "rotation: next segment's temporary file whole", files: with(beforeRotation, seg(full)+".tmp", header), want: whole(sealed), log: tmpLog},
 		{name: "rotation: next segment renamed, the directory not synced, kept", files: with(beforeRotation, seg(full), header), want: whole(sealed)},
+		{name: "rotation: next segment created ahead, empty", files: with(beforeRotation, next, ""), want: whole(sealed), log: nextRemoved},
+		{name: "rotation: next segment's header partial", files: with(beforeRotation, next, header[:10]), want: whole(sealed), log: nextRemoved},
+		{name: "rotation: next segment's header whole, not named", files: with(beforeRotation, next, header), want: with(whole(sealed), seg(full), header), log: nextNamed},
+		{name: "rotation: records in the next segment, not named", files: with(beforeRotation, next, all[seg(full)]), want: whole(full), log: nextNamed},
+		{name: "rotation: next segment after a sealed segment's lost tail", files: with(cut(beforeRotation, seg(sealed), recordSize), next, all[seg(full)]), want: cut(whole(sealed), seg(sealed), recordSize), log: nextRemoved},
 		{name: "snapshot: temporary file partial", files: with(beforeSnapshot, snap(last)+".tmp", all[snap(last)][:40]), want: whole(full), log: tmpLog},
 		{name: "snapshot: temporary file whole", files: with(beforeSnapshot, snap(last)+".tmp", all[snap(last)]), want: whole(full), log: tmpLog},
 		{name: "snapshot: renamed, the directory not synced, lost", files: beforeSnapshot, want: whole(full)},
@@ -654,8 +668,8 @@ func TestCrashPoints(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, f := range left {
-			if len(f.temps) > 0 || len(f.snaps) > 1 || (len(f.snaps) == 1 && f.segs[0] != f.snaps[0]+1) {
-				t.Errorf("%s: left %+v, want no temporary file and nothing a snapshot covers", tc.name, f)
+			if len(f.temps) > 0 || f.next || len(f.snaps) > 1 || (len(f.snaps) == 1 && f.segs[0] != f.snaps[0]+1) {
+				t.Errorf("%s: left %+v, want no temporary or next file and nothing a snapshot covers", tc.name, f)
 			}
 		}
 		if tc.log != "" && !strings.Contains(logs.String(), tc.log) {
