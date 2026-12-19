@@ -13,3 +13,10 @@ func LogPayload(cmd book.Command) []byte {
 	rec := appendRecord(nil, logRecord{cmd: cmd})
 	return rec[4 : len(rec)-4]
 }
+
+// FailSnapshots makes every snapshot fail to write its file.
+func FailSnapshots(e *Engine) {
+	e.snaps.mu.Lock()
+	defer e.snaps.mu.Unlock()
+	e.snaps.writeFile = func(string, []byte) error { return errInjected }
+}

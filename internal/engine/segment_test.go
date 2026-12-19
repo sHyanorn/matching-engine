@@ -26,6 +26,32 @@ func copyDir(t *testing.T, src string) string {
 	return dir
 }
 
+// keepSegments has the engine of cfg keep the files its snapshots cover,
+// so that a test that removes the snapshots can replay the whole log.
+func keepSegments(cfg *Config) { cfg.remove = func(string) error { return nil } }
+
+// removeSnapshots removes every snapshot in dir.
+func removeSnapshots(t *testing.T, dir string) {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(dir, "*.snap"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// logFiles returns dirContents of dir without its snapshots and ids file.
+func logFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := dirContents(t, dir)
+	maps.DeleteFunc(files, func(name, _ string) bool { return name == "ids" || strings.HasSuffix(name, ".snap") })
+	return files
+}
+
 // segmentRecords returns how many whole records segment path of symbol at
 // index holds.
 func segmentRecords(t *testing.T, path, symbol string, index int, first uint64) uint64 {
@@ -46,12 +72,14 @@ func segmentRecords(t *testing.T, path, symbol string, index int, first uint64) 
 	return n
 }
 
-// TestLogRotates runs traffic on two symbols with segments of 4 KiB. Each
-// log must be split into segments, each sealed one at least 4 KiB, numbered
-// by their first records without a gap, and a restart must replay them to
-// the state and events of the run, leaving every file as it was.
+// TestLogRotates runs traffic on two symbols with segments of 4 KiB, keeping
+// the segments snapshots cover. Each log must be split into segments, each
+// sealed one at least 4 KiB, numbered by their first records without a gap,
+// and with the snapshots removed a restart must replay them to the state
+// and events of the run, leaving every segment as it was.
 func TestLogRotates(t *testing.T) {
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 4096}
+	keepSegments(&cfg)
 	e, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +90,7 @@ func TestLogRotates(t *testing.T) {
 		events = append(events, stream(t, results))
 	}
 	live := closeAndDump(t, e, cfg.DataDir, events)
+	removeSnapshots(t, cfg.DataDir)
 	files, err := scanDir(cfg.DataDir, cfg.Symbols)
 	if err != nil {
 		t.Fatal(err)
@@ -83,14 +112,11 @@ func TestLogRotates(t *testing.T) {
 			}
 		}
 	}
-	before := dirContents(t, cfg.DataDir)
+	before := logFiles(t, cfg.DataDir)
 	if diff := differing(cfg.Symbols, live, replayScale(t, cfg)); len(diff) > 0 {
 		t.Fatalf("the replay differs from the run on %v", diff)
 	}
-	after := dirContents(t, cfg.DataDir)
-	delete(before, "ids")
-	delete(after, "ids")
-	if !maps.Equal(before, after) {
+	if !maps.Equal(before, logFiles(t, cfg.DataDir)) {
 		t.Fatal("the replay changed the log")
 	}
 }
@@ -100,12 +126,14 @@ func TestLogRotates(t *testing.T) {
 // its name stop New, which never starts with part of a log.
 func TestSegmentRefusals(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024}
+	keepSegments(&cfg)
 	e, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	randomTraffic(t, e, "A", 1, 300)
 	mustClose(t, e)
+	removeSnapshots(t, cfg.DataDir)
 	files, err := scanDir(cfg.DataDir, cfg.Symbols)
 	if err != nil {
 		t.Fatal(err)
@@ -189,6 +217,7 @@ func TestUpgradeFromV020AndM10(t *testing.T) {
 		upgrade := func(dir string) scaleState {
 			t.Helper()
 			cfg := Config{Symbols: symbols, DataDir: dir, SegmentSize: 256, Clock: func() int64 { return 1 }}
+			keepSegments(&cfg)
 			e, err := New(cfg)
 			if err != nil {
 				t.Fatalf("%s: %v", tc.dir, err)

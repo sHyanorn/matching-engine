@@ -53,7 +53,7 @@ flowchart LR
 
 - **One goroutine per symbol** owns its book and log, so books need no locks and each book's results are deterministic: replaying its command log reproduces them ([D003](docs/DECISIONS.md)). Requests reach it through a bounded queue; when it is full, orders and cancels get 503 at once and queries wait for room (D020, D024).
 - **The book** keeps price levels in a hand-written red-black tree with a FIFO queue per level (D004), and an index by order ID makes a cancel O(1). Prices and quantities are integers (D002).
-- **The command log** gets each batch written to the operating system before the batch is applied and answered, so a crash of the process loses no acknowledged command: a test kills the engine under load and checks every order after the restart. A background goroutine fsyncs the log every 10 ms by default (D017, D031). Replaying it rebuilds the same book (D016). One engine at a time owns the data directory (D028).
+- **The command log** gets each batch written to the operating system before the batch is applied and answered, so a crash of the process loses no acknowledged command: a test kills the engine under load and checks every order after the restart. A background goroutine fsyncs the log every 10 ms by default (D017, D031). Replaying it rebuilds the same book (D016). Each symbol's log is split into segments; after each sealed segment a background goroutine writes a snapshot of the symbol's state and then removes the segments it covers, so a restart restores the snapshot and replays only the log after it (D072, D073, D074). One engine at a time owns the data directory (D028).
 - **The stream** sends each subscriber a full snapshot, then the levels each command changed, numbered without gaps; a client that falls behind is disconnected and resubscribes (D018, D026).
 
 ## Run it
@@ -135,6 +135,9 @@ The caller numbers the orders and stamps the commands; the book only matches the
 - A crash of the machine or a power loss can lose acknowledged commands: those of the last fsync interval, plus those taken while an fsync was still running (D017, D031).
 - A data directory made by v0.2.0 or earlier keeps its resting orders, order IDs and `client_id`s, so a retry gets the order it already placed. Its IDs keep the symbol in 8 bits, so it serves at most 256 symbols: started with more, the engine refuses and leaves it as it was, and more symbols need a new data directory ([D070](docs/DECISIONS.md)).
 - An engine older than this version refuses a data directory this version has started on: its logs carry version 4 headers ([D072](docs/DECISIONS.md)).
+- Disk use is bounded for each symbol, with no limit for the whole engine: its newest snapshot, the segment being written and the sealed segments no snapshot covers yet. A segment is sealed at 64 MiB by default, or above 16 symbols at 1 GiB divided among them ([D072](docs/DECISIONS.md)).
+- A restart with a snapshot takes time that grows with the live state: the resting orders and the `client_id` names. Names never expire, so when every order carries a `client_id` the snapshots and the restart time grow by about 0.7 names per command ([D063](docs/DECISIONS.md), [D073](docs/DECISIONS.md)).
+- A damaged snapshot stops the engine at start, as a damaged sealed segment does: the segments it covered are gone ([D074](docs/DECISIONS.md)).
 - Trade pushes carry the maker's and the taker's order IDs, so the ID of an order that traded is public.
 - Keys cross the network in clear: none of REST, WebSocket and OE1 has TLS, and compose publishes the port on 127.0.0.1 only (D060). The engine reads its keys only when it starts, so changing one takes a restart, which ends OE1 sessions.
 

@@ -14,8 +14,9 @@
 //  3. hands the events back to the caller and to every subscriber
 //     (bus.go), never waiting for a slow one.
 //
-// New replays the logs, so a restarted engine has the same books, and the
-// same events would be produced again command for command.
+// New restores each symbol's newest snapshot and replays its log after it
+// (snapshotter.go), so a restarted engine has the same books, and the same
+// events would be produced again command for command.
 //
 // Order IDs come from one engine-wide counter, assigned before the command
 // is validated (D007), and carry their symbol's index so a cancel or an

@@ -99,12 +99,18 @@ func segPath(dir, symbol string, first uint64) string {
 	return filepath.Join(dir, fmt.Sprintf("%s.%016x.seg", symbol, first))
 }
 
+// snapPath is the path of symbol's snapshot of its first covered records.
+func snapPath(dir, symbol string, covered uint64) string {
+	return filepath.Join(dir, fmt.Sprintf("%s.%016x.snap", symbol, covered))
+}
+
 // symbolFiles is what a data directory holds of one symbol: whether its
-// log exists, the first record of each segment, in order, and the
-// temporary files a crash left.
+// log exists, the first record of each segment and the records each
+// snapshot covers, in order, and the temporary files a crash left.
 type symbolFiles struct {
 	log   bool
 	segs  []uint64
+	snaps []uint64
 	temps []string
 }
 
@@ -132,30 +138,36 @@ func scanDir(dir string, symbols []string) ([]symbolFiles, error) {
 			f.temps = append(f.temps, e.Name())
 		case kind == ".log":
 			f.log = true
-		default:
+		case kind == ".seg":
 			f.segs = append(f.segs, n)
+		default:
+			f.snaps = append(f.snaps, n)
 		}
 	}
 	for i := range files {
 		slices.Sort(files[i].segs)
+		slices.Sort(files[i].snaps)
 	}
 	return files, nil
 }
 
-// parseName splits the name of a log or segment into its symbol, its kind,
-// ".log" or ".seg", and a segment's first record. A symbol may hold dots,
-// so the number is read from the end.
+// parseName splits the name of a log, segment or snapshot into its symbol,
+// its kind, ".log", ".seg" or ".snap", and the number a segment or
+// snapshot name holds. A symbol may hold dots, so the number is read from
+// the end.
 func parseName(name string) (symbol, kind string, n uint64, ok bool) {
 	if s, ok := strings.CutSuffix(name, ".log"); ok {
 		return s, ".log", 0, true
 	}
-	s, ok := strings.CutSuffix(name, ".seg")
-	if !ok || len(s) < 18 || s[len(s)-17] != '.' {
-		return "", "", 0, false
-	}
-	hex := s[len(s)-16:]
-	if n, err := strconv.ParseUint(hex, 16, 64); err == nil && fmt.Sprintf("%016x", n) == hex {
-		return s[:len(s)-17], ".seg", n, true
+	for _, kind := range []string{".seg", ".snap"} {
+		s, ok := strings.CutSuffix(name, kind)
+		if !ok || len(s) < 18 || s[len(s)-17] != '.' {
+			continue
+		}
+		hex := s[len(s)-16:]
+		if n, err := strconv.ParseUint(hex, 16, 64); err == nil && fmt.Sprintf("%016x", n) == hex {
+			return s[:len(s)-17], kind, n, true
+		}
 	}
 	return "", "", 0, false
 }
@@ -213,6 +225,9 @@ func readFile(path string, read func(io.Reader) (logHeader, error)) (logHeader, 
 func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFiles, logger *slog.Logger) ([]string, error) {
 	var old []int
 	for i, s := range symbols {
+		if f := files[i]; len(f.snaps) > 0 && len(f.segs) == 0 {
+			return nil, fmt.Errorf("%s: %w: a snapshot with no segment", snapPath(dir, s, f.snaps[len(f.snaps)-1]), ErrCorruptLog)
+		}
 		if !files[i].log {
 			continue
 		}
@@ -223,7 +238,7 @@ func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFi
 			return nil, err
 		case h.layout != layout:
 			return nil, fmt.Errorf("%s: engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", path, h.layout, layout)
-		case h.version < logVersion && len(files[i].segs) > 0:
+		case h.version < logVersion && len(files[i].segs)+len(files[i].snaps) > 0:
 			return nil, fmt.Errorf("%s: %w: a log of version %d beside segments", path, ErrCorruptLog, h.version)
 		case h.version < logVersion:
 			old = append(old, i)
@@ -335,12 +350,13 @@ func writeFileSync(path string, data []byte) error {
 	return errors.Join(err, f.Close())
 }
 
-// openLog replays the segments of symbol's log in dir, whose first records
-// are segs, in order, handing every record to apply. A torn last record of
-// the last segment is truncated away; a torn record in another segment, or
-// a segment that does not start where the one before it ended, is
-// ErrCorruptLog. The log it returns appends to the last segment.
-func openLog(dir, symbol string, index int, layout idLayout, segs []uint64, cfg Config, places chan struct{}, apply func(logRecord) error) (*cmdLog, error) {
+// openLog replays the segments of symbol's log in dir that follow its
+// first covered records, whose first records are segs, in order, handing
+// every record to apply. A torn last record of the last segment is
+// truncated away; a torn record in another segment, or a segment that does
+// not start where the records before it end, is ErrCorruptLog. The log it
+// returns appends to the last segment.
+func openLog(dir, symbol string, index int, layout idLayout, covered uint64, segs []uint64, cfg Config, places chan struct{}, apply func(logRecord) error) (*cmdLog, error) {
 	l := &cmdLog{
 		dir:        dir,
 		symbol:     symbol,
@@ -353,6 +369,7 @@ func openLog(dir, symbol string, index int, layout idLayout, segs []uint64, cfg 
 		onSync:     cfg.OnSync,
 		places:     places,
 		lastSync:   time.Now(),
+		records:    covered,
 	}
 	count := func(rec logRecord) error {
 		l.records++
@@ -491,11 +508,12 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 
 // rotate seals the segment once it has reached the segment size: it waits
 // for the helper's fsyncs, fsyncs the segment, creates the next one, fsyncs
-// the directory and closes the sealed segment. It reports whether it
-// sealed one; a failure stops the log.
-func (l *cmdLog) rotate() bool {
+// the directory and closes the sealed segment. It returns the first record
+// of the segment it sealed, or 0 if it sealed none; a failure stops the
+// log.
+func (l *cmdLog) rotate() (sealed uint64) {
 	if l.size < l.segSize || l.failed != nil {
-		return false
+		return 0
 	}
 	l.stopHelper()
 	if l.failed == nil {
@@ -504,7 +522,7 @@ func (l *cmdLog) rotate() bool {
 		}
 	}
 	if l.failed != nil {
-		return false
+		return 0
 	}
 	path := segPath(l.dir, l.symbol, l.records+1)
 	header := appendSegHeader(nil, l.symbol, l.index, l.layout, l.records+1)
@@ -524,14 +542,15 @@ func (l *cmdLog) rotate() bool {
 			_ = f.Close() // err is the one to report
 		}
 		l.fail("rotate", err)
-		return false
+		return 0
 	}
+	sealed = l.first
 	l.file, l.first, l.size = f, l.records+1, int64(len(header))
 	l.dirty, l.lastSync = false, time.Now()
 	if !l.everyBatch {
 		l.startHelper()
 	}
-	return true
+	return sealed
 }
 
 // tick has pending writes fsynced; the owner calls it when due fires. It

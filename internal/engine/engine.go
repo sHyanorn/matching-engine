@@ -65,9 +65,10 @@ type Config struct {
 	// between runs.
 	Symbols []string
 
-	// DataDir holds each symbol's command log: <symbol>.log and its
-	// segments (D072). It is created if missing; existing logs are
-	// replayed by New. One engine at a time can use it.
+	// DataDir holds each symbol's command log, <symbol>.log and its
+	// segments (D072), and its newest snapshot (D073). It is created if
+	// missing; New restores the snapshots and replays the logs after them.
+	// One engine at a time can use it.
 	DataDir string
 
 	// SegmentSize is the size in bytes at which a symbol's log segment is
@@ -107,8 +108,9 @@ type Config struct {
 	History int
 
 	// Logger receives the engine's logs: at startup a command log that
-	// was not found or lost a torn tail, a symbol's log failure, once, and
-	// a failed order-ID reservation and its recovery (default: discarded).
+	// was not found or lost a torn tail and the files a crash left, a
+	// symbol's log failure, once, a failed snapshot, and a failed order-ID
+	// reservation and its recovery (default: discarded).
 	Logger *slog.Logger
 
 	// OnSync, if set, gets the duration of every fsync of a symbol's log,
@@ -125,6 +127,14 @@ type Config struct {
 	// onReplay, if set, receives the events of every command replayed
 	// from the logs by New. Tests use it to compare replays.
 	onReplay func(symbol string, evs []book.Event)
+
+	// onSnapshot, if set, is called by the snapshotter after each snapshot
+	// it took, with the records the snapshot covers and its failure.
+	onSnapshot func(symbol string, covered uint64, err error)
+
+	// remove removes the files a snapshot covers (default: os.Remove).
+	// Tests keep them elsewhere to replay them.
+	remove func(path string) error
 }
 
 // DefaultSyncInterval is the default of Config.SyncInterval.
@@ -206,6 +216,9 @@ func (c *Config) normalize() error {
 	if c.Logger == nil {
 		c.Logger = slog.New(slog.DiscardHandler)
 	}
+	if c.remove == nil {
+		c.remove = os.Remove
+	}
 	return nil
 }
 
@@ -225,6 +238,7 @@ type Engine struct {
 	ids        idStore
 	layout     idLayout // of the order IDs, the data directory's (D070)
 	names      *clientIDs
+	snaps      *snapshotter
 	logger     *slog.Logger
 	lock       *os.File // held on DataDir until Close (D028)
 	unlock     sync.Once
@@ -237,8 +251,9 @@ type Engine struct {
 	wg     sync.WaitGroup
 }
 
-// New locks cfg.DataDir, replays each symbol's command log from it into a
-// fresh book, then starts one goroutine per symbol. Order IDs continue
+// New locks cfg.DataDir, restores each symbol's newest snapshot from it and
+// replays the command log after it, then starts one goroutine per symbol
+// and the snapshotter. Order IDs continue
 // after the highest one found in the logs or reserved before (D021). If
 // another engine has the directory, New returns ErrDataDirInUse having
 // read or written nothing in it.
@@ -306,12 +321,15 @@ func New(cfg Config) (*Engine, error) {
 		isNew[path] = true
 	}
 	places := make(chan struct{}, maxSyncs)
+	e.snaps = newSnapshotter(cfg.DataDir, e.layout, cfg.Symbols, cfg, places)
 	var maxCounter uint64
 	for i, s := range cfg.Symbols {
-		m, err := openMarket(cfg.DataDir, s, i, e.layout, files[i].segs, cfg, places, e.names)
+		m, covered, segs, err := openMarket(cfg.DataDir, s, i, e.layout, files[i], cfg, places, e.names)
 		if err != nil {
 			return fail(err)
 		}
+		m.snaps = e.snaps
+		e.snaps.opened(i, covered, segs)
 		path := segPath(cfg.DataDir, s, 1)
 		if isNew := isNew[path]; isNew && hasState {
 			cfg.Logger.Warn("command log missing from a data directory with earlier state, possibly a wrong volume or a deleted log; starting with an empty book", "symbol", s, "path", path)
@@ -340,6 +358,7 @@ func New(cfg Config) (*Engine, error) {
 			m.run(core)
 		}()
 	}
+	e.snaps.start()
 	return e, nil
 }
 
@@ -354,9 +373,10 @@ func reserveCore(pool *spin.Pool, symbol string) *spin.Lease {
 
 // Close stops accepting requests, lets every symbol's goroutine finish the
 // requests already queued, fsync and close its log, and waits for them to
-// stop; then it unlocks the data directory. It returns any log error.
-// Every call, concurrent or later, waits for the shutdown and returns the
-// same error.
+// stop. It drops the snapshot being taken, if any, and waits for the
+// snapshotter; then it unlocks the data directory. It returns any log
+// error. Every call, concurrent or later, waits for the shutdown and
+// returns the same error.
 func (e *Engine) Close() error {
 	e.mu.Lock()
 	if !e.closed {
@@ -366,6 +386,7 @@ func (e *Engine) Close() error {
 		}
 	}
 	e.mu.Unlock()
+	e.snaps.close()
 	e.wg.Wait()
 	e.unlock.Do(func() { e.errLock = unlockDir(e.lock) })
 	var errs []error
@@ -518,6 +539,18 @@ func (e *Engine) LogErr(symbol string) error {
 		return nil
 	}
 	return m.log.err()
+}
+
+// SnapshotErr returns why the last snapshot of symbol failed, or nil if it
+// succeeded, none was taken yet or symbol is unknown. The segments it would
+// have covered are kept, and the symbol's next sealed segment brings
+// another try (D073).
+func (e *Engine) SnapshotErr(symbol string) error {
+	m, ok := e.bySymbol[symbol]
+	if !ok {
+		return nil
+	}
+	return e.snaps.err(m.index)
 }
 
 // QueueLen returns how many requests wait in symbol's queue.

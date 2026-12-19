@@ -202,7 +202,7 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 
 - `GET /`: a page that follows one symbol's book and trades over the stream; `/?symbol=ETH-USD` picks another.
 
-- `GET /healthz`: `200 {"status":"ok"}`, or `503 {"status":"shutting_down"}` once shutdown has begun. From then on new orders, cancels and WebSocket connections get `503 shutting_down`. Once a symbol's command log has failed, the answer is `200 {"status":"degraded","log_failed":["BTC-USD"]}`: that symbol takes no more orders or cancels until a restart, and the others serve as before. While order IDs cannot be reserved (for example on a full disk), the answer is `200 {"status":"degraded","order_ids_failed":true}`: new orders get `500 internal` on every symbol, cancels and queries are served, and the first order whose reservation succeeds brings back `ok`.
+- `GET /healthz`: `200 {"status":"ok"}`, or `503 {"status":"shutting_down"}` once shutdown has begun. From then on new orders, cancels and WebSocket connections get `503 shutting_down`. Once a symbol's command log has failed, the answer is `200 {"status":"degraded","log_failed":["BTC-USD"]}`: that symbol takes no more orders or cancels until a restart, and the others serve as before. While a symbol's last snapshot has failed, the answer is `200 {"status":"degraded","snapshot_failed":["BTC-USD"]}`: the symbol serves as before and keeps the log the snapshot would have replaced, its next sealed segment brings another try, and a snapshot that succeeds brings back `ok` ([D073](DECISIONS.md)). While order IDs cannot be reserved (for example on a full disk), the answer is `200 {"status":"degraded","order_ids_failed":true}`: new orders get `500 internal` on every symbol, cancels and queries are served, and the first order whose reservation succeeds brings back `ok`.
 - `GET /metrics`: Prometheus metrics:
 
 | Metric | Type | Labels |
@@ -212,6 +212,7 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 | `matching_engine_trades_total` | counter | `symbol` |
 | `matching_engine_queue_length` | gauge | `symbol` |
 | `matching_engine_log_failed` | gauge | `symbol`; 1 once its command log has failed |
+| `matching_engine_snapshot_failed` | gauge | `symbol`; 1 while its last snapshot has failed |
 | `matching_engine_order_ids_failed` | gauge | 1 while reserving order IDs fails |
 | `matching_engine_log_fsync_duration_seconds` | histogram | `symbol` |
 | `matching_engine_http_request_duration_seconds` | histogram | `route`, `code` |

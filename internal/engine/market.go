@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -68,8 +69,9 @@ type market struct {
 	out      []book.Event // reused output buffer for book.Apply
 	subs     []*Subscription
 	orders   *orderTracker
-	names    *clientIDs // shared by every market
-	counter  uint64     // highest order-ID counter of a new order replayed on startup
+	names    *clientIDs   // shared by every market
+	counter  uint64       // highest order-ID counter of a new order replayed on startup
+	snaps    *snapshotter // told of every sealed segment
 
 	closeErr error // set by shutdown, read by Engine.Close after run returns
 }
@@ -90,18 +92,70 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 	}
 }
 
-// openMarket replays symbol's log in dir, whose segments are segs, into a
-// fresh book.
-func openMarket(dir, symbol string, index int, layout idLayout, segs []uint64, cfg Config, places chan struct{}, names *clientIDs) (*market, error) {
+// openMarket restores symbol's newest snapshot in dir, if files holds one,
+// and replays the segments of its log after the records the snapshot
+// covers; without a snapshot it replays every segment. It then removes the
+// older snapshots and the segments the snapshot covers, which a crash left
+// (D074). It returns the market, the records the snapshot covers and the
+// first records of the segments it replayed.
+func openMarket(dir, symbol string, index int, layout idLayout, files symbolFiles, cfg Config, places chan struct{}, names *clientIDs) (*market, uint64, []uint64, error) {
 	m := newMarket(symbol, index, layout, cfg, names)
-	log, err := openLog(dir, symbol, index, layout, segs, cfg, places, func(rec logRecord) error {
+	segs := files.segs
+	var covered uint64
+	var covers []string // the files the snapshot covers
+	if n := len(files.snaps); n > 0 {
+		covered = files.snaps[n-1]
+		path := snapPath(dir, symbol, covered)
+		b, err := os.ReadFile(path)
+		if err == nil {
+			var got uint64
+			if got, err = m.restore(b); err == nil && got != covered {
+				err = fmt.Errorf("%w: the snapshot covers %d records, its name %d", ErrCorruptLog, got, covered)
+			}
+		}
+		if err != nil {
+			return nil, 0, nil, fmt.Errorf("%s: %w", path, err)
+		}
+		k := slices.Index(segs, covered+1)
+		if k < 0 {
+			return nil, 0, nil, fmt.Errorf("%s: %w: the snapshot covers %d records, and no segment starts at record %d", path, ErrCorruptLog, covered, covered+1)
+		}
+		covers = segPaths(dir, symbol, segs[:k])
+		for _, c := range files.snaps[:n-1] {
+			covers = append(covers, snapPath(dir, symbol, c))
+		}
+		segs = segs[k:]
+	}
+	log, err := openLog(dir, symbol, index, layout, covered, segs, cfg, places, func(rec logRecord) error {
 		return m.replay(rec, cfg.onReplay)
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, nil, err
 	}
 	m.log = log
-	return m, nil
+	if len(covers) > 0 {
+		// The snapshot is durable before the records it covers go.
+		err := syncDir(dir)
+		for _, path := range covers {
+			if err == nil {
+				err = cfg.remove(path)
+			}
+		}
+		if err != nil {
+			_ = log.close() // err is the one to report
+			return nil, 0, nil, err
+		}
+		cfg.Logger.Info("removed the files a snapshot covers", "symbol", symbol, "files", len(covers), "records", covered)
+	}
+	return m, covered, segs, nil
+}
+
+func segPaths(dir, symbol string, segs []uint64) []string {
+	var paths []string
+	for _, first := range segs {
+		paths = append(paths, segPath(dir, symbol, first))
+	}
+	return paths
 }
 
 // replay applies one logged record on startup, as it was applied live, and
@@ -207,7 +261,7 @@ func (m *market) drain() bool {
 // then every request is handled in arrival order, so a query sees the book
 // as the commands before it left it. A new order whose account and
 // client_id already name an order is not logged (D063). Once every reply
-// is out, a full segment is sealed (D072).
+// is out, a full segment is sealed (D072) and the snapshotter told.
 //
 // Only commands whose records are wholly in the log reach the book, and
 // apply decides which of them do from the logged command alone, so the book
@@ -295,7 +349,9 @@ func (m *market) process(batch []request) {
 		m.touched[i] = nil
 	}
 	m.touched = m.touched[:0]
-	m.log.rotate()
+	if first := m.log.rotate(); first != 0 && m.snaps != nil {
+		m.snaps.sealed(m.index, first, m.log.first)
+	}
 }
 
 // retry answers r, a new order whose account and client_id name order

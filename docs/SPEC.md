@@ -24,13 +24,12 @@ A high-performance limit order book matching engine written in Go. It matches or
 - Partial fills
 - Queries for market depth (L2 aggregated) and individual order status
 - Real-time streaming: trades and incremental book updates
-- Command log and deterministic replay: replaying the log yields exactly the same order book state
+- Command log and deterministic replay: replaying the log yields exactly the same order book state; a snapshot of each symbol's state lets a restart replay only the log after it, and the log it covers is removed
 
 ### Optional
 
 - Order amendment (reducing quantity keeps priority; increasing quantity or changing price re-queues the order)
 - Self-trade prevention (buy and sell orders from the same account do not trade with each other)
-- Snapshot-plus-delta recovery
 - A simple web order book display
 
 ### Out of scope

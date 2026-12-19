@@ -118,7 +118,7 @@ func TestIdleLogHasNoTimer(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{SyncInterval: time.Hour, SegmentSize: 1 << 20, Logger: slog.New(slog.DiscardHandler)}
-	l, err := openLog(dir, "A", 0, layout16, []uint64{1}, cfg, make(chan struct{}, 1), func(logRecord) error { return nil })
+	l, err := openLog(dir, "A", 0, layout16, 0, []uint64{1}, cfg, make(chan struct{}, 1), func(logRecord) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

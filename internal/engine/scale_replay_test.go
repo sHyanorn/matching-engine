@@ -244,14 +244,6 @@ func dirLogs(t *testing.T, dir string, symbols []string) [][]byte {
 	return logs
 }
 
-func segPaths(dir, symbol string, segs []uint64) []string {
-	var paths []string
-	for _, first := range segs {
-		paths = append(paths, segPath(dir, symbol, first))
-	}
-	return paths
-}
-
 // replayScale starts an engine on dir, which replays its logs, and closes
 // it again without a command.
 func replayScale(t *testing.T, cfg Config) scaleState {
