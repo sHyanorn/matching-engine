@@ -140,10 +140,10 @@ func openMarket(dir, symbol string, index int, layout idLayout, files symbolFile
 	m.log = log
 	if len(covers) > 0 {
 		// The snapshot is durable before the records it covers go.
-		err := syncDir(dir)
+		err := cfg.trace.step("syncdir", dir, syncDir(dir))
 		for _, path := range covers {
 			if err == nil {
-				err = cfg.remove(path)
+				err = cfg.trace.step("remove", path, cfg.remove(path))
 			}
 		}
 		if err != nil {

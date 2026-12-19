@@ -26,6 +26,7 @@ type snapshotter struct {
 	places  chan struct{} // the engine's fsync places (D068)
 	remove  func(path string) error
 	onSnap  func(symbol string, covered uint64, err error)
+	trace   tracer // see Config.trace
 	symbols []string
 	// writeFile writes and fsyncs a new file; tests make it fail.
 	writeFile func(path string, b []byte) error
@@ -63,6 +64,7 @@ func newSnapshotter(dir string, layout idLayout, symbols []string, cfg Config, p
 		places:    places,
 		remove:    cfg.remove,
 		onSnap:    cfg.onSnapshot,
+		trace:     cfg.trace,
 		symbols:   symbols,
 		writeFile: writeFileSync,
 		state:     make([]snapState, len(symbols)),
@@ -230,10 +232,10 @@ func (s *snapshotter) take(i int, covered uint64, sealed []uint64, end uint64) (
 	}
 	var errs []error
 	if covered > 0 {
-		errs = append(errs, s.remove(snapPath(s.dir, symbol, covered)))
+		errs = append(errs, s.removeFile(snapPath(s.dir, symbol, covered)))
 	}
 	for _, first := range sealed {
-		errs = append(errs, s.remove(segPath(s.dir, symbol, first)))
+		errs = append(errs, s.removeFile(segPath(s.dir, symbol, first)))
 	}
 	return true, errors.Join(errs...)
 }
@@ -279,18 +281,23 @@ func (s *snapshotter) replaySealed(m *market, path string, i int, first uint64) 
 // removes the temporary file.
 func (s *snapshotter) write(path string, b []byte) error {
 	tmp := path + ".tmp"
-	err := s.withPlace(func() error { return s.writeFile(tmp, b) })
+	err := s.withPlace(func() error { return s.trace.step("fsync", tmp, s.writeFile(tmp, b)) })
 	if err == nil && s.abort.Load() {
 		err = errAborted
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = s.trace.step("rename", path, os.Rename(tmp, path))
 	}
 	if err != nil {
 		_ = os.Remove(tmp) // err is the one to report
 		return err
 	}
-	return s.withPlace(func() error { return syncDir(s.dir) })
+	return s.withPlace(func() error { return s.trace.step("syncdir", s.dir, syncDir(s.dir)) })
+}
+
+// removeFile removes a file a durable snapshot covers.
+func (s *snapshotter) removeFile(path string) error {
+	return s.trace.step("remove", path, s.remove(path))
 }
 
 func (s *snapshotter) withPlace(f func() error) error {

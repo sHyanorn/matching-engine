@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -527,6 +528,105 @@ func TestSnapshotCoversMoreRecords(t *testing.T) {
 	}
 	if !maps.Equal(before, dirContents(t, cfg.DataDir)) {
 		t.Error("the refused snapshot changed the data directory")
+	}
+}
+
+// steps keeps the steps Config.trace reports, in order.
+type steps struct {
+	mu   sync.Mutex
+	list []string
+}
+
+func (s *steps) trace(op, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.list = append(s.list, op+" "+name)
+}
+
+// has says whether op was reported since the last take.
+func (s *steps) has(op string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.list, func(step string) bool { return strings.HasPrefix(step, op+" ") })
+}
+
+// take returns the steps reported since the last take.
+func (s *steps) take() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.list
+	s.list = nil
+	return l
+}
+
+// TestDurableOrder checks the order of the steps D072 and D074 state: a
+// seal fsyncs the sealed segment and the next one before it names the
+// next one and fsyncs the directory; the snapshotter fsyncs a snapshot,
+// renames it into place and fsyncs the directory before it removes the
+// files the snapshot covers; and a start fsyncs the directory before it
+// removes the files a failed removal left.
+func TestDurableOrder(t *testing.T) {
+	var st steps
+	var keep atomic.Bool
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Hour, SegmentSize: 1024, sealAtSize: true, trace: st.trace,
+		remove: func(path string) error {
+			if keep.Load() {
+				return errInjected
+			}
+			return os.Remove(path)
+		}}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Base(cfg.DataDir)
+	seg := func(first uint64) string { return filepath.Base(segPath("", "A", first)) }
+	snap := func(covered uint64) string { return filepath.Base(snapPath("", "A", covered)) }
+	g := newTraffic("A", 0, layout16, 11)
+	// In round 4 the removals fail.
+	var sealed, covered uint64
+	for round, first := 1, uint64(1); round <= 4; round++ {
+		keep.Store(round == 4)
+		for !st.has("seal") {
+			if _, err := g.send(e, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waitSnapshots(t, e)
+		got := st.take()
+		var next uint64
+		for _, step := range got {
+			if _, err := fmt.Sscanf(step, "rename A.%016x.seg", &next); err == nil {
+				break
+			}
+		}
+		want := []string{"seal " + seg(first), "fsync " + seg(first), "fsync A.next", "rename " + seg(next), "syncdir " + dir,
+			"fsync " + snap(next-1) + ".tmp", "rename " + snap(next-1), "syncdir " + dir}
+		if round < 4 {
+			if covered > 0 {
+				want = append(want, "remove "+snap(covered))
+			}
+			want = append(want, "remove "+seg(first))
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("round %d: steps\n%s\nwant\n%s", round, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+		if round < 4 {
+			covered = next - 1
+		}
+		sealed, first = first, next
+	}
+	mustClose(t, e)
+
+	// The last snapshot is durable and the files it covers are left.
+	keep.Store(false)
+	e, err = New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mustClose(t, e)
+	if got, want := st.take(), []string{"syncdir " + dir, "remove " + seg(sealed), "remove " + snap(covered)}; !slices.Equal(got, want) {
+		t.Fatalf("start: steps\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

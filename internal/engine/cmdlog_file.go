@@ -56,7 +56,8 @@ type cmdLog struct {
 	logger     *slog.Logger
 	onSync     func(symbol string, took time.Duration)
 	onSeal     func(symbol string, took time.Duration)
-	sealAtSize bool // see Config.sealAtSize
+	sealAtSize bool   // see Config.sealAtSize
+	trace      tracer // see Config.trace
 
 	// notify, if set, is told of each sealed segment, from its first
 	// record, and the first record of the segment after it, once both are
@@ -421,6 +422,7 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
 		onSync:     cfg.OnSync,
 		onSeal:     cfg.onSeal,
 		sealAtSize: cfg.sealAtSize,
+		trace:      cfg.trace,
 		places:     places,
 		lastSync:   time.Now(),
 		records:    covered,
@@ -661,6 +663,9 @@ func (l *cmdLog) rotate() {
 			return
 		}
 		l.next.Store(nextNone)
+		if l.trace != nil {
+			l.trace("seal", filepath.Base(segPath(l.dir, l.symbol, l.first)))
+		}
 		l.pending.Store(&sealJob{old: l.file, first: l.first, file: f, nextFirst: first})
 		l.file, l.first, l.size = f, first, int64(len(header))
 		l.sync()
@@ -714,18 +719,19 @@ func (l *cmdLog) rotateNow() {
 func (l *cmdLog) finishSeal(job *sealJob) error {
 	l.hfile = job.file
 	err := l.withPlace(func() error {
-		err := l.syncFile(job.old)
+		err := l.trace.step("fsync", segPath(l.dir, l.symbol, job.first), l.syncFile(job.old))
 		if err == nil {
 			err = job.old.Close()
 		}
 		if err == nil {
-			err = l.syncFile(job.file)
+			err = l.trace.step("fsync", nextPath(l.dir, l.symbol), l.syncFile(job.file))
 		}
 		if err == nil {
-			err = os.Rename(nextPath(l.dir, l.symbol), segPath(l.dir, l.symbol, job.nextFirst))
+			path := segPath(l.dir, l.symbol, job.nextFirst)
+			err = l.trace.step("rename", path, os.Rename(nextPath(l.dir, l.symbol), path))
 		}
 		if err == nil {
-			err = syncDir(l.dir)
+			err = l.trace.step("syncdir", l.dir, syncDir(l.dir))
 		}
 		return err
 	})

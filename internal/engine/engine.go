@@ -147,6 +147,26 @@ type Config struct {
 	// creates, so that segments are sealed at the segment size. Tests use
 	// it.
 	sealAtSize bool
+
+	// trace, if set, is told of each step whose order D072 and D074 rest
+	// on, once it is done: the seal of a segment on its symbol's
+	// goroutine, and the fsyncs, renames, directory fsyncs and removals of
+	// a seal's helper, of the snapshotter and of a start. Tests check the
+	// order.
+	trace tracer
+}
+
+// tracer is Config.trace: op is "seal", "fsync", "rename", "syncdir" or
+// "remove", and name is the base name of the file the step changed or
+// made durable, the directory's for "syncdir".
+type tracer func(op, name string)
+
+// step tells t of op on path if err is nil, and returns err.
+func (t tracer) step(op, path string, err error) error {
+	if t != nil && err == nil {
+		t(op, filepath.Base(path))
+	}
+	return err
 }
 
 // DefaultSyncInterval is the default of Config.SyncInterval.
