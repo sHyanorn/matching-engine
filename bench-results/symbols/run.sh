@@ -174,8 +174,8 @@ if [ $mode != dry ] && [ -n "$(git -C "$R" status --porcelain)" ]; then echo "th
 
 # 10,000 symbols hold up to two files open each.
 soft=$(ulimit -Sn) hard=$(ulimit -Hn)
-if [ "$hard" != unlimited ] && [ "$hard" -lt 20048 ]; then
-	echo "the hard limit on open files is $hard, below the 20,048 that 10,000 symbols need (D072); raise it and start again"
+if [ "$hard" != unlimited ] && [ "$hard" -lt 20088 ]; then
+	echo "the hard limit on open files is $hard, below the 20,088 that 10,000 symbols and 32 connections need (D072); raise it and start again"
 	exit 2
 fi
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -261,21 +262,35 @@ func (c *Config) normalize() error {
 	return nil
 }
 
-// openFiles is the most files an engine of n symbols holds open: two for
-// each symbol, its segment and the next one, created ahead or not yet
-// closed after a seal (D072), one for each fsync place, which opens the
-// directory to fsync it, and a few of the engine's own and of any process.
-func openFiles(n int) uint64 { return 2*uint64(n) + maxSyncs + 16 }
+// openFiles is the most files a process serving an engine of n symbols
+// holds open apart from its network connections: two for each symbol, its
+// segment and the next one, created ahead or not yet closed after a seal
+// (D072), one for each fsync place, which opens the directory to fsync it,
+// and 24 of the engine's own and of the process: the lock, the
+// snapshotter's file, the order ID reservation's, the standard streams,
+// the network poller's, the runtime's, up to three listeners and a
+// connection each is refusing, and a few to spare.
+func openFiles(n int) uint64 { return 2*uint64(n) + maxSyncs + 24 }
+
+// minConns is how many network connections the limit on open files must
+// leave room for beside openFiles for New to start.
+const minConns = 32
 
 // checkOpenFiles refuses n symbols where the process may open fewer files
-// than they need, so that no symbol's log fails later for want of one.
-func checkOpenFiles(n int) error {
+// than they need with minConns network connections. It returns how many
+// connections the limit leaves room for, 0 where the platform has none: a
+// server that accepts no more leaves every symbol's log the files it needs.
+func checkOpenFiles(n int) (int, error) {
 	limit, ok := openFileLimit()
-	if need := openFiles(n); ok && limit < need {
-		return fmt.Errorf("engine: %d symbols need up to %d open files, and the limit on open files (RLIMIT_NOFILE) is %d: "+
-			"raise it, with ulimit -n or LimitNOFILE in a systemd unit, or serve fewer symbols", n, need, limit)
+	if !ok {
+		return 0, nil
 	}
-	return nil
+	need := openFiles(n)
+	if limit < need+minConns {
+		return 0, fmt.Errorf("engine: %d symbols need up to %d open files and room for %d network connections, %d in all, and the limit on open files (RLIMIT_NOFILE) is %d: "+
+			"raise it, with ulimit -n or LimitNOFILE in a systemd unit, or serve fewer symbols", n, need, minConns, need+minConns, limit)
+	}
+	return int(min(limit-need, math.MaxInt32)), nil
 }
 
 // Engine runs one order book per symbol, each on its own goroutine that
@@ -296,6 +311,7 @@ type Engine struct {
 	names      *clientIDs
 	snaps      *snapshotter
 	logger     *slog.Logger
+	maxConns   int      // see MaxConns
 	lock       *os.File // held on DataDir until Close (D028)
 	unlock     sync.Once
 	errLock    error // of releasing lock
@@ -317,7 +333,8 @@ func New(cfg Config) (*Engine, error) {
 	if err := cfg.normalize(); err != nil {
 		return nil, err
 	}
-	if err := checkOpenFiles(len(cfg.Symbols)); err != nil {
+	maxConns, err := checkOpenFiles(len(cfg.Symbols))
+	if err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
@@ -333,6 +350,7 @@ func New(cfg Config) (*Engine, error) {
 		names:    newClientIDs(),
 		lock:     lock,
 		logger:   cfg.Logger,
+		maxConns: maxConns,
 	}
 	// A failed start removes the logs and segments it created, which hold
 	// only a header: one left behind would bind its symbol to this
@@ -580,6 +598,12 @@ func (e *Engine) Symbols() []string {
 	}
 	return s
 }
+
+// MaxConns returns how many network connections the process may hold open
+// so that none takes a file a symbol's log needs: the limit on open files
+// less what the engine and the process need, at least 32. It returns 0
+// where the platform has no such limit. A server accepts no more.
+func (e *Engine) MaxConns() int { return e.maxConns }
 
 // ReservationErr returns why the last attempt to reserve order IDs failed,
 // or nil if it succeeded. While it fails, every new order fails; each new

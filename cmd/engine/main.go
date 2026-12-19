@@ -115,7 +115,9 @@ func symbolsFrom(fs *flag.FlagSet, list, file string) ([]string, error) {
 // WebSocket connections and OE1 sessions are closed, and the engine drains
 // its queues, syncs and closes its logs. Before serving it writes one line,
 // "listening on HOST:PORT", to stdout, and with -oe-addr a second one,
-// "oe listening on HOST:PORT".
+// "oe listening on HOST:PORT". Its listeners together hold no more
+// connections than the limit on open files leaves room for, and close
+// the others at once.
 func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	fs := flag.NewFlagSet("engine", flag.ContinueOnError)
 	addr := fs.String("addr", defaultAddr, "listen address")
@@ -184,6 +186,10 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 			logger.Info("stopped")
 		}
 	}()
+	var conns *connLimit // nil where the platform has no limit on open files
+	if n := eng.MaxConns(); n > 0 {
+		conns = &connLimit{max: int64(n), logger: logger}
+	}
 	srv := api.New(eng, api.Options{Keys: keys, Logger: logger, FsyncTimes: fsyncTimes})
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -209,7 +215,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		// No write timeout: a CPU profile or trace streams for as long as
 		// it was asked to run.
 		ps := &http.Server{Handler: pprofHandler(), ReadHeaderTimeout: 5 * time.Second}
-		go func() { _ = ps.Serve(pl) }() // ends with ps.Close
+		go func() { _ = ps.Serve(conns.listen(pl)) }() // ends with ps.Close
 		defer func() { _ = ps.Close() }()
 		logger.Info("serving pprof", "addr", pl.Addr().String())
 	}
@@ -221,7 +227,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		}
 		oeSrv = oe.NewServer(oe.ServerOptions{Engine: eng, Keys: keys, Counts: srv, Symbols: eng.Symbols(), Logger: logger, Spin: spinPool})
 		go func() {
-			if err := oeSrv.Serve(oeLn); err != nil {
+			if err := oeSrv.Serve(conns.listen(oeLn)); err != nil {
 				logger.Error("oe listener failed", "err", err)
 			}
 		}()
@@ -239,7 +245,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	logger.Info("listening", "addr", ln.Addr().String(), "symbols", *symbols, "data", *data)
 
 	served := make(chan error, 1)
-	go func() { served <- hs.Serve(ln) }()
+	go func() { served <- hs.Serve(conns.listen(ln)) }()
 	select {
 	case <-ctx.Done():
 	case err := <-served: // the listener failed

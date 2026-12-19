@@ -175,8 +175,8 @@ func TestOpenFilesLimit(t *testing.T) {
 		mustClose(t, e)
 		t.Fatalf("New started %d symbols with a limit of %d open files", n, limit)
 	}
-	if msg := err.Error(); !strings.Contains(msg, "RLIMIT_NOFILE) is 150") || !strings.Contains(msg, "ulimit -n") {
-		t.Errorf("New: %v, want the limit, the need and how to raise it", err)
+	if msg := err.Error(); !strings.Contains(msg, "RLIMIT_NOFILE) is 150") || !strings.Contains(msg, "32 network connections") || !strings.Contains(msg, "ulimit -n") {
+		t.Errorf("New: %v, want the limit, the need, the connections it leaves room for and how to raise it", err)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("New made the data directory: %v", err)
