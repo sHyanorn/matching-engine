@@ -494,6 +494,39 @@ func TestFailedSnapshotKeepsSegments(t *testing.T) {
 	}
 }
 
+// TestSnapshotCoversMoreRecords: the snapshotter refuses a snapshot that
+// covers no more records than the symbol's newest, which would take that
+// snapshot's name and then remove it, and changes no file.
+func TestSnapshotCoversMoreRecords(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mustClose(t, e)
+	g := newTraffic("A", 0, layout16, 3)
+	covered := func() uint64 {
+		e.snaps.mu.Lock()
+		defer e.snaps.mu.Unlock()
+		return e.snaps.state[0].covered
+	}
+	for covered() == 0 {
+		if _, err := g.send(e, 1); err != nil {
+			t.Fatal(err)
+		}
+		waitSnapshots(t, e)
+	}
+	c := covered()
+	before := dirContents(t, cfg.DataDir)
+	durable, err := e.snaps.take(0, c, nil, c)
+	if durable || err == nil {
+		t.Errorf("a snapshot of %d records after one of %d: durable %v, %v; want it refused", c, c, durable, err)
+	}
+	if !maps.Equal(before, dirContents(t, cfg.DataDir)) {
+		t.Error("the refused snapshot changed the data directory")
+	}
+}
+
 // writeDir writes files into a new directory and returns it.
 func writeDir(t *testing.T, files map[string]string) string {
 	t.Helper()

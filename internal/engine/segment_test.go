@@ -76,12 +76,19 @@ func segmentRecords(t *testing.T, path, symbol string, index int, first uint64) 
 }
 
 // TestLogRotates runs traffic on two symbols with segments of 4 KiB, keeping
-// the segments snapshots cover. Each log must be split into segments, each
+// the segments snapshots cover, with interval fsyncs and with an fsync of
+// every batch, whose seals take another path (D072). Each log must be split
+// into segments, each
 // sealed one at least 4 KiB, numbered by their first records without a gap,
 // and with the snapshots removed a restart must replay them to the state
 // and events of the run, leaving every segment as it was.
 func TestLogRotates(t *testing.T) {
-	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 4096, sealAtSize: true}
+	t.Run("interval", func(t *testing.T) { testLogRotates(t, 0) })
+	t.Run("every batch", func(t *testing.T) { testLogRotates(t, -1) })
+}
+
+func testLogRotates(t *testing.T, syncInterval time.Duration) {
+	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 4096, SyncInterval: syncInterval, sealAtSize: true}
 	keepSegments(&cfg)
 	e, err := New(cfg)
 	if err != nil {
@@ -281,6 +288,59 @@ func TestUpgradeFromV020AndM10(t *testing.T) {
 		}
 		if diff := differing(symbols, clean, upgrade(dir)); len(diff) > 0 {
 			t.Errorf("%s: the interrupted upgrade differs on %v", tc.dir, diff)
+		}
+	}
+}
+
+// TestSegmentHoldsARecord: a SegmentSize that cannot hold a segment header
+// and one record is refused. A segment that holds only its header is not
+// sealed even where it reaches the size, as the next segment would take its
+// name: with an fsync of every batch, a batch with no record between two
+// orders leaves both orders to a restart.
+func TestSegmentHoldsARecord(t *testing.T) {
+	header := int64(len(appendSegHeader(nil, "A", 0, layout16, 1)))
+	for _, size := range []int64{8, header + recordSize - 1} {
+		if e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: size}); err == nil {
+			mustClose(t, e)
+			t.Errorf("New with SegmentSize %d started, want it refused", size)
+		} else if !strings.Contains(err.Error(), "SegmentSize") {
+			t.Errorf("New with SegmentSize %d: %v, want a refusal naming SegmentSize", size, err)
+		}
+	}
+
+	ctx := context.Background()
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: -1, SegmentSize: header + recordSize}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.markets[0].log.segSize = header // reached by a segment's header alone
+	var ids []book.OrderID
+	for i, price := range []book.Price{100, 99} {
+		if i == 1 {
+			if _, err := e.Depth(ctx, "A", 10); err != nil { // a batch with no record
+				t.Fatal(err)
+			}
+			waitSnapshots(t, e)
+		}
+		o := limitOrder("A", book.Buy, price, 5)
+		o.Account = 1
+		r, err := e.PlaceOrder(ctx, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.OrderID)
+		waitSnapshots(t, e)
+	}
+	mustClose(t, e)
+	e, err = New(cfg)
+	if err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	defer mustClose(t, e)
+	for _, id := range ids {
+		if st, found, err := e.Order(ctx, id); err != nil || !found || st.State != StateOpen {
+			t.Errorf("after the restart order %d: found %v, %+v, %v; want it resting", id, found, st, err)
 		}
 	}
 }

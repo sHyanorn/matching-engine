@@ -620,14 +620,16 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 	return logged, nil
 }
 
-// rotate seals the segment once it has reached the segment size. With the
-// helper running it writes the next segment's header to <symbol>.next,
-// which the helper created ahead, goes on in it and leaves the rest of the
-// seal to the helper (finishSeal); with no next segment ready yet it seals
-// after a later batch, or with sealAtSize waits for it. Without the helper
-// it does every step itself (D072). A failure stops the log.
+// rotate seals the segment once it has reached the segment size and holds
+// a record: the next segment begins at the record after the last, so an
+// empty one would take its own name. With the helper running it writes the
+// next segment's header to <symbol>.next, which the helper created ahead,
+// goes on in it and leaves the rest of the seal to the helper (finishSeal);
+// with no next segment ready yet it seals after a later batch, or with
+// sealAtSize waits for it. Without the helper it does every step itself
+// (D072). A failure stops the log.
 func (l *cmdLog) rotate() {
-	if l.size < l.segSize || l.failed != nil {
+	if l.size < l.segSize || l.records < l.first || l.failed != nil {
 		return
 	}
 	start := time.Now()

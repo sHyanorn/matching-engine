@@ -186,6 +186,11 @@ func (s *snapshotter) run() {
 // failure.
 func (s *snapshotter) take(i int, covered uint64, sealed []uint64, end uint64) (durable bool, err error) {
 	symbol := s.symbols[i]
+	if end <= covered {
+		// The snapshot would take the name of the one it replaces, or cover
+		// fewer records.
+		return false, fmt.Errorf("engine: a snapshot of %s would cover %d records, and its newest covers %d", symbol, end, covered)
+	}
 	m := newMarket(symbol, i, s.layout, Config{History: s.history}, newClientIDs())
 	if covered > 0 {
 		path := snapPath(s.dir, symbol, covered)

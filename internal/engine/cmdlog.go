@@ -52,7 +52,20 @@ const (
 
 	payloadFixed = 4 + 4*8 + 4 + 1 // enums, four 64-bit fields, account, client_id length
 	payloadMax   = payloadFixed + MaxClientIDLen
+
+	minRecordSize  = 4 + payloadFixed + 4 // a record with no client_id
+	segHeaderFixed = len(logMagic) + 2 + 2 + 1 + 1 + 8
 )
+
+// minSegmentSize is the smallest segment size that holds the segment header
+// of each of symbols and one record.
+func minSegmentSize(symbols []string) int64 {
+	longest := 0
+	for _, s := range symbols {
+		longest = max(longest, len(s))
+	}
+	return int64(segHeaderFixed + longest + minRecordSize)
+}
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 

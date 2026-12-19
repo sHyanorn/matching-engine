@@ -75,7 +75,8 @@ type Config struct {
 	// sealed and the next begun. With interval fsyncs the next segment is
 	// created ahead, and a segment that is full before it is ready is
 	// sealed after a later batch. The default is 64 MiB up to 16 symbols,
-	// and above that 1 GiB divided among the symbols (D072).
+	// and above that 1 GiB divided among the symbols (D072). A size that
+	// does not hold a segment header and one record is refused.
 	SegmentSize int64
 
 	// SyncInterval is how often a symbol's log is fsynced after writes
@@ -214,6 +215,9 @@ func (c *Config) normalize() error {
 	}
 	if c.SegmentSize == 0 {
 		c.SegmentSize = defaultSegmentSize(len(c.Symbols))
+	}
+	if least := minSegmentSize(c.Symbols); c.SegmentSize < least {
+		return fmt.Errorf("engine: SegmentSize %d is below %d bytes, a segment header and one record", c.SegmentSize, least)
 	}
 	if c.MaxBatch < 0 {
 		return fmt.Errorf("engine: negative MaxBatch %d", c.MaxBatch)
