@@ -354,7 +354,8 @@ func TestFailedUpgradeLeavesDirectory(t *testing.T) {
 // and one record is refused. A segment that holds only its header is not
 // sealed even where it reaches the size, as the next segment would take its
 // name: with an fsync of every batch, a batch with no record between two
-// orders leaves both orders to a restart.
+// orders seals nothing, so no snapshot is refused, and leaves both orders to
+// a restart.
 func TestSegmentHoldsARecord(t *testing.T) {
 	header := int64(len(appendSegHeader(nil, "A", 0, layout16, 1)))
 	for _, size := range []int64{8, header + recordSize - 1} {
@@ -380,6 +381,9 @@ func TestSegmentHoldsARecord(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitSnapshots(t, e)
+			if err := e.SnapshotErr("A"); err != nil {
+				t.Errorf("after a batch with no record: SnapshotErr %v, want no seal and no snapshot refused", err)
+			}
 		}
 		o := limitOrder("A", book.Buy, price, 5)
 		o.Account = 1

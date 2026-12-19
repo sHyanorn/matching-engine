@@ -271,13 +271,13 @@ func readFile(path string, read func(io.Reader) (logHeader, error)) (logHeader, 
 // crash left, upgrades each log of version 2 or 3 (D072), and creates the
 // logs and first segments missing, maxSyncs at a time, with one more
 // fsync of dir. An upgrade links the log to its symbol's first segment, or
-// renames it where the file system makes no hard link, fsyncs dir, and
-// then writes the version 4 log in the old one's place, so that until
-// then an older engine reads the old log as before. A log of version 2 or
-// 3 that is the same file as its symbol's only segment is an upgrade a
-// crash interrupted, which goes on. It returns the paths it created and
-// the symbols it upgraded, whose version 4 logs are not among the paths,
-// even if it then returns an error.
+// renames it there where the link fails, as on a file system that makes no
+// hard link, fsyncs dir, and then writes the version 4 log in the old
+// one's place, so that until then an older engine reads the old log as
+// before. A log of version 2 or 3 that is the same file as its symbol's
+// only segment is an upgrade a crash interrupted, which goes on. It
+// returns the paths it created and the symbols it upgraded, whose version
+// 4 logs are not among the paths, even if it then returns an error.
 func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFiles, logger *slog.Logger, trace tracer) (created, upgraded []string, err error) {
 	var old []int
 	for i, s := range symbols {

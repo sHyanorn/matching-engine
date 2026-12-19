@@ -36,10 +36,10 @@ import (
 // of an order ID that hold its symbol's index, 8 or 16 (D065, D066). Up to
 // version 3 a symbol's log was one file, <symbol>.log, holding the header
 // and every record; version 4 moved the records into segments. At start the
-// engine renames a log of version 2 or 3 to the symbol's first segment, as
-// it is, and writes a version 4 <symbol>.log; a version 2 log's IDs hold the
-// symbol in 8 bits (D070). A log of version 1 or of a later version is
-// refused.
+// engine links a log of version 2 or 3 to the symbol's first segment, as it
+// is, or renames it there where the link fails, and writes a version 4
+// <symbol>.log in its place; a version 2 log's IDs hold the symbol in 8 bits
+// (D070). A log of version 1 or of a later version is refused.
 //
 // A crash can leave the last record incomplete. Reading stops there and
 // reports a torn tail, which the engine truncates in the last segment;
@@ -147,7 +147,7 @@ func readHeader(r io.Reader, symbol string, index int) (logHeader, error) {
 // readSegHeader reads and checks the header of symbol's segment that starts
 // at record first, and returns its length and the layout of its order IDs.
 // Segment 1 may have the header of a log of version 2 or 3, which the
-// engine renamed to it.
+// engine linked or renamed to it.
 func readSegHeader(r io.Reader, symbol string, index int, first uint64) (int64, idLayout, error) {
 	h, err := readHeader(r, symbol, index)
 	if err != nil {
