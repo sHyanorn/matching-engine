@@ -661,7 +661,7 @@ func TestEngineLogOfAGrowingFileIsReadAtOneSize(t *testing.T) {
 
 	grew := false
 	for reads, began := 0, time.Now(); reads < 100 || !grew; reads++ {
-		if time.Since(began) > 10*time.Second {
+		if !grew && time.Since(began) > 10*time.Second {
 			t.Fatal("the file did not grow while it was read")
 		}
 		body, err := readEngineLog(name)
