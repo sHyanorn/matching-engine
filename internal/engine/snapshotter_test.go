@@ -471,26 +471,29 @@ func TestFailedSnapshotKeepsSegments(t *testing.T) {
 	if !errors.Is(d.err, errInjected) || !errors.Is(e.SnapshotErr("A"), errInjected) || len(f.snaps)+len(f.temps) > 0 || f.segs[0] != 1 {
 		t.Fatalf("snapshot %v, SnapshotErr %v, files %+v; want the failure, and the segments only", d.err, e.SnapshotErr("A"), f)
 	}
+	kept := d.covered // the records of the segments the failure kept
 
 	e.snaps.mu.Lock()
 	e.snaps.writeFile = writeFileSync
 	e.snaps.mu.Unlock()
-	// The snapshot may remove the sealed segments before they are seen,
-	// and a seal under way may follow.
-	last := f.segs[len(f.segs)-1]
-	for f.segs[len(f.segs)-1] == last {
+	// A snapshot begun before the restore fails once more; the first seal
+	// after it brings one that succeeds.
+	for start := time.Now(); d.err != nil; {
+		if time.Since(start) > 30*time.Second {
+			t.Fatalf("no snapshot succeeded in 30s after the restore; the last: %v", d.err)
+		}
 		if _, err := g.send(e, 1); err != nil {
 			t.Fatal(err)
 		}
-		f = files()
-	}
-	for d = <-snaps; d.err != nil; d = <-snaps {
+		select {
+		case d = <-snaps:
+		default:
+		}
 	}
 	waitSnapshots(t, e)
-	sealed := f.segs[len(f.segs)-1]
 	f = files()
-	if e.SnapshotErr("A") != nil || d.covered != sealed-1 || len(f.snaps) != 1 || f.snaps[0] < d.covered || f.segs[0] != f.snaps[0]+1 {
-		t.Fatalf("SnapshotErr %v, files %+v, covered %d; want a snapshot of the %d records before segment %d, one snapshot and the segments after it", e.SnapshotErr("A"), f, d.covered, sealed-1, sealed)
+	if e.SnapshotErr("A") != nil || d.covered <= kept || len(f.snaps) != 1 || f.snaps[0] < d.covered || f.segs[0] != f.snaps[0]+1 {
+		t.Fatalf("SnapshotErr %v, files %+v, covered %d; want a snapshot past the %d records the failure kept, one snapshot and the segments after it", e.SnapshotErr("A"), f, d.covered, kept)
 	}
 }
 

@@ -14,7 +14,8 @@ import (
 	"github.com/sHyanorn/matching-engine/book"
 )
 
-// dirContents maps each file in dir to its contents.
+// dirContents maps each file in dir to its contents, but LOCK, which
+// Windows keeps from reads while an engine runs.
 func dirContents(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -23,6 +24,9 @@ func dirContents(t *testing.T, dir string) map[string]string {
 	}
 	files := make(map[string]string, len(entries))
 	for _, e := range entries {
+		if e.Name() == "LOCK" {
+			continue
+		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			t.Fatal(err)
