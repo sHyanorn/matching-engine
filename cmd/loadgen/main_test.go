@@ -140,7 +140,7 @@ func TestMeasure(t *testing.T) {
 // A stall of the book's goroutine delays every request due during it, not
 // only those in flight, and the latency shows it: it counts from when each
 // request was due. The service time, which counts from the actual send,
-// hides most of it.
+// hides most of it, however long the machine takes to answer.
 func TestStallIsChargedToEveryDelayedRequest(t *testing.T) {
 	const stall = 400 * time.Millisecond
 	clock := realClock()
@@ -168,8 +168,8 @@ func TestStallIsChargedToEveryDelayedRequest(t *testing.T) {
 	if p := r.Latency["send_lag"].P90; p < limit {
 		t.Errorf("p90 send lag %.0f µs, want over %d", p, limit)
 	}
-	if p := r.Latency["service"].P90; p >= limit {
-		t.Errorf("p90 service time %.0f µs, want under %d", p, limit)
+	if p, q := r.Latency["service"].P90, r.Latency["reply"].P90; p > q-limit {
+		t.Errorf("p90 service time %.0f µs, want at least %d under the p90 request to reply, %.0f µs", p, limit, q)
 	}
 }
 

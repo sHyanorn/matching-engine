@@ -271,10 +271,11 @@ func measured(r *oeRun) []int64 {
 	return rtt
 }
 
-// A server that answers every Ping d after it arrived gives round trips
-// of at least d, and a Ping sent late by s, at least s + d: the time
-// counts from when the Ping was due, not from when it went out. Go's
-// clock on Windows advances once per tick, too coarse for these bounds.
+// A server that answers every Ping d after it arrived, to a client that
+// holds every write back by s, gives round trips of at least s + d: each
+// Ping in a write was due before the write was held, and the time counts
+// from when it was due, not from when it went out. Go's clock on Windows
+// advances once per tick, too coarse for these bounds.
 func TestOEDelayIsMeasured(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a load in real time")
@@ -286,15 +287,7 @@ func TestOEDelayIsMeasured(t *testing.T) {
 	for _, spin := range []bool{true, false} {
 		cfg := oeConfig(listenOE(t, fakeOE{delay: d}))
 		cfg.spin = spin
-		// The hook runs before each write, with the first Ping it holds;
-		// about every 100 Pings it holds the write back by s.
-		var slowed []int
-		cfg.beforeSend = func(i int) {
-			if len(slowed) == 0 || i >= slowed[len(slowed)-1]+100 {
-				time.Sleep(s)
-				slowed = append(slowed, i)
-			}
-		}
+		cfg.beforeSend = func(int) { time.Sleep(s) }
 		r, err := runOE(context.Background(), cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -306,16 +299,8 @@ func TestOEDelayIsMeasured(t *testing.T) {
 			switch {
 			case !r.got[i]:
 				t.Fatalf("spin %v: no Pong for Ping %d", spin, i+1)
-			case r.rtt[i] < int64(d):
-				t.Errorf("spin %v: Ping %d round trip %v, below the server's delay %v", spin, i+1, time.Duration(r.rtt[i]), d)
-			}
-		}
-		if len(slowed) < 10 {
-			t.Fatalf("spin %v: %d Pings held back, want one in about every 100", spin, len(slowed))
-		}
-		for _, i := range slowed {
-			if r.rtt[i] < int64(s+d) {
-				t.Errorf("spin %v: Ping %d, sent %v late, round trip %v, below %v", spin, i+1, s, time.Duration(r.rtt[i]), s+d)
+			case r.rtt[i] < int64(s+d):
+				t.Errorf("spin %v: Ping %d, sent at least %v late, round trip %v, below %v", spin, i+1, s, time.Duration(r.rtt[i]), s+d)
 			}
 		}
 	}
