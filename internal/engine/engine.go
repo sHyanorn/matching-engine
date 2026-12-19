@@ -44,10 +44,6 @@ var (
 	// process or another, has the data directory open (D028). Platforms
 	// with neither flock nor LockFileEx do not lock it.
 	ErrDataDirInUse = errors.New("engine: data directory is in use by another engine")
-	// ErrRemovalFailed wraps the failure to remove the files a durable
-	// snapshot covers, in SnapshotErr. They stay until the next start,
-	// which removes them (D074).
-	ErrRemovalFailed = errors.New("engine: removing the files a snapshot covers failed")
 )
 
 // MaxClientIDLen is the longest client_id the engine accepts.
@@ -629,15 +625,24 @@ func (e *Engine) LogErr(symbol string) error {
 // SnapshotErr returns why the last snapshot of symbol failed, or nil if it
 // succeeded, none was taken yet or symbol is unknown. The segments it would
 // have covered are kept, and the symbol's next sealed segment brings
-// another try (D073). An error that wraps ErrRemovalFailed comes from a
-// snapshot that is durable and the files it covers that were not removed:
-// they stay until the next start (D074).
+// another try (D073).
 func (e *Engine) SnapshotErr(symbol string) error {
 	m, ok := e.bySymbol[symbol]
 	if !ok {
 		return nil
 	}
 	return e.snaps.err(m.index)
+}
+
+// RemovalErr returns why files that durable snapshots of symbol cover could
+// not be removed, while any of them remain, or nil. The symbol's next
+// snapshot tries again, and the next start removes those left (D074).
+func (e *Engine) RemovalErr(symbol string) error {
+	m, ok := e.bySymbol[symbol]
+	if !ok {
+		return nil
+	}
+	return e.snaps.removalErr(m.index)
 }
 
 // QueueLen returns how many requests wait in symbol's queue.

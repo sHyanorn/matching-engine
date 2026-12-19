@@ -132,7 +132,7 @@ func TestRemovalFailureReported(t *testing.T) {
 		}
 		return string(data)
 	}
-	for start := time.Now(); e.SnapshotErr("A") == nil; {
+	for start := time.Now(); e.RemovalErr("A") == nil; {
 		o := engine.NewOrder{Account: 1, Symbol: "A", Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}
 		if _, err := e.PlaceOrder(context.Background(), o); err != nil {
 			t.Fatal(err)
@@ -141,8 +141,8 @@ func TestRemovalFailureReported(t *testing.T) {
 			t.Fatal("no snapshot after a minute")
 		}
 	}
-	if err := e.SnapshotErr("A"); !errors.Is(err, engine.ErrRemovalFailed) {
-		t.Fatalf("SnapshotErr %v, want ErrRemovalFailed", err)
+	if err := e.SnapshotErr("A"); err != nil {
+		t.Fatalf("SnapshotErr %v, want the snapshot durable", err)
 	}
 	if body := get("/healthz"); body != `{"status":"degraded","removal_failed":["A"]}`+"\n" {
 		t.Errorf("/healthz after the failed removal: %s, want degraded with A's removal", body)

@@ -522,9 +522,8 @@ func TestSnapshotCoversMoreRecords(t *testing.T) {
 	}
 	c := covered()
 	before := dirContents(t, cfg.DataDir)
-	durable, err := e.snaps.take(0, c, nil, c)
-	if durable || err == nil {
-		t.Errorf("a snapshot of %d records after one of %d: durable %v, %v; want it refused", c, c, durable, err)
+	if err := e.snaps.take(0, c, nil, c); err == nil {
+		t.Errorf("a snapshot of %d records after one of %d was taken, want it refused", c, c)
 	}
 	if !maps.Equal(before, dirContents(t, cfg.DataDir)) {
 		t.Error("the refused snapshot changed the data directory")
@@ -628,6 +627,77 @@ func TestDurableOrder(t *testing.T) {
 	defer mustClose(t, e)
 	if got, want := st.take(), []string{"syncdir " + dir, "remove " + seg(sealed), "remove " + snap(covered)}; !slices.Equal(got, want) {
 		t.Fatalf("start: steps\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestRemovalTriedAgain: the files a durable snapshot covers that could not
+// be removed are tried again at the symbol's next snapshot, and RemovalErr
+// shows them while any remain: after a snapshot that removed its own files
+// and after one that failed. A snapshot once removals succeed removes them
+// (D074).
+func TestRemovalTriedAgain(t *testing.T) {
+	var st steps
+	var mu sync.Mutex
+	failing := map[string]bool{} // paths whose removal fails
+	failAll := false
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Hour, SegmentSize: 1024, sealAtSize: true, trace: st.trace,
+		remove: func(path string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if failAll || failing[path] {
+				failing[path] = true
+				return errInjected
+			}
+			return os.Remove(path)
+		}}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mustClose(t, e)
+	g := newTraffic("A", 0, layout16, 13)
+	snapshot := func(fail bool) symbolFiles {
+		t.Helper()
+		mu.Lock()
+		failAll = fail
+		mu.Unlock()
+		st.take()
+		for !st.has("seal") {
+			if _, err := g.send(e, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waitSnapshots(t, e)
+		f, err := scanDir(cfg.DataDir, cfg.Symbols)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f[0]
+	}
+
+	snapshot(false)
+	if f := snapshot(true); !errors.Is(e.RemovalErr("A"), errInjected) || len(f.snaps) != 2 || len(f.segs) != 2 {
+		t.Fatalf("snapshot 2, every removal failing: RemovalErr %v, files %+v; want the failure, two snapshots and two segments", e.RemovalErr("A"), f)
+	}
+	if f := snapshot(false); e.SnapshotErr("A") != nil || !errors.Is(e.RemovalErr("A"), errInjected) || len(f.snaps) != 2 || len(f.segs) != 2 {
+		t.Errorf("snapshot 3, its own files removed: SnapshotErr %v, RemovalErr %v, files %+v; want the failure shown while snapshot 1 and segment 2 remain",
+			e.SnapshotErr("A"), e.RemovalErr("A"), f)
+	}
+	e.snaps.mu.Lock()
+	e.snaps.writeFile = func(string, []byte) error { return errInjected }
+	e.snaps.mu.Unlock()
+	if snapshot(false); !errors.Is(e.SnapshotErr("A"), errInjected) || !errors.Is(e.RemovalErr("A"), errInjected) {
+		t.Errorf("snapshot 4, failed: SnapshotErr %v, RemovalErr %v; want both failures", e.SnapshotErr("A"), e.RemovalErr("A"))
+	}
+	e.snaps.mu.Lock()
+	e.snaps.writeFile = writeFileSync
+	e.snaps.mu.Unlock()
+	mu.Lock()
+	clear(failing)
+	mu.Unlock()
+	if f := snapshot(false); e.SnapshotErr("A") != nil || e.RemovalErr("A") != nil || len(f.snaps) != 1 || len(f.segs) != 1 {
+		t.Errorf("snapshot 5, removals succeeding: SnapshotErr %v, RemovalErr %v, files %+v; want one snapshot and the segment after it",
+			e.SnapshotErr("A"), e.RemovalErr("A"), f)
 	}
 }
 

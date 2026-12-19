@@ -4,7 +4,6 @@ package api
 
 import (
 	"embed"
-	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -189,7 +188,7 @@ type healthBody struct {
 }
 
 // health reports shutdown with 503. A symbol whose log failed, whose last
-// snapshot failed or whose last snapshot left the files it covers, or
+// snapshot failed or that has files a durable snapshot covers left, or
 // failing order-ID reservations, make the status "degraded" but keep 200:
 // cancels and queries, and the other symbols, still serve (D029, D073).
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
@@ -202,10 +201,11 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 		if s.eng.LogErr(sym) != nil {
 			b.LogFailed = append(b.LogFailed, sym)
 		}
-		if err := s.eng.SnapshotErr(sym); errors.Is(err, engine.ErrRemovalFailed) {
-			b.RemovalFailed = append(b.RemovalFailed, sym)
-		} else if err != nil {
+		if s.eng.SnapshotErr(sym) != nil {
 			b.SnapshotFailed = append(b.SnapshotFailed, sym)
+		}
+		if s.eng.RemovalErr(sym) != nil {
+			b.RemovalFailed = append(b.RemovalFailed, sym)
 		}
 	}
 	b.OrderIDsFailed = s.eng.ReservationErr() != nil
