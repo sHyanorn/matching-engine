@@ -53,6 +53,7 @@ type cmdLog struct {
 	interval   time.Duration // between fsyncs, unless everyBatch
 	logger     *slog.Logger
 	onSync     func(symbol string, took time.Duration)
+	onSeal     func(symbol string, took time.Duration)
 
 	dirty    bool                  // written since the last fsync was started or asked for
 	lastSync time.Time             // when it was
@@ -367,6 +368,7 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
 		interval:   cfg.SyncInterval,
 		logger:     cfg.Logger,
 		onSync:     cfg.OnSync,
+		onSeal:     cfg.onSeal,
 		places:     places,
 		lastSync:   time.Now(),
 		records:    covered,
@@ -515,6 +517,7 @@ func (l *cmdLog) rotate() (sealed uint64) {
 	if l.size < l.segSize || l.failed != nil {
 		return 0
 	}
+	start := time.Now()
 	l.stopHelper()
 	if l.failed == nil {
 		if err := l.fsync(); err != nil {
@@ -549,6 +552,9 @@ func (l *cmdLog) rotate() (sealed uint64) {
 	l.dirty, l.lastSync = false, time.Now()
 	if !l.everyBatch {
 		l.startHelper()
+	}
+	if l.onSeal != nil {
+		l.onSeal(l.symbol, time.Since(start))
 	}
 	return sealed
 }

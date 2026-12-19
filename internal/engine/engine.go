@@ -135,6 +135,10 @@ type Config struct {
 	// remove removes the files a snapshot covers (default: os.Remove).
 	// Tests keep them elsewhere to replay them.
 	remove func(path string) error
+
+	// onSeal, if set, gets the time each seal of a segment held its
+	// symbol's goroutine. Benchmarks use it.
+	onSeal func(symbol string, took time.Duration)
 }
 
 // DefaultSyncInterval is the default of Config.SyncInterval.

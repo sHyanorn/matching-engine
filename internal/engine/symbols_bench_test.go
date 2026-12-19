@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,10 @@ import (
 // bench-results/symbols/run.sh runs each case in a process of its own.
 
 var idleTime = flag.Duration("idle-time", time.Minute, "how long BenchmarkEngineIdle measures")
+
+// segmentSize is for the measurement of D075, which runs
+// BenchmarkEngineSymbols with small segments.
+var segmentSize = flag.Int64("segment-size", 0, "Config.SegmentSize of the engines of BenchmarkEngineSymbols (0: the default); above 0 it also reports how long each seal held its symbol")
 
 // symbolCounts are the symbol counts of D069.
 var symbolCounts = []int{1, 10, 100, 1_000, 3_000, 10_000}
@@ -227,17 +232,53 @@ func runSenders(e *engine.Engine, send func(j int, s *windowSender) error) (busy
 	return busy, err
 }
 
-// symbolsEngine starts an engine with names on dir and counts its fsyncs.
-func symbolsEngine(b *testing.B, names []string, dir string, syncs *atomic.Int64) *engine.Engine {
+// symbolsEngine starts an engine with names on dir and counts its fsyncs,
+// with segments of -segment-size; seals, if not nil, gets the time of each
+// seal of a segment.
+func symbolsEngine(b *testing.B, names []string, dir string, syncs *atomic.Int64, seals *sealTimes) *engine.Engine {
 	b.Helper()
-	e, err := engine.New(engine.Config{
-		Symbols: names, DataDir: dir,
+	cfg := engine.Config{
+		Symbols: names, DataDir: dir, SegmentSize: *segmentSize,
 		OnSync: func(string, time.Duration) { syncs.Add(1) },
-	})
+	}
+	if seals != nil {
+		engine.OnSeal(&cfg, seals.add)
+	}
+	e, err := engine.New(cfg)
 	if err != nil {
 		b.Fatal(err)
 	}
 	return e
+}
+
+// sealTimes holds how long each seal of a segment held its symbol.
+type sealTimes struct {
+	mu   sync.Mutex
+	took []time.Duration
+}
+
+func (s *sealTimes) add(_ string, took time.Duration) {
+	s.mu.Lock()
+	s.took = append(s.took, took)
+	s.mu.Unlock()
+}
+
+// report reports the seals per pass of passes and, if there were any, the
+// 50th and 99th percentiles and the most they took, in milliseconds.
+func (s *sealTimes) report(b *testing.B, passes int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b.ReportMetric(float64(len(s.took))/float64(passes), "seals")
+	if len(s.took) == 0 {
+		return
+	}
+	slices.Sort(s.took)
+	at := func(p int) float64 { // nearest rank
+		return s.took[(len(s.took)*p+99)/100-1].Seconds() * 1e3
+	}
+	b.ReportMetric(at(50), "seal-p50-ms")
+	b.ReportMetric(at(99), "seal-p99-ms")
+	b.ReportMetric(at(100), "seal-max-ms")
 }
 
 // BenchmarkEngineSymbols sends one pass to a fresh engine from
@@ -246,7 +287,9 @@ func symbolsEngine(b *testing.B, names []string, dir string, syncs *atomic.Int64
 // reports, per pass, the CPU seconds of the process, GC cycles, fsyncs and
 // busy answers while the pass ran, the threads the process made (Go does
 // not end its threads, so this is the peak), and the seconds New took to
-// start the engine, Close to close it, and New to replay its logs.
+// start the engine, Close to close it, and New to replay its logs. With
+// -segment-size it also reports the seals of segments per pass and how
+// long they held their symbols (sealTimes.report).
 func BenchmarkEngineSymbols(b *testing.B) {
 	symbolCases(b, func(b *testing.B, n int, zipf bool) {
 		streams, orders := symbolStreams(n, zipf)
@@ -256,12 +299,16 @@ func BenchmarkEngineSymbols(b *testing.B) {
 		var syncs atomic.Int64
 		var fsyncs int64
 		var busy int
+		var seals *sealTimes
+		if *segmentSize > 0 {
+			seals = new(sealTimes)
+		}
 		b.ResetTimer()
 		for range b.N {
 			b.StopTimer()
 			dir := b.TempDir()
 			t0 := time.Now()
-			e := symbolsEngine(b, names, dir, &syncs)
+			e := symbolsEngine(b, names, dir, &syncs, seals)
 			startS += time.Since(t0).Seconds()
 			ids := make([][][]book.OrderID, symbolSenders)
 			for j := range ids {
@@ -304,7 +351,7 @@ func BenchmarkEngineSymbols(b *testing.B) {
 			}
 			closeS += time.Since(t1).Seconds()
 			t2 := time.Now()
-			e = symbolsEngine(b, names, dir, &syncs)
+			e = symbolsEngine(b, names, dir, &syncs, nil)
 			replayS += time.Since(t2).Seconds()
 			if err := e.Close(); err != nil {
 				b.Fatal(err)
@@ -320,6 +367,9 @@ func BenchmarkEngineSymbols(b *testing.B) {
 		b.ReportMetric(startS/per, "start-s")
 		b.ReportMetric(closeS/per, "close-s")
 		b.ReportMetric(replayS/per, "replay-s")
+		if seals != nil {
+			seals.report(b, b.N)
+		}
 	})
 }
 
@@ -397,7 +447,7 @@ func BenchmarkEngineSymbolsMemory(b *testing.B) {
 		var syncs atomic.Int64
 		for range b.N {
 			before := liveHeapBytes()
-			e := symbolsEngine(b, names, b.TempDir(), &syncs)
+			e := symbolsEngine(b, names, b.TempDir(), &syncs, nil)
 			_, err := runSenders(e, func(j int, s *windowSender) error {
 				for i := j; i < orders; i += symbolSenders {
 					sym, cmd := restingCommand(i, n)
@@ -433,7 +483,7 @@ func BenchmarkEngineIdle(b *testing.B) {
 		var cpu, wall float64
 		var fsyncs int64
 		for range b.N {
-			e := symbolsEngine(b, names, b.TempDir(), &syncs)
+			e := symbolsEngine(b, names, b.TempDir(), &syncs, nil)
 			base := syncs.Load()
 			_, err := runSenders(e, func(j int, s *windowSender) error {
 				for i := j; i < n; i += symbolSenders {

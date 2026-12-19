@@ -1,6 +1,10 @@
 package engine
 
-import "github.com/sHyanorn/matching-engine/book"
+import (
+	"time"
+
+	"github.com/sHyanorn/matching-engine/book"
+)
 
 // FailSyncs makes every fsync of the first symbol's log fail. Call it
 // before the first request is sent.
@@ -20,3 +24,7 @@ func FailSnapshots(e *Engine) {
 	defer e.snaps.mu.Unlock()
 	e.snaps.writeFile = func(string, []byte) error { return errInjected }
 }
+
+// OnSeal has the engine of c call f with the time each seal of a segment
+// held its symbol's goroutine.
+func OnSeal(c *Config, f func(symbol string, took time.Duration)) { c.onSeal = f }
