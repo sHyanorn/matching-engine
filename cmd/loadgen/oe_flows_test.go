@@ -282,10 +282,27 @@ func TestOEAckCancelTimes(t *testing.T) {
 		t.Errorf("p50 of reply %.0f, cancel %.0f, order_to_cancel %.0f µs, want at least %.0f, %.0f, %.0f",
 			rep.Latency["reply"].P50, rep.Latency["cancel"].P50, rep.Latency["order_to_cancel"].P50, us(d1), us(d2), us(d1+d2))
 	}
-	// The Cancel's own wait is d2 and a little: counted from the order's due
-	// time it would be d1+d2 or more.
-	if p := rep.Latency["cancel"].P50; p > us(d2+d1/2) {
-		t.Errorf("cancel p50 %.0f µs, want about %.0f: it must not count the %v before the Cancel was sent", p, us(d2), d1)
+	// Counted from the order's due time, a Cancel's wait would hold its
+	// order's whole reply and d2 more, however fast the machine. Counted
+	// from its send, it is d2 and a delay like the order's own, which waited
+	// d1: few are that long.
+	orderRTT := map[int32]int64{}
+	for seq, c := range r.cmds[:r.nsent] {
+		if c.order != 0 {
+			orderRTT[c.request] = r.rtt[seq]
+		}
+	}
+	cancels, long := 0, 0
+	for seq, c := range r.cmds[:r.nsent] {
+		if c.order == 0 {
+			cancels++
+			if r.rtt[seq] >= orderRTT[c.request]+int64(d2) {
+				long++
+			}
+		}
+	}
+	if cancels == 0 || long > cancels/2 {
+		t.Errorf("%d of %d Cancels waited their order's reply and %v more: they must not count the time before the Cancel was sent", long, cancels, d2)
 	}
 }
 
@@ -510,7 +527,9 @@ func TestOEAckCancelSlowWriteIsSendLag(t *testing.T) {
 
 // With -spin=false the pacer sleeps, and still sends a Cancel soon after the
 // Done that queued it, not when the next order falls due: at 100 orders a
-// second that is 10 ms away.
+// second that is 10 ms away. A Cancel sent then would go in the write of the
+// next order, however fast the machine; sent soon, it goes in a write of its
+// own.
 func TestOEAckCancelIsSentSoonAfterItsDone(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a load in real time")
@@ -520,15 +539,19 @@ func TestOEAckCancelIsSentSoonAfterItsDone(t *testing.T) {
 			c.spin, c.rate, c.duration = spin, 100, time.Second
 		})
 		rateAside(t, rep)
-		var waits []int64 // from the Done of each order to the send of its Cancel
-		for seq, c := range r.cmds[:r.nsent] {
-			if c.order != 0 {
-				waits = append(waits, r.cancelAt[c.request]-(r.due(int(c.request))+r.rtt[seq]))
+		cancels, together := 0, 0
+		for _, c := range r.cmds[:r.nsent] {
+			if c.order == 0 {
+				continue
+			}
+			cancels++
+			// lag is the send time of a request less its due time.
+			if j := int(c.request) + 1; j < r.total && r.cancelAt[c.request] == r.due(j)+r.lag[j] {
+				together++
 			}
 		}
-		slices.Sort(waits)
-		if len(waits) != r.total || waits[len(waits)/2] > int64(2*time.Millisecond) {
-			t.Errorf("spin %v: %d Cancels, the median %v after the Done; want %d, within 2 ms", spin, len(waits), time.Duration(waits[len(waits)/2]), r.total)
+		if cancels != r.total || together > cancels/2 {
+			t.Errorf("spin %v: %d Cancels, %d of them in the write of the next order; want %d, few in it", spin, cancels, together, r.total)
 		}
 	}
 }

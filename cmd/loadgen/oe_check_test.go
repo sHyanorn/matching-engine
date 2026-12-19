@@ -244,15 +244,15 @@ func TestOEPushIsTimedFromTheDueTime(t *testing.T) {
 		name                string
 		doneDelay, pushHold time.Duration // the server holds back each Done, and each push
 		writeHold           time.Duration // the pacer holds back each write
-		minimum, belowP50   float64       // of the trade_push samples, in µs; 0: not checked
+		minimum             float64       // of the trade_push samples, in µs
 	}{
-		// The push goes out as the order arrives and the Done 5 ms later.
-		{"push before the Done", 5 * time.Millisecond, 0, 0, 0, 4000},
+		// The push goes out as the order arrives and the Done 10 ms later.
+		{"push before the Done", 10 * time.Millisecond, 0, 0, 0},
 		// The Done goes out as the order arrives and the push 30 ms later.
-		{"push after the Done", 0, 30 * time.Millisecond, 0, 30_000, 0},
+		{"push after the Done", 0, 30 * time.Millisecond, 0, 30_000},
 		// Each write leaves 3 ms after the orders in it are due, and the
 		// push comes after the write.
-		{"orders sent late", 0, 0, 3 * time.Millisecond, 3000, 0},
+		{"orders sent late", 0, 0, 3 * time.Millisecond, 3000},
 	} {
 		s := newFakeStream(t)
 		s.delay = c.pushHold
@@ -273,8 +273,12 @@ func TestOEPushIsTimedFromTheDueTime(t *testing.T) {
 		if least := push.Curve[0][1]; least < c.minimum {
 			t.Errorf("%s: the least trade_push %.0f µs, want at least %.0f", c.name, least, c.minimum)
 		}
-		if c.belowP50 != 0 && push.P50 > c.belowP50 {
-			t.Errorf("%s: trade_push p50 %.0f µs, want under %.0f: the push came before the Done", c.name, push.P50, c.belowP50)
+		// Timed at the Done, the push would wait as long as the reply. Both
+		// take the machine's delays, so the hold of the Done shows between
+		// them however fast it is.
+		reply := rep.Latency["reply"].P50
+		if hold := float64(c.doneDelay / time.Microsecond); hold != 0 && push.P50 > reply-hold/2 {
+			t.Errorf("%s: trade_push p50 %.0f µs, reply p50 %.0f µs, want the push %.0f µs or more sooner: it came before the Done", c.name, push.P50, reply, hold/2)
 		}
 	}
 }
