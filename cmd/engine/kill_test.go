@@ -45,15 +45,15 @@ type process struct {
 	stderr bytes.Buffer
 }
 
-// startProcess runs the engine binary on dir and waits for its listening
-// line. An engine that finds dir still locked is started again: Windows
-// releases the lock of a killed process some time after it exits. The
-// process is killed when the test ends, if it still runs, and its stderr
-// logged if the test failed.
-func startProcess(t *testing.T, bin, dir string) *process {
+// startProcess runs the engine binary on dir, with any extra flags, and
+// waits for its listening line. An engine that finds dir still locked is
+// started again: Windows releases the lock of a killed process some time
+// after it exits. The process is killed when the test ends, if it still
+// runs, and its stderr logged if the test failed.
+func startProcess(t *testing.T, bin, dir string, flags ...string) *process {
 	t.Helper()
 	for deadline := time.Now().Add(waitFor); ; time.Sleep(50 * time.Millisecond) {
-		p, line := tryStart(t, bin, dir)
+		p, line := tryStart(t, bin, dir, flags...)
 		if addr, ok := strings.CutPrefix(strings.TrimSpace(line), "listening on "); ok {
 			p.base = "http://" + addr
 			return p
@@ -67,9 +67,10 @@ func startProcess(t *testing.T, bin, dir string) *process {
 
 // tryStart starts the engine and returns its first line of stdout, or what
 // it wrote before it exited or waitFor passed.
-func tryStart(t *testing.T, bin, dir string) (*process, string) {
+func tryStart(t *testing.T, bin, dir string, flags ...string) (*process, string) {
 	t.Helper()
-	p := &process{cmd: exec.Command(bin, "-addr", "127.0.0.1:0", "-data", dir, "-symbols", symbol, "-keys", keysFile(t))}
+	args := append([]string{"-addr", "127.0.0.1:0", "-data", dir, "-symbols", symbol, "-keys", keysFile(t)}, flags...)
+	p := &process{cmd: exec.Command(bin, args...)}
 	p.cmd.Stderr = &p.stderr
 	stdout, err := p.cmd.StdoutPipe()
 	if err != nil {
