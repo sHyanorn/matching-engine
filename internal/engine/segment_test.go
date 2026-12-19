@@ -193,9 +193,13 @@ func TestUpgradeFromV020AndM10(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", tc.dir, err)
 			}
-			files := dirContents(t, dir)
 			for i, s := range symbols {
-				if files[s+".log"] != string(appendHeader(nil, s, i, tc.layout)) || files[segPath("", s, 1)] != old[s+".log"] {
+				marker, err1 := os.ReadFile(logPath(dir, s))
+				seg, err2 := os.ReadFile(segPath(dir, s, 1))
+				if err := errors.Join(err1, err2); err != nil {
+					t.Error(err)
+				}
+				if !bytes.Equal(marker, appendHeader(nil, s, i, tc.layout)) || string(seg) != old[s+".log"] {
 					t.Errorf("%s, %s: the log is not segment 1 as it was beside a version %d log", tc.dir, s, logVersion)
 				}
 			}
