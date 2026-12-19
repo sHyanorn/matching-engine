@@ -7,6 +7,8 @@
 #        capped flow at k = 1 and 10 (DRY_KS), the other sets at k = 1, and
 #        one round of throughput (DRY_ROUNDS). Its times are not results.
 #        It exits 1 if any run exited non-zero.
+#   bash bench-results/restart/run.sh ci    as dry, on the capped flow at
+#        k = 1 alone, one start of each kind and no throughput, for CI.
 #
 # Before the slot, bash bench-results/symbols/run.sh probe makes the reads
 # of the check once and says whether each parsed.
@@ -80,7 +82,7 @@ power_settings() {
 # A set is NAME FLOW SYMBOLS K; the rule judges the first three.
 judged=("capped-k1 capped 1 1" "capped-k10 capped 1 10" "capped-k100 capped 1 100")
 reported=("uncapped-k1 uncapped 1 1" "uncapped-k10 uncapped 1 10" "named-k1 named 1 1" "named-k10 named 1 10" "capped-s10000-k10 capped 10000 10")
-rounds=10 erounds=5 mode=slot
+rounds=10 fulls=3 erounds=5 mode=slot
 case ${1:-} in
 "") ;;
 dry)
@@ -88,7 +90,8 @@ dry)
 	for k in ${DRY_KS:-1 10}; do judged+=("capped-k$k capped 1 $k"); done
 	reported=("uncapped-k1 uncapped 1 1" "named-k1 named 1 1" "capped-s10000-k1 capped 10000 1")
 	;;
-*) echo "usage: bash run.sh [dry]" >&2; exit 2 ;;
+ci) mode=dry rounds=1 fulls=1 erounds=0 judged=("capped-k1 capped 1 1") reported=() ;;
+*) echo "usage: bash run.sh [dry|ci]" >&2; exit 2 ;;
 esac
 sets=("${judged[@]}" "${reported[@]}")
 
@@ -135,9 +138,12 @@ echo "mode $mode, out $OUT, call at $(t)" | tee -a "$OUT/calls.txt"
 head=$(git -C "$R" rev-parse HEAD)
 if ! grep -q '^## D075 ' "$R/docs/DECISIONS.md"; then echo "docs/DECISIONS.md at $head has no D075; nothing runs"; exit 2; fi
 if [ $mode != dry ] && [ -n "$(git -C "$R" status --porcelain)" ]; then echo "the clone has uncommitted changes; nothing runs"; exit 2; fi
-seg=$(git -C "$R" log --reverse --format=%H -S'SegmentSize int64' -- internal/engine/engine.go | head -1)
-if [ -z "$seg" ]; then echo "no commit adds SegmentSize to internal/engine/engine.go; nothing runs"; exit 2; fi
-before=$(git -C "$R" rev-parse "$seg^")
+before=none
+if [ $erounds -gt 0 ]; then
+	seg=$(git -C "$R" log --reverse --format=%H -S'SegmentSize int64' -- internal/engine/engine.go | head -1)
+	if [ -z "$seg" ]; then echo "no commit adds SegmentSize to internal/engine/engine.go; nothing runs"; exit 2; fi
+	before=$(git -C "$R" rev-parse "$seg^")
+fi
 
 soft=$(ulimit -Sn) hard=$(ulimit -Hn)
 if [ "$hard" != unlimited ] && [ "$hard" -lt 10240 ]; then
@@ -153,11 +159,13 @@ if [ "$(df --output=avail -BG "$B" | tail -1 | tr -dc 0-9)" -lt $need ]; then
 fi
 
 echo "build $(t)"
-rm -rf "$B/before"
+rm -rf "$B/before" "$B/bin/before.test"
 mkdir -p "$B/before"
 if ! (cd "$R" && go version && go test -c -o "$B/bin/engine.test" ./internal/engine &&
-	git -C "$R" archive "$before" | tar -x -C "$B/before" &&
-	cd "$B/before" && go test -c -o "$B/bin/before.test" ./internal/engine) > "$OUT/build.txt" 2>&1; then
+	if [ $erounds -gt 0 ]; then
+		git -C "$R" archive "$before" | tar -x -C "$B/before" &&
+			cd "$B/before" && go test -c -o "$B/bin/before.test" ./internal/engine
+	fi) > "$OUT/build.txt" 2>&1; then
 	cat "$OUT/build.txt"
 	echo "the build failed; nothing runs"
 	exit 2
@@ -205,7 +213,7 @@ while [ -e "$OUT/env-$n.txt" ]; do n=$((n + 1)); done
 	echo "mode: $mode, call $n, started $(t), minutes counted from $(date -u -d @"$start" +%FT%TZ)"
 	echo "code: head $head, tree $(git -C "$R" rev-parse 'HEAD^{tree}'), uncommitted changes: $(git -C "$R" status --porcelain | wc -l) files; before segments: $before"
 	echo "protocol: D075, last changed in $(TZ=UTC git -C "$R" log -1 -s --format='%H %cd' --date=format-local:%FT%TZ -L '/^## D075 /,/^- Alternatives:/:docs/DECISIONS.md')"
-	echo "go: $(go version), GOTOOLCHAIN=$GOTOOLCHAIN; engine.test sha256 $(sha256sum "$B/bin/engine.test" | cut -d' ' -f1), before.test sha256 $(sha256sum "$B/bin/before.test" | cut -d' ' -f1)"
+	echo "go: $(go version), GOTOOLCHAIN=$GOTOOLCHAIN; engine.test sha256 $(sha256sum "$B/bin/engine.test" | cut -d' ' -f1), before.test sha256 $([ -e "$B/bin/before.test" ] && sha256sum "$B/bin/before.test" | cut -d' ' -f1 || echo none)"
 	echo "GOMAXPROCS: unset, the default, $(getconf _NPROCESSORS_ONLN) here; GOGC: unset, the default 100; no nice, no taskset"
 	echo "os: $(uname -srm), $(nproc) CPUs allowed, cgroup cpu.max: $(cat /sys/fs/cgroup/cpu.max 2> /dev/null)"
 	echo "kernel boot id: $(cat /proc/sys/kernel/random/boot_id)"
@@ -275,7 +283,7 @@ done
 
 echo "measured from $(t), minute $(elapsed)" > "$OUT/measured"
 echo "full replay $(t), minute $(elapsed)"
-for ((r = 1; r <= 3; r++)); do
+for ((r = 1; r <= fulls; r++)); do
 	for ((i = 0; i < ${#judged[@]}; i++)); do
 		read -r name _ syms _ <<< "${judged[$(((r - 1 + i) % ${#judged[@]}))]}"
 		start full "$name-$r" "$B/sets/$name/full" "$syms" "$OUT/full.txt" "$name $r"
