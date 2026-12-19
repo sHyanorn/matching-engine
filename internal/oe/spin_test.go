@@ -453,6 +453,11 @@ func TestSpinPathAllocatesNothing(t *testing.T) {
 	c := dial(t, addr)
 	c.login()
 	waitFor(t, "the reader and the writer to pin themselves", func() bool { return pinnedCount(log) == 2 })
+	// The deadline of login's last read would bound every round trip
+	// below, which take what the machine gives them.
+	if err := c.c.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
 	out, in := make([]byte, 0, 64), make([]byte, 64)
 	pong := len(Pong{}.Append(nil))
 	var seq uint64
