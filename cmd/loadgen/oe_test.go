@@ -854,6 +854,7 @@ func verdict(r report) string {
 
 func TestRunOEWritesReport(t *testing.T) {
 	stdout, r := runOEReport(t)
+	rateAside(t, r)
 	if !strings.Contains(stdout, "request to pong") || !strings.HasSuffix(stdout, verdict(r)) {
 		t.Errorf("report:\n%s", stdout)
 	}
@@ -867,6 +868,7 @@ func TestRunOEWritesReport(t *testing.T) {
 // and the report has the REST mode's rows.
 func TestRunOEOrdersWritesReport(t *testing.T) {
 	stdout, r := runOEReport(t, "-orders", "-symbol", fakeSymbol, "-seed", "7", "-sd", "3")
+	rateAside(t, r)
 	for _, want := range []string{"OE1 orders on " + fakeSymbol, "\ntrades: ", " in replies\n", "request to reply", "service time", "send lag"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("no %q in the report:\n%s", want, stdout)
