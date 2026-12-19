@@ -2,7 +2,6 @@ package engine
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -24,18 +23,18 @@ func flowCommand(op flow.Op, ts int64) book.Command {
 	return c
 }
 
-// writeFlowLog writes a command log for symbol (index 0) in dir holding n
-// commands of the SPEC §9 flow, as the engine would have logged them, and
-// returns its size in bytes.
+// writeFlowLog writes the first segment of symbol (index 0) in dir holding
+// n commands of the SPEC §9 flow, as the engine would have logged them,
+// and returns its size in bytes.
 func writeFlowLog(tb testing.TB, dir, symbol string, n int) int64 {
 	tb.Helper()
 	g := flow.New(1, 5)
-	data := appendHeader(nil, symbol, 0, layout16)
+	data := appendSegHeader(nil, symbol, 0, layout16, 1)
 	for i := range n {
 		c := flowCommand(g.Next(), int64(i+1))
 		data = appendRecord(data, logRecord{cmd: c})
 	}
-	if err := os.WriteFile(filepath.Join(dir, symbol+".log"), data, 0o644); err != nil {
+	if err := os.WriteFile(segPath(dir, symbol, 1), data, 0o644); err != nil {
 		tb.Fatal(err)
 	}
 	return int64(len(data))

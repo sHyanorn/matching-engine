@@ -1,11 +1,11 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -113,11 +113,12 @@ func TestSyncsSharePlaces(t *testing.T) {
 // writes to fsync or the helper's fsyncs to check, so an idle symbol does
 // not wake up (D068).
 func TestIdleLogHasNoTimer(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "A.log")
-	if err := createLog(path, "A", 0, layout16); err != nil {
+	dir := t.TempDir()
+	if err := createLog(segPath(dir, "A", 1), appendSegHeader(nil, "A", 0, layout16, 1)); err != nil {
 		t.Fatal(err)
 	}
-	l, err := openLog(path, "A", 0, layout16, Config{SyncInterval: time.Hour, Logger: slog.New(slog.DiscardHandler)}, make(chan struct{}, 1), func(logRecord) error { return nil })
+	cfg := Config{SyncInterval: time.Hour, SegmentSize: 1 << 20, Logger: slog.New(slog.DiscardHandler)}
+	l, err := openLog(dir, "A", 0, layout16, []uint64{1}, cfg, make(chan struct{}, 1), func(logRecord) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,40 +151,50 @@ func TestIdleLogHasNoTimer(t *testing.T) {
 }
 
 // TestCreateLogsLeavesExistingOnes checks that New's parallel creation
-// makes a log with a header for each missing symbol and leaves the others
-// as they are.
+// makes a log and a first segment, each holding its header, for every
+// symbol that has neither, and leaves the others as they are.
 func TestCreateLogsLeavesExistingOnes(t *testing.T) {
 	dir := t.TempDir()
 	symbols := make([]string, 100)
 	for i := range symbols {
 		symbols[i] = fmt.Sprintf("S%d", i)
 	}
+	kept := map[string][]byte{}
 	for i := 0; i < len(symbols); i += 10 {
-		if err := os.WriteFile(logPath(dir, symbols[i]), []byte("kept"), 0o644); err != nil {
+		kept[logPath(dir, symbols[i])] = appendHeader(nil, symbols[i], i, layout16)
+		kept[segPath(dir, symbols[i], 1)] = appendRecord(appendSegHeader(nil, symbols[i], i, layout16, 1), logRecord{cmd: book.Command{Kind: book.CommandCancel, OrderID: 1}})
+	}
+	for path, b := range kept {
+		if err := os.WriteFile(path, b, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	created, err := createLogs(dir, symbols, layout16)
-	if err != nil || len(created) != 90 {
-		t.Fatalf("createLogs: %d created, %v; want 90", len(created), err)
-	}
-	for i, s := range symbols {
-		f, err := os.Open(logPath(dir, s))
+	prepare := func() []string {
+		t.Helper()
+		files, err := scanDir(dir, symbols)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i%10 == 0 {
-			b := make([]byte, 16)
-			n, _ := f.Read(b)
-			if string(b[:n]) != "kept" {
-				t.Errorf("%s: existing log now holds %q", s, b[:n])
-			}
-		} else if _, _, err := readHeader(f, s, i); err != nil {
-			t.Errorf("%s: %v", s, err)
+		created, err := prepareLogs(dir, symbols, layout16, files, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
 		}
-		_ = f.Close()
+		return created
 	}
-	if again, err := createLogs(dir, symbols, layout16); err != nil || len(again) != 0 {
-		t.Errorf("second createLogs: %d created, %v; want none", len(again), err)
+	if created := prepare(); len(created) != 180 {
+		t.Fatalf("%d files created, want 180", len(created))
+	}
+	for i, s := range symbols {
+		for path, want := range map[string][]byte{logPath(dir, s): appendHeader(nil, s, i, layout16), segPath(dir, s, 1): appendSegHeader(nil, s, i, layout16, 1)} {
+			if k, ok := kept[path]; ok {
+				want = k
+			}
+			if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+				t.Errorf("%s holds %x, %v; want %x", path, got, err, want)
+			}
+		}
+	}
+	if again := prepare(); len(again) != 0 {
+		t.Errorf("a second start created %d files, want none", len(again))
 	}
 }

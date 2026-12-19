@@ -6,8 +6,6 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -124,10 +122,7 @@ func TestReplayDeterminism(t *testing.T) {
 		}
 	}
 	mustClose(t, e)
-	logs := map[string][]byte{}
-	for _, s := range syms {
-		logs[s], _ = os.ReadFile(filepath.Join(cfg.DataDir, s+".log"))
-	}
+	logs := dirLogs(t, cfg.DataDir, syms)
 
 	for run := 1; run <= 2; run++ {
 		replayed := map[string][]book.Event{}
@@ -152,9 +147,9 @@ func TestReplayDeterminism(t *testing.T) {
 			}
 		}
 		mustClose(t, r)
-		for _, s := range syms {
-			if got, _ := os.ReadFile(filepath.Join(cfg.DataDir, s+".log")); !bytes.Equal(got, logs[s]) {
-				t.Fatalf("run %d, %s: replay changed the log", run, s)
+		for i, got := range dirLogs(t, cfg.DataDir, syms) {
+			if !bytes.Equal(got, logs[i]) {
+				t.Fatalf("run %d, %s: replay changed the log", run, syms[i])
 			}
 		}
 	}

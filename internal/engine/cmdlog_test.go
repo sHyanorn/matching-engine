@@ -30,10 +30,10 @@ func sampleRecords() []logRecord {
 	}
 }
 
-// encodeLog returns a log file for symbol "A" at index 0 holding recs, and
-// the offset where each record starts.
+// encodeLog returns the first segment of symbol "A" at index 0 holding
+// recs, and the offset where each record starts.
 func encodeLog(recs []logRecord) ([]byte, []int64) {
-	buf := appendHeader(nil, "A", 0, layout16)
+	buf := appendSegHeader(nil, "A", 0, layout16, 1)
 	var starts []int64
 	for _, r := range recs {
 		starts = append(starts, int64(len(buf)))
@@ -46,7 +46,7 @@ func encodeLog(recs []logRecord) ([]byte, []int64) {
 func decodeLog(t *testing.T, data []byte) (recs []logRecord, good int64, torn bool, err error) {
 	t.Helper()
 	r := bytes.NewReader(data)
-	start, _, err := readHeader(r, "A", 0)
+	start, _, err := readSegHeader(r, "A", 0, 1)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -68,7 +68,7 @@ func TestLogRoundTrip(t *testing.T) {
 		t.Fatalf("decoded\n%+v\nwant\n%+v", got, want)
 	}
 	// An empty log is just a header.
-	if got, _, torn, err := decodeLog(t, appendHeader(nil, "A", 0, layout16)); err != nil || torn || len(got) != 0 {
+	if got, _, torn, err := decodeLog(t, appendSegHeader(nil, "A", 0, layout16, 1)); err != nil || torn || len(got) != 0 {
 		t.Fatalf("empty log: %v, %v, %v", got, torn, err)
 	}
 }
@@ -85,20 +85,20 @@ func TestLogHeaderMismatch(t *testing.T) {
 		{"other symbol", data, "B", 0, `for symbol "A" at index 0`},
 		{"other index", data, "A", 1, `for symbol "A" at index 0`},
 		{"not a log", []byte("hello, world!!!"), "A", 0, `not a command log: magic "hello, w", want "MECMDLOG"`},
-		{"version 1", append([]byte("MECMDLOG\x01\x00"), data[10:]...), "A", 0, "version 1, this engine reads 2 and 3 and cannot convert it: remove the data directory"},
-		{"version 4", append([]byte("MECMDLOG\x04\x00"), data[10:]...), "A", 0, "version 4, this engine reads 2 and 3"},
+		{"version 1", append([]byte("MECMDLOG\x01\x00"), data[10:]...), "A", 0, "version 1, this engine reads 2 to 4 and cannot convert it: remove the data directory"},
+		{"version 5", append([]byte("MECMDLOG\x05\x00"), data[10:]...), "A", 0, "version 5, this engine reads 2 to 4"},
 		{"ID layout", append(slices.Clone(data[:12]), append([]byte{12}, data[13:]...)...), "A", 0, "symbol in 12 bits, this engine reads 8 and 16"},
 		{"short", data[:5], "A", 0, "header"},
 	} {
-		_, _, err := readHeader(bytes.NewReader(tc.data), tc.symbol, tc.index)
+		_, err := readHeader(bytes.NewReader(tc.data), tc.symbol, tc.index)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", tc.name, err, tc.want)
 		}
 	}
 	// A newer log needs a newer engine, not its data removed.
-	_, _, err := readHeader(bytes.NewReader(append([]byte("MECMDLOG\x04\x00"), data[10:]...)), "A", 0)
+	_, err := readHeader(bytes.NewReader(append([]byte("MECMDLOG\x05\x00"), data[10:]...)), "A", 0)
 	if err == nil || strings.Contains(err.Error(), "remove") {
-		t.Errorf("version 4: err = %v, want no advice to remove the data", err)
+		t.Errorf("version 5: err = %v, want no advice to remove the data", err)
 	}
 }
 
@@ -115,9 +115,16 @@ func TestReadHeaderLayout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		size, layout, err := readHeader(bytes.NewReader(data), "A", 3)
-		if err != nil || size != tc.size || layout != tc.layout {
-			t.Errorf("%s: header of %d bytes, layout %d, %v; want %d bytes, layout %d", tc.name, size, layout, err, tc.size, tc.layout)
+		h, err := readHeader(bytes.NewReader(data), "A", 3)
+		if err != nil || h.size != tc.size || h.layout != tc.layout {
+			t.Errorf("%s: header of %d bytes, layout %d, %v; want %d bytes, layout %d", tc.name, h.size, h.layout, err, tc.size, tc.layout)
+		}
+		// The engine renames such a log to segment 1, which reads it so.
+		if size, layout, err := readSegHeader(bytes.NewReader(data), "A", 3, 1); err != nil || size != tc.size || layout != tc.layout {
+			t.Errorf("%s as segment 1: header of %d bytes, layout %d, %v", tc.name, size, layout, err)
+		}
+		if _, _, err := readSegHeader(bytes.NewReader(data), "A", 3, 2); !errors.Is(err, ErrCorruptLog) {
+			t.Errorf("%s as segment 2: %v, want ErrCorruptLog", tc.name, err)
 		}
 	}
 }
@@ -260,7 +267,7 @@ func TestEngineRecoversTornLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustClose(t, e)
-	path := filepath.Join(dir, "A.log")
+	path := segPath(dir, "A", 1)
 	intact, _ := os.ReadFile(path)
 	half := appendRecord(nil, logRecord{cmd: book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(1, 0), Timestamp: 9}})
 	if err := os.WriteFile(path, append(slices.Clone(intact), half[:len(half)/2]...), 0o644); err != nil {
@@ -306,7 +313,7 @@ func TestEngineRefusesDamagedLength(t *testing.T) {
 			Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: price, Qty: 1, Timestamp: 1,
 		}}
 	}
-	data := appendHeader(nil, "A", 0, layout16)
+	data := appendSegHeader(nil, "A", 0, layout16, 1)
 	data = appendRecord(data, order(1, 100))
 	second := len(data)
 	data = appendRecord(data, order(2, 101))
@@ -316,7 +323,7 @@ func TestEngineRefusesDamagedLength(t *testing.T) {
 	}
 	data[second] ^= 0x40 // 37 -> 101: still a plausible payload length
 	dir := t.TempDir()
-	path := filepath.Join(dir, "A.log")
+	path := segPath(dir, "A", 1)
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -381,27 +388,37 @@ func mustClose(t *testing.T, e *Engine) {
 	}
 }
 
-// TestLogFormatGolden pins the on-disk format byte for byte. The expected
-// bytes were produced by an independent implementation of the layout
-// documented in cmdlog.go, which also reproduces logV2 from the same
-// commands with 8-bit symbol indexes and logV1 from the records without
-// their accounts. Any change here needs a new logVersion.
+// TestLogFormatGolden pins the on-disk format byte for byte: symbol "A"
+// at index 3, its log and its segment of record 9 holding two records. The
+// expected bytes were produced by an independent implementation of the
+// layout documented in cmdlog.go, which also reproduces logV3 and logV2,
+// version 3 and 2 logs that held the records, the second with 8-bit symbol
+// indexes, and logV1 from the records without their accounts. Any change
+// here needs a new logVersion.
 func TestLogFormatGolden(t *testing.T) {
 	recs := []logRecord{
 		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Sell, Type: book.Limit, TIF: book.IOC, OrderID: makeOrderID(7, 3), Price: 100, Qty: 5, Timestamp: -2}, account: 7, clientID: "c-1"},
 		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Buy, Type: book.Market, TIF: book.FOK, OrderID: makeOrderID(8, 3), Qty: 9, Timestamp: 1730000000000000000}, account: 0xfffffffe},
 	}
-	buf := appendHeader(nil, "A", 3, layout16)
+	buf := appendSegHeader(nil, "A", 3, layout16, 9)
 	for _, r := range recs {
 		buf = appendRecord(buf, r)
 	}
-	const want = logV3
-	if got := hex.EncodeToString(buf); got != want {
-		t.Fatalf("log bytes changed:\n got %s\nwant %s", got, want)
+	if got := hex.EncodeToString(appendHeader(nil, "A", 3, layout16)); got != logV4 {
+		t.Errorf("log bytes changed:\n got %s\nwant %s", got, logV4)
+	}
+	if got := hex.EncodeToString(buf); got != segV4 {
+		t.Errorf("segment bytes changed:\n got %s\nwant %s", got, segV4)
 	}
 }
 
-// logV3 is the log of TestLogFormatGolden.
+// logV4 and segV4 are the log and segment of TestLogFormatGolden.
+const (
+	logV4 = "4d45434d444c4f4704000300100141"
+	segV4 = "4d45434d444c4f470400030010014109000000000000002c00000001020102030007000000000064000000000000000500000000000000feffffffffffffff0700000003632d3195a04fee290000000101020303000800000000000000000000000000090000000000000000006d85d5310218feffffff00d7032998"
+)
+
+// logV3 is a version 3 log of the records of TestLogFormatGolden.
 const logV3 = "4d45434d444c4f47030003001001412c00000001020102030007000000000064000000000000000500000000000000feffffffffffffff0700000003632d3195a04fee290000000101020303000800000000000000000000000000090000000000000000006d85d5310218feffffff00d7032998"
 
 // logV2 is the log of TestLogFormatGolden in version 2, whose order IDs
@@ -428,7 +445,7 @@ func TestEngineRefusesLogV1(t *testing.T) {
 	if err == nil {
 		mustClose(t, e)
 	}
-	if err == nil || !strings.Contains(err.Error(), "command log version 1, this engine reads 2 and 3") {
+	if err == nil || !strings.Contains(err.Error(), "command log version 1, this engine reads 2 to 4") {
 		t.Fatalf("New err = %v, want a refusal of version 1", err)
 	}
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, data) {
@@ -436,11 +453,12 @@ func TestEngineRefusesLogV1(t *testing.T) {
 	}
 }
 
-// writeLog writes a log for symbol "A" at index 0 holding recs to dir.
+// writeLog writes the first segment of symbol "A" at index 0 holding recs
+// to dir.
 func writeLog(t *testing.T, dir string, recs ...logRecord) {
 	t.Helper()
 	data, _ := encodeLog(recs)
-	if err := os.WriteFile(filepath.Join(dir, "A.log"), data, 0o644); err != nil {
+	if err := os.WriteFile(segPath(dir, "A", 1), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -487,7 +505,7 @@ func TestIDsNotReusedAfterLostTail(t *testing.T) {
 	dir := t.TempDir()
 	cfg := Config{Symbols: []string{"A"}, DataDir: dir}
 	e, _ := New(cfg)
-	path := filepath.Join(dir, "A.log")
+	path := segPath(dir, "A", 1)
 	issued := map[book.OrderID]bool{}
 	var keep int64
 	for i := range 10 {

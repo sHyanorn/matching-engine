@@ -2,9 +2,9 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -52,8 +52,8 @@ func TestFreshStartLogsEmptyBook(t *testing.T) {
 	}
 }
 
-// TestMissingLogWithEarlierStateWarned deletes a symbol's log and keeps the
-// ids file, as a wrong volume or a deleted log would. The engine still
+// TestMissingLogWithEarlierStateWarned deletes a symbol's log and segment
+// and keeps the ids file, as a wrong volume or a deleted log would. The engine still
 // starts, and warns that the directory holds earlier state.
 func TestMissingLogWithEarlierStateWarned(t *testing.T) {
 	dir := t.TempDir()
@@ -63,7 +63,7 @@ func TestMissingLogWithEarlierStateWarned(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustClose(t, e)
-	if err := os.Remove(filepath.Join(dir, "A.log")); err != nil {
+	if err := errors.Join(os.Remove(logPath(dir, "A")), os.Remove(segPath(dir, "A", 1))); err != nil {
 		t.Fatal(err)
 	}
 	warns := startupLogs(t, cfg, slog.LevelWarn)

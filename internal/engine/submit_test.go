@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -140,8 +139,8 @@ func TestSendMatchesPlace(t *testing.T) {
 	if err := errors.Join(a.Close(), b.Close()); err != nil {
 		t.Fatal(err)
 	}
-	logA, errA := os.ReadFile(filepath.Join(dirA, "BTC-USD.log"))
-	logB, errB := os.ReadFile(filepath.Join(dirB, "BTC-USD.log"))
+	logA, errA := os.ReadFile(segPath(dirA, "BTC-USD", 1))
+	logB, errB := os.ReadFile(segPath(dirB, "BTC-USD", 1))
 	if errA != nil || errB != nil {
 		t.Fatal(errA, errB)
 	}

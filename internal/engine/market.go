@@ -90,19 +90,18 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 	}
 }
 
-// openMarket opens symbol's command log at path and replays it into a
-// fresh book. It returns the market and the highest order-ID counter value
-// of a logged new order.
-func openMarket(path, symbol string, index int, layout idLayout, cfg Config, places chan struct{}, names *clientIDs) (*market, uint64, error) {
+// openMarket replays symbol's log in dir, whose segments are segs, into a
+// fresh book.
+func openMarket(dir, symbol string, index int, layout idLayout, segs []uint64, cfg Config, places chan struct{}, names *clientIDs) (*market, error) {
 	m := newMarket(symbol, index, layout, cfg, names)
-	log, err := openLog(path, symbol, index, layout, cfg, places, func(rec logRecord) error {
+	log, err := openLog(dir, symbol, index, layout, segs, cfg, places, func(rec logRecord) error {
 		return m.replay(rec, cfg.onReplay)
 	})
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	m.log = log
-	return m, m.counter, nil
+	return m, nil
 }
 
 // replay applies one logged record on startup, as it was applied live, and
@@ -207,7 +206,8 @@ func (m *market) drain() bool {
 // to the log with one write before any of them is applied (write-ahead);
 // then every request is handled in arrival order, so a query sees the book
 // as the commands before it left it. A new order whose account and
-// client_id already name an order is not logged (D063).
+// client_id already name an order is not logged (D063). Once every reply
+// is out, a full segment is sealed (D072).
 //
 // Only commands whose records are wholly in the log reach the book, and
 // apply decides which of them do from the logged command alone, so the book
@@ -295,6 +295,7 @@ func (m *market) process(batch []request) {
 		m.touched[i] = nil
 	}
 	m.touched = m.touched[:0]
+	m.log.rotate()
 }
 
 // retry answers r, a new order whose account and client_id name order

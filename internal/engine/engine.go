@@ -65,10 +65,15 @@ type Config struct {
 	// between runs.
 	Symbols []string
 
-	// DataDir holds one command log per symbol, <symbol>.log. It is
-	// created if missing; existing logs are replayed by New. One engine
-	// at a time can use it.
+	// DataDir holds each symbol's command log: <symbol>.log and its
+	// segments (D072). It is created if missing; existing logs are
+	// replayed by New. One engine at a time can use it.
 	DataDir string
+
+	// SegmentSize is the size in bytes at which a symbol's log segment is
+	// sealed and the next begun. The default is 64 MiB up to 16 symbols,
+	// and above that 1 GiB divided among the symbols (D072).
+	SegmentSize int64
 
 	// SyncInterval is how often a symbol's log is fsynced after writes
 	// to it (default 10ms). Each batch is written to the operating system
@@ -183,6 +188,12 @@ func (c *Config) normalize() error {
 	if c.History == 0 {
 		c.History = defaultHistory(len(c.Symbols))
 	}
+	if c.SegmentSize < 0 {
+		return fmt.Errorf("engine: negative SegmentSize %d", c.SegmentSize)
+	}
+	if c.SegmentSize == 0 {
+		c.SegmentSize = defaultSegmentSize(len(c.Symbols))
+	}
 	if c.MaxBatch < 0 {
 		return fmt.Errorf("engine: negative MaxBatch %d", c.MaxBatch)
 	}
@@ -249,9 +260,9 @@ func New(cfg Config) (*Engine, error) {
 		lock:     lock,
 		logger:   cfg.Logger,
 	}
-	// A failed start removes the logs it created, which hold only a
-	// header: one left behind would bind its symbol to this attempt's
-	// index and reject the corrected configuration.
+	// A failed start removes the logs and segments it created, which hold
+	// only a header: one left behind would bind its symbol to this
+	// attempt's index and reject the corrected configuration.
 	var created []string
 	fail := func(err error) (*Engine, error) {
 		for _, m := range e.markets {
@@ -274,7 +285,11 @@ func New(cfg Config) (*Engine, error) {
 	// deleted log, unless the symbol is new to this directory.
 	_, statErr := os.Stat(e.ids.path)
 	hasState := statErr == nil
-	e.layout, err = dirLayout(cfg.DataDir, cfg.Symbols)
+	files, err := scanDir(cfg.DataDir, cfg.Symbols)
+	if err != nil {
+		return fail(err)
+	}
+	e.layout, err = dirLayout(cfg.DataDir, cfg.Symbols, files)
 	if err != nil {
 		return fail(err)
 	}
@@ -282,7 +297,7 @@ func New(cfg Config) (*Engine, error) {
 		return fail(fmt.Errorf("engine: the data directory's order IDs hold the symbol in %d bits, as v0.2.0 and earlier made them, "+
 			"so it serves at most %d symbols; %d configured: use a new data directory for more", e.layout, e.layout.maxSymbols(), n))
 	}
-	created, err = createLogs(cfg.DataDir, cfg.Symbols, e.layout)
+	created, err = prepareLogs(cfg.DataDir, cfg.Symbols, e.layout, files, cfg.Logger)
 	if err != nil {
 		return fail(err)
 	}
@@ -293,11 +308,11 @@ func New(cfg Config) (*Engine, error) {
 	places := make(chan struct{}, maxSyncs)
 	var maxCounter uint64
 	for i, s := range cfg.Symbols {
-		path := logPath(cfg.DataDir, s)
-		m, counter, err := openMarket(path, s, i, e.layout, cfg, places, e.names)
+		m, err := openMarket(cfg.DataDir, s, i, e.layout, files[i].segs, cfg, places, e.names)
 		if err != nil {
 			return fail(err)
 		}
+		path := segPath(cfg.DataDir, s, 1)
 		if isNew := isNew[path]; isNew && hasState {
 			cfg.Logger.Warn("command log missing from a data directory with earlier state, possibly a wrong volume or a deleted log; starting with an empty book", "symbol", s, "path", path)
 		} else if isNew {
@@ -305,7 +320,7 @@ func New(cfg Config) (*Engine, error) {
 		}
 		e.markets = append(e.markets, m)
 		e.bySymbol[s] = m
-		maxCounter = max(maxCounter, counter)
+		maxCounter = max(maxCounter, m.counter)
 	}
 	start, err := e.ids.load()
 	if err != nil {

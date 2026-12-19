@@ -1,0 +1,250 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sHyanorn/matching-engine/book"
+)
+
+// copyDir copies the files of src into a new directory and returns it.
+func copyDir(t *testing.T, src string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, b := range dirContents(t, src) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// segmentRecords returns how many whole records segment path of symbol at
+// index holds.
+func segmentRecords(t *testing.T, path, symbol string, index int, first uint64) uint64 {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := bytes.NewReader(b)
+	start, _, err := readSegHeader(r, symbol, index, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n uint64
+	if _, torn, err := readRecords(r, start, int64(len(b)), func(logRecord) error { n++; return nil }); err != nil || torn {
+		t.Fatalf("%s: torn %v, %v", path, torn, err)
+	}
+	return n
+}
+
+// TestLogRotates runs traffic on two symbols with segments of 4 KiB. Each
+// log must be split into segments, each sealed one at least 4 KiB, numbered
+// by their first records without a gap, and a restart must replay them to
+// the state and events of the run, leaving every file as it was.
+func TestLogRotates(t *testing.T) {
+	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 4096}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events [][]book.Event
+	for i, s := range cfg.Symbols {
+		results, _ := randomTraffic(t, e, s, uint64(i+1), 1500)
+		events = append(events, stream(t, results))
+	}
+	live := closeAndDump(t, e, cfg.DataDir, events)
+	files, err := scanDir(cfg.DataDir, cfg.Symbols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range cfg.Symbols {
+		segs := files[i].segs
+		if len(segs) < 5 || segs[0] != 1 {
+			t.Fatalf("%s: segments %v, want at least 5 from record 1", s, segs)
+		}
+		for k, first := range segs {
+			path := segPath(cfg.DataDir, s, first)
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := segmentRecords(t, path, s, i, first)
+			if k < len(segs)-1 && (info.Size() < 4096 || first+n != segs[k+1]) {
+				t.Errorf("%s: segment of record %d holds %d bytes and %d records, the next starts at %d", s, first, info.Size(), n, segs[k+1])
+			}
+		}
+	}
+	before := dirContents(t, cfg.DataDir)
+	if diff := differing(cfg.Symbols, live, replayScale(t, cfg)); len(diff) > 0 {
+		t.Fatalf("the replay differs from the run on %v", diff)
+	}
+	after := dirContents(t, cfg.DataDir)
+	delete(before, "ids")
+	delete(after, "ids")
+	if !maps.Equal(before, after) {
+		t.Fatal("the replay changed the log")
+	}
+}
+
+// TestSegmentRefusals: a segment missing before the last, a torn record in
+// a segment that another follows, and a segment header that disagrees with
+// its name stop New, which never starts with part of a log.
+func TestSegmentRefusals(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	randomTraffic(t, e, "A", 1, 300)
+	mustClose(t, e)
+	files, err := scanDir(cfg.DataDir, cfg.Symbols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	segs := files[0].segs
+	if len(segs) < 4 {
+		t.Fatalf("segments %v, want at least 4", segs)
+	}
+	seg := func(k int) string { return segPath("", "A", segs[k]) }
+	for _, tc := range []struct {
+		name   string
+		change func(files map[string]string)
+		want   string
+	}{
+		{"first segment missing", func(f map[string]string) { delete(f, seg(0)) }, "starts at record"},
+		{"middle segment missing", func(f map[string]string) { delete(f, seg(1)) }, "starts at record"},
+		{"torn record in a sealed segment", func(f map[string]string) { f[seg(1)] = f[seg(1)][:len(f[seg(1)])-3] }, "another follows"},
+		{"zero tail in a sealed segment", func(f map[string]string) { f[seg(2)] += string(make([]byte, 20)) }, "another follows"},
+		{"first record in the header", func(f map[string]string) {
+			b := []byte(f[seg(2)])
+			binary.LittleEndian.PutUint64(b[len(appendHeader(nil, "A", 0, layout16)):], segs[2]+1)
+			f[seg(2)] = string(b)
+		}, "gives its first record as"},
+		{"version 3 header in segment 2", func(f map[string]string) {
+			b := []byte(f[seg(1)])
+			binary.LittleEndian.PutUint16(b[len(logMagic):], 3)
+			f[seg(1)] = string(b)
+		}, "a version 3 header in the segment of record"},
+	} {
+		contents := dirContents(t, cfg.DataDir)
+		tc.change(contents)
+		dir := t.TempDir()
+		for name, b := range contents {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e, err := New(Config{Symbols: cfg.Symbols, DataDir: dir, SegmentSize: 1024})
+		if err == nil {
+			mustClose(t, e)
+		}
+		if !errors.Is(err, ErrCorruptLog) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: New err = %v, want ErrCorruptLog mentioning %q", tc.name, err, tc.want)
+		}
+	}
+}
+
+// TestUpgradeFromV020AndM10 starts on data directories that v0.2.0 and M10
+// made, with logs of versions 2 and 3. Each log becomes segment 1 as it is,
+// beside a version 4 log of the directory's ID layout; every order keeps
+// its ID and status, a retry of each named order gets its ID back, and the
+// log goes on into new segments that a restart replays. A start that a
+// crash interrupted after the renames, with no version 4 log yet and its
+// temporary file left, ends in the same state.
+func TestUpgradeFromV020AndM10(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		dir    string
+		layout idLayout
+	}{{"v0.2.0", layout8}, {"m10", layout16}} {
+		src := filepath.Join("testdata", tc.dir)
+		old := dirContents(t, src)
+		id := func(counter uint64, sym int) book.OrderID { return tc.layout.orderID(counter, sym) }
+		symbols := []string{"BTC-USD", "ETH-USD"}
+		named := []struct {
+			o     NewOrder
+			id    book.OrderID
+			state OrderState
+		}{
+			{NewOrder{Account: 1, Symbol: "BTC-USD", Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 10000, Qty: 5, ClientID: "a-1"}, id(1, 0), StateOpen},
+			{NewOrder{Account: 2, Symbol: "BTC-USD", Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: 9990, Qty: 2, ClientID: "a-1"}, id(3, 0), StateFilled},
+			{NewOrder{Account: 1, Symbol: "ETH-USD", Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: 3000, Qty: 2, ClientID: "a-2"}, id(2, 1), StateOpen},
+			{NewOrder{Account: 1, Symbol: "ETH-USD", Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 2990, Qty: 1, ClientID: "a-3"}, id(5, 1), StateOpen},
+		}
+		if tc.dir == "m10" { // M10 numbered them in the order placed
+			named[1].id, named[2].id = id(2, 0), id(4, 1)
+		}
+
+		// upgrade starts an engine on dir, checks it and returns the state
+		// of every symbol after more orders, which seal segment 1.
+		upgrade := func(dir string) scaleState {
+			t.Helper()
+			cfg := Config{Symbols: symbols, DataDir: dir, SegmentSize: 256, Clock: func() int64 { return 1 }}
+			e, err := New(cfg)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.dir, err)
+			}
+			files := dirContents(t, dir)
+			for i, s := range symbols {
+				if files[s+".log"] != string(appendHeader(nil, s, i, tc.layout)) || files[segPath("", s, 1)] != old[s+".log"] {
+					t.Errorf("%s, %s: the log is not segment 1 as it was beside a version %d log", tc.dir, s, logVersion)
+				}
+			}
+			for _, n := range named {
+				r, err := e.PlaceOrder(ctx, n.o)
+				if errors.Is(err, ErrOrderFinished) && n.state != StateOpen {
+					err = nil
+				}
+				if err != nil || r.OrderID != n.id || len(r.Events) != 0 || (n.state == StateOpen && r.Status.State != StateOpen) {
+					t.Errorf("%s: retry of %q by account %d = order %d %v with %d events, %v; want order %d %v", tc.dir, n.o.ClientID, n.o.Account, r.OrderID, r.Status.State, len(r.Events), err, n.id, n.state)
+				}
+			}
+			for i := range 20 {
+				o := limitOrder(symbols[i%2], book.Buy, book.Price(100+i), 1)
+				o.Account = 1
+				if r, err := e.PlaceOrder(ctx, o); err != nil || tc.layout.symbol(r.OrderID) != i%2 {
+					t.Fatalf("%s: new order = %d, %v", tc.dir, r.OrderID, err)
+				}
+			}
+			st := closeAndDump(t, e, dir, make([][]book.Event, len(symbols)))
+			got, err := scanDir(dir, symbols)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, s := range symbols {
+				if len(got[i].segs) < 2 {
+					t.Errorf("%s, %s: segments %v, want segment 1 sealed", tc.dir, s, got[i].segs)
+				}
+			}
+			for i, d := range replayScale(t, cfg).dumps {
+				if !bytes.Equal(d, st.dumps[i]) {
+					t.Errorf("%s, %s: a restart differs from the run", tc.dir, symbols[i])
+				}
+			}
+			return st
+		}
+		clean := upgrade(copyDir(t, src))
+
+		dir := copyDir(t, src)
+		for _, s := range symbols {
+			if err := os.Rename(logPath(dir, s), segPath(dir, s, 1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(logPath(dir, symbols[0])+".tmp", []byte("MECMD"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if diff := differing(symbols, clean, upgrade(dir)); len(diff) > 0 {
+			t.Errorf("%s: the interrupted upgrade differs on %v", tc.dir, diff)
+		}
+	}
+}

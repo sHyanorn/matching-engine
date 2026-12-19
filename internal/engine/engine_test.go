@@ -371,8 +371,10 @@ func TestFailedStartRemovesNewLogs(t *testing.T) {
 	if _, err := New(Config{Symbols: []string{"A", "X", "B"}, DataDir: dir}); err == nil {
 		t.Fatal("New with B moved to index 2 succeeded")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "X.log")); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("X.log after the failed start: %v, want it removed", err)
+	for _, path := range []string{logPath(dir, "X"), segPath(dir, "X", 1)} {
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s after the failed start: %v, want it removed", path, err)
+		}
 	}
 	e, err = New(Config{Symbols: []string{"A", "B", "X"}, DataDir: dir})
 	if err != nil {

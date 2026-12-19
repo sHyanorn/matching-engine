@@ -94,14 +94,14 @@ func TestEngineOpensV020DataDir(t *testing.T) {
 		t.Fatalf("cancel of 513 = %+v, %v; want it canceled on ETH-USD", c.Status, err)
 	}
 	mustClose(t, e)
-	for name, b := range dirContents(t, dir) {
-		if !strings.HasPrefix(b, before[name]) && name != "ids" {
-			t.Errorf("%s was rewritten; want it appended to", name)
+	after := dirContents(t, dir)
+	for _, s := range cfg.Symbols {
+		if seg := after[segPath("", s, 1)]; !strings.HasPrefix(seg, before[s+".log"]) {
+			t.Errorf("%s: the log was rewritten; want it kept as segment 1 and appended to", s)
 		}
 	}
 
-	// A symbol added later gets a log of version 3 whose IDs hold the
-	// symbol in 8 bits.
+	// A symbol added later gets a log whose IDs hold the symbol in 8 bits.
 	cfg.Symbols = append(cfg.Symbols, "SOL-USD")
 	e, err = New(cfg)
 	if err != nil {
@@ -114,9 +114,8 @@ func TestEngineOpensV020DataDir(t *testing.T) {
 		t.Fatalf("order on SOL-USD = %d, %v; want index 2 in the low 8 bits and a higher counter", r.OrderID, err)
 	}
 	mustClose(t, e)
-	head := dirContents(t, dir)["SOL-USD.log"]
-	if len(head) < len(logMagic)+5 || head[len(logMagic)] != 3 || head[len(logMagic)+4] != 8 {
-		t.Fatalf("SOL-USD.log header % x, want version 3 with 8 bits", head[:min(len(head), len(logMagic)+5)])
+	if head := dirContents(t, dir)["SOL-USD.log"]; head != string(appendHeader(nil, "SOL-USD", 2, layout8)) {
+		t.Fatalf("SOL-USD.log header % x, want version %d with 8 bits", head, logVersion)
 	}
 }
 

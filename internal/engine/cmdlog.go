@@ -12,15 +12,20 @@ import (
 	"github.com/sHyanorn/matching-engine/book"
 )
 
-// The command log is one append-only file per symbol (D016). It holds
-// every command the symbol's book applied, in order, with OrderID and
-// Timestamp filled in, so replaying it into a fresh book reproduces the
-// book and its events exactly.
+// The command log of a symbol is a sequence of append-only segment files
+// (D016, D072). Together they hold every command the symbol's book applied,
+// in order, with OrderID and Timestamp filled in, so replaying them into a
+// fresh book reproduces the book and its events exactly. Records are
+// numbered from 1 in each symbol's log; a segment's name and header give
+// the number of its first record.
 //
 // File layout, all integers little-endian:
 //
+//	<symbol>.log holds only a header:
 //	header:  magic "MECMDLOG" | version u16 | symbol index u16 |
 //	         ID symbol bits u8 | symbol length u8 | symbol
+//	<symbol>.<first record, 16 lowercase hex digits>.seg holds records:
+//	header:  the same header | first record u64
 //	record:  payload length u32 | payload | CRC-32C of payload u32
 //	payload: kind u8 | side u8 | type u8 | tif u8 | order ID u64 |
 //	         price i64 | qty i64 | timestamp i64 | account u32 |
@@ -28,18 +33,22 @@ import (
 //
 // The account is the one that placed a new order, or that asked for a
 // cancel (D061); version 2 added it. Version 3 added the number of low bits
-// of an order ID that hold its symbol's index, 8 or 16 (D065, D066). A
-// version 2 log, whose header has no such byte and whose IDs hold the
-// symbol in 8 bits, is read and appended to as it is (D070); a log of
-// version 1 or of a later version is refused.
+// of an order ID that hold its symbol's index, 8 or 16 (D065, D066). Up to
+// version 3 a symbol's log was one file, <symbol>.log, holding the header
+// and every record; version 4 moved the records into segments. At start the
+// engine renames a log of version 2 or 3 to the symbol's first segment, as
+// it is, and writes a version 4 <symbol>.log; a version 2 log's IDs hold the
+// symbol in 8 bits (D070). A log of version 1 or of a later version is
+// refused.
 //
 // A crash can leave the last record incomplete. Reading stops there and
-// reports a torn tail, which the engine truncates; damage anywhere before
-// the last record is reported as corruption instead (see readRecords).
+// reports a torn tail, which the engine truncates in the last segment;
+// damage anywhere before the last record is reported as corruption instead
+// (see readRecords).
 
 const (
 	logMagic   = "MECMDLOG"
-	logVersion = 3
+	logVersion = 4
 
 	payloadFixed = 4 + 4*8 + 4 + 1 // enums, four 64-bit fields, account, client_id length
 	payloadMax   = payloadFixed + MaxClientIDLen
@@ -57,6 +66,7 @@ type logRecord struct {
 	clientID string
 }
 
+// appendHeader appends the header of symbol's log, <symbol>.log.
 func appendHeader(dst []byte, symbol string, index int, layout idLayout) []byte {
 	dst = append(dst, logMagic...)
 	dst = binary.LittleEndian.AppendUint16(dst, logVersion)
@@ -65,45 +75,85 @@ func appendHeader(dst []byte, symbol string, index int, layout idLayout) []byte 
 	return append(dst, symbol...)
 }
 
-// readHeader reads and checks the file header, and returns its length and
-// the layout of the log's order IDs.
-func readHeader(r io.Reader, symbol string, index int) (int64, idLayout, error) {
+// appendSegHeader appends the header of symbol's segment whose first record
+// is first.
+func appendSegHeader(dst []byte, symbol string, index int, layout idLayout, first uint64) []byte {
+	return binary.LittleEndian.AppendUint64(appendHeader(dst, symbol, index, layout), first)
+}
+
+// logHeader is what a log header says, apart from the symbol and index.
+type logHeader struct {
+	size    int64 // bytes
+	version uint16
+	layout  idLayout // of the order IDs
+}
+
+// readHeader reads and checks the header of a log or, up to the first
+// record number, of a segment.
+func readHeader(r io.Reader, symbol string, index int) (logHeader, error) {
 	var fixed [len(logMagic) + 2 + 2 + 2]byte
 	start := fixed[:len(fixed)-1] // a version 2 header has no layout byte
 	if _, err := io.ReadFull(r, start); err != nil {
-		return 0, 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
+		return logHeader{}, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
 	}
 	if string(fixed[:len(logMagic)]) != logMagic {
-		return 0, 0, fmt.Errorf("%w: not a command log: magic %q, want %q", ErrCorruptLog, fixed[:len(logMagic)], logMagic)
+		return logHeader{}, fmt.Errorf("%w: not a command log: magic %q, want %q", ErrCorruptLog, fixed[:len(logMagic)], logMagic)
 	}
 	rest := fixed[len(logMagic):]
-	layout, nameLen := layout8, rest[4]
-	switch v := binary.LittleEndian.Uint16(rest); {
+	h := logHeader{version: binary.LittleEndian.Uint16(rest), layout: layout8}
+	nameLen := rest[4]
+	switch v := h.version; {
 	case v < 2:
 		// A version 1 log cannot be converted (D061), so the way on is to
 		// start from no logs.
-		return 0, 0, fmt.Errorf("engine: command log version %d, this engine reads 2 and %d and cannot convert it: "+
+		return logHeader{}, fmt.Errorf("engine: command log version %d, this engine reads 2 to %d and cannot convert it: "+
 			"remove the data directory, or with compose run docker compose down -v, to start with empty books", v, logVersion)
 	case v > logVersion:
-		return 0, 0, fmt.Errorf("engine: command log version %d, this engine reads 2 and %d", v, logVersion)
-	case v == logVersion:
+		return logHeader{}, fmt.Errorf("engine: command log version %d, this engine reads 2 to %d", v, logVersion)
+	case v > 2:
 		if _, err := io.ReadFull(r, fixed[len(start):]); err != nil {
-			return 0, 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
+			return logHeader{}, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
 		}
-		layout, nameLen = idLayout(rest[4]), rest[5]
-		if layout != layout8 && layout != layout16 {
-			return 0, 0, fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, this engine reads 8 and 16", layout)
+		h.layout, nameLen = idLayout(rest[4]), rest[5]
+		if h.layout != layout8 && h.layout != layout16 {
+			return logHeader{}, fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, this engine reads 8 and 16", h.layout)
 		}
 		start = fixed[:]
 	}
 	name := make([]byte, nameLen)
 	if _, err := io.ReadFull(r, name); err != nil {
-		return 0, 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
+		return logHeader{}, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
 	}
 	if got := int(binary.LittleEndian.Uint16(rest[2:])); string(name) != symbol || got != index {
-		return 0, 0, fmt.Errorf("engine: command log is for symbol %q at index %d, configured %q at index %d", name, got, symbol, index)
+		return logHeader{}, fmt.Errorf("engine: command log is for symbol %q at index %d, configured %q at index %d", name, got, symbol, index)
 	}
-	return int64(len(start) + len(name)), layout, nil
+	h.size = int64(len(start) + len(name))
+	return h, nil
+}
+
+// readSegHeader reads and checks the header of symbol's segment that starts
+// at record first, and returns its length and the layout of its order IDs.
+// Segment 1 may have the header of a log of version 2 or 3, which the
+// engine renamed to it.
+func readSegHeader(r io.Reader, symbol string, index int, first uint64) (int64, idLayout, error) {
+	h, err := readHeader(r, symbol, index)
+	if err != nil {
+		return 0, 0, err
+	}
+	if h.version < logVersion {
+		if first != 1 {
+			return 0, 0, fmt.Errorf("%w: a version %d header in the segment of record %d", ErrCorruptLog, h.version, first)
+		}
+		return h.size, h.layout, nil
+	}
+	var b [8]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return 0, 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
+	}
+	if got := binary.LittleEndian.Uint64(b[:]); got != first {
+		return 0, 0, fmt.Errorf("%w: segment header gives its first record as %d, its name %d", ErrCorruptLog, got, first)
+	}
+	return h.size + 8, h.layout, nil
 }
 
 func appendRecord(dst []byte, rec logRecord) []byte {

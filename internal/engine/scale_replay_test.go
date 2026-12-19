@@ -213,19 +213,43 @@ type scaleState struct {
 func closeAndDump(t *testing.T, e *Engine, dir string, events [][]book.Event) scaleState {
 	t.Helper()
 	mustClose(t, e)
-	st := scaleState{events: events}
+	st := scaleState{events: events, logs: dirLogs(t, dir, e.Symbols())}
 	for _, m := range e.markets {
 		if err := m.book.CheckInvariants(); err != nil {
 			t.Errorf("%s: %v", m.symbol, err)
 		}
 		st.dumps = append(st.dumps, dumpMarket(m))
-		log, err := os.ReadFile(logPath(dir, m.symbol))
-		if err != nil {
-			t.Fatal(err)
-		}
-		st.logs = append(st.logs, log)
 	}
 	return st
+}
+
+// dirLogs returns the log of each of symbols in dir: its log file, then
+// each segment in order.
+func dirLogs(t *testing.T, dir string, symbols []string) [][]byte {
+	t.Helper()
+	files, err := scanDir(dir, symbols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := make([][]byte, len(symbols))
+	for i, s := range symbols {
+		for _, path := range append([]string{logPath(dir, s)}, segPaths(dir, s, files[i].segs)...) {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			logs[i] = append(logs[i], b...)
+		}
+	}
+	return logs
+}
+
+func segPaths(dir, symbol string, segs []uint64) []string {
+	var paths []string
+	for _, first := range segs {
+		paths = append(paths, segPath(dir, symbol, first))
+	}
+	return paths
 }
 
 // replayScale starts an engine on dir, which replays its logs, and closes
@@ -356,12 +380,11 @@ func TestScaleReplay(t *testing.T) {
 	// larger quantity and a valid checksum, in a copy of the directory.
 	k := n / 2
 	dir := t.TempDir()
-	for i, s := range symbols {
-		log := slices.Clone(live.logs[i])
-		if i == k {
-			rewriteFirstQty(t, log, len(appendHeader(nil, s, i, layout16)))
+	for name, b := range dirContents(t, cfg.DataDir) {
+		if name == segPath("", symbols[k], 1) {
+			b = string(rewriteFirstQty(t, []byte(b), len(appendSegHeader(nil, symbols[k], k, layout16, 1))))
 		}
-		if err := os.WriteFile(filepath.Join(dir, s+".log"), log, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -375,12 +398,13 @@ func TestScaleReplay(t *testing.T) {
 }
 
 // rewriteFirstQty adds 1 to the quantity of the record that starts at off
-// in log, and recomputes its checksum.
-func rewriteFirstQty(t *testing.T, log []byte, off int) {
+// in log, recomputes its checksum and returns log.
+func rewriteFirstQty(t *testing.T, log []byte, off int) []byte {
 	t.Helper()
 	n := int(binary.LittleEndian.Uint32(log[off:]))
 	payload := log[off+4 : off+4+n]
 	const qtyAt = 4 + 8 + 8 // after the enums, the order ID and the price
 	binary.LittleEndian.PutUint64(payload[qtyAt:], binary.LittleEndian.Uint64(payload[qtyAt:])+1)
 	binary.LittleEndian.PutUint32(log[off+4+n:], crc32.Checksum(payload, castagnoli))
+	return log
 }
