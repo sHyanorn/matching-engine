@@ -109,6 +109,16 @@ func symbolsFrom(fs *flag.FlagSet, list, file string) ([]string, error) {
 	return symbols, nil
 }
 
+// listSymbols names symbols for the start log: the first ten, and how many
+// more there are.
+func listSymbols(symbols []string) string {
+	const shown = 10
+	if len(symbols) <= shown {
+		return strings.Join(symbols, ",")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(symbols[:shown], ","), len(symbols)-shown)
+}
+
 // run starts the engine and the HTTP server and serves until ctx ends,
 // then shuts down gracefully: /healthz answers 503, the server stops
 // accepting and finishes in-flight requests (up to -shutdown-timeout),
@@ -242,7 +252,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		}
 		logger.Info("serving oe", "addr", oeLn.Addr().String())
 	}
-	logger.Info("listening", "addr", ln.Addr().String(), "symbols", *symbols, "data", *data)
+	logger.Info("listening", "addr", ln.Addr().String(), "symbols", listSymbols(symbolList), "data", *data)
 
 	served := make(chan error, 1)
 	go func() { served <- hs.Serve(conns.listen(ln)) }()
