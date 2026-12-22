@@ -56,7 +56,7 @@ A `log_failed` reply to `POST` or `DELETE` that also holds `order` (when there i
 - `tif`: `gtc`, `ioc` or `fok`; optional, defaulting to `gtc` for limit orders and `ioc` for market orders.
 - `price`: 1 to 1,000,000,000 for limit orders, omitted or 0 for market orders.
 - `qty`: 1 to 1,000,000,000.
-- `client_id`: optional, at most 64 bytes, echoed back in order status. Within an account it names one order, also across restarts, so a request retried after a timeout is safe: a request whose `client_id` already names an order places nothing and gets `200` with that order's current status and no events, or `409 order_finished` once its status has been forgotten. The same `client_id` with another symbol, side, type, tif, price or qty gets `409 client_id_reused` ([D063](DECISIONS.md)).
+- `client_id`: optional, at most 64 bytes, echoed back in order status. It makes a retry safe (see below).
 - The body is one JSON object. Field names are case-sensitive; unknown and repeated fields are rejected.
 
 `200 OK` once the order has been matched, with the order's status and the events it produced:
@@ -66,6 +66,16 @@ A `log_failed` reply to `POST` or `DELETE` that also holds `order` (when there i
 ```
 
 A FOK order that cannot fill in full also returns `200`, with `"status": "rejected"` and `"reason": "fok_unfillable"`.
+
+#### Sending an order again
+
+Give each order a `client_id` of its own. If a request times out or the connection breaks, send the same request again. Within an account a `client_id` names one order, also across restarts, while the order is open and for 24 hours after it has ended ([D063](DECISIONS.md), [D079](DECISIONS.md)). A retry in that time places nothing:
+
+- It gets `200` with the order's current status and no events.
+- It gets `409 order_finished` if the order has finished and its status has been forgotten (see [`GET /v1/orders/{id}`](#get-v1ordersid)). The error names the order's ID.
+- It gets `409 client_id_reused` if the symbol, side, type, tif, price or qty differs.
+
+**A retry after that time places a new order.** `-client-id-retention` sets another time, and 0 keeps every `client_id` for ever. The time is that of the engine's command log, so a server clock that jumps ahead ends it early.
 
 ### `GET /v1/orders?symbol=BTC-USD&limit=100`
 

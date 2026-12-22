@@ -33,6 +33,7 @@ type request struct {
 	cmd      book.Command
 	account  Account
 	clientID string
+	name     *name // the client_id's, once the order has taken it
 	n        int
 	id       book.OrderID
 	sub      *Subscription
@@ -75,7 +76,7 @@ type market struct {
 	subs       []*Subscription
 	orders     *orderTracker
 	tape       tradeTape
-	names      *clientIDs   // shared by every market
+	names      symbolNames
 	counter    uint64       // highest order-ID counter of a new order replayed on startup
 	snaps      *snapshotter // told of every sealed segment
 
@@ -95,7 +96,7 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 		book:     book.New(),
 		orders:   newOrderTracker(symbol, cfg.History, firstHistory(len(cfg.Symbols))),
 		tape:     tradeTape{limit: cfg.Trades},
-		names:    names,
+		names:    symbolNames{table: names},
 	}
 }
 
@@ -171,14 +172,16 @@ func segPaths(dir, symbol string, segs []uint64) []string {
 }
 
 // replay applies one logged record on startup, as it was applied live, and
-// hands its events to onReplay if set. A new order's client_id is claimed
-// again; a log written before D063 can hold the same name twice, and then
-// both orders are replayed and the first keeps the name.
+// hands its events to onReplay if set. A new order takes its client_id
+// again without a check: the engine that logged it made it. A log written
+// before D063 can hold the same name twice, and then the later order answers
+// to it.
 func (m *market) replay(rec logRecord, onReplay func(symbol string, evs []book.Event)) error {
 	c := rec.cmd
 	if r := c.Validate(); r != book.ReasonNone {
 		return fmt.Errorf("logged command is invalid: %v", r) // the engine never logs one
 	}
+	var n *name
 	if c.Kind == book.CommandNewOrder {
 		// Only new orders consume IDs; a cancel may name any ID.
 		if i := m.layout.symbol(c.OrderID); i != m.index {
@@ -186,10 +189,10 @@ func (m *market) replay(rec logRecord, onReplay func(symbol string, evs []book.E
 		}
 		m.counter = max(m.counter, m.layout.counter(c.OrderID))
 		if rec.clientID != "" {
-			m.names.claim(rec.account, rec.clientID, c)
+			n = m.names.table.take(rec.account, rec.clientID, c)
 		}
 	}
-	if _, _, err := m.apply(c, rec.account, rec.clientID); err == nil && onReplay != nil {
+	if _, _, err := m.apply(c, rec.account, rec.clientID, n); err == nil && onReplay != nil {
 		onReplay(m.symbol, slices.Clone(m.out))
 	}
 	return nil
@@ -271,8 +274,8 @@ func (m *market) drain() bool {
 // process handles one batch. The batch's commands are stamped and written
 // to the log with one write before any of them is applied (write-ahead);
 // then every request is handled in arrival order, so a query sees the book
-// as the commands before it left it. A new order whose account and
-// client_id already name an order is not logged (D063). Once every reply
+// as the commands before it left it. A new order whose client_id another
+// order of the account holds at that time is not logged (D063, D079). Once every reply
 // is out, a full segment is sealed (D072); the snapshotter is told once
 // the seal is durable.
 //
@@ -291,16 +294,18 @@ func (m *market) process(batch []request) {
 		if r.kind != reqCommand {
 			continue
 		}
+		r.cmd.Timestamp = m.clock()
 		if r.clientID != "" && r.cmd.Kind == book.CommandNewOrder {
-			if prior, named := m.names.claim(r.account, r.clientID, r.cmd); named {
-				r.kind, r.id = reqRetry, prior.OrderID
-				if !sameOrder(m.layout, prior, r.cmd) {
+			n, held := m.names.table.claim(r.account, r.clientID, r.cmd)
+			if held {
+				r.kind, r.id = reqRetry, n.order
+				if !n.asks(m.layout, r.cmd) {
 					r.kind = reqReused
 				}
 				continue
 			}
+			r.name = n
 		}
-		r.cmd.Timestamp = m.clock()
 		m.logBuf = appendRecord(m.logBuf, logRecord{cmd: r.cmd, account: r.account, clientID: r.clientID})
 		m.recEnds = append(m.recEnds, len(m.logBuf))
 	}
@@ -317,7 +322,7 @@ func (m *market) process(batch []request) {
 				resp.err = m.log.failed
 				break
 			}
-			if resp.status, resp.found, resp.err = m.apply(r.cmd, r.account, r.clientID); resp.err != nil {
+			if resp.status, resp.found, resp.err = m.apply(r.cmd, r.account, r.clientID, r.name); resp.err != nil {
 				break // a cancel that did not reach the book
 			}
 			resp.firstTrade = m.firstTrade
@@ -388,14 +393,16 @@ func (m *market) retry(r *request) response {
 }
 
 // apply applies one logged command, sent by account, to the book, the order
-// statuses and the trades, leaves its events in m.out and returns the status of the
-// order it concerns. A cancel reaches the book only if its order rests and
+// statuses, the trades and the names; n is the name of a new order with a
+// client_id. It leaves the events in m.out and returns the status of the
+// order the command concerns. A cancel reaches the book only if its order rests and
 // account placed it; any other cancel changes nothing, leaves m.out empty
 // and returns the error from orderTracker.cancelable (D061). Commands are
 // applied here both live and on replay, so replay makes the same decisions
 // from the logged accounts.
-func (m *market) apply(c book.Command, account Account, clientID string) (OrderStatus, bool, error) {
+func (m *market) apply(c book.Command, account Account, clientID string, n *name) (OrderStatus, bool, error) {
 	m.out = m.out[:0]
+	m.names.advance(c.Timestamp)
 	if c.Kind == book.CommandCancel {
 		if st, err := m.orders.cancelable(c.OrderID, account); err != nil {
 			return st, errors.Is(err, ErrOrderFinished), err
@@ -403,7 +410,12 @@ func (m *market) apply(c book.Command, account Account, clientID string) (OrderS
 	}
 	m.out = m.book.Apply(c, m.out)
 	m.firstTrade = m.tape.record(m.out)
-	st, found := m.orders.track(c, account, clientID, m.out)
+	st, found := m.orders.track(c, account, clientID, n, m.out)
+	if len(m.orders.ended) > 0 {
+		m.names.end(m.orders.ended)
+		clear(m.orders.ended)
+		m.orders.ended = m.orders.ended[:0]
+	}
 	return st, found, nil
 }
 

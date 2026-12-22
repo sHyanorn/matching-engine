@@ -13,10 +13,11 @@ import (
 
 const openBlockSize = 32
 
-// openOrder is an order the tracker follows: its status and, while it
-// rests, its place in its account's list.
+// openOrder is an order the tracker follows: its status, its name and, while
+// it rests, its place in its account's list.
 type openOrder struct {
 	OrderStatus
+	name  *name      // its client_id's, nil without one
 	block *openBlock // nil unless the order rests
 	slot  uint8
 }

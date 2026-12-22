@@ -20,17 +20,18 @@ import (
 //	header:   magic "MESNAPSH" | version u16 | symbol index u16 |
 //	          ID symbol bits u8 | symbol length u8 | symbol |
 //	          records covered u64 | highest order-ID counter u64 |
-//	          history u32 | last Seq u64 | trades so far u64
+//	          history u32 | last Seq u64 | trades so far u64 |
+//	          the log's time i64
 //	resting:  count u32, then each resting order in queue order
 //	          (book.Book.Orders): order | account u32 |
 //	          client_id length u8 | client_id
 //	finished: count u32 | next u32, then the ring of finished orders as it
 //	          lies in memory: order | state u8 | reason u8 | account u32 |
 //	          client_id length u8 | client_id
-//	names:    count u32, then each client_id name its orders took, by
-//	          account and client_id: account u32 | client_id length u8 |
-//	          client_id | order ID u64 | side u8 | type u8 | tif u8 |
-//	          price i64 | qty i64
+//	names:    count u32, then the client_id names that finished orders
+//	          still hold, in the order they ended: account u32 |
+//	          client_id length u8 | client_id | order ID u64 | side u8 |
+//	          type u8 | tif u8 | price i64 | qty i64 | ended i64
 //	trades:   count u32, then the most recent trades, oldest first, the last
 //	          of them numbered as many as the trades so far: Seq u64 |
 //	          timestamp i64 | taker's side u8 | taker's order ID u64 |
@@ -42,57 +43,37 @@ import (
 // A resting order's remaining quantity is its quantity less its fills, and
 // a finished order's is 0. history is the limit the ring was kept under.
 //
-// Version 1 has no trades: neither their number so far nor the section. The
-// engine reads it and numbers the trades after it from 1 (D078).
+// A resting order with a client_id holds its name, so no section lists it.
+//
+// Version 1, which no release wrote, is read too. It has no trades, neither
+// their number so far nor the section, and the trades after it are numbered
+// from 1 (D078). It has no time, and its names are those of open and
+// finished orders alike, by account and client_id, without the time at which
+// an order ended; the first record after it stands for that (D079).
 
 const (
 	snapMagic   = "MESNAPSH"
 	snapVersion = 2
 
 	snapOrderSize = 3 + 6*8
-	snapNameMin   = 4 + 1 + 1 + 8 + 3 + 8 + 8 // with a client_id of one byte
+	snapNameMin   = 4 + 1 + 1 + 8 + 3 + 8 + 8 // of version 1, with a client_id of one byte
 	snapTradeSize = 6*8 + 1
 )
 
-// clientName is one client_id name and the new order that took it, with
-// the fields a retry reads (D063).
-type clientName struct {
-	clientKey
-	cmd book.Command
-}
-
-func compareNames(a, b clientName) int {
-	return cmp.Or(cmp.Compare(a.account, b.account), cmp.Compare(a.clientID, b.clientID))
-}
-
-// of returns the names that orders of the symbol at index i took, sorted by
-// account and client_id.
-func (n *clientIDs) of(l idLayout, i int) []clientName {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	var names []clientName
-	for k, c := range n.orders {
-		if l.symbol(c.OrderID) == i {
-			names = append(names, clientName{k, book.Command{
-				Kind: book.CommandNewOrder, OrderID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF, Price: c.Price, Qty: c.Qty,
-			}})
-		}
-	}
-	slices.SortFunc(names, compareNames)
-	return names
-}
-
 // appendSnapshot appends to dst the snapshot of m after the first covered
-// records of its log, holding names, the names its orders took (see
-// clientIDs.of). No goroutine may run m meanwhile. It refuses an order
+// records of its log. No goroutine may run m meanwhile. It refuses an order
 // status that disagrees with the book, which would be an engine bug.
-func (m *market) appendSnapshot(dst []byte, names []clientName, covered uint64) ([]byte, error) {
+func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	le := binary.LittleEndian
 	t := m.orders
 	// Room for every entry with a short client_id, so that a large snapshot
 	// is not copied as it grows.
 	const entry = 64
-	dst = slices.Grow(dst, entry*(len(t.open)+len(t.ring)+len(names)+len(m.tape.ring)))
+	names := 0
+	for n := m.names.oldest; n != nil; n = n.later {
+		names++
+	}
+	dst = slices.Grow(dst, entry*(len(t.open)+len(t.ring)+names+len(m.tape.ring)))
 	start := len(dst)
 	dst = append(dst, snapMagic...)
 	dst = le.AppendUint16(dst, snapVersion)
@@ -104,7 +85,11 @@ func (m *market) appendSnapshot(dst []byte, names []clientName, covered uint64) 
 	dst = le.AppendUint32(dst, uint32(t.history))
 	dst = le.AppendUint64(dst, m.book.LastSeq())
 	dst = le.AppendUint64(dst, m.tape.last)
+	dst = le.AppendUint64(dst, uint64(m.names.now))
 
+	if m.names.undated != nil {
+		return nil, fmt.Errorf("engine: snapshot of %s: no record yet dates the ends of %d client_ids", m.symbol, len(m.names.undated))
+	}
 	resting := m.book.Orders(make([]book.Order, 0, len(t.open)))
 	if len(resting) != len(t.open) {
 		return nil, fmt.Errorf("engine: snapshot of %s: %d orders rest in the book and %d are open", m.symbol, len(resting), len(t.open))
@@ -125,14 +110,14 @@ func (m *market) appendSnapshot(dst []byte, names []clientName, covered uint64) 
 		dst = append(dst, byte(s.State), byte(s.Reason))
 		dst = appendClient(dst, s.Account, s.ClientID)
 	}
-	dst = le.AppendUint32(dst, uint32(len(names)))
-	for _, n := range names {
-		c := n.cmd
+	dst = le.AppendUint32(dst, uint32(names))
+	for n := m.names.oldest; n != nil; n = n.later {
 		dst = appendClient(dst, n.account, n.clientID)
-		dst = le.AppendUint64(dst, uint64(c.OrderID))
-		dst = append(dst, byte(c.Side), byte(c.Type), byte(c.TIF))
-		dst = le.AppendUint64(dst, uint64(c.Price))
-		dst = le.AppendUint64(dst, uint64(c.Qty))
+		dst = le.AppendUint64(dst, uint64(n.order))
+		dst = append(dst, byte(n.side), byte(n.typ), byte(n.tif))
+		dst = le.AppendUint64(dst, uint64(n.price))
+		dst = le.AppendUint64(dst, uint64(n.qty))
+		dst = le.AppendUint64(dst, uint64(n.ended))
 	}
 	dst = le.AppendUint32(dst, uint32(len(m.tape.ring)))
 	for i := range m.tape.ring {
@@ -247,9 +232,9 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	if history < 1 {
 		return bad("history limit 0")
 	}
-	lastTrade := uint64(0)
+	lastTrade, now := uint64(0), int64(0)
 	if version > 1 {
-		lastTrade = r.u64()
+		lastTrade, now = r.u64(), int64(r.u64())
 	}
 	ours := func(id book.OrderID) bool {
 		c := m.layout.counter(id)
@@ -306,17 +291,27 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	if err != nil {
 		return bad("names: %v", err)
 	}
-	names := make([]clientName, n)
+	type endedName struct {
+		clientKey
+		cmd   book.Command
+		ended int64
+	}
+	names := make([]endedName, n)
+	last := int64(0) // when the name before ended
 	for i := range names {
 		nm := &names[i]
 		if nm.account, nm.clientID, err = r.client(); err != nil {
 			return bad("%v", err)
 		}
-		nm.cmd = book.Command{Kind: book.CommandNewOrder, OrderID: book.OrderID(r.u64()), Side: book.Side(r.u8()), Type: book.OrderType(r.u8()), TIF: book.TIF(r.u8())}
+		nm.cmd = book.Command{OrderID: book.OrderID(r.u64()), Side: book.Side(r.u8()), Type: book.OrderType(r.u8()), TIF: book.TIF(r.u8())}
 		nm.cmd.Price, nm.cmd.Qty = book.Price(r.u64()), book.Qty(r.u64())
-		if nm.clientID == "" || (i > 0 && compareNames(names[i-1], *nm) >= 0) || !ours(nm.cmd.OrderID) {
-			return bad("name %d, %q of account %d for order %d: empty, out of order or not this symbol's", i, nm.clientID, nm.account, nm.cmd.OrderID)
+		if version > 1 {
+			nm.ended = int64(r.u64())
 		}
+		if nm.clientID == "" || nm.ended < last || nm.ended > now || !ours(nm.cmd.OrderID) {
+			return bad("name %d, %q of account %d for order %d ended at %d: empty, out of order or not this symbol's", i, nm.clientID, nm.account, nm.cmd.OrderID, nm.ended)
+		}
+		last = nm.ended
 	}
 	var trades []Trade
 	if version > 1 {
@@ -353,6 +348,9 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	// They stand in queue order, and rest in the order they came to.
 	slices.SortFunc(open, func(a, b *openOrder) int { return cmp.Compare(a.RestedSeq, b.RestedSeq) })
 	for _, o := range open {
+		if o.ClientID != "" {
+			o.name = m.names.table.take(o.Account, o.ClientID, book.Command{OrderID: o.ID, Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty, Timestamp: o.Timestamp})
+		}
 		t.rest(o)
 	}
 	if history != t.history {
@@ -368,8 +366,19 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	for i, s := range t.ring {
 		t.index[s.ID] = i
 	}
+	m.names.now = now
 	for _, nm := range names {
-		m.names.claim(nm.account, nm.clientID, nm.cmd)
+		if version == 1 && t.open[nm.cmd.OrderID] != nil {
+			continue // its order rests
+		}
+		nm.cmd.Timestamp = now
+		n := m.names.table.take(nm.account, nm.clientID, nm.cmd)
+		if version == 1 {
+			m.names.undated = append(m.names.undated, n)
+			continue
+		}
+		n.open, n.ended = false, nm.ended
+		m.names.append(n)
 	}
 	m.tape.last = lastTrade
 	trades = trades[len(trades)-min(len(trades), m.tape.limit):]

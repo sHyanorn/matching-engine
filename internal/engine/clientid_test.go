@@ -1,13 +1,43 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/testclock"
 )
+
+// heldName is a name as a value, without its links.
+type heldName struct {
+	clientKey
+	order book.OrderID
+	price book.Price
+	qty   book.Qty
+	side  book.Side
+	typ   book.OrderType
+	tif   book.TIF
+	open  bool
+	ended int64
+}
+
+// namesOf returns the names in the table that orders of m's symbol took, by
+// order ID. Call it only while no goroutine runs m.
+func namesOf(m *market) []heldName {
+	var held []heldName
+	for _, n := range m.names.table.names {
+		for ; n != nil; n = n.other {
+			if m.layout.symbol(n.order) == m.index {
+				held = append(held, heldName{n.clientKey, n.order, n.price, n.qty, n.side, n.typ, n.tif, n.open, n.ended})
+			}
+		}
+	}
+	slices.SortFunc(held, func(a, b heldName) int { return cmp.Compare(a.order, b.order) })
+	return held
+}
 
 // TestRetryAfterRestartPlacesOnce sends an order again with its account and
 // client_id after a restart, as a client does whose request timed out: the

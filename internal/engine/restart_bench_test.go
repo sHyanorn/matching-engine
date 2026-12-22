@@ -106,7 +106,7 @@ func TestWriteRestartSet(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	names := newClientIDs()
+	names := newClientIDs(int64(cfg.ClientIDRetention))
 	covered := k * seg
 	var resting, snapBytes, logBytes int
 	for i, s := range cfg.Symbols {
@@ -127,7 +127,7 @@ func TestWriteRestartSet(t *testing.T) {
 			}
 			data = appendRecord(data, rec)
 			if r == covered {
-				b, err := m.appendSnapshot(nil, names.of(layout16, i), covered)
+				b, err := m.appendSnapshot(nil, covered)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -146,7 +146,7 @@ func TestWriteRestartSet(t *testing.T) {
 		resting += len(m.orders.open)
 	}
 	t.Logf("set: %d symbols, flow %s, %d segments of %d records and %d after them, %d resting orders, %d client_id names, %d bytes of log, %d of snapshots",
-		n, *restartFlow, k, seg, tail, resting, len(names.orders), logBytes, snapBytes)
+		n, *restartFlow, k, seg, tail, resting, len(names.names), logBytes, snapBytes)
 }
 
 // TestRestartMatchesReplay starts an engine on the snapshots of the set
@@ -189,13 +189,7 @@ func restartDigests(t *testing.T, dir string, n int) [][sha256.Size]byte {
 			t.Fatalf("%s: %v", m.symbol, err)
 		}
 		b := binary.LittleEndian.AppendUint64(dumpMarket(m), m.counter)
-		for _, c := range e.names.of(e.layout, i) {
-			b = appendClient(b, c.account, c.clientID)
-			b = binary.LittleEndian.AppendUint64(b, uint64(c.cmd.OrderID))
-			b = append(b, byte(c.cmd.Side), byte(c.cmd.Type), byte(c.cmd.TIF))
-			b = binary.LittleEndian.AppendUint64(b, uint64(c.cmd.Price))
-			b = binary.LittleEndian.AppendUint64(b, uint64(c.cmd.Qty))
-		}
+		b = fmt.Append(b, namesOf(m))
 		digests[i] = sha256.Sum256(b)
 	}
 	return digests
