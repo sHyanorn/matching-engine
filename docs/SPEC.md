@@ -155,6 +155,6 @@ The load-test report `docs/BENCHMARKS.md` covers the test environment, methodolo
 ## 11. Deliverables
 
 - A runnable service and Docker image
-- README: one-line summary, architecture diagram, performance table, demo GIF, quick start
+- README: what it is and for whom, quick start, performance table, demo GIF; the architecture diagram is in `docs/REFERENCE.md`
 - `docs/BENCHMARKS.md` load-test report
 - `docs/DECISIONS.md` technical decision log

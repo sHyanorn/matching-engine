@@ -2,83 +2,64 @@
 
 [![CI](https://github.com/sHyanorn/matching-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/matching-engine/actions/workflows/ci.yml?query=branch%3Amain)
 
-A limit order book matching engine in Go: price-time priority matching, REST and WebSocket APIs, and a write-ahead command log that replays to the same book.
+A limit order book matching engine in Go, for a small exchange, a simulator or a course. It matches limit and market orders by price and then time, answers over REST, streams the book and the trades over WebSocket, and writes every command to a log before it answers. After a crash it starts again with the same books.
 
-- **6.25M to 8.88M commands/s** in the matching core on one symbol, on a 4 vCPU cloud VM: medians over books from empty to 1M resting orders.
-- **p99 of 4.2 ms from order to trade push** at 10k requests/s on another 4 vCPU cloud VM, with two snapshots in each run of 300 s; 3.6 ms there for the version before the command log had segments and snapshots.
-- **A process crash loses no acknowledged command:** a test kills the engine under load and checks every order after the restart.
-- **Same reports as other engines** on the [flash1-dev benchmark](docs/BENCHMARKS.md#published-seeds), which drives matching engines through a C interface: on a laptop, the book's reports matched, by hash, those other engines agree on for each of the benchmark's 10,000 seeds in five scenarios at commit c5b2395, which holds D056 and D057, with its state matching that of the open C++ engine Liquibook on 100 of them. CI checks 20 fresh seeds on every push.
+It is a whole service with accounts and keys, and its matching core is also a Go package.
 
-```text
-clients → HTTP/WebSocket API → per symbol: bounded queue → goroutine → order book
-                                                           └─ write ahead → command log
-```
+Take another engine if one of these fits better:
 
-<p align="center"><img src="docs/img/demo.gif" width="800" alt="The order book page following BTC-USD while cmd/loadgen sends 2,000 requests per second"></p>
+- **[CppTrader](https://github.com/chronoxor/CppTrader)** or **[Liquibook](https://github.com/enewhuis/liquibook)**: your program is in C++ and you want the matching as a library, or you need stop orders.
+- **[exchange-core](https://github.com/exchange-core/exchange-core)**: you are on the JVM and want balances and risk checks beside the matching.
 
-## Results
-
-Measured on two 4 vCPU cloud VMs and a laptop; [docs/BENCHMARKS.md](docs/BENCHMARKS.md) says which figure comes from which. All but the end-to-end p99 on the cloud VM were measured before the command log had segments and snapshots, in which the matching core has no part.
-
-| Metric | Value |
-|---|---|
-| Core throughput, one symbol, cloud VM | 6.25M to 8.88M commands/s; 1.3 to 2.3 times an earlier version of this book on the same VM |
-| End to end, order to trade push, cloud VM, 10k requests/s (70% orders, 30% cancels) for 300 s ([details](docs/BENCHMARKS.md#with-segments-and-snapshots)) | p50 0.28 ms, p99 4.2 ms, p99.9 15 ms, largest 105 ms; before segments and snapshots 0.28, 3.6, 9.4 and 71 ms. While a snapshot is written requests wait longer for a processor |
-| End-to-end p99 on a laptop, in WSL2, before segments and snapshots ([details](docs/BENCHMARKS.md#on-a-laptop)) | 0.97 ms at 10k requests/s; under 5 ms up to 25k; 105 ms at 71,429 requests/s, which carry the [SPEC](docs/SPEC.md)'s target of 50,000 orders/s |
-| Matching core heap, 1M resting orders (`BenchmarkRestingOrders`) | 124 MiB |
-| Matching core against CppTrader and Kautenja, on a laptop in WSL2 ([flash1-dev benchmark](docs/BENCHMARKS.md#on-the-laptop), every run hash-checked) | Median of the worst scenario, as the benchmark ranks, on 2026-12-07: CppTrader 10.59M messages/s, taking one message per call; Kautenja 9.94M, taking many per call; this book 10.57M with many and 5.16M with one. CppTrader won at least 8 of 10 rounds against this book with many in three of five scenarios and Kautenja in four, and this book all 10 against Kautenja in one; D055 calls an engine faster only with 8 of 10 in every scenario, so none is. On 2026-12-06, before D056 and D057, both were faster than this book in all 10 rounds of every scenario |
-| Test coverage | 93% of statements |
-
-## How it works
-
-```mermaid
-flowchart LR
-    client(["clients"])
-    subgraph process["engine"]
-        api["HTTP and WebSocket API<br>internal/api"]
-        subgraph symbol["each symbol"]
-            queue[["bounded queue"]]
-            market["market goroutine<br>internal/engine"]
-            book["order book<br>book"]
-            log[("command log")]
-        end
-    end
-    client -- "orders, cancels, queries" --> api
-    api --> queue --> market
-    market -- "apply" --> book
-    market -- "write ahead" --> log
-    market -- "events" --> api
-    api -- "snapshots, deltas, trades" --> client
-```
-
-- **One goroutine per symbol** owns its book and log, so books need no locks and each book's results are deterministic: replaying its command log reproduces them ([D003](docs/DECISIONS.md)). Requests reach it through a bounded queue; when it is full, orders and cancels get 503 at once and queries wait for room (D020, D024).
-- **The book** keeps price levels in a hand-written red-black tree with a FIFO queue per level (D004), and an index by order ID makes a cancel O(1). Prices and quantities are integers (D002).
-- **The command log** gets each batch written to the operating system before the batch is applied and answered, so a crash of the process loses no acknowledged command: a test kills the engine under load and checks every order after the restart. A background goroutine fsyncs the log every 10 ms by default (D017, D031). Replaying it rebuilds the same book (D016). Each symbol's log is split into segments; after each sealed segment a background goroutine writes a snapshot of the symbol's state and then removes the segments it covers, so a restart restores the snapshot and replays only the log after it (D072, D073, D074). One engine at a time owns the data directory (D028).
-- **The stream** sends each subscriber a full snapshot, then the levels each command changed, numbered without gaps; a client that falls behind is disconnected and resubscribes (D018, D026).
+<p align="center"><img src="docs/img/demo.gif" width="800" alt="The order book page following one symbol while a load generator sends 2,000 requests per second"></p>
 
 ## Run it
 
-With Docker:
+You need Go 1.27.5 or later. These commands run the main branch. The latest release, v0.1.0, has no list of open orders, no trade numbers and no safe retry.
 
 ```bash
-docker compose up -d --wait
-docker compose run --rm loadgen -rate 2000 -warmup 0s -duration 60s
+git clone https://github.com/sHyanorn/matching-engine && cd matching-engine
+go build -o bin/ ./cmd/engine
+mkdir -p keys
+bin/engine keygen -keys keys/keys 1 keys/alice.key
+bin/engine keygen -keys keys/keys 2 keys/bob.key
+bin/engine -keys keys/keys -symbols ACME,ZETA
 ```
 
-Open http://localhost:8080 for the live book. With Go 1.27.5 or later, from the repository root, `make run` starts the engine with a key for account 1 in `keys/client.key`, and `go run ./cmd/loadgen -key-file keys/client.key -rate 2000 -warmup 0s -duration 60s` sends it order flow. Orders need the key ([D060](docs/DECISIONS.md)). To place one by hand, copy out the key compose made with `docker compose cp keys:/keys/client.key client.key`, or use `keys/client.key` after `make run`:
+This makes a key for account 1 and one for account 2, and serves two symbols of your own. http://localhost:8080 shows the book of the first. The order of the symbols must stay the same from one start to the next, so add new ones at the end.
+
+With Docker, `docker compose up -d --wait` serves BTC-USD and ETH-USD, and `docker compose cp keys:/keys/client.key client.key` copies out the key of account 1.
+
+### Place an order
+
+In another terminal, account 1 sells 5 and account 2 buys 2 of them:
 
 ```bash
-curl -s localhost:8080/v1/orders -H "Authorization: Bearer $(cat client.key)" \
-  -d '{"symbol":"BTC-USD","side":"buy","type":"limit","price":10000,"qty":5}'
+alice="Authorization: Bearer $(cat keys/alice.key)"
+bob="Authorization: Bearer $(cat keys/bob.key)"
+curl -s localhost:8080/v1/orders -H "$alice" \
+  -d '{"symbol":"ACME","side":"sell","type":"limit","price":10000,"qty":5,"client_id":"a-1"}'
+curl -s localhost:8080/v1/orders -H "$bob" \
+  -d '{"symbol":"ACME","side":"buy","type":"limit","price":10000,"qty":2,"client_id":"b-1"}'
 ```
 
-An order with a `client_id` can be sent again safely, after a timeout for example: the second request places nothing and returns the first order ([API](docs/API.md#post-v1orders)).
+Prices and quantities are whole numbers from 1 to 1,000,000,000. You choose what one unit is worth.
 
-`make help` lists the test, benchmark, fuzz and load-test targets.
+If an answer does not arrive, send the same request again with the same `client_id`. The engine then answers with the order it already has. It does so until 24 hours after the order has ended. Later the same request places a new order.
+
+### Learn of a fill
+
+- **The buyer** reads it in the answer: a `trade` event with price, quantity and `trade_id`.
+- **The seller**, whose order was waiting, subscribes to `trades:ACME` on the WebSocket `/v1/stream`. Every trade there names both order IDs.
+- **At any time**, `GET /v1/orders` lists your open orders with what is filled, and `GET /v1/orders/{id}` gives one order.
+
+### Reconnect
+
+Each symbol numbers its trades 1, 2, 3 and so on, also across restarts. Remember the last `trade_id` you handled. After a break, subscribe again and fetch what you missed with `GET /v1/trades/ACME?after=<last>`. [Five steps](docs/API.md#reconnecting-without-missing-or-doubling-a-trade) make sure that you neither miss nor double a trade.
 
 ## Use the matching core
 
-The matching core is the package [`book`](book), which other Go modules can import ([D059](docs/DECISIONS.md)); the rest of the engine stays internal. Its version numbers follow semantic versioning, and while the major version is 0 a minor version may change the API.
+The package [`book`](book) is the matching alone: no network, no files, no clock. You number the orders and stamp the commands, and it returns the events.
 
 ```bash
 go get github.com/sHyanorn/matching-engine/book
@@ -98,8 +79,7 @@ func main() {
 	var events []book.Event
 	for _, c := range []book.Command{
 		{Kind: book.CommandNewOrder, OrderID: 1, Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: 101, Qty: 5, Timestamp: 1},
-		{Kind: book.CommandNewOrder, OrderID: 2, Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: 102, Qty: 5, Timestamp: 2},
-		{Kind: book.CommandNewOrder, OrderID: 3, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 102, Qty: 7, Timestamp: 3},
+		{Kind: book.CommandNewOrder, OrderID: 2, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 101, Qty: 2, Timestamp: 2},
 	} {
 		events = b.Apply(c, events[:0])
 		for _, e := range events {
@@ -117,44 +97,45 @@ prints
 ```text
 seq 1 accepted order 1 maker 0: 5 @ 101
 seq 2 rested order 1 maker 0: 5 @ 101
-seq 3 accepted order 2 maker 0: 5 @ 102
-seq 4 rested order 2 maker 0: 5 @ 102
-seq 5 accepted order 3 maker 0: 7 @ 102
-seq 6 trade order 3 maker 1: 5 @ 101
-seq 7 trade order 3 maker 2: 2 @ 102
-ask 102: 3 in 1 order(s)
+seq 3 accepted order 2 maker 0: 2 @ 101
+seq 4 trade order 2 maker 1: 2 @ 101
+ask 101: 3 in 1 order(s)
 ```
 
-The caller numbers the orders and stamps the commands; the book only matches them. The [package documentation](book/doc.go) gives the events each command produces and the rules they keep. CI gets the package from a fresh module on every push, runs its examples and this program, and compares the output with the one above. [`Book.Orders`](book/snapshot.go) saves a book as its resting orders and [`Restore`](book/snapshot.go) rebuilds it from them ([D064](docs/DECISIONS.md)).
+This program runs with v0.1.0, which `go get` gives you, and later. `Book.Orders` and `Restore` save a book and rebuild it. They are not in v0.1.0, so get them with `go get github.com/sHyanorn/matching-engine/book@main` until v0.2.0 is out. While the major version is 0, a minor version may change the package. [`book/doc.go`](book/doc.go) explains the events.
+
+## When something goes wrong
+
+- **The engine crashes.** No answered order, cancel or trade is lost. A test kills the engine again and again while orders trade, and compares every trade, order and level after each restart.
+- **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With `-sync-interval=-1ms` the engine writes to disk before every answer, which is slower.
+- **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. An order answered this way without events was not placed. The book can still be read, and other symbols go on while they can write. `/healthz` says `degraded` and names the symbol. Free some space and restart.
+- **A restart** loads each symbol's last snapshot and replays the log written after it, usually 64 MiB or less for each symbol. Replaying a log without a snapshot ran at 1.87 million commands a second. A start from a snapshot is not timed yet.
+
+[The reference](docs/REFERENCE.md) covers flags, files, upgrades and the limits on memory and open files.
+
+## Results
+
+| What | Result |
+|---|---|
+| Matching core, one symbol, 4 vCPU cloud VM | [6.25M to 8.88M commands/s](docs/BENCHMARKS.md#matching-core) |
+| Order to trade message, 10,000 requests/s for 300 s, 4 vCPU cloud VM | [p50 0.28 ms, p99 4.2 ms, p99.9 15 ms, largest 105 ms](docs/BENCHMARKS.md#with-segments-and-snapshots) |
+| The same on a laptop, an earlier version | [p99 0.97 ms; under 5 ms up to 25,000 requests/s](docs/BENCHMARKS.md#on-a-laptop) |
+| Memory of the core with 1M resting orders | [124 MiB](docs/BENCHMARKS.md#matching-core) |
+| Against CppTrader on a laptop, slowest scenario | [CppTrader 10.59M messages/s, this book 10.57M in batches and 5.16M one by one](docs/BENCHMARKS.md#on-the-laptop) |
+| Same reports as other engines | [10,000 seeds in five scenarios](docs/BENCHMARKS.md#published-seeds) |
 
 ## Limits
 
-- The throughput VM is noisy: the 10 runs of the old or the new book on one benchmark differ by up to 1.96 times in time per command, and the book's speedup over its earlier version is measured on that VM only.
-- The comparison with CppTrader and Kautenja ranks the engines on this laptop only: two slots, one seed per scenario, light work on the Windows side during the first that its protocol (D055) rules out and no record of what ran there during the second, and Windows choosing a performance or a low-power core for each pinned vCPU; the benchmark's own table, from Graviton4, is not compared.
-- The benchmark's hash and its 34 conformance cases both check one canonical text, which leaves out a cancel ack's quantity and the order of a message's reports of different types; [`internal/harness/harness_test.go`](internal/harness/harness_test.go) pins both for this book.
-- 50k requests/s is past what the VM of the end-to-end figures carries together with the load generator, before segments and snapshots as after: one of five runs there was valid ([details](docs/BENCHMARKS.md#with-segments-and-snapshots)).
-- The end-to-end figures of the cloud VM and of the laptop differ in hardware, Go version and engine code, and nothing measured here says which of these accounts for the difference.
-- A crash of the machine or a power loss can lose acknowledged commands: those of the last fsync interval, plus those taken while an fsync was still running (D017, D031).
-- A data directory made by v0.2.0 or earlier keeps its resting orders, order IDs and `client_id`s, so a retry gets the order it already placed. Its IDs keep the symbol in 8 bits, so it serves at most 256 symbols: started with more, the engine refuses and leaves it as it was, and more symbols need a new data directory ([D070](docs/DECISIONS.md)).
-- An engine older than this version refuses a data directory this version has started on: its logs carry version 4 headers. A failed first start of this version leaves the directory as it was, and a crash during that start leaves one an older engine reads as before or refuses, except where making a hard link to the old log fails, as on a file system with no hard links such as FAT: the engine then renames the log, and the crash can leave a symbol without its log, which an older engine starts with an empty book ([D072](docs/DECISIONS.md)).
-- A symbol's files are its newest snapshot, the segment being written and the sealed segments no snapshot covers yet, and the snapshot after each seal removes the segments it covers. A segment is sealed at 64 MiB by default, or above 16 symbols at 1 GiB divided among them, and `-segment-size` sets another size ([D072](docs/DECISIONS.md)). Nothing bounds their total: the snapshot grows with the resting orders and the `client_id` names, which never expire; while snapshots fail every sealed segment is kept, and the files a snapshot covers that could not be removed stay until the symbol's next snapshot or the next start removes them; and a segment grows past its size until the next one is ready, which takes longer while every fsync place is busy ([D073](docs/DECISIONS.md), [D074](docs/DECISIONS.md)).
-- Each symbol holds up to two files open, so 10,000 symbols need 20,056 open files with the process's own, and the engine leaves room for at least 32 network connections, 20,088 in all. Its connections over REST, WebSocket, OE1 and pprof together never exceed what the limit on open files leaves after the symbols, and it closes any more as it accepts them, so no connection takes a file a symbol's log needs. Where the system limits open files, the engine refuses to start below what its symbols and 32 connections need: raise the limit with `ulimit -n` or `LimitNOFILE` ([D072](docs/DECISIONS.md)).
-- Throughput and memory at 2 to 10,000 symbols and restart time with a snapshot have a fixed protocol ([D069](docs/DECISIONS.md), [D075](docs/DECISIONS.md)) and no figures yet.
-- The commands of each sealed segment are applied a second time in the background, to build the snapshot ([D073](docs/DECISIONS.md)). At full load that takes processor time from the engine, and it is not yet timed on the machine of the core figures.
-- A restart with a snapshot takes time that grows with the live state: the resting orders and the `client_id` names. Names never expire, so when every order carries a `client_id` the snapshots and the restart time grow with every order placed: the named capped set of D075 holds 782,991 names after 1,179,648 commands and 5,831,673 after 10,616,832, 0.55 a command, as `TestWriteRestartSet` reports ([D063](docs/DECISIONS.md), [D073](docs/DECISIONS.md)).
-- A damaged snapshot stops the engine at start, as a damaged sealed segment does: the segments it covered are gone ([D074](docs/DECISIONS.md)).
-- Trade pushes carry the maker's and the taker's order IDs, so the ID of an order that traded is public.
-- Keys cross the network in clear: none of REST, WebSocket and OE1 has TLS, and compose publishes the port on 127.0.0.1 only (D060). The engine reads its keys only when it starts, so changing one takes a restart, which ends OE1 sessions.
+- Limit and market orders only, with GTC, IOC and FOK. An order cannot be amended: cancel it and place another.
+- No self-trade prevention, balances, risk checks or settlement. An account is the owner of keys and orders.
+- One process on one machine. There is no replica to take over.
+- No TLS, so keys cross the network in clear. The engine reads its keys only when it starts.
+- Every trade on the public stream names both order IDs.
+- A symbol holds its last 25,000 trades and the status of its last 100,000 finished orders. Above 256 symbols they hold fewer.
+- Remembered `client_id`s take 150 to 210 bytes each: 1.3 to 1.8 GB for a day of 100 orders a second. `-client-id-retention` shortens the 24 hours.
+- A server clock that jumps ahead ends the time for a safe retry early.
+- The engine serves up to 65,536 symbols. Its speed with more than one is not measured yet.
 
-## Layout
+## More
 
-| Path | What it holds |
-|---|---|
-| [`book`](book) | The matching core: price levels, matching, events; no I/O, clock or randomness. The one public package |
-| [`internal/engine`](internal/engine) | Per-symbol goroutines, the command log and replay, order IDs, subscriptions |
-| [`internal/api`](internal/api) | REST, WebSocket, metrics and the order book page |
-| [`cmd/engine`](cmd/engine) | The service |
-| [`cmd/loadgen`](cmd/loadgen) | An open-loop load generator that measures latency |
-| [`internal/flow`](internal/flow) | The reproducible order flow both benchmarks use |
-
-Docs: [API](docs/API.md) · [Benchmarks](docs/BENCHMARKS.md) · [Design decisions](docs/DECISIONS.md) · [Specification](docs/SPEC.md) and [tasks](docs/TASKS.md). Licence: [MIT](LICENSE).
+[API](docs/API.md) · [Reference](docs/REFERENCE.md) · [Benchmarks](docs/BENCHMARKS.md) · [Design decisions](docs/DECISIONS.md) · [Specification](docs/SPEC.md) · [Tasks](docs/TASKS.md) · [MIT licence](LICENSE)

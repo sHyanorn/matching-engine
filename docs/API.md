@@ -1,5 +1,7 @@
 # API
 
+The [README](../README.md) shows a first order, and the [reference](REFERENCE.md) covers flags, files, crashes and upgrades.
+
 All requests and responses are JSON. Prices are whole ticks and quantities whole lots, each from 1 to 1,000,000,000 ([D012](DECISIONS.md)). A number with a fraction is refused. You choose what a tick and a lot are worth. With a lot of one satoshi the largest order is 10 BTC, so take a larger lot if you need larger orders.
 
 `POST` and `DELETE` answer with the order inside `order`. `GET` answers with the order itself:
@@ -186,7 +188,7 @@ A snapshot followed by its deltas reproduces the book's levels, order counts inc
 
 A trade is a fill of yours if its `taker_order_id` or `maker_order_id` is one of your order IDs. That is how you learn that a resting order has filled.
 
-If `last` is above `last_trade_id`, the server's machine crashed and lost its newest trades ([durability](#operations)). The numbers after `last_trade_id` are then given again, so set `last` to it and look up your orders.
+If `last` is above `last_trade_id`, the server's machine crashed and lost its newest trades ([after a crash](REFERENCE.md#after-a-crash)). The numbers after `last_trade_id` are then given again, so set `last` to it and look up your orders.
 
 ## Binary order entry (OE1)
 

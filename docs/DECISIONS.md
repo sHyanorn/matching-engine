@@ -481,6 +481,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: Under D066 an upgrade from v0.2.0 meant removing the logs, which dropped every resting order and every client_id name, so a retry after the upgrade placed a second order. Keeping the layout keeps every ID clients hold, converts and rewrites nothing, and costs such a directory nothing, as v0.2.0 served at most 256 symbols
 - Alternatives: a converter (renumbers orders clients know, D066); both layouts in one directory, split at a stored counter (every ID decode, the replay check and the routing of a cancel depend on it, for a directory of more than 256 symbols that v0.2.0 could not have made)
 - Update 2026-12-19: the layout is that of the first configured symbol with a `<symbol>.log` or a segment there, read from `<symbol>.log` or, when that file is missing, from its first segment, and a log created in a directory with 8-bit IDs gets a version 4 header with 8 bits. A log of version 2 or 3 becomes its symbol's first segment as it is (D072)
+- Update 2026-12-22: v0.2.0 here is the state of main that was to become v0.2.0. No release carries that number yet. v0.1.0 writes the same logs, of version 2, and is the one release to upgrade from
 
 ## D071 `make test` leaves out the real-time tests; CI runs them all
 - Date: 2026-12-18
@@ -502,6 +503,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: The symbol's goroutine never waits for a snapshot, and a snapshot built from the log alone holds what replaying the records it covers gives (TestSnapshotEqualsFullReplay). One goroutine takes one symbol's state at a time, which bounds the memory and CPU snapshots use. The live state has no bound, so the time a start takes grows with the resting orders and the client_id names, which never expire (D063)
 - Alternatives: the symbol's goroutine writes the snapshot (it pauses in proportion to the state); a copy-on-write book (a change to every book operation); settings for the interval and the snapshots kept (one after each seal and the newest kept need none)
 - Update 2026-12-22: applying the commands of each sealed segment a second time takes CPU from the engine at full load. It is not yet timed on the machine of the core figures; D075's slot measures it. While a snapshot is written requests wait longer for a processor, and the p99 at 10,000 requests/s was 4.20 ms against 3.64 ms before segments (`bench-results/e2e-segments`)
+- Update 2026-12-22: a client_id name now ends some time after its order (D079), so the names a snapshot holds are bounded. Snapshot version 2 holds the recent trades too (D078)
 
 ## D074 Segments go only after the snapshot that covers them is durable
 - Date: 2026-12-19

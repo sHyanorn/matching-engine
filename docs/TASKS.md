@@ -106,7 +106,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 
 ## M10 Scale to 10,000 symbols
 - [x] Order IDs carry the symbol's index in 16 bits; command log version 3 names the layout (D065, D066)
-- [x] A data directory of v0.2.0 opens with its orders, IDs and client_ids, and keeps IDs with the symbol in 8 bits and at most 256 symbols (D070)
+- [x] A data directory of v0.1.0 opens with its orders, IDs and client_ids, and keeps IDs with the symbol in 8 bits and at most 256 symbols (D070)
 - [x] Per-symbol queue and history defaults keep the totals of 256 symbols; `-symbols-file`; OE1 refused above 256 symbols (D067)
 - [x] At most 32 log fsyncs at once, no fsync timer for an idle symbol, missing logs created in parallel (D068)
 - [x] Replay of every symbol compared byte for byte: 300 symbols under the race detector, 10,000 in CI
@@ -121,4 +121,4 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The page and the start log name the server's own symbols
 - [x] The limits of price and quantity stand in the error and in API.md
 - [x] Kill tests in which orders trade
-- [ ] README of at most 1,500 words, reference pages, release notes of v0.2.0
+- [x] README of at most 1,500 words, a reference page, release notes of v0.2.0
