@@ -46,7 +46,11 @@ type serverMessage struct {
 	Bids    *[]levelJSON  `json:"bids,omitempty"` // pointers: an empty side is [], not omitted
 	Asks    *[]levelJSON  `json:"asks,omitempty"`
 	Changes []levelChange `json:"changes,omitempty"`
+	// LastTradeID is the symbol's last trade when the subscription started,
+	// 0 if none: on book_snapshot, and on subscribed for a trades channel.
+	LastTradeID *uint64 `json:"last_trade_id,omitempty"`
 	// trade
+	TradeID      uint64       `json:"trade_id,omitempty"`
 	Price        int64        `json:"price,omitempty"`
 	Qty          int64        `json:"qty,omitempty"`
 	TakerSide    string       `json:"taker_side,omitempty"`
@@ -312,7 +316,11 @@ func (st *stream) subscribe(name string) {
 	}
 	ch := &channel{name: name, sub: sub, done: make(chan struct{})}
 	st.channels[name] = ch
-	st.send(serverMessage{Type: "subscribed", Channel: name})
+	ack := serverMessage{Type: "subscribed", Channel: name}
+	if kind == "trades" {
+		ack.LastTradeID = &sub.Snapshot.LastTrade
+	}
+	st.send(ack)
 	go st.pump(ch, kind == "book")
 }
 
@@ -339,7 +347,7 @@ func (st *stream) pump(ch *channel, isBook bool) {
 		snap := ch.sub.Snapshot
 		bookSeq := snap.LastSeq
 		bids, asks := toLevelsJSON(snap.Bids), toLevelsJSON(snap.Asks)
-		if !st.send(serverMessage{Type: "book_snapshot", Channel: ch.name, Seq: next(), BookSeq: &bookSeq, Bids: &bids, Asks: &asks}) {
+		if !st.send(serverMessage{Type: "book_snapshot", Channel: ch.name, Seq: next(), BookSeq: &bookSeq, LastTradeID: &snap.LastTrade, Bids: &bids, Asks: &asks}) {
 			return
 		}
 	}
@@ -353,9 +361,11 @@ func (st *stream) pump(ch *channel, isBook bool) {
 			}
 			continue
 		}
+		trade := u.FirstTrade
 		for _, e := range u.Events { // one message at a time: a sweep can hold many trades
 			if e.Kind == book.EventTrade {
-				msg := tradeMessage(ch.name, e)
+				msg := tradeMessage(ch.name, e, trade)
+				trade++
 				msg.Seq = next()
 				if !st.send(msg) {
 					return
@@ -371,10 +381,10 @@ func (st *stream) pump(ch *channel, isBook bool) {
 	}
 }
 
-func tradeMessage(name string, e book.Event) serverMessage {
+func tradeMessage(name string, e book.Event, id uint64) serverMessage {
 	bookSeq := e.Seq
 	return serverMessage{
-		Type: "trade", Channel: name, BookSeq: &bookSeq, Price: int64(e.Price), Qty: int64(e.Qty),
+		Type: "trade", Channel: name, TradeID: id, BookSeq: &bookSeq, Price: int64(e.Price), Qty: int64(e.Qty),
 		TakerSide: e.Side.String(), TakerOrderID: e.OrderID, MakerOrderID: e.MakerID, TS: e.Timestamp,
 	}
 }

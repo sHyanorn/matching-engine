@@ -14,7 +14,7 @@ The engine assigns order IDs, and each is unique across symbols. The low 16 bits
 
 ## Keys
 
-`POST /v1/orders`, `GET /v1/orders`, `DELETE /v1/orders/{id}` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The book, the stream, the page, `/healthz` and `/metrics` need no key.
+`POST /v1/orders`, `GET /v1/orders`, `DELETE /v1/orders/{id}` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The book, the trades, the stream, the page, `/healthz` and `/metrics` need no key.
 
 The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing. loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
 
@@ -31,9 +31,10 @@ Every error has the same shape:
 |---|---|---|
 | 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, `invalid_after`, `invalid_limit`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
-| 404 | `unknown_symbol`, `unknown_order`, `not_found` | No such symbol, order or route |
+| 404 | `unknown_symbol`, `unknown_order`, `unknown_trade`, `not_found` | No such symbol, order, trade or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
 | 409 | `order_finished`, `client_id_reused` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied |
+| 410 | `trades_dropped`, with `oldest_trade_id` in the error | Some of the trades asked for are no longer held |
 | 413 | `body_too_large` | The request body is over 4 KB |
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
 | 503 | `busy` (with `Retry-After: 1`), `shutting_down` | Try again later; nothing was applied |
@@ -110,11 +111,11 @@ The events of one command, in order, as defined in `book/doc.go`:
 
 ```json
 { "seq": 7, "ts": 1730000000000000000, "type": "trade", "order_id": 2305,
-  "maker_id": 1281, "side": "buy", "price": 6500000, "qty": 40,
+  "maker_id": 1281, "trade_id": 118, "side": "buy", "price": 6500000, "qty": 40,
   "level_side": "sell", "level_qty": 0, "level_orders": 0 }
 ```
 
-`type` is `accepted`, `rejected`, `trade`, `rested` or `canceled`. Fields a type does not use are omitted. An event that changed a price level carries `level_side`, `level_qty` and `level_orders`, the level's total quantity and order count after the event at `price`; the three are always present together, even when 0.
+`type` is `accepted`, `rejected`, `trade`, `rested` or `canceled`. Fields a type does not use are omitted. `trade_id` numbers the symbol's trades (see [Trades](#get-v1tradessymbolafter117)). An event that changed a price level carries `level_side`, `level_qty` and `level_orders`, the level's total quantity and order count after the event at `price`; the three are always present together, even when 0.
 
 ## Market data
 
@@ -130,6 +131,22 @@ The events of one command, in order, as defined in `book/doc.go`:
 
 `seq` is the book's last event sequence number reflected in the snapshot.
 
+### `GET /v1/trades/{symbol}?after=117`
+
+Each symbol numbers its trades from 1. The next trade is always one higher, also after a restart, so a jump in `trade_id` means that you missed something. The same number stands in the answer to an order, on the stream and here.
+
+```json
+{ "symbol": "BTC-USD", "last_trade_id": 118,
+  "trades": [ { "trade_id": 118, "book_seq": 7, "price": 6500000, "qty": 40, "taker_side": "buy",
+                "taker_order_id": 2305, "maker_order_id": 1281, "ts": 1730000000000000000 } ] }
+```
+
+- `after`: the answer begins with the trade after this one; 0 begins with the first. Without `after` you get the newest trades.
+- `limit`: 1 to 1000 trades in one answer, default 100. They stand oldest first.
+- `last_trade_id`: the symbol's last trade, 0 if there is none.
+
+The engine holds the last 25,000 trades of each symbol, and above 256 symbols 6,400,000 divided by the number of symbols ([D078](DECISIONS.md)). If you ask for older ones you get `410 trades_dropped`, and `oldest_trade_id` in the error names the oldest one held. An answer never has a gap. An `after` above the last trade gets `404 unknown_trade`.
+
 ### WebSocket `/v1/stream`
 
 Client messages:
@@ -141,17 +158,29 @@ Client messages:
 
 Data messages (`book_snapshot`, `book_delta`, `trade`) carry the `channel`, a `seq` that counts the subscription's data messages from 1 with no gaps (subscribing again starts a new count), and `book_seq`, the book event sequence number they reflect. `subscribed`, `unsubscribed` and `error` carry no `seq`; a `subscribed` acknowledgement comes before the channel's first data message.
 
-- `book_snapshot`: the first message of a `book:` channel, with every level in `bids` and `asks`.
+- `book_snapshot`: the first message of a `book:` channel, with every level in `bids` and `asks`, and the symbol's `last_trade_id`.
 - `book_delta`: the levels one command changed, each with its new total quantity and order count (0 removes the level): `"changes": [ { "side": "sell", "price": 6500100, "qty": 0, "orders": 0 } ]`.
-- `trade`: one execution, with `price`, `qty`, `taker_side`, `taker_order_id`, `maker_order_id` and `ts`.
-- `subscribed` and `unsubscribed`: acknowledge a channel.
+- `trade`: one execution, with `trade_id`, `price`, `qty`, `taker_side`, `taker_order_id`, `maker_order_id` and `ts`.
+- `subscribed` and `unsubscribed`: acknowledge a channel. For a `trades:` channel `subscribed` carries `last_trade_id`, the symbol's last trade at that moment, 0 if there is none. The channel's first trade is the one after it.
 - `error`: a bad message, with `code` and `message`; the connection stays open. A client message over 4 KB gets no `error`: the connection is closed with code 1009 and counted as `client` in `matching_engine_ws_disconnects_total`.
 
 A snapshot followed by its deltas reproduces the book's levels, order counts included. A client that falls behind (1024 updates behind on a channel, over 1 MB of unsent messages apart from the largest, or over 10 s spent writing one message) is disconnected with close code 1008 and reason `slow consumer`; it reconnects and subscribes again for a fresh snapshot. On shutdown connections are closed with code 1001.
 
+### Reconnecting without missing or doubling a trade
+
+1. Keep `last`, the `trade_id` of the last trade you handled. When you start for the first time, take it from the `last_trade_id` of `subscribed`.
+2. After every connect, subscribe to `trades:SYMBOL` and keep the trades that arrive in a queue.
+3. While `last` is below the `last_trade_id` of `subscribed`, call `GET /v1/trades/SYMBOL?after=<last>`, handle its trades in order and set `last` to each one's `trade_id`.
+4. Handle the queue and then the stream, and skip every trade whose `trade_id` is not above `last`.
+5. If step 3 answers `410`, the trades from `last` + 1 up to the one before `oldest_trade_id` are gone. Look up your orders with `GET /v1/orders/{id}`, and go on with `last` set to `oldest_trade_id` - 1.
+
+A trade is a fill of yours if its `taker_order_id` or `maker_order_id` is one of your order IDs. That is how you learn that a resting order has filled.
+
+If `last` is above `last_trade_id`, the server's machine crashed and lost its newest trades ([durability](#operations)). The numbers after `last_trade_id` are then given again, so set `last` to it and look up your orders.
+
 ## Binary order entry (OE1)
 
-OE1 is a binary protocol for sending orders and cancels over a persistent TCP session in fixed-length frames ([D041](DECISIONS.md)). The engine serves it on a listener of its own when started with `-oe-addr`, for example `-oe-addr 127.0.0.1:9000`; without the flag there is none. Like the HTTP API it has no TLS. A session logs in with a key, as a REST request sends one, and its orders belong to the key's account. Depth, order status and market data stay on REST and WebSocket.
+OE1 is a binary protocol for sending orders and cancels over a persistent TCP session in fixed-length frames ([D041](DECISIONS.md)). The engine serves it on a listener of its own when started with `-oe-addr`, for example `-oe-addr 127.0.0.1:9000`; without the flag there is none. Like the HTTP API it has no TLS. A session logs in with a key, as a REST request sends one, and its orders belong to the key's account. Depth, order status, trade numbers and market data stay on REST and WebSocket.
 
 **What this version serves:** logging in to a new session or resuming one, `NewOrder`, `Cancel`, `Ping`, `Heartbeat` and `Logout`. Only `too_many_sessions` is not sent.
 

@@ -50,6 +50,8 @@ func engineStatus(err error) (int, string) {
 		return http.StatusNotFound, "unknown_symbol"
 	case errors.Is(err, engine.ErrUnknownOrder):
 		return http.StatusNotFound, "unknown_order"
+	case errors.Is(err, engine.ErrUnknownTrade):
+		return http.StatusNotFound, "unknown_trade"
 	case errors.Is(err, engine.ErrOrderFinished):
 		return http.StatusConflict, "order_finished"
 	case errors.Is(err, engine.ErrClientIDReused):
@@ -88,6 +90,6 @@ func (s *Server) writeAppliedFailure(w http.ResponseWriter, err error, res engin
 		o := toOrderJSON(res.Status)
 		b.Order = &o
 	}
-	b.Events = toEventsJSON(res.Events)
+	b.Events = toEventsJSON(res.Events, res.FirstTrade)
 	writeJSON(w, status, b)
 }

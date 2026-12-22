@@ -16,7 +16,7 @@ import (
 // testMarket returns a market of symbol "A" at index 3, with no log, that
 // remembers history finished orders.
 func testMarket(history int) *market {
-	m := newMarket("A", 3, layout16, Config{History: history, QueueSize: 1}, newClientIDs())
+	m := newMarket("A", 3, layout16, Config{History: history, Trades: history, QueueSize: 1}, newClientIDs())
 	m.log = &cmdLog{}
 	return m
 }
@@ -244,19 +244,23 @@ func TestSnapshotRefusals(t *testing.T) {
 			t.Fatalf("cut to %d of %d bytes: restored", n, len(snap))
 		}
 	}
-	v2 := slices.Clone(snap)
-	binary.LittleEndian.PutUint16(v2[len(snapMagic):], 2)
-	binary.LittleEndian.PutUint32(v2[len(v2)-4:], crc32.Checksum(v2[:len(v2)-4], castagnoli))
+	version := func(v uint16) []byte {
+		b := slices.Clone(snap)
+		binary.LittleEndian.PutUint16(b[len(snapMagic):], v)
+		binary.LittleEndian.PutUint32(b[len(b)-4:], crc32.Checksum(b[:len(b)-4], castagnoli))
+		return b
+	}
 	for _, tc := range []struct {
 		name string
 		m    *market
 		snap []byte
 		want string
 	}{
-		{"version 2", testMarket(100), v2, "snapshot version 2, this engine reads 1"},
-		{"other symbol", newMarket("B", 3, layout16, Config{History: 100}, newClientIDs()), snap, `for symbol "A" at index 3`},
-		{"other index", newMarket("A", 4, layout16, Config{History: 100}, newClientIDs()), snap, `configured "A" at index 4`},
-		{"other ID layout", newMarket("A", 3, layout8, Config{History: 100}, newClientIDs()), snap, "in 16 bits of an order ID"},
+		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 2"},
+		{"version 3", testMarket(100), version(3), "snapshot version 3, this engine reads 1 to 2"},
+		{"other symbol", newMarket("B", 3, layout16, Config{History: 100, Trades: 100}, newClientIDs()), snap, `for symbol "A" at index 3`},
+		{"other index", newMarket("A", 4, layout16, Config{History: 100, Trades: 100}, newClientIDs()), snap, `configured "A" at index 4`},
+		{"other ID layout", newMarket("A", 3, layout8, Config{History: 100, Trades: 100}, newClientIDs()), snap, "in 16 bits of an order ID"},
 	} {
 		if _, err := tc.m.restore(tc.snap); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", tc.name, err, tc.want)
