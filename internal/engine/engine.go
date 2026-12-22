@@ -420,7 +420,7 @@ func New(cfg Config) (*Engine, error) {
 		return fail(err)
 	}
 	if n := len(cfg.Symbols); n > e.layout.maxSymbols() {
-		return fail(fmt.Errorf("engine: the data directory's order IDs hold the symbol in %d bits, as v0.2.0 and earlier made them, "+
+		return fail(fmt.Errorf("engine: the data directory's order IDs hold the symbol in %d bits, as v0.1.0 made them, "+
 			"so it serves at most %d symbols; %d configured: use a new data directory for more", e.layout, e.layout.maxSymbols(), n))
 	}
 	created, upgraded, err = prepareLogs(cfg.DataDir, cfg.Symbols, e.layout, files, cfg.Logger, cfg.trace)
