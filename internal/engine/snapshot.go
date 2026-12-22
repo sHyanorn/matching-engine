@@ -236,7 +236,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		return bad("resting orders: %v", err)
 	}
 	resting := make([]book.Order, n)
-	open := make([]OrderStatus, n)
+	open := make([]*openOrder, n)
 	for i := range resting {
 		o := r.order()
 		o.Remaining = o.Qty - o.Filled
@@ -248,7 +248,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			return bad("order %d is not one of this symbol's up to counter %d", o.ID, counter)
 		}
 		resting[i] = o
-		open[i] = OrderStatus{Order: o, Account: a, Symbol: m.symbol, ClientID: id, State: StateOpen}
+		open[i] = &openOrder{OrderStatus: OrderStatus{Order: o, Account: a, Symbol: m.symbol, ClientID: id, State: StateOpen}}
 	}
 	bk, err := book.Restore(resting, lastSeq)
 	if err != nil {
@@ -307,8 +307,10 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 
 	m.book, m.counter = bk, counter
 	t := m.orders
-	for i := range open {
-		t.open[open[i].ID] = &open[i]
+	// They stand in queue order, and rest in the order they came to.
+	slices.SortFunc(open, func(a, b *openOrder) int { return cmp.Compare(a.RestedSeq, b.RestedSeq) })
+	for _, o := range open {
+		t.rest(o)
 	}
 	if history != t.history {
 		// Oldest first, then the newest that fit.

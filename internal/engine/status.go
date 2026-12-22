@@ -56,13 +56,14 @@ func firstHistory(n int) int {
 // resting ones, and the most recently finished ones in a ring buffer
 // (D022). It is owned by the market's goroutine and rebuilt by replay.
 type orderTracker struct {
-	symbol  string
-	open    map[book.OrderID]*OrderStatus
-	ring    []OrderStatus // finished orders, oldest overwritten first once full
-	history int           // the most finished orders ring holds
-	next    int           // ring index the next finished order goes to
-	index   map[book.OrderID]int
-	free    []*OrderStatus // statuses of finished orders, ready for new ones
+	symbol   string
+	open     map[book.OrderID]*openOrder
+	accounts map[Account]*openList // the same orders, by account; a list stays once its orders are gone
+	ring     []OrderStatus         // finished orders, oldest overwritten first once full
+	history  int                   // the most finished orders ring holds
+	next     int                   // ring index the next finished order goes to
+	index    map[book.OrderID]int
+	free     []*openOrder // of finished orders, ready for new ones
 }
 
 // newOrderTracker returns the tracker of symbol, which remembers history
@@ -75,18 +76,19 @@ func newOrderTracker(symbol string, history, first int) *orderTracker {
 		first = 0
 	}
 	return &orderTracker{
-		symbol:  symbol,
-		open:    make(map[book.OrderID]*OrderStatus),
-		ring:    make([]OrderStatus, 0, first),
-		history: history,
-		index:   make(map[book.OrderID]int, first),
+		symbol:   symbol,
+		open:     make(map[book.OrderID]*openOrder),
+		accounts: make(map[Account]*openList),
+		ring:     make([]OrderStatus, 0, first),
+		history:  history,
+		index:    make(map[book.OrderID]int, first),
 	}
 }
 
 // lookup returns the status of order id, if it is open or remembered.
 func (t *orderTracker) lookup(id book.OrderID) (OrderStatus, bool) {
 	if s, ok := t.open[id]; ok {
-		return *s, true
+		return s.OrderStatus, true
 	}
 	if i, ok := t.index[id]; ok {
 		return t.ring[i], true
@@ -114,14 +116,14 @@ func (t *orderTracker) cancelable(id book.OrderID, account Account) (OrderStatus
 // new order, or the resting order a cancel removed (D061 lets no other
 // cancel through).
 func (t *orderTracker) track(c book.Command, account Account, clientID string, evs []book.Event) (OrderStatus, bool) {
-	var taker *OrderStatus
+	var taker *openOrder
 	if c.Kind == book.CommandNewOrder {
 		if n := len(t.free); n > 0 {
 			taker, t.free = t.free[n-1], t.free[:n-1]
 		} else {
-			taker = new(OrderStatus)
+			taker = new(openOrder)
 		}
-		*taker = OrderStatus{
+		taker.OrderStatus = OrderStatus{
 			Order: book.Order{
 				ID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF,
 				Price: c.Price, Qty: c.Qty, Timestamp: c.Timestamp,
@@ -143,7 +145,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, e
 			}
 		case book.EventRested:
 			taker.Remaining, taker.RestedSeq, taker.State = e.Qty, e.Seq, StateOpen
-			t.open[taker.ID] = taker
+			t.rest(taker)
 		case book.EventCanceled:
 			s := taker
 			if c.Kind == book.CommandCancel {
@@ -171,11 +173,25 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, e
 	return t.lookup(c.OrderID)
 }
 
+// rest adds s, which has come to rest, to the open orders.
+func (t *orderTracker) rest(s *openOrder) {
+	t.open[s.ID] = s
+	l := t.accounts[s.Account]
+	if l == nil {
+		l = new(openList)
+		t.accounts[s.Account] = l
+	}
+	l.add(s)
+}
+
 // finish moves s out of the open orders into the ring of finished ones,
 // and keeps s for a later order. s is left as it is, and is not touched by
 // anyone but the next new order.
-func (t *orderTracker) finish(s *OrderStatus) {
-	delete(t.open, s.ID)
+func (t *orderTracker) finish(s *openOrder) {
+	if s.block != nil {
+		delete(t.open, s.ID)
+		t.accounts[s.Account].remove(s)
+	}
 	s.Remaining = 0
 	if len(t.ring) < t.history {
 		if len(t.ring) == cap(t.ring) {
@@ -185,11 +201,11 @@ func (t *orderTracker) finish(s *OrderStatus) {
 			copy(grown, t.ring)
 			t.ring = grown
 		}
-		t.ring = append(t.ring, *s)
+		t.ring = append(t.ring, s.OrderStatus)
 		t.index[s.ID] = len(t.ring) - 1
 	} else {
 		delete(t.index, t.ring[t.next].ID)
-		t.ring[t.next] = *s
+		t.ring[t.next] = s.OrderStatus
 		t.index[s.ID] = t.next
 		t.next = (t.next + 1) % t.history
 	}

@@ -171,7 +171,7 @@ func dumpMarket(m *market) []byte {
 	open := slices.Sorted(maps.Keys(m.orders.open))
 	b = binary.LittleEndian.AppendUint32(b, uint32(len(open)))
 	for _, id := range open {
-		b = appendStatus(b, *m.orders.open[id])
+		b = appendStatus(b, m.orders.open[id].OrderStatus)
 	}
 	t := m.orders
 	b = binary.LittleEndian.AppendUint32(b, uint32(len(t.ring)))

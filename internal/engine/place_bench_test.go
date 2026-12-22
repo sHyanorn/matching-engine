@@ -3,6 +3,8 @@ package engine_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/book"
@@ -60,5 +62,39 @@ func BenchmarkPlaceOrder(b *testing.B) {
 			b.Fatal(err)
 		}
 		ids = append(ids, r.OrderID)
+	}
+}
+
+// BenchmarkRestAndCancel places an order that rests and cancels a random one
+// of the account's open orders, with 0 and with 100,000 others open; ns/op
+// is for the two commands.
+func BenchmarkRestAndCancel(b *testing.B) {
+	for _, open := range []int{0, 100_000} {
+		b.Run(fmt.Sprintf("open=%d", open), func(b *testing.B) {
+			e := benchEngine(b)
+			ctx := context.Background()
+			r := rand.New(rand.NewPCG(1, 2))
+			place := func() book.OrderID {
+				res, err := e.PlaceOrder(ctx, engine.NewOrder{Symbol: benchSymbol, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: book.Price(1 + r.IntN(1000)), Qty: 1})
+				if err != nil {
+					b.Fatal(err)
+				}
+				return res.OrderID
+			}
+			ids := make([]book.OrderID, open+1)
+			for i := range open {
+				ids[i] = place()
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				ids[open] = place()
+				i := r.IntN(open + 1)
+				if _, err := e.CancelOrder(ctx, 0, ids[i]); err != nil {
+					b.Fatal(err)
+				}
+				ids[i] = ids[open]
+			}
+		})
 	}
 }

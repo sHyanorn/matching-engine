@@ -14,7 +14,7 @@ The engine assigns order IDs, and each is unique across symbols. The low 16 bits
 
 ## Keys
 
-`POST /v1/orders`, `DELETE /v1/orders/{id}` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The book, the stream, the page, `/healthz` and `/metrics` need no key.
+`POST /v1/orders`, `GET /v1/orders`, `DELETE /v1/orders/{id}` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The book, the stream, the page, `/healthz` and `/metrics` need no key.
 
 The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing. loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
 
@@ -29,7 +29,7 @@ Every error has the same shape:
 
 | Status | Codes | Meaning |
 |---|---|---|
-| 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
+| 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, `invalid_after`, `invalid_limit`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `not_found` | No such symbol, order or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
@@ -65,6 +65,22 @@ A `log_failed` reply to `POST` or `DELETE` that also holds `order` (when there i
 ```
 
 A FOK order that cannot fill in full also returns `200`, with `"status": "rejected"` and `"reason": "fok_unfillable"`.
+
+### `GET /v1/orders?symbol=BTC-USD&limit=100`
+
+`200 OK` with the caller's own open orders, each in the shape of `GET /v1/orders/{id}`:
+
+```json
+{ "orders": [ { ... order status ... } ], "next": "BTC-USD:1042" }
+```
+
+- `symbol`: optional; without it the list covers every symbol, in the server's order.
+- `limit`: 1 to 1000 orders in one answer, default 100.
+- `after`: where to go on. Pass back the `next` you were given, unchanged, with the same `symbol`; do not compose one yourself. The last page has no `next`, and it may be empty.
+
+Within a symbol the orders stand in the order they came to rest. An order that stays open while you read the pages is in them exactly once, also if the engine restarts in between. Each symbol's part of a page is exact for one moment, and the whole list is not one moment: an order that is placed or finishes while you read may be in it or not.
+
+A page of 100 holds up the matching of its symbol for about 4 µs and a page of 1,000 for about 40 µs, measured with 100,000 open orders of one account ([D077](DECISIONS.md)).
 
 ### `DELETE /v1/orders/{id}`
 

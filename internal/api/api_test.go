@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1208,6 +1209,13 @@ func TestRequestErrors(t *testing.T) {
 		{"depth negative", "GET", "/v1/books/BTC-USD?depth=-1", "", 400, "invalid_depth"},
 		{"depth not numeric", "GET", "/v1/books/BTC-USD?depth=abc", "", 400, "invalid_depth"},
 		{"book of unknown symbol", "GET", "/v1/books/DOGE-USD", "", 404, "unknown_symbol"},
+		{"orders of unknown symbol", "GET", "/v1/orders?symbol=DOGE-USD", "", 404, "unknown_symbol"},
+		{"orders after an unknown symbol", "GET", "/v1/orders?after=DOGE-USD:1", "", 404, "unknown_symbol"},
+		{"orders after another symbol", "GET", "/v1/orders?symbol=BTC-USD&after=ETH-USD:1", "", 400, "invalid_after"},
+		{"orders after an order ID", "GET", "/v1/orders?after=65536", "", 400, "invalid_after"},
+		{"orders after no number", "GET", "/v1/orders?after=BTC-USD:x", "", 400, "invalid_after"},
+		{"orders limit 0", "GET", "/v1/orders?limit=0", "", 400, "invalid_limit"},
+		{"orders limit 1001", "GET", "/v1/orders?limit=1001", "", 400, "invalid_limit"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1253,6 +1261,88 @@ func TestRetriedOrder(t *testing.T) {
 		rise{"matching_engine_orders_total", []string{"symbol", btc, "result", "accepted"}, 1},
 		rise{"matching_engine_orders_total", []string{"symbol", btc, "result", "retried"}, 1},
 		rise{"matching_engine_orders_total", []string{"symbol", btc, "result", "invalid"}, 1})
+}
+
+// ---------------------------------------------------------------------------
+// GET /v1/orders
+
+type ordersReply struct {
+	Orders []orderStatus `json:"orders"`
+	Next   string        `json:"next"`
+}
+
+// openOrders reads a whole list of open orders, following next.
+func (e *testEnv) openOrders(t *testing.T, authorization, query string) []orderStatus {
+	t.Helper()
+	var all []orderStatus
+	next := ""
+	for {
+		path := "/v1/orders?" + query
+		if next != "" {
+			path += "&after=" + url.QueryEscape(next)
+		}
+		res, err := e.sendAs(authorization, http.MethodGet, path, "")
+		if err != nil || res.status != http.StatusOK {
+			t.Fatalf("GET %s: %d %s %v", path, res.status, res.body, err)
+		}
+		requireJSON(t, res)
+		var page ordersReply
+		decodeStrict(t, res.body, &page)
+		if page.Orders == nil {
+			t.Fatalf("GET %s: orders is null, want an array", path)
+		}
+		all = append(all, page.Orders...)
+		if next = page.Next; next == "" {
+			return all
+		}
+	}
+}
+
+// TestListOpenOrders: each account sees its own open orders, whole and in
+// one order, over every symbol or one, in the shape of GET
+// /v1/orders/{id}; finished orders and those of others are not in it.
+func TestListOpenOrders(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	mine, theirs := "Bearer "+env.key.String(), "Bearer "+env.other.String()
+	if got := env.openOrders(t, mine, ""); len(got) != 0 {
+		t.Fatalf("%d open orders before any was placed", len(got))
+	}
+	var btcOrders, ethOrders []orderStatus
+	for i := range int64(5) {
+		btcOrders = append(btcOrders, env.place(t, limitOrder("buy", 100-i, 3).with("client_id", fmt.Sprintf("b-%d", i))).Order)
+		ethOrders = append(ethOrders, env.place(t, limitOrder("sell", 200+i, 2).with("symbol", eth)).Order)
+	}
+	res, err := env.sendAs(theirs, http.MethodPost, "/v1/orders", limitOrder("sell", 100, 1).body()) // fills 1 of the first
+	if err != nil || res.status != http.StatusOK {
+		t.Fatalf("the other account's sell: %d %s %v", res.status, res.body, err)
+	}
+	res, err = env.sendAs(theirs, http.MethodPost, "/v1/orders", limitOrder("sell", 500, 1).body())
+	if err != nil || res.status != http.StatusOK {
+		t.Fatalf("the other account's resting sell: %d %s %v", res.status, res.body, err)
+	}
+	btcOrders[0] = env.getOrder(t, btcOrders[0].OrderID)
+	if btcOrders[0].FilledQty != 1 || btcOrders[0].RemainingQty != 2 {
+		t.Fatalf("first order %+v, want 1 of 3 filled", btcOrders[0])
+	}
+	env.do(t, http.MethodDelete, orderPath(btcOrders[3].OrderID), "")
+	btcOrders = slices.Delete(btcOrders, 3, 4)
+
+	for _, limit := range []string{"", "limit=1", "limit=4", "limit=9", "limit=1000"} {
+		if got, want := env.openOrders(t, mine, limit), slices.Concat(btcOrders, ethOrders); !slices.Equal(got, want) {
+			t.Errorf("%q: %+v, want %+v", limit, got, want)
+		}
+		if got := env.openOrders(t, mine, "symbol="+eth+"&"+limit); !slices.Equal(got, ethOrders) {
+			t.Errorf("%q on %s: %+v, want %+v", limit, eth, got, ethOrders)
+		}
+	}
+	if got := env.openOrders(t, theirs, ""); len(got) != 1 || got[0].Price != 500 {
+		t.Errorf("the other account's open orders: %+v, want its sell at 500", got)
+	}
+	res, err = env.sendAs("", http.MethodGet, "/v1/orders", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectError(t, res, http.StatusUnauthorized, "unauthorized")
 }
 
 // ---------------------------------------------------------------------------

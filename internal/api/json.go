@@ -66,6 +66,11 @@ type orderResponse struct {
 	Events []eventJSON `json:"events"`
 }
 
+type ordersResponse struct {
+	Orders []orderJSON `json:"orders"`
+	Next   string      `json:"next,omitempty"`
+}
+
 // appliedFailure answers a command that took effect although writing or
 // syncing its log record failed: the error, then the order (if any) and
 // the events, so the client learns what happened to its order.
