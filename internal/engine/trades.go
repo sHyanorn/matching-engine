@@ -92,34 +92,36 @@ func (t *tradeTape) after(dst []Trade, id uint64) ([]Trade, error) {
 // Trades returns up to limit trades of symbol that follow the one with ID
 // after, oldest first, and the ID of its last trade. If some of those trades
 // are no longer held it returns a *TradesDroppedError and no trades.
-func (e *Engine) Trades(ctx context.Context, symbol string, after uint64, limit int) (trades []Trade, last uint64, err error) {
-	m, ok := e.bySymbol[symbol]
-	if !ok {
-		return nil, 0, ErrUnknownSymbol
-	}
-	trades = make([]Trade, 0, limit) // here, so that the symbol does not wait for the memory
-	var errAfter error
-	if err := e.read(ctx, m, func() {
-		trades, errAfter = m.tape.after(trades, after)
-		last = m.tape.last
-	}); err != nil {
-		return nil, 0, err
-	}
-	return trades, last, errAfter
+func (e *Engine) Trades(ctx context.Context, symbol string, after uint64, limit int) ([]Trade, uint64, error) {
+	return e.readTrades(ctx, symbol, limit, func(t *tradeTape, room []Trade) ([]Trade, error) { return t.after(room, after) })
 }
 
 // LastTrades is Trades for the newest limit trades held.
-func (e *Engine) LastTrades(ctx context.Context, symbol string, limit int) (trades []Trade, last uint64, err error) {
+func (e *Engine) LastTrades(ctx context.Context, symbol string, limit int) ([]Trade, uint64, error) {
+	return e.readTrades(ctx, symbol, limit, func(t *tradeTape, room []Trade) ([]Trade, error) {
+		return t.after(room, t.last-uint64(min(limit, len(t.ring))))
+	})
+}
+
+// readTrades returns the trades f appends to room, which holds limit, and
+// the ID of symbol's last trade.
+func (e *Engine) readTrades(ctx context.Context, symbol string, limit int, f func(t *tradeTape, room []Trade) ([]Trade, error)) ([]Trade, uint64, error) {
 	m, ok := e.bySymbol[symbol]
 	if !ok {
 		return nil, 0, ErrUnknownSymbol
 	}
-	trades = make([]Trade, 0, limit)
-	if err := e.read(ctx, m, func() {
-		last = m.tape.last
-		trades, _ = m.tape.after(trades, last-uint64(min(limit, len(m.tape.ring)))) // all held
-	}); err != nil {
+	type result struct {
+		trades []Trade
+		last   uint64
+		err    error
+	}
+	room := make([]Trade, 0, limit) // here, so that the symbol does not wait for the memory
+	r, err := read(ctx, e, m, func() result {
+		trades, err := f(&m.tape, room)
+		return result{trades, m.tape.last, err}
+	})
+	if err != nil {
 		return nil, 0, err
 	}
-	return trades, last, nil
+	return r.trades, r.last, r.err
 }

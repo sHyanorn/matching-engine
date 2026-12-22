@@ -188,8 +188,8 @@ func TestCrashDuringExpiry(t *testing.T) {
 	for i := range 14 {
 		placed(t, e, named("A", book.Buy, 90, fmt.Sprintf("d-%d", i)))
 		waitSnapshots(t, e)
-		var live []heldName
-		if err := e.read(ctx, e.markets[0], func() { live = namesOf(e.markets[0]) }); err != nil {
+		live, err := read(ctx, e, e.markets[0], func() []heldName { return namesOf(e.markets[0]) })
+		if err != nil {
 			t.Fatal(err)
 		}
 		if ended := slices.IndexFunc(live, func(n heldName) bool { return !n.open }) >= 0; ended {

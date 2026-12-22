@@ -600,11 +600,7 @@ func (e *Engine) Depth(ctx context.Context, symbol string, n int) (Depth, error)
 	if !ok {
 		return Depth{}, ErrUnknownSymbol
 	}
-	var d Depth
-	if err := e.read(ctx, m, func() { d = m.depth(n) }); err != nil {
-		return Depth{}, err
-	}
-	return d, nil
+	return read(ctx, e, m, func() Depth { return m.depth(n) })
 }
 
 // Order returns the status of order id: always for a resting order, and
@@ -615,12 +611,15 @@ func (e *Engine) Order(ctx context.Context, id book.OrderID) (OrderStatus, bool,
 	if !ok {
 		return OrderStatus{}, false, nil
 	}
-	var st OrderStatus
-	var found bool
-	if err := e.read(ctx, m, func() { st, found = m.orders.lookup(id) }); err != nil {
-		return OrderStatus{}, false, err
+	type result struct {
+		status OrderStatus
+		found  bool
 	}
-	return st, found, nil
+	r, err := read(ctx, e, m, func() (r result) {
+		r.status, r.found = m.orders.lookup(id)
+		return r
+	})
+	return r.status, r.found, err
 }
 
 // SymbolOf returns the symbol an order ID was issued for, if the engine
@@ -771,12 +770,17 @@ const (
 	orWait queueFull = false // wait for room until ctx ends: queries
 )
 
-// read runs f on m's goroutine, between two commands, and waits for it. If
-// it returns an error f may still run later, so the caller must then leave
-// what f writes alone.
-func (e *Engine) read(ctx context.Context, m *market, f func()) error {
-	_, err := e.send(ctx, m, request{kind: reqRead, read: f}, orWait)
-	return err
+// read runs f on m's goroutine, between two commands, and returns what f
+// returns. If ctx ends first, read returns its error and f may still run
+// later. So f must return what it finds and write to no variable of its
+// caller, named results among them: a return statement writes those.
+func read[T any](ctx context.Context, e *Engine, m *market, f func() T) (T, error) {
+	found := new(T)
+	if _, err := e.send(ctx, m, request{kind: reqRead, read: func() { *found = f() }}, orWait); err != nil {
+		var none T
+		return none, err // found is f's from here on
+	}
+	return *found, nil
 }
 
 // send queues r on m and waits for its response.

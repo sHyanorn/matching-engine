@@ -53,7 +53,7 @@ func (s *Subscription) Err() error { return s.err }
 // more than once and after the engine has closed.
 func (s *Subscription) Close() {
 	// Only ErrClosed is possible, and closing the engine has ended s.
-	_ = s.engine.read(context.Background(), s.market, func() { s.market.unsubscribe(s) })
+	_, _ = s.engine.send(context.Background(), s.market, request{kind: reqRead, read: func() { s.market.unsubscribe(s) }}, orWait)
 }
 
 // Subscribe starts a subscription to symbol's events. buffer is the
@@ -71,11 +71,11 @@ func (e *Engine) Subscribe(ctx context.Context, symbol string, buffer, depth int
 	}
 	ch := make(chan Update, buffer)
 	s := &Subscription{C: ch, ch: ch, engine: e, market: m}
-	var d Depth
-	if err := e.read(ctx, m, func() {
+	d, err := read(ctx, e, m, func() Depth {
 		m.subs = append(m.subs, s)
-		d = m.depth(depth)
-	}); err != nil {
+		return m.depth(depth)
+	})
+	if err != nil {
 		if ctx.Err() != nil {
 			// The subscribe may already be queued: queue an unsubscribe
 			// after it, without waiting. It is a no-op if the subscribe
