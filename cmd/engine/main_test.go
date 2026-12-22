@@ -800,6 +800,9 @@ func TestClientIDRetentionFlag(t *testing.T) {
 		o := orderJSON("buy", 100, 1, "c-1")
 		first := place(t, c, in.base, o)
 		decode(t, deleteOrder(c, in.base, first.Order.OrderID), new(orderReply))
+		for ended := time.Now().UnixNano(); time.Now().UnixNano() == ended; { // a tick of Windows's clock is long
+			time.Sleep(time.Millisecond)
+		}
 		if again := place(t, c, in.base, o); (again.Order.OrderID != first.Order.OrderID) != tc.placed || (len(again.Events) > 0) != tc.placed {
 			t.Errorf("%v: a retry after the end: %+v, want a new order: %v", tc.flags, again, tc.placed)
 		}
