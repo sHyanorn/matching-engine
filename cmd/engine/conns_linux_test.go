@@ -21,13 +21,13 @@ import (
 
 // TestConnectionsLeaveSymbolsTheirFiles: with the limit on open files at
 // what 100 symbols need and the 32 network connections the engine leaves
-// room for, 50 WebSocket clients take no file a symbol's log needs. The
+// room for, 80 WebSocket clients take no file a symbol's log needs. The
 // engine, a process of its own under that limit, holds 32 connections
 // across its listeners and closes the others at once; 30 orders on each
 // symbol, which have each create its next segment, leave every symbol
 // serving; and a closed connection frees its place.
 func TestConnectionsLeaveSymbolsTheirFiles(t *testing.T) {
-	const n, conns, clients = 100, 32, 50
+	const n, conns, clients = 100, 32, 80
 	limit := 2*n + 32 + 24 + conns // openFiles(100), then the connections
 	bin := buildEngine(t)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
