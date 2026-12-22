@@ -1,6 +1,6 @@
 # Speed with the list of open orders, trade numbers and expiring client_ids
 
-`bash bench-results/everyday/run.sh 22b96e9 3b3a9cd 40 OUT`, from a clone of this repository with its history, compares the commit before D077 to D079 with the one that holds them. Each round runs both, one after the other, in a process each. `summary.py` takes the ratio of each round.
+`bash bench-results/everyday/run.sh 22b96e9 510ea79 40 OUT`, from a clone of this repository with its history, compares the commit before D077 to D079 with the one that holds them. Each round runs both, one after the other, in a process each. `summary.py` takes the ratio of each round.
 
 Intel Xeon 2.30 GHz (KVM), 4 vCPUs, Linux 6.18.44-fc-v4990, Go 1.27.5, on 2026-12-22, in a shared cloud container with nothing else running in it. Orders have no `client_id`, and all are of one account. `BenchmarkPlaceOrder` is the plain path: the flow of SPEC §9, one command at a time. `BenchmarkRestAndCancel` places an order that rests and cancels a random one, beside 0 or 100,000 open orders, and its time is for both commands.
 
