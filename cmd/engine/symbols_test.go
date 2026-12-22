@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -52,6 +53,46 @@ func TestSymbolsFile(t *testing.T) {
 	}
 	if _, err := parse("-symbols-file", path+".missing"); err == nil {
 		t.Error("a missing -symbols-file is accepted")
+	}
+}
+
+// The start log names the symbols served, whichever flag gave them, and a
+// long list by its first ones and its length.
+func TestStartLogNamesTheSymbols(t *testing.T) {
+	for _, tt := range []struct {
+		n    int
+		want string
+	}{
+		{3, "S0,S1,S2"},
+		{12, "S0,S1,S2,S3,S4,S5,S6,S7,S8,S9 and 2 more"},
+	} {
+		stderr := os.Stderr
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stderr = w
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel() // stops as soon as it has started
+		err = run(ctx, []string{"-addr", "127.0.0.1:0", "-data", t.TempDir(), "-symbols-file", writeSymbols(t, tt.n), "-keys", keysFile(t)}, io.Discard)
+		os.Stderr = stderr
+		_ = w.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for dec := json.NewDecoder(r); ; {
+			var line struct{ Msg, Symbols string }
+			if err := dec.Decode(&line); err != nil {
+				break
+			}
+			if line.Msg == "listening" {
+				got = line.Symbols
+			}
+		}
+		if got != tt.want {
+			t.Errorf("%d symbols from -symbols-file: the start log lists %q, want %q", tt.n, got, tt.want)
+		}
 	}
 }
 
