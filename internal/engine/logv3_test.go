@@ -36,15 +36,16 @@ func dirContents(t *testing.T, dir string) map[string]string {
 	return files
 }
 
-// v020Dir copies testdata/v0.2.0 into a new directory and returns it. The
-// engine of v0.2.0 made it, with version 2 logs: on BTC-USD account 1
-// placed order 256, a buy of 5 at 10000 named a-1, and account 2's sell of
-// 2 at 9990, also named a-1, filled against it as order 768; on ETH-USD
-// account 1 rested 513, a sell of 2 at 3000 named a-2, and 1281, a buy of
-// 1 at 2990 named a-3; its order 1024 on BTC-USD was canceled.
-func v020Dir(t *testing.T) string {
+// logV2Dir copies testdata/logv2 into a new directory and returns it. The
+// engine of main on 2026-12-18 made it, with version 2 logs, which v0.1.0
+// writes too: on BTC-USD account 1 placed order 256, a buy of 5 at 10000
+// named a-1, and account 2's sell of 2 at 9990, also named a-1, filled
+// against it as order 768; on ETH-USD account 1 rested 513, a sell of 2 at
+// 3000 named a-2, and 1281, a buy of 1 at 2990 named a-3; its order 1024 on
+// BTC-USD was canceled.
+func logV2Dir(t *testing.T) string {
 	t.Helper()
-	src := filepath.Join("testdata", "v0.2.0")
+	src := filepath.Join("testdata", "logv2")
 	dir := t.TempDir()
 	for name, b := range dirContents(t, src) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
@@ -54,13 +55,13 @@ func v020Dir(t *testing.T) string {
 	return dir
 }
 
-// TestEngineOpensV020DataDir upgrades a data directory of v0.2.0: its
+// TestEngineOpensLogV2DataDir upgrades a data directory of version 2 logs: its
 // orders keep their IDs and client_ids, a retry gets the order it names,
 // and new orders, in new logs too, get IDs with the symbol in 8 bits, as
 // the directory's logs have them (D070).
-func TestEngineOpensV020DataDir(t *testing.T) {
+func TestEngineOpensLogV2DataDir(t *testing.T) {
 	ctx := context.Background()
-	dir := v020Dir(t)
+	dir := logV2Dir(t)
 	before := dirContents(t, dir)
 	cfg := Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir}
 	e, err := New(cfg)
@@ -123,11 +124,11 @@ func TestEngineOpensV020DataDir(t *testing.T) {
 	}
 }
 
-// TestEngineRefusesV020DataDirOver256Symbols: IDs with the symbol in 8 bits
-// name at most 256 symbols, so a directory of v0.2.0 started with more is
-// refused, with the way out, and left as it was (D070).
-func TestEngineRefusesV020DataDirOver256Symbols(t *testing.T) {
-	dir := v020Dir(t)
+// TestEngineRefusesLogV2DataDirOver256Symbols: IDs with the symbol in 8 bits
+// name at most 256 symbols, so a directory of version 2 logs started with
+// more is refused, with the way out, and left as it was (D070).
+func TestEngineRefusesLogV2DataDirOver256Symbols(t *testing.T) {
+	dir := logV2Dir(t)
 	before := dirContents(t, dir)
 	symbols := []string{"BTC-USD", "ETH-USD"}
 	for i := len(symbols); i < 300; i++ {

@@ -192,20 +192,20 @@ func TestSegmentRefusals(t *testing.T) {
 	}
 }
 
-// TestUpgradeFromV020AndM10 starts on data directories that v0.2.0 and M10
-// made, with logs of versions 2 and 3. Each log becomes segment 1 as it is,
-// beside a version 4 log of the directory's ID layout; every order keeps
-// its ID and status, a retry of each named order gets its ID back, and the
-// log goes on into new segments that a restart replays. A start that a
+// TestUpgradeFromLogV2AndM10 starts on a data directory of version 2 logs
+// and on one that M10 made, of version 3 logs. Each log becomes segment 1
+// as it is, beside a version 4 log of the directory's ID layout; every order
+// keeps its ID and status, a retry of each named order gets its ID back, and
+// the log goes on into new segments that a restart replays. A start that a
 // crash interrupted after renames, as on a file system with no hard links,
 // with no version 4 log yet and its temporary file left, ends in the same
 // state.
-func TestUpgradeFromV020AndM10(t *testing.T) {
+func TestUpgradeFromLogV2AndM10(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
 		dir    string
 		layout idLayout
-	}{{"v0.2.0", layout8}, {"m10", layout16}} {
+	}{{"logv2", layout8}, {"m10", layout16}} {
 		src := filepath.Join("testdata", tc.dir)
 		old := dirContents(t, src)
 		id := func(counter uint64, sym int) book.OrderID { return tc.layout.orderID(counter, sym) }
@@ -301,7 +301,7 @@ func TestUpgradeFromV020AndM10(t *testing.T) {
 // first segment. TestCrashPoints starts from each of those states.
 func TestUpgradeOrder(t *testing.T) {
 	var st steps
-	dir := copyDir(t, filepath.Join("testdata", "v0.2.0"))
+	dir := copyDir(t, filepath.Join("testdata", "logv2"))
 	e, err := New(Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir, trace: st.trace})
 	if err != nil {
 		t.Fatal(err)
@@ -319,12 +319,12 @@ func TestUpgradeOrder(t *testing.T) {
 }
 
 // TestFailedUpgradeLeavesDirectory: a start that fails after it upgraded
-// the logs of a data directory of v0.2.0 puts them back, so the directory
+// a data directory of version 2 logs puts them back, so the directory
 // is as it was and an older engine reads it as before (D066), with hard
 // links and on a file system with none.
 func TestFailedUpgradeLeavesDirectory(t *testing.T) {
-	files := dirContents(t, filepath.Join("testdata", "v0.2.0"))
-	h, err := readHeaderFile(filepath.Join("testdata", "v0.2.0", "ETH-USD.log"), "ETH-USD", 1)
+	files := dirContents(t, filepath.Join("testdata", "logv2"))
+	h, err := readHeaderFile(filepath.Join("testdata", "logv2", "ETH-USD.log"), "ETH-USD", 1)
 	if err != nil {
 		t.Fatal(err)
 	}

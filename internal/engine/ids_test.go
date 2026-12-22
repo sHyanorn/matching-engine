@@ -33,7 +33,7 @@ func TestOrderIDLayout(t *testing.T) {
 	if symbolIndexOf(book.OrderID(0x1_0000)) != 0 || counterOf(book.OrderID(0x1_0000)) != 1 {
 		t.Error("ID 65536 is counter 1 of symbol 0")
 	}
-	// A data directory of v0.2.0 keeps the symbol in 8 bits (D070).
+	// A data directory with version 2 logs keeps the symbol in 8 bits (D070).
 	if id := layout8.orderID(5, 1); id != 1281 || layout8.symbol(id) != 1 || layout8.counter(id) != 5 {
 		t.Errorf("layout8: counter 5 of symbol 1 is %d, want 1281", id)
 	}

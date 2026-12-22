@@ -811,11 +811,11 @@ func TestCrashPoints(t *testing.T) {
 	beforeSnapshot := state(append(segsFrom(after), snap(prev))...)
 	end := state(snap(last), seg(full))
 
-	// A data directory of v0.2.0 whose logs were renamed to segment 1,
+	// A data directory whose version 2 logs were renamed to segment 1,
 	// before the version 4 logs were written.
-	v020 := dirContents(t, filepath.Join("testdata", "v0.2.0"))
+	v2 := dirContents(t, filepath.Join("testdata", "logv2"))
 	coins := []string{"BTC-USD", "ETH-USD"}
-	renamed := maps.Clone(v020)
+	renamed := maps.Clone(v2)
 	for _, s := range coins {
 		renamed[segPath("", s, 1)] = renamed[s+".log"]
 		delete(renamed, s+".log")
@@ -824,7 +824,7 @@ func TestCrashPoints(t *testing.T) {
 	// the first coin's version 4 log written.
 	links := map[string]string{segPath("", coins[0], 1): coins[0] + ".log", segPath("", coins[1], 1): coins[1] + ".log"}
 	v4 := string(appendHeader(nil, coins[0], 0, layout8))
-	oneDone := with(with(v020, coins[0]+".log", v4), segPath("", coins[0], 1), v020[coins[0]+".log"])
+	oneDone := with(with(v2, coins[0]+".log", v4), segPath("", coins[0], 1), v2[coins[0]+".log"])
 
 	const tmpLog, coveredLog = "removed a temporary file a crash left", "removed the files a snapshot covers"
 	const nextNamed, nextRemoved = "named the next segment a crash left", "removed a next segment a crash left"
@@ -853,12 +853,12 @@ func TestCrashPoints(t *testing.T) {
 		{name: "snapshot: renamed, the directory not synced, kept", files: with(beforeSnapshot, snap(last), all[snap(last)]), want: whole(full), log: coveredLog},
 		{name: "snapshot: covered segments left", files: state(append(segsFrom(after), snap(last))...), want: whole(full), log: coveredLog},
 		{name: "snapshot: older snapshot left", files: with(end, snap(prev), all[snap(prev)]), want: whole(full), log: coveredLog},
-		{name: "upgrade: first segments linked", symbols: coins, files: v020, links: links, want: v020},
-		{name: "upgrade: linked, a version 4 log's temporary file partial", symbols: coins, files: with(v020, "BTC-USD.log.tmp", v4[:5]), links: links, want: v020, log: tmpLog},
-		{name: "upgrade: linked, a version 4 log's temporary file whole", symbols: coins, files: with(v020, "BTC-USD.log.tmp", v4), links: links, want: v020, log: tmpLog},
-		{name: "upgrade: one version 4 log written, the other linked", symbols: coins, files: oneDone, links: map[string]string{segPath("", coins[1], 1): coins[1] + ".log"}, want: v020},
-		{name: "upgrade, no hard links: segment 1 renamed, no version 4 log", symbols: coins, files: renamed, want: v020},
-		{name: "upgrade, no hard links: the version 4 log's temporary file left", symbols: coins, files: with(renamed, "BTC-USD.log.tmp", "MECMD"), want: v020, log: tmpLog},
+		{name: "upgrade: first segments linked", symbols: coins, files: v2, links: links, want: v2},
+		{name: "upgrade: linked, a version 4 log's temporary file partial", symbols: coins, files: with(v2, "BTC-USD.log.tmp", v4[:5]), links: links, want: v2, log: tmpLog},
+		{name: "upgrade: linked, a version 4 log's temporary file whole", symbols: coins, files: with(v2, "BTC-USD.log.tmp", v4), links: links, want: v2, log: tmpLog},
+		{name: "upgrade: one version 4 log written, the other linked", symbols: coins, files: oneDone, links: map[string]string{segPath("", coins[1], 1): coins[1] + ".log"}, want: v2},
+		{name: "upgrade, no hard links: segment 1 renamed, no version 4 log", symbols: coins, files: renamed, want: v2},
+		{name: "upgrade, no hard links: the version 4 log's temporary file left", symbols: coins, files: with(renamed, "BTC-USD.log.tmp", "MECMD"), want: v2, log: tmpLog},
 		{name: "log: torn last record", files: cut(end, seg(full), 3), want: cut(whole(full), seg(full), 3)},
 		{name: "log: zero tail", files: with(end, seg(full), all[seg(full)]+strings.Repeat("\x00", 30)), want: whole(full)},
 		{name: "log: torn sealed segment", files: cut(beforeSnapshot, seg(after[0]), 3), refusal: "another follows"},
