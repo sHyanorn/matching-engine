@@ -120,5 +120,5 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] A client_id expires some time after its order has ended (D079)
 - [x] The page and the start log name the server's own symbols
 - [x] The limits of price and quantity stand in the error and in API.md
-- [ ] Kill tests in which orders trade
+- [x] Kill tests in which orders trade
 - [ ] README of at most 1,500 words, reference pages, release notes of v0.2.0

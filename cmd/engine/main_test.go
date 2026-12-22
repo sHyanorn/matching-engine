@@ -49,7 +49,14 @@ type orderStatus struct {
 }
 
 type event struct {
-	Seq uint64 `json:"seq"`
+	Seq     uint64 `json:"seq"`
+	Type    string `json:"type"`
+	OrderID uint64 `json:"order_id"`
+	MakerID uint64 `json:"maker_id"`
+	TradeID uint64 `json:"trade_id"`
+	Side    string `json:"side"`
+	Price   int64  `json:"price"`
+	Qty     int64  `json:"qty"`
 }
 
 type orderReply struct {
@@ -223,16 +230,22 @@ func post(c *http.Client, base, body string) outcome {
 
 func get(t *testing.T, c *http.Client, url string) outcome {
 	t.Helper()
+	o := fetch(c, url)
+	if o.err != nil {
+		t.Fatalf("GET %s: %v", url, o.err)
+	}
+	return o
+}
+
+// fetch never touches t, so any goroutine may call it.
+func fetch(c *http.Client, url string) outcome {
 	resp, err := c.Get(url)
 	if err != nil {
-		t.Fatalf("GET %s: %v", url, err)
+		return outcome{err: err}
 	}
 	b, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close() // the read error, if any, is the one to report
-	if err != nil {
-		t.Fatalf("GET %s: %v", url, err)
-	}
-	return outcome{status: resp.StatusCode, body: b}
+	return outcome{status: resp.StatusCode, body: b, err: err}
 }
 
 func decode(t *testing.T, o outcome, v any) {
@@ -276,7 +289,11 @@ func place(t *testing.T, c *http.Client, base, body string) orderReply {
 
 func getOrder(t *testing.T, c *http.Client, base string, id uint64) outcome {
 	t.Helper()
-	return get(t, c, base+"/v1/orders/"+strconv.FormatUint(id, 10))
+	return get(t, c, orderURL(base, id))
+}
+
+func orderURL(base string, id uint64) string {
+	return base + "/v1/orders/" + strconv.FormatUint(id, 10)
 }
 
 func getBook(t *testing.T, c *http.Client, base string) bookReply {
