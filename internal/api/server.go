@@ -75,6 +75,7 @@ func New(eng *engine.Engine, opts Options) *Server {
 		streams: make(map[*stream]struct{}),
 	}
 	s.handle("POST /v1/orders", s.authorized(s.placeOrder))
+	s.handle("GET /v1/orders", s.authorized(s.listOrders))
 	s.handle("DELETE /v1/orders/{id}", s.authorized(s.cancelOrder))
 	s.handle("GET /v1/orders/{id}", s.authorized(s.getOrder))
 	s.handle("GET /v1/books/{symbol}", s.getBook)

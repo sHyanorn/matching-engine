@@ -20,6 +20,8 @@ const (
 	maxBodyBytes = 4 << 10
 	defaultDepth = 20
 	maxDepth     = 1000
+	defaultPage  = 100
+	maxPage      = 1000
 )
 
 var orderFields = jsonNames(orderRequest{})
@@ -219,6 +221,58 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, account engine
 	default:
 		writeJSON(w, http.StatusOK, toOrderJSON(st))
 	}
+}
+
+// listOrders answers one page of the account's open orders. next names the
+// last order of the page by its symbol and the Seq of the event that rested
+// it: a place that outlives the order and a restart (D077).
+func (s *Server) listOrders(w http.ResponseWriter, r *http.Request, account engine.Account) {
+	limit, ok := pageLimit(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	symbol, after := q.Get("symbol"), q.Get("after")
+	var afterSymbol string
+	var afterSeq uint64
+	if after != "" {
+		name, seq, _ := strings.Cut(after, ":")
+		n, err := strconv.ParseUint(seq, 10, 64)
+		if err != nil || name == "" || (symbol != "" && name != symbol) {
+			writeError(w, http.StatusBadRequest, "invalid_after", "after must be the next of the page before, with the same symbol")
+			return
+		}
+		afterSymbol, afterSeq = name, n
+	}
+	orders, more, err := s.eng.OpenOrders(r.Context(), account, symbol, afterSymbol, afterSeq, limit)
+	if err != nil {
+		s.writeEngineError(w, err)
+		return
+	}
+	page := ordersResponse{Orders: make([]orderJSON, len(orders))}
+	for i, o := range orders {
+		page.Orders[i] = toOrderJSON(o)
+	}
+	if more {
+		last := orders[len(orders)-1]
+		page.Next = fmt.Sprintf("%s:%d", last.Symbol, last.RestedSeq)
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+// pageLimit parses the limit query parameter, and writes the error if it is
+// out of range.
+func pageLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	q := r.URL.Query().Get("limit")
+	if q == "" {
+		return defaultPage, true
+	}
+	n, err := strconv.Atoi(q)
+	if err != nil || n < 1 || n > maxPage {
+		writeError(w, http.StatusBadRequest, "invalid_limit", fmt.Sprintf("limit must be 1 to %d", maxPage))
+		return 0, false
+	}
+	return n, true
 }
 
 func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {

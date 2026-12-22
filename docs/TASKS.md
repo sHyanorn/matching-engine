@@ -113,3 +113,12 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] loadgen `-symbols-file`; end-to-end run in CI at 10,000 symbols with every book compared across a restart
 - [ ] Throughput and memory from 1 to 10,000 symbols on the laptop (D069)
 - [ ] README, BENCHMARKS and release notes
+
+## M11 Everyday needs of a small exchange
+- [x] `GET /v1/orders`: an account's open orders, in pages (D077)
+- [ ] Trades numbered per symbol, `GET /v1/trades/{symbol}`, and how a client reconnects without a gap (D078)
+- [ ] A client_id expires some time after its order has ended (D079)
+- [x] The page and the start log name the server's own symbols
+- [x] The limits of price and quantity stand in the error and in API.md
+- [ ] Kill tests in which orders trade
+- [ ] README of at most 1,500 words, reference pages, release notes of v0.2.0

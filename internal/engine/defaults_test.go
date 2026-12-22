@@ -61,7 +61,7 @@ func TestHistoryGrowsAsOrdersFinish(t *testing.T) {
 	}
 	wantCap := map[int]int{1: 1024, 1024: 1024, 1025: 2048, 2049: 3000, 3000: 3000, 5000: 3000}
 	for n := 1; n <= 5000; n++ {
-		tr.finish(&OrderStatus{ID: book.OrderID(n)})
+		tr.finish(&openOrder{OrderStatus: OrderStatus{ID: book.OrderID(n)}})
 		if want, ok := wantCap[n]; ok && cap(tr.ring) != want {
 			t.Errorf("after %d finished orders: capacity %d, want %d", n, cap(tr.ring), want)
 		}

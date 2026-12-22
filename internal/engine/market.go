@@ -21,6 +21,7 @@ const (
 	reqUnsubscribe                    // remove sub
 	reqRetry                          // a new order whose client_id names order id: answer with it
 	reqReused                         // the same, but id is another order: refuse it
+	reqRead                           // run read
 )
 
 // request is one unit of work for a market's goroutine, passed by value. A
@@ -35,6 +36,7 @@ type request struct {
 	n        int
 	id       book.OrderID
 	sub      *Subscription
+	read     func()
 	reply    chan response
 	sink     Sink
 	tag      uint64
@@ -336,6 +338,8 @@ func (m *market) process(batch []request) {
 			resp = m.subscribe(r.sub, r.n)
 		case reqUnsubscribe:
 			m.unsubscribe(r.sub)
+		case reqRead:
+			r.read()
 		}
 		if r.sink != nil {
 			id := r.cmd.OrderID
