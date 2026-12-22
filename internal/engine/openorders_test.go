@@ -14,21 +14,26 @@ import (
 
 // TestOpenListMatchesModel adds and removes orders at random, in phases that
 // grow and shrink the list, and compares pages from random places with a
-// plain slice. The list must keep no empty block but its last.
+// plain slice. The orders are used again, as the tracker does.
 func TestOpenListMatchesModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 0x09e4))
 	var l openList
-	var model []*openOrder
+	var model, free []*openOrder
 	seq := uint64(0)
 	for step := range 20_000 {
 		if grow := step/2000%2 == 0; len(model) == 0 || r.IntN(10) < map[bool]int{true: 6, false: 3}[grow] {
 			seq += 1 + uint64(r.IntN(3))
-			o := &openOrder{OrderStatus: OrderStatus{Order: book.Order{ID: book.OrderID(seq), RestedSeq: seq}}}
+			o := new(openOrder)
+			if n := len(free); n > 0 {
+				o, free = free[n-1], free[:n-1]
+			}
+			o.OrderStatus = OrderStatus{Order: book.Order{ID: book.OrderID(seq), RestedSeq: seq}}
 			l.add(o)
 			model = append(model, o)
 		} else {
 			i := r.IntN(len(model))
 			l.remove(model[i])
+			free = append(free, model[i])
 			model = slices.Delete(model, i, i+1)
 		}
 		if step%7 != 0 {
@@ -45,10 +50,16 @@ func TestOpenListMatchesModel(t *testing.T) {
 		if more != (len(want) > n) || !slices.Equal(page, want[:min(n, len(want))]) {
 			t.Fatalf("step %d: page after %d of %d orders: %d, more %v; want %d of %d", step, after, n, len(page), more, min(n, len(want)), len(want))
 		}
-		for i, b := range l.blocks {
-			if b.live == 0 && i < len(l.blocks)-1 {
-				t.Fatalf("step %d: block %d of %d holds no order", step, i, len(l.blocks))
+		empty := 0
+		for i, r := range l.blocks {
+			if r.block == nil {
+				empty++
+			} else if (r.block.live == 0 && i < len(l.blocks)-1) || r.block.first != r.first {
+				t.Fatalf("step %d: block %d of %d holds %d orders and begins at %d, listed at %d", step, i, len(l.blocks), r.block.live, r.block.first, r.first)
 			}
+		}
+		if empty != l.empty || 2*empty > len(l.blocks) {
+			t.Fatalf("step %d: %d of %d blocks are empty, counted %d; want at most half", step, empty, len(l.blocks), l.empty)
 		}
 	}
 }

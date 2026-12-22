@@ -59,12 +59,15 @@ type orderTracker struct {
 	symbol   string
 	open     map[book.OrderID]*openOrder
 	accounts map[Account]*openList // the same orders, by account; a list stays once its orders are gone
-	ring     []OrderStatus         // finished orders, oldest overwritten first once full
-	history  int                   // the most finished orders ring holds
-	next     int                   // ring index the next finished order goes to
-	index    map[book.OrderID]int
-	ended    []*name      // of the orders the last command finished
-	free     []*openOrder // of finished orders, ready for new ones
+	// recent is the list of recentAccount, whose order came to rest last.
+	recent        *openList
+	recentAccount Account
+	ring          []OrderStatus // finished orders, oldest overwritten first once full
+	history       int           // the most finished orders ring holds
+	next          int           // ring index the next finished order goes to
+	index         map[book.OrderID]int
+	ended         []*name      // of the orders the last command finished
+	free          []*openOrder // of finished orders, ready for new ones
 }
 
 // newOrderTracker returns the tracker of symbol, which remembers history
@@ -179,12 +182,15 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 // rest adds s, which has come to rest, to the open orders.
 func (t *orderTracker) rest(s *openOrder) {
 	t.open[s.ID] = s
-	l := t.accounts[s.Account]
-	if l == nil {
-		l = new(openList)
-		t.accounts[s.Account] = l
+	if t.recent == nil || t.recentAccount != s.Account {
+		l := t.accounts[s.Account]
+		if l == nil {
+			l = new(openList)
+			t.accounts[s.Account] = l
+		}
+		t.recent, t.recentAccount = l, s.Account
 	}
-	l.add(s)
+	t.recent.add(s)
 }
 
 // finish moves s out of the open orders into the ring of finished ones,
@@ -193,7 +199,7 @@ func (t *orderTracker) rest(s *openOrder) {
 func (t *orderTracker) finish(s *openOrder) {
 	if s.block != nil {
 		delete(t.open, s.ID)
-		t.accounts[s.Account].remove(s)
+		s.block.list.remove(s)
 	}
 	if s.name != nil {
 		t.ended = append(t.ended, s.name)
