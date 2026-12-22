@@ -311,8 +311,10 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		ring = slices.Concat(ring[next:], ring[:next])
 		ring, next = ring[len(ring)-min(len(ring), t.history):], 0
 	}
-	t.ring = make([]OrderStatus, len(ring), ringCap(len(ring), t.history))
-	copy(t.ring, ring)
+	if len(ring) > cap(t.ring) {
+		t.ring = make([]OrderStatus, 0, ringCap(len(ring), t.history))
+	}
+	t.ring = append(t.ring, ring...)
 	t.next = next
 	for i, s := range t.ring {
 		t.index[s.ID] = i

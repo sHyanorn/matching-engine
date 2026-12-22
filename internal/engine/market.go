@@ -87,7 +87,7 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 		maxBatch: cfg.MaxBatch,
 		clock:    cfg.Clock,
 		book:     book.New(),
-		orders:   newOrderTracker(symbol, cfg.History),
+		orders:   newOrderTracker(symbol, cfg.History, firstHistory(len(cfg.Symbols))),
 		names:    names,
 	}
 }

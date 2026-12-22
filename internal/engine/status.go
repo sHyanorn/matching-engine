@@ -38,9 +38,19 @@ type OrderStatus struct {
 // Finished reports whether the order can no longer trade.
 func (s OrderStatus) Finished() bool { return s.State != StateOpen }
 
-// historyBlock is the size of a symbol's first block of finished orders;
-// each later one doubles it, up to the symbol's limit.
+// historyBlock is the least size of a symbol's first block of finished
+// orders; each later one doubles it, up to the symbol's limit.
 const historyBlock = 1024
+
+// firstHistory is the size of the first block of each of an engine's n
+// symbols: the default history of one symbol, divided among them (D067).
+// A market of the snapshotter's own, for which n is 0, has the least.
+func firstHistory(n int) int {
+	if n == 0 {
+		return historyBlock
+	}
+	return max(maxDefaultHistory/n, historyBlock)
+}
 
 // orderTracker follows every order of one market from its events: the
 // resting ones, and the most recently finished ones in a ring buffer
@@ -55,12 +65,21 @@ type orderTracker struct {
 	free    []*OrderStatus // statuses of finished orders, ready for new ones
 }
 
-func newOrderTracker(symbol string, history int) *orderTracker {
+// newOrderTracker returns the tracker of symbol, which remembers history
+// finished orders. A first block above historyBlock is made at once, so
+// that a busy symbol does not grow its history while it serves; one of
+// historyBlock is left to the first finished order, so that an idle symbol
+// among thousands holds none.
+func newOrderTracker(symbol string, history, first int) *orderTracker {
+	if first = min(first, history); first <= historyBlock {
+		first = 0
+	}
 	return &orderTracker{
 		symbol:  symbol,
 		open:    make(map[book.OrderID]*OrderStatus),
+		ring:    make([]OrderStatus, 0, first),
 		history: history,
-		index:   make(map[book.OrderID]int),
+		index:   make(map[book.OrderID]int, first),
 	}
 }
 

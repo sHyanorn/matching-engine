@@ -35,11 +35,27 @@ func TestDefaultsKeepTotals(t *testing.T) {
 	}
 }
 
-// TestHistoryGrowsAsOrdersFinish checks that a symbol takes no memory for
-// finished orders until it has some, then grows by doubling up to its
-// limit (D067).
+// TestFirstHistoryDividedAmongSymbols checks that one symbol has its whole
+// default history from the start, that the first blocks of a few symbols
+// hold no more than that together, and that a symbol among many starts
+// with none (D067).
+func TestFirstHistoryDividedAmongSymbols(t *testing.T) {
+	for _, c := range []struct{ symbols, want int }{{1, 100_000}, {4, 25_000}, {97, 1030}, {98, 0}, {10_000, 0}} {
+		tr := newOrderTracker("A", defaultHistory(c.symbols), firstHistory(c.symbols))
+		if got := cap(tr.ring); got != c.want {
+			t.Errorf("%d symbols: room for %d finished orders at the start, want %d", c.symbols, got, c.want)
+		}
+	}
+	if tr := newOrderTracker("A", 3000, firstHistory(1)); cap(tr.ring) != 3000 {
+		t.Errorf("history 3000: room for %d finished orders at the start, want 3000", cap(tr.ring))
+	}
+}
+
+// TestHistoryGrowsAsOrdersFinish checks that a symbol among many takes no
+// memory for finished orders until it has some, then grows by doubling up
+// to its limit (D067).
 func TestHistoryGrowsAsOrdersFinish(t *testing.T) {
-	tr := newOrderTracker("A", 3000)
+	tr := newOrderTracker("A", 3000, historyBlock)
 	if cap(tr.ring) != 0 {
 		t.Fatalf("new symbol: history capacity %d, want 0", cap(tr.ring))
 	}
