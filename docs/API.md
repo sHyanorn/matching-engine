@@ -1,6 +1,16 @@
 # API
 
-All requests and responses are JSON. Prices are integers in ticks and quantities integers in lots; a number with a fraction is rejected. Order IDs are assigned by the engine and are unique across symbols. The low 16 bits of an ID hold its symbol's index, or the low 8 bits in a data directory made by v0.2.0 or earlier, which keeps that layout and serves at most 256 symbols ([D070](DECISIONS.md)).
+All requests and responses are JSON. Prices are whole ticks and quantities whole lots, each from 1 to 1,000,000,000 ([D012](DECISIONS.md)). A number with a fraction is refused. You choose what a tick and a lot are worth. With a lot of one satoshi the largest order is 10 BTC, so take a larger lot if you need larger orders.
+
+`POST` and `DELETE` answer with the order inside `order`. `GET` answers with the order itself:
+
+| Request | Answer | The filled quantity is at |
+|---|---|---|
+| `POST /v1/orders` | `{"order": {"order_id": 65536, "filled_qty": 40, ...}, "events": [...]}` | `order.filled_qty` |
+| `DELETE /v1/orders/65536` | `{"order": {"order_id": 65536, "filled_qty": 40, ...}, "events": [...]}` | `order.filled_qty` |
+| `GET /v1/orders/65536` | `{"order_id": 65536, "filled_qty": 40, ...}` | `filled_qty` |
+
+The engine assigns order IDs, and each is unique across symbols. The low 16 bits of an ID hold its symbol's index, or the low 8 bits in a data directory made by v0.1.0, which keeps that layout and serves at most 256 symbols ([D070](DECISIONS.md)).
 
 ## Keys
 
@@ -13,7 +23,8 @@ The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` lin
 Every error has the same shape:
 
 ```json
-{ "error": { "code": "invalid_qty", "message": "engine: invalid command: invalid_qty" } }
+{ "error": { "code": "invalid_qty",
+             "message": "engine: invalid command: invalid_qty: the quantity is 1 to 1000000000 lots" } }
 ```
 
 | Status | Codes | Meaning |
@@ -42,7 +53,8 @@ A `log_failed` reply to `POST` or `DELETE` that also holds `order` (when there i
 
 - `side`: `buy` or `sell`. `type`: `limit` or `market`.
 - `tif`: `gtc`, `ioc` or `fok`; optional, defaulting to `gtc` for limit orders and `ioc` for market orders.
-- `price`: required for limit orders, omitted or 0 for market orders.
+- `price`: 1 to 1,000,000,000 for limit orders, omitted or 0 for market orders.
+- `qty`: 1 to 1,000,000,000.
 - `client_id`: optional, at most 64 bytes, echoed back in order status. Within an account it names one order, also across restarts, so a request retried after a timeout is safe: a request whose `client_id` already names an order places nothing and gets `200` with that order's current status and no events, or `409 order_finished` once its status has been forgotten. The same `client_id` with another symbol, side, type, tif, price or qty gets `409 client_id_reused` ([D063](DECISIONS.md)).
 - The body is one JSON object. Field names are case-sensitive; unknown and repeated fields are rejected.
 
