@@ -15,7 +15,7 @@ Take another engine if one of these fits better:
 
 ## Run it
 
-You need Go 1.27.5 or later. These commands run the main branch. The latest release, v0.1.0, has no list of open orders, no trade numbers and no safe retry.
+You need Go 1.27.5 or later. These commands run the main branch. The list of open orders, the trade numbers and the safe retry need v0.2.0 or later.
 
 ```bash
 git clone https://github.com/sHyanorn/matching-engine && cd matching-engine
@@ -102,7 +102,7 @@ seq 4 trade order 2 maker 1: 2 @ 101
 ask 101: 3 in 1 order(s)
 ```
 
-This program runs with v0.1.0, which `go get` gives you, and later. `Book.Orders` and `Restore` save a book and rebuild it. They are not in v0.1.0, so get them with `go get github.com/sHyanorn/matching-engine/book@main` until v0.2.0 is out. While the major version is 0, a minor version may change the package. [`book/doc.go`](book/doc.go) explains the events.
+This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book and rebuild it. They need v0.2.0 or later, or the main branch: `go get github.com/sHyanorn/matching-engine/book@main`. While the major version is 0, a minor version may change the package. [`book/doc.go`](book/doc.go) explains the events.
 
 ## When something goes wrong
 
