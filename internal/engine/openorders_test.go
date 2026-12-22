@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/sHyanorn/matching-engine/book"
 )
@@ -278,5 +279,13 @@ func BenchmarkOpenOrders(b *testing.B) {
 			}
 			b.ReportMetric(float64(held.Nanoseconds())/float64(b.N), "held-ns/op")
 		})
+	}
+}
+
+// An openOrder is read and written with every order, so it must not spill
+// into a third cache line.
+func TestOpenOrderFitsTwoCacheLines(t *testing.T) {
+	if n := unsafe.Sizeof(openOrder{}); n > 128 {
+		t.Errorf("an openOrder takes %d bytes, want 128 at most", n)
 	}
 }

@@ -11,34 +11,38 @@ import (
 // They stand in blocks: adding or removing one takes constant time however
 // many the account has, and a binary search over the blocks finds a page.
 
-const openBlockSize = 32
+const openBlockSize = 16
 
 // openOrder is an order the tracker follows: its status, its name and, while
-// it rests, its place in its account's list.
+// it rests, its place in its account's list. It fills two cache lines.
 type openOrder struct {
 	OrderStatus
 	name  *name      // its client_id's, nil without one
 	block *openBlock // nil unless the order rests
-	slot  uint8
 }
 
 // openBlock holds orders in the order they came to rest. An order that
 // leaves stays in its slot, so that a cancel touches one cache line of the
-// block, and holds says that it is gone.
+// block, and rests says that it is gone.
 type openBlock struct {
-	list   *openList
-	first  uint64 // RestedSeq of the first order added
-	used   uint8  // slots given out
-	live   uint8  // orders that still rest
-	orders [openBlockSize]*openOrder
+	list  *openList
+	first uint64 // RestedSeq of the first order added
+	used  uint8  // slots given out
+	live  uint8  // orders that still rest
+	slots [openBlockSize]openSlot
 }
 
-// holds reports whether the order in slot i still rests there. The tracker
-// uses an openOrder again for a later order, which can come to this block
-// too, in another slot.
-func (b *openBlock) holds(i int) bool {
-	o := b.orders[i]
-	return o.block == b && int(o.slot) == i
+type openSlot struct {
+	seq   uint64 // the order's RestedSeq when it was added
+	order *openOrder
+}
+
+// rests reports whether the order added to slot i of b still rests. The
+// tracker uses an openOrder again for a later order, which can come to this
+// block too, with another RestedSeq.
+func (b *openBlock) rests(i int) bool {
+	s := &b.slots[i]
+	return s.order.block == b && s.order.RestedSeq == s.seq
 }
 
 // openList is one account's open orders on one symbol. Orders are added to
@@ -72,8 +76,8 @@ func (l *openList) add(o *openOrder) {
 		b.first = o.RestedSeq
 		l.blocks[len(l.blocks)-1].first = b.first
 	}
-	o.block, o.slot = b, b.used
-	b.orders[b.used] = o
+	o.block = b
+	b.slots[b.used] = openSlot{o.RestedSeq, o}
 	b.used++
 	b.live++
 }
@@ -113,14 +117,14 @@ func (l *openList) page(dst []OrderStatus, after uint64) (page []OrderStatus, mo
 		if r.block == nil {
 			continue
 		}
-		for i, o := range r.block.orders[:r.block.used] {
-			if !r.block.holds(i) || o.RestedSeq <= after {
+		for i := range int(r.block.used) {
+			if r.block.slots[i].seq <= after || !r.block.rests(i) {
 				continue
 			}
 			if len(dst) == cap(dst) {
 				return dst, true
 			}
-			dst = append(dst, o.OrderStatus)
+			dst = append(dst, r.block.slots[i].order.OrderStatus)
 		}
 	}
 	return dst, false
@@ -172,12 +176,4 @@ func (e *Engine) OpenOrders(ctx context.Context, account Account, symbol, afterS
 		}
 	}
 	return orders, false, nil
-}
-
-// read runs f on m's goroutine, between two commands, and waits for it. If
-// it returns an error f may still run later, so the caller must leave what
-// f writes alone.
-func (e *Engine) read(ctx context.Context, m *market, f func()) error {
-	_, err := e.send(ctx, m, request{kind: reqRead, read: f}, orWait)
-	return err
 }

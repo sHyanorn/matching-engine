@@ -600,8 +600,11 @@ func (e *Engine) Depth(ctx context.Context, symbol string, n int) (Depth, error)
 	if !ok {
 		return Depth{}, ErrUnknownSymbol
 	}
-	resp, err := e.send(ctx, m, request{kind: reqDepth, n: n}, orWait)
-	return resp.depth, err
+	var d Depth
+	if err := e.read(ctx, m, func() { d = m.depth(n) }); err != nil {
+		return Depth{}, err
+	}
+	return d, nil
 }
 
 // Order returns the status of order id: always for a resting order, and
@@ -612,8 +615,12 @@ func (e *Engine) Order(ctx context.Context, id book.OrderID) (OrderStatus, bool,
 	if !ok {
 		return OrderStatus{}, false, nil
 	}
-	resp, err := e.send(ctx, m, request{kind: reqOrder, id: id}, orWait)
-	return resp.status, resp.found, err
+	var st OrderStatus
+	var found bool
+	if err := e.read(ctx, m, func() { st, found = m.orders.lookup(id) }); err != nil {
+		return OrderStatus{}, false, err
+	}
+	return st, found, nil
 }
 
 // SymbolOf returns the symbol an order ID was issued for, if the engine
@@ -763,6 +770,14 @@ const (
 	orBusy queueFull = true  // return ErrBusy: commands (backpressure)
 	orWait queueFull = false // wait for room until ctx ends: queries
 )
+
+// read runs f on m's goroutine, between two commands, and waits for it. If
+// it returns an error f may still run later, so the caller must then leave
+// what f writes alone.
+func (e *Engine) read(ctx context.Context, m *market, f func()) error {
+	_, err := e.send(ctx, m, request{kind: reqRead, read: f}, orWait)
+	return err
+}
 
 // send queues r on m and waits for its response.
 func (e *Engine) send(ctx context.Context, m *market, r request, full queueFull) (response, error) {

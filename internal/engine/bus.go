@@ -53,7 +53,7 @@ func (s *Subscription) Err() error { return s.err }
 // more than once and after the engine has closed.
 func (s *Subscription) Close() {
 	// Only ErrClosed is possible, and closing the engine has ended s.
-	_, _ = s.engine.send(context.Background(), s.market, request{kind: reqUnsubscribe, sub: s}, orWait)
+	_ = s.engine.read(context.Background(), s.market, func() { s.market.unsubscribe(s) })
 }
 
 // Subscribe starts a subscription to symbol's events. buffer is the
@@ -71,8 +71,11 @@ func (e *Engine) Subscribe(ctx context.Context, symbol string, buffer, depth int
 	}
 	ch := make(chan Update, buffer)
 	s := &Subscription{C: ch, ch: ch, engine: e, market: m}
-	resp, err := e.send(ctx, m, request{kind: reqSubscribe, sub: s, n: depth}, orWait)
-	if err != nil {
+	var d Depth
+	if err := e.read(ctx, m, func() {
+		m.subs = append(m.subs, s)
+		d = m.depth(depth)
+	}); err != nil {
 		if ctx.Err() != nil {
 			// The subscribe may already be queued: queue an unsubscribe
 			// after it, without waiting. It is a no-op if the subscribe
@@ -81,7 +84,7 @@ func (e *Engine) Subscribe(ctx context.Context, symbol string, buffer, depth int
 		}
 		return nil, err
 	}
-	s.FromSeq, s.Snapshot = resp.depth.LastSeq, resp.depth
+	s.FromSeq, s.Snapshot = d.LastSeq, d
 	return s, nil
 }
 
@@ -103,18 +106,6 @@ func (m *market) publish(evs []book.Event, firstTrade uint64) {
 	}
 	clear(m.subs[len(kept):])
 	m.subs = kept
-}
-
-// subscribe adds s and returns the book now: its LastSeq and last trade, and
-// depth levels per side if depth is positive.
-func (m *market) subscribe(s *Subscription, depth int) response {
-	m.subs = append(m.subs, s)
-	d := Depth{LastSeq: m.book.LastSeq(), LastTrade: m.tape.last}
-	if depth > 0 {
-		d.Bids = m.book.Depth(book.Buy, depth, nil)
-		d.Asks = m.book.Depth(book.Sell, depth, nil)
-	}
-	return response{depth: d}
 }
 
 // unsubscribe removes s if it is still subscribed.

@@ -14,29 +14,23 @@ import (
 type reqKind uint8
 
 const (
-	reqCommand     reqKind = iota + 1 // log cmd, then apply it to the book
-	reqDepth                          // read n levels per side
-	reqOrder                          // look up a resting order
-	reqSubscribe                      // add sub to the subscribers
-	reqUnsubscribe                    // remove sub
-	reqRetry                          // a new order whose client_id names order id: answer with it
-	reqReused                         // the same, but id is another order: refuse it
-	reqRead                           // run read
+	reqCommand reqKind = iota + 1 // log cmd, then apply it to the book
+	reqRetry                      // a new order whose client_id another order holds: answer with that one
+	reqReused                     // the same, but the two ask for different things: refuse it
+	reqRead                       // run read
 )
 
-// request is one unit of work for a market's goroutine, passed by value. A
-// command is answered through sink, with tag, if it has one, and through
-// reply otherwise. reply is buffered (capacity 1), so the goroutine never
-// blocks on a caller that stopped waiting.
+// request is one unit of work for a market's goroutine, passed by value, so
+// what only queries need is behind read. A command is answered through sink,
+// with tag, if it has one, and through reply otherwise. reply is buffered
+// (capacity 1), so the goroutine never blocks on a caller that stopped
+// waiting.
 type request struct {
 	kind     reqKind
-	cmd      book.Command
 	account  Account
+	cmd      book.Command
 	clientID string
-	name     *name // the client_id's, once the order has taken it
-	n        int
-	id       book.OrderID
-	sub      *Subscription
+	name     *name // the client_id's: the order's own, or for a retry the one that holds it
 	read     func()
 	reply    chan response
 	sink     Sink
@@ -46,11 +40,10 @@ type request struct {
 type response struct {
 	id     book.OrderID // of the order a retry's client_id names
 	events []book.Event
-	// firstTrade is the ID of the first trade among events, 0 if there is none.
+	// firstTrade is the ID of the first trade among events, 0 if there is
+	// none.
 	firstTrade uint64
-	depth      Depth
 	status     OrderStatus
-	found      bool
 	err        error
 }
 
@@ -296,15 +289,14 @@ func (m *market) process(batch []request) {
 		}
 		r.cmd.Timestamp = m.clock()
 		if r.clientID != "" && r.cmd.Kind == book.CommandNewOrder {
-			n, held := m.names.table.claim(r.account, r.clientID, r.cmd)
-			if held {
-				r.kind, r.id = reqRetry, n.order
-				if !n.asks(m.layout, r.cmd) {
+			var held bool
+			if r.name, held = m.names.table.claim(r.account, r.clientID, r.cmd); held {
+				r.kind = reqRetry
+				if !r.name.asks(m.layout, r.cmd) {
 					r.kind = reqReused
 				}
 				continue
 			}
-			r.name = n
 		}
 		m.logBuf = appendRecord(m.logBuf, logRecord{cmd: r.cmd, account: r.account, clientID: r.clientID})
 		m.recEnds = append(m.recEnds, len(m.logBuf))
@@ -322,7 +314,7 @@ func (m *market) process(batch []request) {
 				resp.err = m.log.failed
 				break
 			}
-			if resp.status, resp.found, resp.err = m.apply(r.cmd, r.account, r.clientID, r.name); resp.err != nil {
+			if resp.status, _, resp.err = m.apply(r.cmd, r.account, r.clientID, r.name); resp.err != nil {
 				break // a cancel that did not reach the book
 			}
 			resp.firstTrade = m.firstTrade
@@ -335,21 +327,8 @@ func (m *market) process(batch []request) {
 			}
 			resp.err = unsynced
 			m.publish(resp.events, resp.firstTrade)
-		case reqDepth:
-			resp.depth = Depth{
-				Bids:      m.book.Depth(book.Buy, r.n, nil),
-				Asks:      m.book.Depth(book.Sell, r.n, nil),
-				LastSeq:   m.book.LastSeq(),
-				LastTrade: m.tape.last,
-			}
 		case reqRetry, reqReused:
 			resp = m.retry(r)
-		case reqOrder:
-			resp.status, resp.found = m.orders.lookup(r.id)
-		case reqSubscribe:
-			resp = m.subscribe(r.sub, r.n)
-		case reqUnsubscribe:
-			m.unsubscribe(r.sub)
 		case reqRead:
 			r.read()
 		}
@@ -374,22 +353,32 @@ func (m *market) process(batch []request) {
 	m.log.rotate()
 }
 
-// retry answers r, a new order whose account and client_id name order
-// r.id, without logging it: with that order's status if r asks for the
-// same order, and an error otherwise. After a log failure it gets that
+// retry answers r, a new order whose client_id the order of r.name holds,
+// without logging it: with that order's status if r asks for the same, and
+// an error otherwise. After a log failure it gets that
 // failure, as every command does.
 func (m *market) retry(r *request) response {
 	switch {
 	case m.log.failed != nil:
 		return response{err: m.log.failed}
 	case r.kind == reqReused:
-		return response{err: fmt.Errorf("%w: order %d", ErrClientIDReused, r.id)}
+		return response{err: fmt.Errorf("%w: order %d", ErrClientIDReused, r.name.order)}
 	}
-	st, found := m.orders.lookup(r.id)
+	st, found := m.orders.lookup(r.name.order)
 	if !found { // finished, and no longer in the history
-		return response{id: r.id, err: fmt.Errorf("%w: order %d", ErrOrderFinished, r.id)}
+		return response{id: r.name.order, err: fmt.Errorf("%w: order %d", ErrOrderFinished, r.name.order)}
 	}
-	return response{id: r.id, status: st, found: true}
+	return response{id: r.name.order, status: st}
+}
+
+// depth returns up to n levels of each side, none if n is 0, with the last
+// event and trade.
+func (m *market) depth(n int) Depth {
+	d := Depth{LastSeq: m.book.LastSeq(), LastTrade: m.tape.last}
+	if n > 0 {
+		d.Bids, d.Asks = m.book.Depth(book.Buy, n, nil), m.book.Depth(book.Sell, n, nil)
+	}
+	return d
 }
 
 // apply applies one logged command, sent by account, to the book, the order
