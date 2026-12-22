@@ -277,6 +277,159 @@ func TestNameUsedAgainOnAnotherSymbol(t *testing.T) {
 	}
 }
 
+// TestRetryAfterTheClockWentBack: an order ends on B, the clock jumps ahead
+// past its retention, A takes a command there, and the clock goes back. A
+// retry of the order is judged by its own timestamp: it gets the order until
+// the retention after its end and places a new one from then on, in the
+// running engine, after a replay of the whole log and after a start from
+// snapshots alike, whatever moved the time of A's log.
+func TestRetryAfterTheClockWentBack(t *testing.T) {
+	const day = 24 * time.Hour
+	ctx := context.Background()
+	for _, ahead := range []string{"cancel", "named order"} {
+		t.Run(ahead, func(t *testing.T) {
+			var clock clockAt
+			twin := t.TempDir()
+			cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SyncInterval: -1, sealAtSize: true, Clock: clock.now.Load, ClientIDRetention: day}
+			cfg.SegmentSize = minSegmentSize(cfg.Symbols) // a snapshot after each record
+			keepIn(&cfg, twin)
+			e, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a1, _ := placed(t, e, named("A", book.Buy, 100, "a1"))
+			o := named("B", book.Buy, 100, "b1")
+			o.TIF = book.IOC // ends at once
+			b1, _ := placed(t, e, o)
+			clock.set(day + time.Hour)
+			if ahead == "cancel" {
+				_, err = e.CancelOrder(ctx, 1, a1)
+			} else {
+				_, err = e.PlaceOrder(ctx, named("A", book.Buy, 100, "a2"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(when string, e *Engine) {
+				t.Helper()
+				for _, at := range []time.Duration{time.Minute, day - 1} {
+					clock.set(at)
+					if id, now := placed(t, e, o); id != b1 || now {
+						t.Errorf("%s: a retry %v after the end gets order %d, placed %v; want %d", when, at, id, now, b1)
+					}
+				}
+			}
+			check("in the same run", e)
+			waitSnapshots(t, e)
+			mustClose(t, e)
+
+			full, snap := cfg, cfg
+			full.DataDir, full.remove = wholeLog(t, cfg.DataDir, twin), nil
+			snap.DataDir, snap.remove = copyDir(t, cfg.DataDir), nil
+			if files, err := scanDir(snap.DataDir, cfg.Symbols); err != nil || len(files[0].snaps) != 1 || len(files[1].snaps) != 1 {
+				t.Fatalf("want a snapshot of each symbol: %+v, %v", files, err)
+			}
+			for _, start := range []struct {
+				when string
+				cfg  Config
+			}{{"after a replay", full}, {"after a start from snapshots", snap}} {
+				e := newTestEngine(t, start.cfg)
+				check(start.when, e)
+				clock.set(day)
+				if id, now := placed(t, e, o); id == b1 || !now {
+					t.Errorf("%s: a retry a day after the end gets order %d, placed %v; want a new order", start.when, id, now)
+				}
+			}
+		})
+	}
+}
+
+// TestHeldNamesAgree sends random orders under a few names to three symbols
+// while the clock jumps ahead and back by days. A replay of the whole log and
+// a start from snapshots then hold the names the run held, and a retry of
+// any name, at any time, gets the same order from all three.
+func TestHeldNamesAgree(t *testing.T) {
+	const day = 24 * time.Hour
+	ctx := context.Background()
+	symbols := []string{"A", "B", "C"}
+	for seed := range uint64(6) {
+		r := rand.New(rand.NewPCG(seed, 0xc10c))
+		var clock clockAt
+		twin := t.TempDir()
+		cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 512, sealAtSize: true, SyncInterval: -1, Clock: clock.now.Load, ClientIDRetention: day}
+		keepIn(&cfg, twin)
+		e, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := 10 * day
+		var ids []book.OrderID
+		for range 600 {
+			if now += time.Duration(r.Int64N(int64(2 * time.Hour))); r.IntN(40) == 0 {
+				now = max(0, now+time.Duration(r.Int64N(int64(6*day)))-3*day)
+			}
+			clock.set(now)
+			if len(ids) > 0 && r.IntN(3) == 0 {
+				if _, err := e.CancelOrder(ctx, 1, ids[r.IntN(len(ids))]); err != nil && !errors.Is(err, ErrOrderFinished) {
+					t.Fatal(err)
+				}
+				continue
+			}
+			// One in four has no name, so that a symbol's time moves without one.
+			id := []string{"", "x", "y", "z"}[r.IntN(4)]
+			o := named(symbols[r.IntN(3)], book.Buy, 100, id)
+			if r.IntN(2) == 0 {
+				o.TIF = book.IOC
+			}
+			res, err := e.PlaceOrder(ctx, o)
+			if err != nil && !errors.Is(err, ErrClientIDReused) && !errors.Is(err, ErrOrderFinished) {
+				t.Fatal(err)
+			}
+			if len(res.Events) > 0 {
+				ids = append(ids, res.OrderID)
+			}
+		}
+		waitSnapshots(t, e)
+		mustClose(t, e)
+		full, snap := cfg, cfg
+		full.DataDir, full.remove = wholeLog(t, cfg.DataDir, twin), nil
+		snap.DataDir, snap.remove = copyDir(t, cfg.DataDir), nil
+		starts := map[string]*Engine{"a replay": startAndClose(t, full).e, "a start from snapshots": startAndClose(t, snap).e}
+
+		// holder is the order a retry of name id at time at gets, 0 for none.
+		holder := func(e *Engine, id string, at time.Duration) book.OrderID {
+			n, held := e.names.claim(1, id, book.Command{Timestamp: int64(at)})
+			if !held {
+				e.names.drop(n)
+				return 0
+			}
+			return n.order
+		}
+		held := 0
+		for when, s := range starts {
+			for i, symbol := range symbols {
+				if got, want := namesOf(s.markets[i]), namesOf(e.markets[i]); !slices.Equal(got, want) {
+					t.Fatalf("seed %d, %s: %s holds %v, in the run %v", seed, when, symbol, got, want)
+				}
+			}
+			for _, id := range []string{"x", "y", "z"} {
+				for at := time.Duration(0); at < now+3*day; at += 5 * time.Hour {
+					want := holder(e, id, at)
+					if got := holder(s, id, at); got != want {
+						t.Fatalf("seed %d, %s: at %v name %s is order %d's, in the run %d's", seed, when, at, id, got, want)
+					}
+					if want != 0 {
+						held++
+					}
+				}
+			}
+		}
+		if held == 0 {
+			t.Fatalf("seed %d: no name is held at any time", seed)
+		}
+	}
+}
+
 // TestSameNameAtOnceOnTwoSymbols sends an order with one name to two
 // symbols at the same time, again and again. One of the two is placed and
 // the other refused, and a restart keeps the one that was placed.
