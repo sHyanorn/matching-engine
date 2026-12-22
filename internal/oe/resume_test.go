@@ -39,6 +39,7 @@ func TestResumeReplaysWhatTheClientMissed(t *testing.T) {
 	a.send(buyOrder(1), buyOrder(2), buyOrder(3))
 	all := ordersAnswered(3)
 	a.expect(all[:4]...) // the client has read four frames when the connection breaks
+	waitFor(t, "the third order", func() bool { return fe.taken() == 3 })
 	_ = a.c.Close()
 
 	b := dial(t, addr)
