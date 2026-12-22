@@ -27,6 +27,8 @@ Every error has the same shape:
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
 | 503 | `busy` (with `Retry-After: 1`), `shutting_down` | Try again later; nothing was applied |
 
+Where the system limits open files, the engine holds only as many network connections, over REST, WebSocket, OE1 and pprof together, as its symbols leave room for, and at least 32 ([D072](DECISIONS.md)). It closes any more as it accepts them, before it reads or writes a byte. The client's connect succeeds, and then its request ends in a connection reset or an end of stream, with no status, no WebSocket handshake and no `LoginRejected`. Nothing was applied, and a new connection is served once another has closed.
+
 A `log_failed` reply to `POST` or `DELETE` that also holds `order` (when there is one) and `events` means the command took effect, but its log record may not be durable.
 
 ## Orders
