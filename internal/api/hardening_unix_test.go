@@ -60,12 +60,19 @@ func dialNoRead(t *testing.T, env *testEnv) *websocket.Conn {
 // before the write timeout. TestBacklogBound covers the bound beside a
 // message over the limit.
 func TestStreamBacklogBoundedInBytes(t *testing.T) {
-	env := slowEnv(t, envConfig{writeTimeout: time.Minute})
+	env := slowEnv(t, envConfig{writeTimeout: 5 * time.Minute})
 	restBids(t, env, 2000) // a snapshot of about 80 KB
 	conn := dialNoRead(t, env)
 	for range 30 {
 		writeMsg(t, conn, `{"op":"subscribe","channels":["book:BTC-USD"]}`)
 		writeMsg(t, conn, `{"op":"unsubscribe","channels":["book:BTC-USD"]}`)
+	}
+	// Read nothing until the server has given up on the client. One that
+	// reads while a busy server is still queueing snapshots keeps up with it.
+	for deadline := time.Now().Add(time.Minute); env.metrics(t).value("matching_engine_ws_disconnects_total", "reason", "slow_consumer_bytes") == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the client is still connected after a minute")
+		}
 	}
 	requireClose(t, newStream(conn).closeError(t), websocket.StatusPolicyViolation, "slow consumer")
 	expectDisconnects(t, env, "slow_consumer_bytes", 1)
