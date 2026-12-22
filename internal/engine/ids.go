@@ -12,13 +12,13 @@ import "github.com/sHyanorn/matching-engine/book"
 // and DELETE or GET /v1/orders/{id}, which name no symbol, are routed to
 // the right book from the ID alone, with no lookup table and no lock.
 // A data directory keeps the layout of its logs, whose headers record it
-// (D066): 16 bits, or 8 in one made by v0.2.0 or earlier (D070). With 16
+// (D066): 16 bits, or 8 in one made by v0.1.0 (D070). With 16
 // bits, IDs stay below 2^53, exact in JavaScript clients, for the first
 // 2^37 - 1 orders (about 137 billion).
 type idLayout uint8
 
 const (
-	layout8  idLayout = 8  // version 2 logs, of v0.2.0 and earlier
+	layout8  idLayout = 8  // version 2 logs, as v0.1.0 writes them
 	layout16 idLayout = 16 // a new data directory
 )
 
