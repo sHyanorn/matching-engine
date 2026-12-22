@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/book"
@@ -36,7 +37,8 @@ func flowOrder(op flow.Op) engine.NewOrder {
 
 // BenchmarkPlaceOrder measures PlaceOrder and CancelOrder on the SPEC §9
 // flow. Each command is answered before the next is sent, so ns/op is one
-// round trip through the symbol's goroutine.
+// round trip through the symbol's goroutine. The flow also cancels orders
+// that have finished, which the engine refuses.
 func BenchmarkPlaceOrder(b *testing.B) {
 	e := benchEngine(b)
 	g := flow.New(1, 5)
@@ -47,7 +49,8 @@ func BenchmarkPlaceOrder(b *testing.B) {
 	for range b.N {
 		op := g.Next()
 		if op.Cancel {
-			if _, err := e.CancelOrder(ctx, 0, ids[op.Order]); err != nil {
+			_, err := e.CancelOrder(ctx, 0, ids[op.Order])
+			if err != nil && !errors.Is(err, engine.ErrOrderFinished) && !errors.Is(err, engine.ErrUnknownOrder) {
 				b.Fatal(err)
 			}
 			continue
