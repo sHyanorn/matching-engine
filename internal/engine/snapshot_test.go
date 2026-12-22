@@ -47,12 +47,12 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 	if rec.clientID != "" && c.Kind == book.CommandNewOrder {
 		var held bool
 		if n, held = m.names.table.claim(rec.account, rec.clientID, c); held {
-			r := request{kind: reqRetry, id: n.order}
+			r := request{kind: reqRetry, name: n}
 			if !n.asks(m.layout, c) {
 				r.kind = reqReused
 			}
 			resp := m.retry(&r)
-			return stepReply{id: resp.id, status: resp.status, found: resp.found, err: fmt.Sprint(resp.err)}, false
+			return stepReply{id: resp.id, status: resp.status, found: resp.err == nil, err: fmt.Sprint(resp.err)}, false
 		}
 	}
 	if c.Kind == book.CommandNewOrder {

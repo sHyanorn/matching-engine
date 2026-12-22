@@ -93,7 +93,7 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 
 Within a symbol the orders stand in the order they came to rest. An order that stays open while you read the pages is in them exactly once, also if the engine restarts in between. Each symbol's part of a page is exact for one moment, and the whole list is not one moment: an order that is placed or finishes while you read may be in it or not.
 
-A page of 100 holds up the matching of its symbol for about 4 µs and a page of 1,000 for about 40 µs, measured with 100,000 open orders of one account ([D077](DECISIONS.md)).
+A page of 100 holds up the matching of its symbol for about 4 µs and a page of 1,000 for about 40 µs, measured with 100,000 open orders of one account ([D077](DECISIONS.md)). A list over all symbols asks each symbol in turn, which took 22 ms with 9,900 symbols, so name the symbol if you have thousands.
 
 ### `DELETE /v1/orders/{id}`
 
