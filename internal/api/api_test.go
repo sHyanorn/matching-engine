@@ -60,6 +60,7 @@ type envConfig struct {
 	httpTimeout      time.Duration // the HTTP server's ReadTimeout and WriteTimeout; 0 for none
 	symbols          []string      // engine.Config.Symbols; nil for btc and eth
 	trades           int           // engine.Config.Trades; 0 for the default
+	history          int           // engine.Config.History; 0 for the default
 	dir              string        // engine.Config.DataDir; "" for a new one
 }
 
@@ -92,6 +93,7 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 		DataDir:   dir,
 		QueueSize: cfg.queueSize,
 		Trades:    cfg.trades,
+		History:   cfg.history,
 		Clock:     clock.Now,
 		OnSync:    fsync.Observe,
 	})
