@@ -24,7 +24,7 @@ A high-performance limit order book matching engine written in Go. It matches or
 - Partial fills
 - Queries for market depth (L2 aggregated) and individual order status
 - Real-time streaming: trades and incremental book updates
-- Command log and deterministic replay: replaying the log yields exactly the same order book state; a snapshot of each symbol's state lets a restart replay only the log after it, and the log it covers is removed
+- Command log and deterministic replay: replaying the log yields exactly the same order book state; a snapshot of each symbol's state lets a restart replay only the log after it, and the log it covers is removed (restart time with a snapshot is not yet timed, D075)
 
 ### Optional
 
@@ -137,7 +137,7 @@ Pushed message types: `trade`, `book_delta`, `book_snapshot`. Every data message
 On an ordinary laptop (with the CPU model stated in the report; measured on 4 vCPU cloud VMs instead):
 
 - Matching core benchmark: more than 1 million operations per second on a single symbol
-- End to end (from a REST order to receiving the trade push): p99 latency under 5 ms at a test load of 50,000 orders per second (not met: out of reach on the test VM, where the p99 stays under 5 ms only up to 15k requests/s; BENCHMARKS.md)
+- End to end (from a REST order to receiving the trade push): p99 latency under 5 ms at a test load of 50,000 orders per second (not met: out of reach on the test VM, where the p99, measured before segments and snapshots, stays under 5 ms only up to 15k requests/s; BENCHMARKS.md)
 - Memory: memory usage with 1 million resting orders
 
 `cmd/loadgen` generates a reproducible random order flow (fixed random seed) that simulates a realistic distribution: prices normally distributed around the mid price, and about 30% cancels.
