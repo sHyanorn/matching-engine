@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -103,67 +106,188 @@ func TestGetTrades(t *testing.T) {
 	}
 }
 
-// tradeClient follows the trades of BTC-USD as docs/API.md tells a client
-// to: across breaks of the stream it handles every trade once.
+// tradeClient follows the trades of BTC-USD and the fills of its own orders
+// by the steps of docs/API.md, "Reconnecting without missing or doubling a
+// trade".
 type tradeClient struct {
 	env     *testEnv
-	last    uint64 // the trade_id of the last trade handled
+	started bool
+	last    trade // the last trade handled, zero if none
 	handled []trade
+	losses  int // how often it found that trades are lost to it
+	asked   int // requests to GET /v1/trades
+
+	filled  map[uint64]int64 // its orders, with the filled_qty it last read
+	waiting int              // orders sent and not answered yet
+	unknown []trade          // trades that came meanwhile
 }
 
-func (c *tradeClient) handle(tr trade) {
-	if tr.TradeID <= c.last {
-		return
+func newTradeClient(env *testEnv) *tradeClient {
+	return &tradeClient{env: env, filled: map[uint64]int64{}}
+}
+
+// trades asks for the trades after a number. ok is false for 404 and 410.
+func (c *tradeClient) trades(t *testing.T, after uint64, limit int) (trades []trade, ok bool) {
+	t.Helper()
+	c.asked++
+	path := fmt.Sprintf("/v1/trades/%s?after=%d&limit=%d", btc, after, limit)
+	res := c.env.do(t, http.MethodGet, path, "")
+	switch res.status {
+	case http.StatusNotFound, http.StatusGone:
+		return nil, false
+	case http.StatusOK:
+		var r tradesReply
+		decodeStrict(t, res.body, &r)
+		return r.Trades, true
 	}
-	c.handled, c.last = append(c.handled, tr), tr.TradeID
+	t.Fatalf("GET %s: %d %s", path, res.status, res.body)
+	return nil, false
 }
 
-// connect opens the stream, subscribes and fetches what was missed.
+// begin is step 2: the trade with number n becomes the last one.
+func (c *tradeClient) begin(t *testing.T, n uint64) {
+	t.Helper()
+	c.last = trade{}
+	if n > 0 {
+		if trades, ok := c.trades(t, n-1, 1); ok && len(trades) > 0 {
+			c.last = trades[0]
+		}
+	}
+}
+
+// connect is steps 1 to 3. Step 4 is follow, on the stream it returns.
 func (c *tradeClient) connect(t *testing.T) *stream {
 	t.Helper()
 	ws := c.env.stream(t)
 	ws.send(t, `{"op":"subscribe","channels":["trades:BTC-USD"]}`)
 	now := ws.control(t, "subscribed", tradesBTC).LastTradeID
-	for c.last < now {
-		for _, tr := range c.env.getTrades(t, fmt.Sprintf("?after=%d&limit=7", c.last)).Trades {
-			c.handle(tr)
+	if !c.started {
+		c.started = true
+		c.begin(t, now)
+		return ws
+	}
+	for again := true; again; again = c.last.TradeID < now {
+		trades, ok := c.trades(t, max(c.last.TradeID, 1)-1, 7)
+		if c.last.TradeID > 0 && ok {
+			if ok = len(trades) > 0 && trades[0] == c.last; ok {
+				trades = trades[1:]
+			}
+		}
+		if !ok {
+			c.losses++
+			c.begin(t, now)
+			for id := range c.filled {
+				c.read(t, id)
+			}
+			break
+		}
+		for _, tr := range trades {
+			c.handle(t, tr)
 		}
 	}
 	return ws
 }
 
-// follow handles trades from the stream until the one with ID last.
+// follow is step 4, until the trade with number last.
 func (c *tradeClient) follow(t *testing.T, ws *stream, last uint64) {
 	t.Helper()
-	for c.last < last {
+	for c.last.TradeID < last {
 		m := ws.data(t, tradesBTC)
-		c.handle(trade{m.TradeID, m.BookSeq, m.Price, m.Qty, m.TakerSide, m.TakerOrderID, m.MakerOrderID, m.TS})
+		if m.TradeID > c.last.TradeID {
+			c.handle(t, trade{m.TradeID, m.BookSeq, m.Price, m.Qty, m.TakerSide, m.TakerOrderID, m.MakerOrderID, m.TS})
+		}
 	}
+}
+
+func (c *tradeClient) handle(t *testing.T, tr trade) {
+	t.Helper()
+	c.handled, c.last = append(c.handled, tr), tr
+	c.own(t, tr)
+	if c.waiting > 0 {
+		c.unknown = append(c.unknown, tr)
+	}
+}
+
+// own reads the client's orders in tr again.
+func (c *tradeClient) own(t *testing.T, tr trade) {
+	t.Helper()
+	for _, id := range []uint64{tr.TakerOrderID, tr.MakerOrderID} {
+		if _, mine := c.filled[id]; mine {
+			c.read(t, id)
+		}
+	}
+}
+
+func (c *tradeClient) read(t *testing.T, id uint64) {
+	t.Helper()
+	c.filled[id] = c.env.getOrder(t, id).FilledQty
+}
+
+// answered takes the answer to one of the client's orders.
+func (c *tradeClient) answered(t *testing.T, o orderStatus) {
+	t.Helper()
+	c.filled[o.OrderID] = o.FilledQty
+	for _, tr := range c.unknown {
+		c.own(t, tr)
+	}
+	if c.waiting--; c.waiting == 0 {
+		c.unknown = nil
+	}
+}
+
+// checkFills compares the client's figures with the engine's.
+func (c *tradeClient) checkFills(t *testing.T) {
+	t.Helper()
+	for id, filled := range c.filled {
+		if st := c.env.getOrder(t, id); st.FilledQty != filled {
+			t.Errorf("order %d is filled %d, the client has %d", id, st.FilledQty, filled)
+		}
+	}
+}
+
+// buyer makes trades against a resting sell, and keeps them.
+type buyer struct {
+	env *testEnv
+	all []trade
+}
+
+func (b *buyer) buy(t *testing.T, qty int64) {
+	t.Helper()
+	b.all = append(b.all, eventTrade(tradeEvents(b.env.place(t, limitOrder("buy", 100, qty)))[0]))
 }
 
 // TestTradesAcrossABreak breaks a client's stream again and again while
 // orders trade, without a pause around the reconnects. The client handles
-// every trade exactly once, in order, and learns of trades it missed also
-// when nothing trades after it is back. A resting order's owner finds its
-// fills by its order ID.
+// every trade since its start exactly once, in order, and learns of trades
+// it missed also when nothing trades after it is back. It has the right
+// fills of its own order, of which trades come before the answer.
 func TestTradesAcrossABreak(t *testing.T) {
 	env := newEnv(t, envConfig{})
-	maker := env.place(t, limitOrder("sell", 100, 1_000)).Order.OrderID
-	var all []trade
-	buy := func(qty int64) {
-		all = append(all, eventTrade(tradeEvents(env.place(t, limitOrder("buy", 100, qty)))[0]))
+	for range 3 {
+		env.tradeOnce(t, 1) // before the client starts
 	}
-	c := &tradeClient{env: env}
+	b, c := &buyer{env: env}, newTradeClient(env)
+	c.waiting++
+	var answer orderStatus // of the client's order, which it gets in the fifth round
 	for round := range 20 {
 		ws := c.connect(t)
-		buy(1)
-		buy(2)
-		c.follow(t, ws, uint64(len(all)))
+		if round == 0 {
+			answer = env.place(t, limitOrder("sell", 100, 1_000)).Order
+		}
+		b.buy(t, 1)
+		b.buy(t, 2)
+		c.follow(t, ws, 3+uint64(len(b.all)))
+		if round == 5 {
+			c.answered(t, answer)
+		}
+		if round > 4 {
+			c.checkFills(t)
+		}
 		if err := ws.conn.Close(websocket.StatusNormalClosure, ""); err != nil {
 			t.Fatal(err)
 		}
 		for range round % 4 {
-			buy(3) // while the client is away
+			b.buy(t, 3) // while the client is away
 		}
 		if round%2 == 0 { // and while it comes back
 			replies, errc := make([]httpResult, 2), make(chan error, 1)
@@ -179,23 +303,127 @@ func TestTradesAcrossABreak(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, res := range replies {
-				all = append(all, eventTrade(tradeEvents(decodeOrderReply(t, res))[0]))
+				b.all = append(b.all, eventTrade(tradeEvents(decodeOrderReply(t, res))[0]))
 			}
 			_ = ws.conn.Close(websocket.StatusNormalClosure, "")
 		}
 	}
 	c.connect(t) // nothing trades any more
-	if !slices.Equal(c.handled, all) {
-		t.Fatalf("the client handled %d trades, the answers to the orders hold %d", len(c.handled), len(all))
+	if !slices.Equal(c.handled, b.all) || c.losses > 0 {
+		t.Fatalf("the client handled %d trades with %d losses, the answers to the orders hold %d", len(c.handled), c.losses, len(b.all))
 	}
-	var mine int64
-	for _, tr := range c.handled {
-		if tr.MakerOrderID == maker || tr.TakerOrderID == maker {
-			mine += tr.Qty
+	c.checkFills(t)
+	if len(c.filled) != 1 || c.filled[answer.OrderID] < 100 {
+		t.Errorf("fills %v, want over 100 of the client's order", c.filled)
+	}
+}
+
+// TestTradesDroppedDuringABreak: more trades pass in a break than the engine
+// holds, and they go on without a pause while the client comes back. It
+// needs few requests to learn of the loss and go on, and then has every
+// trade of the stream and the right fills.
+func TestTradesDroppedDuringABreak(t *testing.T) {
+	env := newEnv(t, envConfig{trades: 10})
+	b, c := &buyer{env: env}, newTradeClient(env)
+	ws := c.connect(t)
+	c.waiting++
+	c.answered(t, env.place(t, limitOrder("sell", 100, 1_000_000)).Order)
+	b.buy(t, 1)
+	c.follow(t, ws, 1)
+	if err := ws.conn.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		b.buy(t, 1)
+	}
+	stop, busy := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				busy <- nil
+				return
+			default:
+			}
+			if res, err := env.send(http.MethodPost, "/v1/orders", limitOrder("buy", 100, 1).body()); err != nil || res.status != http.StatusOK {
+				busy <- fmt.Errorf("%d %s %w", res.status, res.body, err)
+				return
+			}
+		}
+	}()
+	c.asked = 0
+	ws = c.connect(t)
+	if c.losses != 1 || c.asked > 2 {
+		t.Errorf("%d losses found with %d requests, want 1 with at most 2", c.losses, c.asked)
+	}
+	from := len(c.handled)
+	time.Sleep(20 * time.Millisecond)
+	close(stop)
+	if err := receive(t, busy, "end of the trading"); err != nil {
+		t.Fatal(err)
+	}
+	c.follow(t, ws, env.getTrades(t, "").LastTradeID)
+	for i, tr := range c.handled[from:] {
+		if want := c.handled[from].TradeID + uint64(i); tr.TradeID != want {
+			t.Fatalf("trade %d follows, want %d", tr.TradeID, want)
 		}
 	}
-	if st := env.getOrder(t, maker); st.FilledQty != mine || mine == 0 {
-		t.Errorf("the maker is filled %d, its trades add up to %d", st.FilledQty, mine)
+	if len(c.handled) == from {
+		t.Error("no trade was handled after the break")
+	}
+	c.checkFills(t)
+}
+
+// TestTradesLostByTheServer: the client has handled ten trades when the
+// server's machine crashes and loses the last five, and some new ones are
+// made before the client is back. However many, the client learns of the
+// loss, and its fills are the engine's again.
+func TestTradesLostByTheServer(t *testing.T) {
+	for _, made := range []int{0, 4, 5, 7} {
+		t.Run(fmt.Sprintf("%d new trades", made), func(t *testing.T) {
+			dir := t.TempDir()
+			log := filepath.Join(dir, btc+".0000000000000001.seg")
+			c := newTradeClient(nil)
+			var kept int64 // bytes of the log that survive
+			t.Run("before", func(t *testing.T) {
+				c.env = newEnv(t, envConfig{dir: dir})
+				b := &buyer{env: c.env}
+				ws := c.connect(t)
+				c.waiting++
+				c.answered(t, c.env.place(t, limitOrder("sell", 100, 1_000)).Order)
+				for i := range 10 {
+					b.buy(t, 1)
+					if i == 4 {
+						info, err := os.Stat(log)
+						if err != nil {
+							t.Fatal(err)
+						}
+						kept = info.Size()
+					}
+				}
+				c.follow(t, ws, 10)
+				c.checkFills(t)
+			})
+			if err := os.Truncate(log, kept); err != nil {
+				t.Fatal(err)
+			}
+			c.env = newEnv(t, envConfig{dir: dir})
+			b := &buyer{env: c.env}
+			for range made {
+				b.buy(t, 2)
+			}
+			ws := c.connect(t)
+			if c.losses != 1 || c.last.TradeID != uint64(5+made) {
+				t.Errorf("%d losses found, the last trade is %d; want 1 and %d", c.losses, c.last.TradeID, 5+made)
+			}
+			c.checkFills(t)
+			b.buy(t, 3)
+			c.follow(t, ws, uint64(6+made))
+			if got := c.handled[len(c.handled)-1]; len(c.handled) != 11 || got != b.all[made] {
+				t.Errorf("%d trades handled, the last %+v; want 11 and %+v", len(c.handled), got, b.all[made])
+			}
+			c.checkFills(t)
+		})
 	}
 }
 
