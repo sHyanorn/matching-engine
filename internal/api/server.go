@@ -3,7 +3,7 @@
 package api
 
 import (
-	"embed"
+	_ "embed" // for pageHTML
 	"log/slog"
 	"maps"
 	"net/http"
@@ -81,7 +81,7 @@ func New(eng *engine.Engine, opts Options) *Server {
 	s.handle("GET /healthz", s.health)
 	s.mux.Handle("GET /metrics", promhttp.HandlerFor(s.metrics.reg, promhttp.HandlerOpts{MaxRequestsInFlight: maxScrapes}))
 	s.mux.HandleFunc("GET /v1/stream", s.stream) // long-lived: not timed
-	s.mux.HandleFunc("GET /{$}", page)
+	s.mux.HandleFunc("GET /{$}", page(eng.Symbols()[0]))
 	return s
 }
 
@@ -222,10 +222,14 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 }
 
 //go:embed web/index.html
-var web embed.FS
+var pageHTML string
 
 // page serves the order book page, which follows one symbol over the
-// stream (?symbol=, default BTC-USD).
-func page(w http.ResponseWriter, r *http.Request) {
-	http.ServeFileFS(w, r, web, "web/index.html")
+// stream: the one its URL names with ?symbol=, or first, the server's first
+// symbol. A symbol holds no character that HTML escapes.
+func page(first string) http.HandlerFunc {
+	html := strings.Replace(pageHTML, `data-symbol=""`, `data-symbol="`+first+`"`, 1)
+	return func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "index.html", time.Time{}, strings.NewReader(html))
+	}
 }

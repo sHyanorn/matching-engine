@@ -57,6 +57,7 @@ type envConfig struct {
 	writeTimeout     time.Duration // api.Options.WriteTimeout; 0 for the default
 	listener         net.Listener  // for the HTTP server; nil for a default one
 	httpTimeout      time.Duration // the HTTP server's ReadTimeout and WriteTimeout; 0 for none
+	symbols          []string      // engine.Config.Symbols; nil for btc and eth
 }
 
 // testEnv is an engine serving BTC-USD and ETH-USD behind an api.Server on
@@ -77,8 +78,11 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 	clock := testclock.New(func(call int64) int64 { return baseTS + call*1000 })
 	fsync := api.NewFsyncTimes()
 	dir := t.TempDir()
+	if cfg.symbols == nil {
+		cfg.symbols = []string{btc, eth}
+	}
 	eng, err := engine.New(engine.Config{
-		Symbols:   []string{btc, eth},
+		Symbols:   cfg.symbols,
 		DataDir:   dir,
 		QueueSize: cfg.queueSize,
 		Clock:     clock.Now,
