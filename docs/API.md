@@ -180,16 +180,20 @@ A snapshot followed by its deltas reproduces the book's levels, order counts inc
 
 ### Reconnecting without missing or doubling a trade
 
-Keep the last trade you handled, all of it. If the server's machine crashes and loses its newest trades, their numbers are given out again, so a number alone does not show the loss.
+Keep the last trade you handled, all of it. A crash of the server's machine can lose the newest trades, whose numbers are then given out again.
 
-1. Subscribe to `trades:SYMBOL` before you send your first order, and again after every connect. Put the trades that arrive in a queue. `subscribed` gives `last_trade_id`.
+1. Subscribe to `trades:SYMBOL` before you send your first order, and again after every connect. Queue the trades that arrive. `subscribed` gives `last_trade_id`.
 2. **At the first start**, take the trade with that number as your last one: `GET /v1/trades/SYMBOL?after=<last_trade_id - 1>&limit=1`. If `last_trade_id` is 0 there is none yet. Go to step 4.
-3. **After a break**, ask `GET /v1/trades/SYMBOL?after=<number of your last trade - 1>`, at least once and until you have reached `last_trade_id`. Each answer must begin with your last trade. Handle the trades behind it. If you have no last trade yet, ask with `after=0` and handle them all. If an answer begins with another trade, is empty, or is `404` or `410`, trades are lost to you: do step 2, and read again every order you hold as open. One that gets `404` was lost too, so send it again with its `client_id`.
+3. **After a break**, ask `GET /v1/trades/SYMBOL?after=<number of your last trade - 1>`, at least once and until you have reached `last_trade_id`. Each answer must begin with your last trade. Handle those behind it. Without a last trade, ask with `after=0` and handle all.
+
+   If an answer begins with another trade, is empty, or is `404` or `410`, trades are lost to you. Do step 2. Then read again every order you hold as open, and every order placed or changed shortly before the break, whatever its state: [a crash](REFERENCE.md#after-a-crash) can have undone that too. If an order gets `404`:
+   - After a `410` it may have ended and been forgotten. Do not send it again.
+   - Otherwise the crash lost it, and its fills are void. Place it again under the same `client_id` if you still want it.
 4. Handle the queue and then the stream. Skip every trade whose number is not above that of your last one.
 
-**Your own fills.** A trade is yours if its `taker_order_id` or `maker_order_id` is one of your order IDs. It can arrive before the answer to the order that made it, so keep the trades of orders you do not know until all your orders are answered, and then look again.
+**Your own fills.** A trade is yours if one of its two order IDs is yours. It can arrive before the answer to your order, so keep trades of unknown orders until all yours are answered, then look again.
 
-The filled quantity of an order is its `filled_qty`, in an answer or from `GET /v1/orders/{id}`. Read it again at each trade of the order and set your figure to it. Never add a trade to it: it can already hold trades that reach you later. If you have every trade of an order, their sum gives the same figure, with each `trade_id` counted once.
+The filled quantity of an order is its `filled_qty`, in an answer or from `GET /v1/orders/{id}`. Read it again at each trade of the order and set your figure to it. Never add a trade to it: it can already hold trades that reach you later. The sum of an order's trades, each `trade_id` once, is right only if you have them all.
 
 ## Binary order entry (OE1)
 
