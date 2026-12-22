@@ -167,7 +167,7 @@ func (c *tradeClient) connect(t *testing.T) *stream {
 		return ws
 	}
 	for again := true; again; again = c.last.TradeID < now {
-		trades, ok := c.trades(t, max(c.last.TradeID, 1)-1, 7)
+		trades, ok := c.trades(t, max(c.last.TradeID, 1)-1, 3) // small pages, so that a break takes several
 		if c.last.TradeID > 0 && ok {
 			if ok = len(trades) > 0 && trades[0] == c.last; ok {
 				trades = trades[1:]
