@@ -80,6 +80,11 @@ func (n *clientIDs) of(l idLayout, i int) []clientName {
 // status that disagrees with the book, which would be an engine bug.
 func (m *market) appendSnapshot(dst []byte, names []clientName, covered uint64) ([]byte, error) {
 	le := binary.LittleEndian
+	t := m.orders
+	// Room for every entry with a short client_id, so that a large snapshot
+	// is not copied as it grows.
+	const entry = 64
+	dst = slices.Grow(dst, entry*(len(t.open)+len(t.ring)+len(names)))
 	start := len(dst)
 	dst = append(dst, snapMagic...)
 	dst = le.AppendUint16(dst, snapVersion)
@@ -88,11 +93,10 @@ func (m *market) appendSnapshot(dst []byte, names []clientName, covered uint64) 
 	dst = append(dst, m.symbol...)
 	dst = le.AppendUint64(dst, covered)
 	dst = le.AppendUint64(dst, m.counter)
-	t := m.orders
 	dst = le.AppendUint32(dst, uint32(t.history))
 	dst = le.AppendUint64(dst, m.book.LastSeq())
 
-	resting := m.book.Orders(nil)
+	resting := m.book.Orders(make([]book.Order, 0, len(t.open)))
 	if len(resting) != len(t.open) {
 		return nil, fmt.Errorf("engine: snapshot of %s: %d orders rest in the book and %d are open", m.symbol, len(resting), len(t.open))
 	}
