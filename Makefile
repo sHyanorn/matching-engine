@@ -15,8 +15,8 @@ RATES    ?=
 help: ## Show available targets
 	@awk -F':.*## ' '/^[a-z0-9]+:.*## / {printf "  %-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-test: ## Run all tests with the race detector
-	$(GO) test -race ./...
+test: ## Run the tests with the race detector, leaving out the real-time ones (CI runs all)
+	$(GO) test -race -short ./...
 
 cover: ## Run tests and print per-function coverage
 	@mkdir -p coverage
