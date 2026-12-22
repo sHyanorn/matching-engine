@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -342,6 +343,60 @@ func TestRetryAfterTheClockWentBack(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRetryBehindAnOlderOrderOfTheName: X used a name on A, which is idle
+// since, and Y used it on B once X's had run out. The clock jumps ahead, so
+// that B drops Y's name, and goes back to before X's ran out. A retry of Y
+// is then refused because of X and places nothing, in the running engine,
+// after a replay of the whole log and after a start from snapshots alike.
+func TestRetryBehindAnOlderOrderOfTheName(t *testing.T) {
+	const day = 24 * time.Hour
+	ctx := context.Background()
+	var clock clockAt
+	twin := t.TempDir()
+	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SyncInterval: -1, sealAtSize: true, Clock: clock.now.Load, ClientIDRetention: day}
+	cfg.SegmentSize = minSegmentSize(cfg.Symbols) // a snapshot after each record
+	keepIn(&cfg, twin)
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, y := named("A", book.Buy, 100, "k"), named("B", book.Buy, 100, "k")
+	x.TIF, y.TIF = book.IOC, book.IOC // each ends at once
+	idX, _ := placed(t, e, x)
+	clock.set(day)
+	if _, now := placed(t, e, y); !now {
+		t.Fatal("Y was not placed once X's name had run out")
+	}
+	clock.set(2*day + time.Hour)
+	placed(t, e, named("B", book.Buy, 90, "")) // B's time moves on
+	clock.set(time.Hour)
+	check := func(when string, e *Engine) {
+		t.Helper()
+		before, err := e.Depth(ctx, "B", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = e.PlaceOrder(ctx, y)
+		if want := fmt.Sprintf("order %d", idX); !errors.Is(err, ErrClientIDReused) || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%s: a retry of Y: %v, want ErrClientIDReused naming %s", when, err, want)
+		}
+		if after, err := e.Depth(ctx, "B", 1); err != nil || after.LastSeq != before.LastSeq {
+			t.Errorf("%s: B went from seq %d to %d, %v; want nothing placed", when, before.LastSeq, after.LastSeq, err)
+		}
+	}
+	check("in the same run", e)
+	waitSnapshots(t, e)
+	mustClose(t, e)
+	if names := namesOf(e.markets[1]); len(names) != 0 {
+		t.Fatalf("B still holds %+v, want Y's name dropped", names)
+	}
+	full, snap := cfg, cfg
+	full.DataDir, full.remove = wholeLog(t, cfg.DataDir, twin), nil
+	snap.DataDir, snap.remove = copyDir(t, cfg.DataDir), nil
+	check("after a replay", newTestEngine(t, full))
+	check("after a start from snapshots", newTestEngine(t, snap))
 }
 
 // TestHeldNamesAgree sends random orders under a few names to three symbols
