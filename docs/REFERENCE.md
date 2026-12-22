@@ -119,6 +119,6 @@ A start restores each symbol's snapshot and replays the log after it. The time g
 |---|---|
 | Finished orders | The last 100,000 of each symbol, 141 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
 | Trades | The last 25,000 of each symbol, 64 bytes each. Above 256 symbols 6,400,000 divided among them ([D078](DECISIONS.md)) |
-| `client_id`s | 150 to 210 bytes each, until the retention after their order has ended ([D079](DECISIONS.md)) |
+| `client_id`s | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
 
 Each symbol holds up to two files open. 10,000 symbols need 20,056 open files with the process's own, and the engine leaves room for at least 32 network connections, 20,088 in all. Where the system limits open files, the engine refuses to start below that: raise the limit with `ulimit -n` or `LimitNOFILE`. The engine closes any connection beyond the room the limit leaves, so that none takes a file a symbol's log needs ([D072](DECISIONS.md)).

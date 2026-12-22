@@ -55,7 +55,7 @@ If an answer does not arrive, send the same request again with the same `client_
 
 ### Reconnect
 
-Each symbol numbers its trades 1, 2, 3 and so on, also across restarts. Remember the last `trade_id` you handled. After a break, subscribe again and fetch what you missed with `GET /v1/trades/ACME?after=<last>`. [Five steps](docs/API.md#reconnecting-without-missing-or-doubling-a-trade) make sure that you neither miss nor double a trade.
+Each symbol numbers its trades 1, 2, 3 and so on, also across restarts. Remember the last trade you handled. After a break, subscribe again and fetch the trades since then with `GET /v1/trades/ACME?after=N`. [Four steps](docs/API.md#reconnecting-without-missing-or-doubling-a-trade) make sure that you neither miss nor double a trade.
 
 ## Use the matching core
 
@@ -132,7 +132,7 @@ This program runs with v0.1.0, which `go get` gives you, and later. `Book.Orders
 - No TLS, so keys cross the network in clear. The engine reads its keys only when it starts.
 - Every trade on the public stream names both order IDs.
 - A symbol holds its last 25,000 trades and the status of its last 100,000 finished orders. Above 256 symbols they hold fewer.
-- Remembered `client_id`s take 150 to 210 bytes each: 1.3 to 1.8 GB for a day of 100 orders a second. `-client-id-retention` shortens the 24 hours.
+- Remembered `client_id`s take 145 to 179 bytes each: 1.3 to 1.5 GB for a day of 100 orders a second. `-client-id-retention` shortens the 24 hours.
 - A server clock that jumps ahead ends the time for a safe retry early.
 - The engine serves up to 65,536 symbols. Its speed with more than one is not measured yet.
 
