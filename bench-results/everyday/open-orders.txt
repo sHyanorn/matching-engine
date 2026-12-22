@@ -1,0 +1,18 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkOpenOrders/limit=100-4         	    3000	     21464 ns/op	      8007 held-ns/op
+BenchmarkOpenOrders/limit=100-4         	    3000	     14679 ns/op	      4225 held-ns/op
+BenchmarkOpenOrders/limit=100-4         	    3000	     11743 ns/op	      3076 held-ns/op
+BenchmarkOpenOrders/limit=100-4         	    3000	     11338 ns/op	      3119 held-ns/op
+BenchmarkOpenOrders/limit=100-4         	    3000	     13143 ns/op	      3550 held-ns/op
+BenchmarkOpenOrders/limit=100-4         	    3000	     11908 ns/op	      3273 held-ns/op
+BenchmarkOpenOrders/limit=1000-4        	    3000	     71910 ns/op	     38993 held-ns/op
+BenchmarkOpenOrders/limit=1000-4        	    3000	     75443 ns/op	     42041 held-ns/op
+BenchmarkOpenOrders/limit=1000-4        	    3000	     74542 ns/op	     43858 held-ns/op
+BenchmarkOpenOrders/limit=1000-4        	    3000	     83259 ns/op	     48281 held-ns/op
+BenchmarkOpenOrders/limit=1000-4        	    3000	     76003 ns/op	     37780 held-ns/op
+BenchmarkOpenOrders/limit=1000-4        	    3000	     84015 ns/op	     50266 held-ns/op
+PASS
+ok  	github.com/sHyanorn/matching-engine/internal/engine	2.321s

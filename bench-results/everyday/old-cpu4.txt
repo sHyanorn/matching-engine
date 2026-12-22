@@ -1,0 +1,320 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4234 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5160 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10903 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      5037 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6356 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     14404 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      5945 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      7630 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     13346 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3995 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      4870 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10226 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3671 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5160 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10429 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4137 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5001 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10773 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3865 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5387 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	      9799 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3508 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5029 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	      9469 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3586 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5055 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	      8612 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4053 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5400 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	      9157 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3812 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5891 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     12891 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4503 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6498 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     11062 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      5113 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      7126 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     12273 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      5106 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6119 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10267 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3488 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5642 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10738 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4998 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6396 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     12266 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      5182 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      7305 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     11624 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4467 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6927 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     11734 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4618 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6479 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     13103 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      5007 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6981 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     12954 ns/op	     910 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      5206 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6824 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     12688 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4293 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5990 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     11937 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4341 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5522 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     11488 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4051 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5099 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	      9877 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4413 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5852 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     12506 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3682 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      4791 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10449 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3543 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5027 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	      9777 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3770 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5183 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     13646 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4963 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5793 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	      9476 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3933 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6286 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10951 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3852 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5600 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	      9808 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4494 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6559 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     13532 ns/op	     908 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4917 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5806 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     11818 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4534 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6596 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10179 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4149 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6037 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     11388 ns/op	     907 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      4732 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      4967 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     10155 ns/op	     906 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3486 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      6135 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     13657 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      5071 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5843 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     11456 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      3964 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      5297 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     12850 ns/op	     909 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkPlaceOrder-4      	  100000	      5636 ns/op	     524 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  100000	      7095 ns/op	     864 B/op	       6 allocs/op
+BenchmarkRestAndCancel/open=100000-4    	  100000	     13167 ns/op	     908 B/op	       6 allocs/op
+PASS
