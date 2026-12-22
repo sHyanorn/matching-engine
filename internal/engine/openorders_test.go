@@ -268,14 +268,16 @@ func BenchmarkOpenOrders(b *testing.B) {
 			m, held := e.markets[0], time.Duration(0)
 			for range b.N {
 				after := uint64(r.Int64N(int64(last)))
-				page := make([]OrderStatus, 0, limit)
-				if err := e.read(ctx, m, func() {
+				room := make([]OrderStatus, 0, limit)
+				took, err := read(ctx, e, m, func() time.Duration {
 					start := time.Now()
-					page, _ = m.orders.accounts[0].page(page, after)
-					held += time.Since(start)
-				}); err != nil {
+					m.orders.accounts[0].page(room, after)
+					return time.Since(start)
+				})
+				if err != nil {
 					b.Fatal(err)
 				}
+				held += took
 			}
 			b.ReportMetric(float64(held.Nanoseconds())/float64(b.N), "held-ns/op")
 		})

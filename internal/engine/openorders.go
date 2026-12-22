@@ -134,14 +134,14 @@ func (l *openList) page(dst []OrderStatus, after uint64) (page []OrderStatus, mo
 // the order of Config.Symbols, and within a symbol in the order they came to
 // rest. If symbol is not empty it returns that symbol's only. The list
 // begins behind the order of afterSymbol whose RestedSeq is afterSeq, or at
-// its start if afterSymbol is empty. more is false once nothing follows.
+// its start if afterSymbol is empty. It reports whether more may follow.
 //
 // Each symbol's part is read between two of its commands, and the parts one
 // after the other, so they are not from one moment. A reader that goes on
 // from the last order of each page gets every order that stays open
 // meanwhile exactly once, whatever else is placed or finishes, and across a
 // restart.
-func (e *Engine) OpenOrders(ctx context.Context, account Account, symbol, afterSymbol string, afterSeq uint64, limit int) (orders []OrderStatus, more bool, err error) {
+func (e *Engine) OpenOrders(ctx context.Context, account Account, symbol, afterSymbol string, afterSeq uint64, limit int) ([]OrderStatus, bool, error) {
 	lo, hi := 0, len(e.markets)
 	if symbol != "" {
 		m, ok := e.bySymbol[symbol]
@@ -157,23 +157,32 @@ func (e *Engine) OpenOrders(ctx context.Context, account Account, symbol, afterS
 		}
 		lo = m.index
 	}
-	orders = make([]OrderStatus, 0, limit) // here, so that no symbol waits for the memory
+	type result struct {
+		orders []OrderStatus // of the symbols so far
+		more   bool          // this symbol has more
+	}
+	page := result{orders: make([]OrderStatus, 0, limit)} // here, so that no symbol waits for the memory
 	for i, m := range e.markets[lo:hi] {
 		after := uint64(0)
 		if i == 0 && afterSymbol != "" {
 			after = afterSeq
 		}
-		err := e.read(ctx, m, func() {
-			if l := m.orders.accounts[account]; l != nil {
-				orders, more = l.page(orders, after)
+		before := page.orders
+		var err error
+		page, err = read(ctx, e, m, func() result {
+			l := m.orders.accounts[account]
+			if l == nil {
+				return result{orders: before}
 			}
+			orders, more := l.page(before, after)
+			return result{orders, more}
 		})
 		if err != nil {
 			return nil, false, err
 		}
-		if more || len(orders) == limit {
-			return orders, more || lo+i < hi-1, nil
+		if page.more || len(page.orders) == limit {
+			return page.orders, page.more || lo+i < hi-1, nil
 		}
 	}
-	return orders, false, nil
+	return page.orders, false, nil
 }
