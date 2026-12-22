@@ -5,7 +5,7 @@
 A limit order book matching engine in Go: price-time priority matching, REST and WebSocket APIs, and a write-ahead command log that replays to the same book.
 
 - **6.25M to 8.88M commands/s** in the matching core on one symbol, on a 4 vCPU cloud VM: medians over books from empty to 1M resting orders.
-- **p99 of 1.8 ms from order to trade push** at 10k requests/s and 41 ms at 50k, near saturation, on another 4 vCPU cloud VM.
+- **p99 of 4.2 ms from order to trade push** at 10k requests/s on another 4 vCPU cloud VM, with two snapshots in each run of 300 s; 3.6 ms there for the version before the command log had segments and snapshots.
 - **A process crash loses no acknowledged command:** a test kills the engine under load and checks every order after the restart.
 - **Same reports as other engines** on the [flash1-dev benchmark](docs/BENCHMARKS.md#published-seeds), which drives matching engines through a C interface: on a laptop, the book's reports matched, by hash, those other engines agree on for each of the benchmark's 10,000 seeds in five scenarios at commit c5b2395, which holds D056 and D057, with its state matching that of the open C++ engine Liquibook on 100 of them. CI checks 20 fresh seeds on every push.
 
@@ -18,13 +18,13 @@ clients → HTTP/WebSocket API → per symbol: bounded queue → goroutine → o
 
 ## Results
 
-Measured on two 4 vCPU cloud VMs and a laptop; [docs/BENCHMARKS.md](docs/BENCHMARKS.md) says which figure comes from which.
+Measured on two 4 vCPU cloud VMs and a laptop; [docs/BENCHMARKS.md](docs/BENCHMARKS.md) says which figure comes from which. All but the end-to-end p99 on the cloud VM were measured before the command log had segments and snapshots, in which the matching core has no part.
 
 | Metric | Value |
 |---|---|
 | Core throughput, one symbol, cloud VM | 6.25M to 8.88M commands/s; 1.3 to 2.3 times an earlier version of this book on the same VM |
-| End-to-end p99, order to trade push, cloud VM | 1.8 ms at 10k requests/s (70% orders, 30% cancels); 41 ms at 50k ([why](docs/BENCHMARKS.md#50k-requests-per-second)) |
-| The same on a laptop, in WSL2 ([details](docs/BENCHMARKS.md#on-a-laptop)) | 0.97 ms at 10k requests/s; under 5 ms up to 25k; 105 ms at 71,429 requests/s, which carry the [SPEC](docs/SPEC.md)'s target of 50,000 orders/s |
+| End to end, order to trade push, cloud VM, 10k requests/s (70% orders, 30% cancels) for 300 s ([details](docs/BENCHMARKS.md#with-segments-and-snapshots)) | p50 0.28 ms, p99 4.2 ms, p99.9 15 ms, largest 105 ms; before segments and snapshots 0.28, 3.6, 9.4 and 71 ms. While a snapshot is written requests wait longer for a processor |
+| End-to-end p99 on a laptop, in WSL2, before segments and snapshots ([details](docs/BENCHMARKS.md#on-a-laptop)) | 0.97 ms at 10k requests/s; under 5 ms up to 25k; 105 ms at 71,429 requests/s, which carry the [SPEC](docs/SPEC.md)'s target of 50,000 orders/s |
 | Matching core heap, 1M resting orders (`BenchmarkRestingOrders`) | 124 MiB |
 | Matching core against CppTrader and Kautenja, on a laptop in WSL2 ([flash1-dev benchmark](docs/BENCHMARKS.md#on-the-laptop), every run hash-checked) | Median of the worst scenario, as the benchmark ranks, on 2026-12-07: CppTrader 10.59M messages/s, taking one message per call; Kautenja 9.94M, taking many per call; this book 10.57M with many and 5.16M with one. CppTrader won at least 8 of 10 rounds against this book with many in three of five scenarios and Kautenja in four, and this book all 10 against Kautenja in one; D055 calls an engine faster only with 8 of 10 in every scenario, so none is. On 2026-12-06, before D056 and D057, both were faster than this book in all 10 rounds of every scenario |
 | Test coverage | 93% of statements |
@@ -130,7 +130,7 @@ The caller numbers the orders and stamps the commands; the book only matches the
 - The throughput VM is noisy: the 10 runs of the old or the new book on one benchmark differ by up to 1.96 times in time per command, and the book's speedup over its earlier version is measured on that VM only.
 - The comparison with CppTrader and Kautenja ranks the engines on this laptop only: two slots, one seed per scenario, light work on the Windows side during the first that its protocol (D055) rules out and no record of what ran there during the second, and Windows choosing a performance or a low-power core for each pinned vCPU; the benchmark's own table, from Graviton4, is not compared.
 - The benchmark's hash and its 34 conformance cases both check one canonical text, which leaves out a cancel ack's quantity and the order of a message's reports of different types; [`internal/harness/harness_test.go`](internal/harness/harness_test.go) pins both for this book.
-- 50k requests/s is near saturation, and its p99 depends on the machine.
+- 50k requests/s is past what the VM of the end-to-end figures carries together with the load generator, before segments and snapshots as after: one of five runs there was valid ([details](docs/BENCHMARKS.md#with-segments-and-snapshots)).
 - The end-to-end figures of the cloud VM and of the laptop differ in hardware, Go version and engine code, and nothing measured here says which of these accounts for the difference.
 - A crash of the machine or a power loss can lose acknowledged commands: those of the last fsync interval, plus those taken while an fsync was still running (D017, D031).
 - A data directory made by v0.2.0 or earlier keeps its resting orders, order IDs and `client_id`s, so a retry gets the order it already placed. Its IDs keep the symbol in 8 bits, so it serves at most 256 symbols: started with more, the engine refuses and leaves it as it was, and more symbols need a new data directory ([D070](docs/DECISIONS.md)).

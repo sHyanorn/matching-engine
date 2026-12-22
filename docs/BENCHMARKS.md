@@ -1,6 +1,8 @@
 # Benchmarks
 
-On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039). On a laptop, in WSL2, on the flash1-dev benchmark, through the benchmark's adapters, CppTrader's taking one message per call and Kautenja's messages in runs, the lowest scenario medians on 2026-12-07 were 10.59M messages/s for CppTrader, 9.94M for Kautenja and 10.57M for this book with messages in runs (5.16M with one message per call); CppTrader won at least 8 of 10 rounds against this book with messages in runs in three of the five scenarios and Kautenja in four, and this book won all 10 against Kautenja on normal, so by D055, which needs 8 of 10 in every scenario, none is called faster. On 2026-12-06, before level nodes were reused and reports handed to C without a copy (D056, D057), CppTrader and Kautenja were faster in all 10 rounds of every scenario, with 10.56M and 9.58M against this book's 7.87M. This book's report stream has the benchmark's published hash on all 10,000 published seeds of each scenario at commit c5b2395, with D056 and D057, as it had at commit 88f5c94 before them (D054). On the first machine, the end-to-end p99 from a new order to its first trade push is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. On the same laptop, with the faster book, the same p99 is 0.97 ms at 10k requests per second and under 5 ms up to 25k; at 71,429 it is 105 ms, so the target is not met there either. 1,000,000 resting orders take 123.7 MiB of heap. The other Linux figures come from 4 vCPU cloud VMs with noisy results, and the first machine's end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
+Every figure here was measured before the command log had segments and snapshots (D072, D073), except those of [With segments and snapshots](#with-segments-and-snapshots). The matching core has no part in either; its order index has another multiplier since (D038), with which `BenchmarkApply` showed no change.
+
+On the second machine the matching core handles 6.25M to 8.88M commands per second on one symbol, 1.3 to 2.3 times as many as before its own order index and node reuse (24% to 56% less time per command; D038, D039). On a laptop, in WSL2, on the flash1-dev benchmark, through the benchmark's adapters, CppTrader's taking one message per call and Kautenja's messages in runs, the lowest scenario medians on 2026-12-07 were 10.59M messages/s for CppTrader, 9.94M for Kautenja and 10.57M for this book with messages in runs (5.16M with one message per call); CppTrader won at least 8 of 10 rounds against this book with messages in runs in three of the five scenarios and Kautenja in four, and this book won all 10 against Kautenja on normal, so by D055, which needs 8 of 10 in every scenario, none is called faster. On 2026-12-06, before level nodes were reused and reports handed to C without a copy (D056, D057), CppTrader and Kautenja were faster in all 10 rounds of every scenario, with 10.56M and 9.58M against this book's 7.87M. This book's report stream has the benchmark's published hash on all 10,000 published seeds of each scenario at commit c5b2395, with D056 and D057, as it had at commit 88f5c94 before them (D054). With segments and snapshots, on a third machine, the end-to-end p99 from a new order to its first trade push is 4.20 ms at 10k requests per second, against 3.64 ms for the version before them. On the first machine, before them, the same p99 is 1.76 ms at 10k requests per second and under 5 ms up to 15k; at 50k it is 41 ms, so the SPEC target of a p99 under 5 ms at 50,000 orders per second (about 71k requests per second in this flow) is out of reach on this machine. On the same laptop, with the faster book, the same p99 is 0.97 ms at 10k requests per second and under 5 ms up to 25k; at 71,429 it is 105 ms, so the target is not met there either. 1,000,000 resting orders take 123.7 MiB of heap. The other Linux figures come from 4 vCPU cloud VMs with noisy results, and the first machine's end-to-end figures predate the faster book (Limits). Raw results are in [`bench-results/`](../bench-results).
 
 ## Machines
 
@@ -9,6 +11,7 @@ On the second machine the matching core handles 6.25M to 8.88M commands per seco
 | First machine | Intel Xeon 2.10 GHz, 4 vCPUs, Linux 6.18, ext4; Go 1.24.7 | End to end, startup and replay, and every section that names no other machine |
 | Second machine | Intel Xeon 2.30 GHz, 4 vCPUs, Linux 6.18; Go 1.27.4 ([`core-reuse/env.txt`](../bench-results/core-reuse/env.txt), [`harness/env.txt`](../bench-results/harness/env.txt)) | Matching core, memory, comparison with Liquibook, CppTrader and geseq |
 | Slower VM of the first one's type | | Optimization sweeps |
+| Third machine | Intel Xeon 2.30 GHz, 4 vCPUs, Linux 6.18, ext4; Go 1.27.5 ([`e2e-segments`](../bench-results/e2e-segments/README.md)) | End to end with segments and snapshots |
 | Another 4 vCPU VM | | The 50k requests per second rerun |
 | GitHub's Windows runners | | Windows disk tests |
 | Laptop | Intel Core Ultra 7 256V, 4 performance and 4 low-power cores, Windows 11; WSL2 with 8 vCPUs, Linux 6.18, ext4; Go 1.27.4, GCC 16.2.0 ([`laptop-matrix`](../bench-results/laptop-matrix/README.md), [`harness-laptop/env.txt`](../bench-results/harness-laptop/env.txt)) | End to end on a laptop, the pilot matrix over its loopback, the published seeds, comparison with CppTrader and Kautenja, and the matching core before and after D056 |
@@ -173,7 +176,7 @@ In the slot of [D058](DECISIONS.md), right after Part A, Part B ran four builds 
 
 [`cmd/loadgen`](../cmd/loadgen) offers the same flow at a fixed rate, 70% of requests new orders and 30% cancels ([D030](DECISIONS.md)). Request i is due at t0 + i/rate whatever the replies and goes out over one of 64 keep-alive connections, and latency counts from the due time, so a stall is charged to every request it delayed. The latency reported runs from the due time of a new order to the first trade push for it on the WebSocket. Each run starts a fresh engine on an empty data directory (fsync every 10 ms, one symbol), discards a 10 s warmup and measures 30 s; each rate runs three times, and the run with the median p99 stands for it. A run is valid only if 99% of the target rate went out, no request failed, and every trade was pushed once and in order, which the pushes, the trades in the replies and the engine's trade counter confirm by number and by a hash of each trade ([D036](DECISIONS.md)). A 1 ms sleep loop in loadgen records its own pauses (hiccups, after jHiccup). More connections than the load needs only add work on both sides: on the slower VM at 15k/s, 512 connections gave a p99 of 11.2 ms against 7.26 ms with 64.
 
-Latency from order to trade push, in ms ([`bench-results/e2e-review/default`](../bench-results/e2e-review/default)):
+Latency from order to trade push, in ms, at commit 98ad32a, before segments and snapshots ([`bench-results/e2e-review/default`](../bench-results/e2e-review/default)):
 
 | Requests/s | Valid runs | p50 | p90 | p99 | p99.9 | max | p99 of each run | Engine CPU per request | Worst hiccup |
 |---|---|---|---|---|---|---|---|---|---|
@@ -191,6 +194,20 @@ Latency from order to trade push, in ms ([`bench-results/e2e-review/default`](..
 - **Capacity.** At 60k requests/s loadgen sent 1.5% too few requests and fell so far behind on the trade stream that the engine disconnected it as a slow consumer. The engine alone takes about 2 cores at 50k/s; loadgen's CPU was not recorded at these rates.
 - **Engine CPU per request** falls as the rate rises, which fits fixed costs, from idle wakeups to GC, being shared by more requests.
 - **The tail** above p99 depends on single pauses. The hiccup meter runs no engine code, yet it saw pauses of up to 53 ms, in the 25k/s run with a 10.3 ms p99. The spread between runs at one rate shows how far to trust a single run.
+
+### With segments and snapshots
+
+The same method at commit 648e01c on the third machine, alternating with 84d1662, the last commit without segments and snapshots. The window at 10k/s is 300 s, so that each run holds two seals at the default segment size and the snapshot after each ([`bench-results/e2e-segments`](../bench-results/e2e-segments/README.md)):
+
+| Commit, at 10k/s | Valid runs | p50 | p90 | p99 | p99.9 | max | p99 of each run | Engine CPU per request |
+|---|---|---|---|---|---|---|---|---|
+| 84d1662, before | 3 of 3 | 0.28 | 0.49 | 3.64 | 9.37 | 71.5 | 2.50, 3.64, 3.77 | 132 µs |
+| 648e01c | 3 of 3 | 0.28 | 0.51 | 4.20 | 14.9 | 105 | 3.82, 4.20, 4.35 | 133 µs |
+
+- **While a snapshot is written** requests wait longer for a processor: in a trace of one, up to 4.5 ms against 0.4 ms before it. The symbol's goroutine waited for no lock and no fsync.
+- **The largest latency** of a run was 25.2 to 71.5 ms before and 31.1 to 105 ms with snapshots, so single stalls of this VM are as large without a snapshot.
+- **50k/s** is past what this VM carries on either version. The runs of 648e01c sent 42.7k to 47.5k/s, 0 of 3 valid; those of 84d1662 sent 48.0k and 49.9k/s, 1 of 2 valid, with a p99 of 398 ms.
+- **Against the first machine.** Machine, Go version, engine and window differ. The engine takes 132 µs of CPU per request here at 84d1662, against 95 µs there.
 
 ### 50k requests per second
 
@@ -218,7 +235,7 @@ With `-sync-interval=-1ns` the engine fsyncs each batch before it replies, so a 
 
 ### On a laptop
 
-The same sweep on a laptop, in WSL2 with 8 vCPUs shared by the engine and loadgen, at commit dea1c10, after D038 and D039, with rates up to 71,429/s ([D053](DECISIONS.md), [`bench-results/laptop-e2e`](../bench-results/laptop-e2e/README.md)):
+The same sweep on a laptop, in WSL2 with 8 vCPUs shared by the engine and loadgen, at commit dea1c10, after D038 and D039 and before segments and snapshots, with rates up to 71,429/s ([D053](DECISIONS.md), [`bench-results/laptop-e2e`](../bench-results/laptop-e2e/README.md)):
 
 | Requests/s | Valid runs | p50 | p90 | p99 | p99.9 | max | p99 of each run | Engine CPU per request | Worst hiccup |
 |---|---|---|---|---|---|---|---|---|---|
