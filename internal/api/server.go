@@ -53,6 +53,12 @@ type Server struct {
 
 const defaultWriteTimeout = 10 * time.Second
 
+// maxScrapes is how many /metrics requests are answered at once; more get
+// 503. Each opens a file under /proc, one at a time, so that these stay
+// within the files the engine counts to spare beside those of the symbols
+// and the connections (D072).
+const maxScrapes = 4
+
 // New returns a Server for eng.
 func New(eng *engine.Engine, opts Options) *Server {
 	if opts.WriteTimeout <= 0 {
@@ -73,7 +79,7 @@ func New(eng *engine.Engine, opts Options) *Server {
 	s.handle("GET /v1/orders/{id}", s.authorized(s.getOrder))
 	s.handle("GET /v1/books/{symbol}", s.getBook)
 	s.handle("GET /healthz", s.health)
-	s.mux.Handle("GET /metrics", promhttp.HandlerFor(s.metrics.reg, promhttp.HandlerOpts{}))
+	s.mux.Handle("GET /metrics", promhttp.HandlerFor(s.metrics.reg, promhttp.HandlerOpts{MaxRequestsInFlight: maxScrapes}))
 	s.mux.HandleFunc("GET /v1/stream", s.stream) // long-lived: not timed
 	s.mux.HandleFunc("GET /{$}", page)
 	return s

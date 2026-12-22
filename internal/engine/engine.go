@@ -265,7 +265,8 @@ func (c *Config) normalize() error {
 // and 24 of the engine's own and of the process: the lock, the
 // snapshotter's file, the order ID reservation's, the standard streams,
 // the network poller's, the runtime's, up to three listeners and a
-// connection each is refusing, and a few to spare.
+// connection each is refusing, one for each of the four /metrics requests
+// the API answers at once, and a few to spare.
 func openFiles(n int) uint64 { return 2*uint64(n) + maxSyncs + 24 }
 
 // minConns is how many network connections the limit on open files must
