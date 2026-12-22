@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-symbol="">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -90,7 +90,7 @@ thead.sr th { height: 0; padding: 0; border: 0; font-size: 0; line-height: 0; }
 // docs/API.md describes. Messages update the model; painting runs at most
 // every PAINT_MS and touches only cells whose text changed.
 const LEVELS = 14, TRADES = 30, PAINT_MS = 100; // the tape is as tall as the book
-const symbol = new URLSearchParams(location.search).get("symbol") || "BTC-USD";
+const symbol = new URLSearchParams(location.search).get("symbol") || document.documentElement.dataset.symbol;
 const num = new Intl.NumberFormat("en-US");
 const big = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
 const qtyText = n => n >= 1e9 ? big.format(n) : num.format(n); // fits the column; 1e9 is the largest order

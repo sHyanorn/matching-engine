@@ -29,6 +29,18 @@ func restBids(t *testing.T, env *testEnv, n int) {
 	}
 }
 
+// The page follows the server's own first symbol unless its URL names one.
+func TestPageFollowsTheFirstSymbol(t *testing.T) {
+	env := newEnv(t, envConfig{symbols: []string{"ACME", btc}})
+	res := env.do(t, http.MethodGet, "/", "")
+	if ct := res.header.Get("Content-Type"); res.status != http.StatusOK || !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("GET /: %d, Content-Type %q", res.status, ct)
+	}
+	if page := string(res.body); !strings.Contains(page, `<html lang="en" data-symbol="ACME">`) || strings.Contains(page, btc) {
+		t.Errorf("the page does not name ACME as its symbol, or names %s", btc)
+	}
+}
+
 func TestMethodNotAllowedListsMethods(t *testing.T) {
 	env := newEnv(t, envConfig{})
 	res := env.do(t, http.MethodPut, "/v1/orders/5", "")
