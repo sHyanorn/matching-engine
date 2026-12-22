@@ -1,16 +1,60 @@
 name: release
+run-name: ${{ github.event_name == 'push' && github.ref_name || github.ref == 'refs/heads/main' && 'release from main' || format('rehearsal on {0}', github.ref_name) }}
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A second tap waits for the first run and then finds its tag.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 # A tag on main becomes a release: the tests, then the image for two
 # platforms on ghcr.io with its build provenance attested, then the GitHub
-# release from docs/releases/TAG.md (D062).
+# release from docs/releases/TAG.md (D062). Run by hand on main, the workflow
+# does the same for the newest notes in docs/releases and makes the tag with the
+# release, on the commit it started from. Run by hand on another branch, it
+# tests and builds the same and publishes nothing (D076).
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The pushed tag, or the tag that a run by hand makes
+        id: tag
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          [ "$GITHUB_REF_TYPE" = branch ] || stop "Started on the tag $GITHUB_REF_NAME. Start a release on the branch main."
+          # docs/releases names the version, and the commit that releases it adds the date.
+          notes=$(printf '%s\n' docs/releases/v*.md | sort -V | tail -1)
+          tag=$(basename "$notes" .md)
+          echo "### $tag from $GITHUB_REF_NAME at ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+          grep -qxE 'Released [0-9]{4}-[0-9]{2}-[0-9]{2}\.' "$notes" || stop "$notes, the newest release notes, has no date. A release needs the line \"Released YYYY-MM-DD.\" in it."
+          tagged=$(git ls-remote origin "refs/tags/$tag")
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[].tag_name | select(. == \"$tag\")")
+          [ -z "$tagged$released" ] || stop "$tag exists already. The next release needs new notes in docs/releases."
+          ci=$(gh run list --workflow ci.yml --branch "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --limit 1 \
+            --json status,conclusion --jq '.[] | if .status == "completed" then .conclusion else .status end')
+          [ "$ci" = success ] || stop "CI on ${GITHUB_SHA::7}: ${ci:-no run}. Start the release of $tag again when CI is green."
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   release:
+    name: release ${{ needs.version.outputs.tag }}
+    needs: version
     runs-on: ubuntu-latest
     permissions:
       contents: write # the GitHub release
@@ -20,6 +64,8 @@ jobs:
       artifact-metadata: write
     env:
       IMAGE: ghcr.io/shyanorn/matching-engine
+      TAG: ${{ needs.version.outputs.tag }}
+      PUBLISH: ${{ github.event_name == 'push' || github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,9 +73,9 @@ jobs:
       # Nothing is published for a tag that is not on main or has no notes.
       - name: Check the tag
         run: |
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          test -f "docs/releases/$GITHUB_REF_NAME.md"
-          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          [ "$GITHUB_REF_TYPE" = branch ] || git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          test -f "docs/releases/$TAG.md"
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -37,6 +83,7 @@ jobs:
       - run: go test -race ./...
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -49,7 +96,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           provenance: false
-          push: true
+          push: ${{ env.PUBLISH }}
           tags: ${{ env.IMAGE }}:${{ env.VERSION }}
           labels: |
             org.opencontainers.image.source=https://github.com/sHyanorn/matching-engine
@@ -57,15 +104,28 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ env.VERSION }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.PUBLISH == 'true'
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.image.outputs.digest }}
           push-to-registry: true
-      - name: Create the release
+      # A tag made with the workflow's token starts no other run.
+      - name: Create the release, and in a run by hand its tag
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.image.outputs.digest }}
+          TAG_FROM: ${{ github.event_name == 'push' && '--verify-tag' || format('--target={0}', github.sha) }}
         run: |
-          cp "docs/releases/$GITHUB_REF_NAME.md" notes.md
+          cp "docs/releases/$TAG.md" notes.md
           printf '\nImage digest: `%s@%s`\n' "$IMAGE" "$DIGEST" >> notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
+          url=$(gh release create "$TAG" "$TAG_FROM" --title "$TAG" --notes-file notes.md)
+          echo "Released: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: List what a run on main would publish
+        if: env.PUBLISH != 'true'
+        run: |
+          {
+            echo "Rehearsal: nothing is published. A run on main pushes and attests $IMAGE:$VERSION, then makes the tag $TAG and its release with these notes and the image's digest:"
+            echo
+            cat "docs/releases/$TAG.md"
+          } >> "$GITHUB_STEP_SUMMARY"
