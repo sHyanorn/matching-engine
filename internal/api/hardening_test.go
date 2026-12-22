@@ -41,6 +41,28 @@ func TestPageFollowsTheFirstSymbol(t *testing.T) {
 	}
 }
 
+// A price or quantity out of range is refused with the range, so that a
+// client whose unit is too small for it reads why.
+func TestRangeErrorsNameTheLimit(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	for _, tc := range []struct {
+		o       order
+		code    string
+		message string
+	}{
+		{limitOrder("buy", 1_000_000_001, 1), "invalid_price", "engine: invalid command: invalid_price: the price is 1 to 1000000000 ticks for a limit order, and 0 or left out for a market order"},
+		{marketOrder("buy", 1).with("price", 5), "invalid_price", "engine: invalid command: invalid_price: the price is 1 to 1000000000 ticks for a limit order, and 0 or left out for a market order"},
+		{limitOrder("buy", 100, 1_000_000_001), "invalid_qty", "engine: invalid command: invalid_qty: the quantity is 1 to 1000000000 lots"},
+		{limitOrder("buy", 100, 0), "invalid_qty", "engine: invalid command: invalid_qty: the quantity is 1 to 1000000000 lots"},
+	} {
+		res := env.do(t, http.MethodPost, "/v1/orders", tc.o.body())
+		expectError(t, res, http.StatusBadRequest, tc.code)
+		if !strings.Contains(string(res.body), `"message":"`+tc.message+`"`) {
+			t.Errorf("%s: %s, want the message %q", tc.o.body(), res.body, tc.message)
+		}
+	}
+}
+
 func TestMethodNotAllowedListsMethods(t *testing.T) {
 	env := newEnv(t, envConfig{})
 	res := env.do(t, http.MethodPut, "/v1/orders/5", "")

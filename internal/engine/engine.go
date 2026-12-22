@@ -56,7 +56,17 @@ type InvalidError struct {
 	Reason book.Reason
 }
 
-func (e *InvalidError) Error() string { return "engine: invalid command: " + e.Reason.String() }
+// Error names the reason, and the range of a price or quantity out of it.
+func (e *InvalidError) Error() string {
+	msg := "engine: invalid command: " + e.Reason.String()
+	switch e.Reason {
+	case book.ReasonInvalidPrice:
+		msg += fmt.Sprintf(": the price is 1 to %d ticks for a limit order, and 0 or left out for a market order", book.MaxPrice)
+	case book.ReasonInvalidQty:
+		msg += fmt.Sprintf(": the quantity is 1 to %d lots", book.MaxQty)
+	}
+	return msg
+}
 
 // Config configures an Engine. Symbols and DataDir are required.
 type Config struct {
