@@ -1,0 +1,124 @@
+# Reference
+
+How the engine works, its flags and files, and what happens to them at a crash, on a full disk and at an upgrade. The [API](API.md) has a page of its own.
+
+## How it works
+
+```mermaid
+flowchart LR
+    client(["clients"])
+    subgraph process["engine"]
+        api["HTTP and WebSocket API<br>internal/api"]
+        subgraph symbol["each symbol"]
+            queue[["bounded queue"]]
+            market["market goroutine<br>internal/engine"]
+            book["order book<br>book"]
+            log[("command log")]
+        end
+    end
+    client -- "orders, cancels, queries" --> api
+    api --> queue --> market
+    market -- "apply" --> book
+    market -- "write ahead" --> log
+    market -- "events" --> api
+    api -- "snapshots, deltas, trades" --> client
+```
+
+- **One goroutine for each symbol** owns its book and its log. Books need no locks, and replaying a symbol's log gives the same book again ([D003](DECISIONS.md), [D016](DECISIONS.md)). Requests reach the goroutine through a bounded queue. When it is full, orders and cancels get `503` at once and queries wait for room ([D020](DECISIONS.md), [D024](DECISIONS.md)).
+- **The book** keeps its price levels in a red-black tree, with the orders of each level in the order they came ([D004](DECISIONS.md)). An index by order ID makes a cancel O(1). Prices and quantities are integers ([D002](DECISIONS.md)).
+- **The command log** is written before a command is applied and answered. A background goroutine fsyncs it every 10 ms ([D017](DECISIONS.md), [D031](DECISIONS.md)).
+- **Snapshots.** Each symbol's log is split into segments. After each full segment a background goroutine writes a snapshot of the symbol's state and then removes the segments it covers ([D072](DECISIONS.md), [D073](DECISIONS.md), [D074](DECISIONS.md)).
+- **The stream** sends each subscriber the whole book, then the levels each command changed, numbered without gaps. A client that falls behind is disconnected and subscribes again ([D018](DECISIONS.md), [D026](DECISIONS.md)).
+
+| Path | What it holds |
+|---|---|
+| [`book`](../book) | The matching core: price levels, matching, events. The one public package, with no I/O, clock or randomness |
+| [`internal/engine`](../internal/engine) | The goroutine of each symbol, the command log and replay, order IDs, subscriptions |
+| [`internal/api`](../internal/api) | REST, WebSocket, metrics and the order book page |
+| [`cmd/engine`](../cmd/engine) | The service |
+| [`cmd/loadgen`](../cmd/loadgen) | A load generator that sends at a fixed rate and measures latency |
+| [`internal/flow`](../internal/flow) | The reproducible order flow the benchmarks use |
+
+## Commands and flags
+
+| Command | What it does |
+|---|---|
+| `engine -keys FILE [flags]` | Serves |
+| `engine keygen -keys FILE ACCOUNT KEYFILE` | Writes a new key for ACCOUNT to KEYFILE and its hash to FILE |
+| `engine healthcheck [-addr ADDR]` | Asks a running engine for `/healthz`, for container health checks |
+
+| Flag of `engine` | Default | Meaning |
+|---|---|---|
+| `-addr` | `:8080` | Address of REST, WebSocket and the page |
+| `-keys` | none, required | The keys file. It is read at the start only, so a changed key takes a restart, which ends OE1 sessions |
+| `-data` | `data` | The data directory |
+| `-symbols` | `BTC-USD,ETH-USD` | The symbols, separated by commas. Their order must not change between runs; add new ones at the end |
+| `-symbols-file` | none | A file with one symbol on each line, in place of `-symbols` |
+| `-sync-interval` | `10ms` | How often the logs are fsynced. Negative: after every batch, before its answers |
+| `-segment-size` | 64 MiB, above 16 symbols 1 GiB divided among them | Size at which a log segment ends and a snapshot follows |
+| `-client-id-retention` | `24h` | How long after an order has ended its `client_id` still names it. 0: for ever. A longer time set later does not bring back names already dropped |
+| `-queue-size` | 4,096, above 256 symbols 1,048,576 divided among them | Requests that can wait for one symbol |
+| `-shutdown-timeout` | `10s` | How long a shutdown waits for requests in flight |
+| `-oe-addr` | off | Address of the [binary order entry](API.md#binary-order-entry-oe1), for at most 256 symbols |
+| `-oe-spin` | off | Gives the binary path CPUs of its own that poll, on Linux |
+| `-pprof` | off | Address of Go's profiler |
+
+`make help` lists the test, benchmark, fuzz and load-test targets. `go run ./cmd/loadgen -key-file keys/client.key -rate 2000 -warmup 0s -duration 60s` sends order flow to an engine started with `make run`, and with Docker `docker compose run --rm loadgen -rate 2000 -warmup 0s -duration 60s` does.
+
+## The data directory
+
+One engine at a time can use a data directory ([D028](DECISIONS.md)). It holds:
+
+| File | What it is |
+|---|---|
+| `SYMBOL.log` | A header that names the symbol and its place in `-symbols` |
+| `SYMBOL.<number>.seg` | A segment of the log, named by its first record |
+| `SYMBOL.<number>.snap` | The newest snapshot, named by the records it covers |
+| `SYMBOL.next` | The next segment, made ahead |
+| `ids` | The highest order ID reserved |
+
+- The size of a symbol's files has no fixed bound. The snapshot grows with the open orders and the `client_id`s still held. While snapshots fail, every segment is kept. A segment can grow past its size until the next one is ready.
+- Building a snapshot applies the commands of the segment a second time. At full load that takes processor time from the engine, and requests wait longer while it runs ([figures](BENCHMARKS.md#with-segments-and-snapshots)).
+- A damaged snapshot or segment stops the engine at the start. The segments a snapshot covered are gone, so starting from less would lose orders ([D074](DECISIONS.md)).
+
+## After a crash
+
+| What crashed | What is lost |
+|---|---|
+| The engine process | Nothing that was answered. Every batch is given to the operating system before it is applied |
+| The machine, or its power | The commands since the last fsync: up to 10 ms, and those taken while an fsync was still running. With a negative `-sync-interval` nothing that was answered |
+
+An order ID given out before a crash is never given out again. A trade number can be: the trades of lost commands are gone, and the next trades take their numbers.
+
+If an answer did not arrive, send the order again with its `client_id` ([how](API.md#sending-an-order-again)). An order sent over OE1 has none, so look for it with `GET /v1/orders`.
+
+## On a full disk
+
+| What cannot be written | What happens | How it ends |
+|---|---|---|
+| A symbol's log | The symbol answers orders and cancels with `500 log_failed` until a restart. Its book and orders can still be read | Free some space and restart |
+| The `ids` file, about every 65,536 orders | New orders get `500 internal` on every symbol. Cancels and queries are served | By itself, with the first order after there is space |
+| A snapshot | The symbol serves as before and keeps the log | By itself, with the snapshot after the next full segment |
+
+`/healthz` says `degraded` in each case and names the symbols, and `/metrics` has a gauge for each ([operations](API.md#operations)). An order that got `log_failed` with `events` in the answer took effect but may not last. Without `events` it was not placed.
+
+## How long a restart takes
+
+A start restores each symbol's snapshot and replays the log after it. The time grows with the open orders and the `client_id`s still held, plus at most a few segments of log. A replay without a snapshot ran at 1.87M commands/s ([startup and replay](BENCHMARKS.md#startup-and-replay)). A start from a snapshot has a fixed way to be timed and no figure yet ([D075](DECISIONS.md)).
+
+## Upgrading
+
+- **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
+- **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.
+- **There is no way back.** An older engine refuses a directory that this one has started on. A start that fails leaves it as it was.
+- **A crash during the first start** leaves a directory that an older engine reads as before or refuses. On a file system without hard links, such as FAT, it can leave a symbol without its log, and an older engine then starts that symbol with an empty book. Copy the directory first ([D072](DECISIONS.md)).
+
+## Memory and open files
+
+| What is held | Size |
+|---|---|
+| Finished orders | The last 100,000 of each symbol, 141 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
+| Trades | The last 25,000 of each symbol, 64 bytes each. Above 256 symbols 6,400,000 divided among them ([D078](DECISIONS.md)) |
+| `client_id`s | 150 to 210 bytes each, until the retention after their order has ended ([D079](DECISIONS.md)) |
+
+Each symbol holds up to two files open. 10,000 symbols need 20,056 open files with the process's own, and the engine leaves room for at least 32 network connections, 20,088 in all. Where the system limits open files, the engine refuses to start below that: raise the limit with `ulimit -n` or `LimitNOFILE`. The engine closes any connection beyond the room the limit leaves, so that none takes a file a symbol's log needs ([D072](DECISIONS.md)).
