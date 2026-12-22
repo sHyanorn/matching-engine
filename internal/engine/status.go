@@ -194,14 +194,7 @@ func (t *orderTracker) finish(s *openOrder) {
 	}
 	s.Remaining = 0
 	if len(t.ring) < t.history {
-		if len(t.ring) == cap(t.ring) {
-			// Grow by doubling, so a symbol with few orders holds little
-			// memory (D067), and never past history.
-			grown := make([]OrderStatus, len(t.ring), min(max(2*cap(t.ring), historyBlock), t.history))
-			copy(grown, t.ring)
-			t.ring = grown
-		}
-		t.ring = append(t.ring, s.OrderStatus)
+		t.ring = append(grown(t.ring, t.history), s.OrderStatus)
 		t.index[s.ID] = len(t.ring) - 1
 	} else {
 		delete(t.index, t.ring[t.next].ID)
@@ -210,4 +203,16 @@ func (t *orderTracker) finish(s *openOrder) {
 		t.next = (t.next + 1) % t.history
 	}
 	t.free = append(t.free, s)
+}
+
+// grown returns ring with room for one more entry. It grows by doubling, so
+// that a symbol with few orders holds little memory (D067), and never past
+// limit.
+func grown[T any](ring []T, limit int) []T {
+	if len(ring) < cap(ring) {
+		return ring
+	}
+	g := make([]T, len(ring), min(max(2*cap(ring), historyBlock), limit))
+	copy(g, ring)
+	return g
 }

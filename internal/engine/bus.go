@@ -18,10 +18,12 @@ const defaultSubscriberBuffer = 1024
 
 // Update is the events one command produced on a symbol's book. Events is
 // shared with the command's Result and every other subscriber and must not
-// be modified.
+// be modified. FirstTrade is the ID of the first trade among them, as in
+// Result.
 type Update struct {
-	Symbol string
-	Events []book.Event
+	Symbol     string
+	Events     []book.Event
+	FirstTrade uint64
 }
 
 // Subscription delivers every Update of one symbol, in Seq order, starting
@@ -33,7 +35,8 @@ type Subscription struct {
 	// FromSeq is the book's LastSeq when the subscription started: a
 	// snapshot taken at FromSeq plus the updates on C is the whole book.
 	FromSeq uint64
-	// Snapshot is the book at FromSeq, up to the depth asked for.
+	// Snapshot is the book at FromSeq, up to the depth asked for. The next
+	// trade on C follows Snapshot.LastTrade by one.
 	Snapshot Depth
 
 	ch     chan Update
@@ -82,13 +85,13 @@ func (e *Engine) Subscribe(ctx context.Context, symbol string, buffer, depth int
 	return s, nil
 }
 
-// publish hands evs to every subscriber without waiting. A subscriber
-// whose channel is full is dropped.
-func (m *market) publish(evs []book.Event) {
+// publish hands evs, whose first trade is firstTrade, to every subscriber
+// without waiting. A subscriber whose channel is full is dropped.
+func (m *market) publish(evs []book.Event, firstTrade uint64) {
 	if len(m.subs) == 0 {
 		return
 	}
-	u := Update{Symbol: m.symbol, Events: evs}
+	u := Update{Symbol: m.symbol, Events: evs, FirstTrade: firstTrade}
 	kept := m.subs[:0]
 	for _, s := range m.subs {
 		select {
@@ -102,11 +105,11 @@ func (m *market) publish(evs []book.Event) {
 	m.subs = kept
 }
 
-// subscribe adds s and returns the book now: its LastSeq, and depth levels
-// per side if depth is positive.
+// subscribe adds s and returns the book now: its LastSeq and last trade, and
+// depth levels per side if depth is positive.
 func (m *market) subscribe(s *Subscription, depth int) response {
 	m.subs = append(m.subs, s)
-	d := Depth{LastSeq: m.book.LastSeq()}
+	d := Depth{LastSeq: m.book.LastSeq(), LastTrade: m.tape.last}
 	if depth > 0 {
 		d.Bids = m.book.Depth(book.Buy, depth, nil)
 		d.Asks = m.book.Depth(book.Sell, depth, nil)

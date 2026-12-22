@@ -23,7 +23,7 @@ import (
 type snapshotter struct {
 	dir     string
 	layout  idLayout
-	history int
+	limits  Config // History and Trades
 	logger  *slog.Logger
 	places  chan struct{} // the engine's fsync places (D068)
 	remove  func(path string) error
@@ -65,7 +65,7 @@ func newSnapshotter(dir string, layout idLayout, symbols []string, cfg Config, p
 	return &snapshotter{
 		dir:       dir,
 		layout:    layout,
-		history:   cfg.History,
+		limits:    Config{History: cfg.History, Trades: cfg.Trades},
 		logger:    cfg.Logger,
 		places:    places,
 		remove:    cfg.remove,
@@ -218,7 +218,7 @@ func (s *snapshotter) take(i int, covered uint64, sealed []uint64, end uint64) e
 		// fewer records.
 		return fmt.Errorf("engine: a snapshot of %s would cover %d records, and its newest covers %d", symbol, end, covered)
 	}
-	m := newMarket(symbol, i, s.layout, Config{History: s.history}, newClientIDs())
+	m := newMarket(symbol, i, s.layout, s.limits, newClientIDs())
 	if covered > 0 {
 		path := snapPath(s.dir, symbol, covered)
 		b, err := os.ReadFile(path)

@@ -79,6 +79,7 @@ func New(eng *engine.Engine, opts Options) *Server {
 	s.handle("DELETE /v1/orders/{id}", s.authorized(s.cancelOrder))
 	s.handle("GET /v1/orders/{id}", s.authorized(s.getOrder))
 	s.handle("GET /v1/books/{symbol}", s.getBook)
+	s.handle("GET /v1/trades/{symbol}", s.getTrades)
 	s.handle("GET /healthz", s.health)
 	s.mux.Handle("GET /metrics", promhttp.HandlerFor(s.metrics.reg, promhttp.HandlerOpts{MaxRequestsInFlight: maxScrapes}))
 	s.mux.HandleFunc("GET /v1/stream", s.stream) // long-lived: not timed

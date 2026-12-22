@@ -40,6 +40,7 @@ type eventJSON struct {
 	Type    string       `json:"type"`
 	OrderID book.OrderID `json:"order_id"`
 	MakerID book.OrderID `json:"maker_id,omitempty"`
+	TradeID uint64       `json:"trade_id,omitempty"`
 	Side    string       `json:"side,omitempty"`
 	Price   int64        `json:"price,omitempty"`
 	Qty     int64        `json:"qty,omitempty"`
@@ -69,6 +70,33 @@ type orderResponse struct {
 type ordersResponse struct {
 	Orders []orderJSON `json:"orders"`
 	Next   string      `json:"next,omitempty"`
+}
+
+type tradesResponse struct {
+	Symbol      string      `json:"symbol"`
+	Trades      []tradeJSON `json:"trades"`
+	LastTradeID uint64      `json:"last_trade_id"`
+}
+
+// tradeJSON has the fields of a trade message on the stream.
+type tradeJSON struct {
+	TradeID      uint64       `json:"trade_id"`
+	BookSeq      uint64       `json:"book_seq"`
+	Price        int64        `json:"price"`
+	Qty          int64        `json:"qty"`
+	TakerSide    string       `json:"taker_side"`
+	TakerOrderID book.OrderID `json:"taker_order_id"`
+	MakerOrderID book.OrderID `json:"maker_order_id"`
+	TS           int64        `json:"ts"`
+}
+
+// tradesDropped answers a request for trades no longer held.
+type tradesDropped struct {
+	Error struct {
+		Code          string `json:"code"`
+		Message       string `json:"message"`
+		OldestTradeID uint64 `json:"oldest_trade_id"`
+	} `json:"error"`
 }
 
 // appliedFailure answers a command that took effect although writing or
@@ -113,12 +141,18 @@ func toOrderJSON(s engine.OrderStatus) orderJSON {
 	}
 }
 
-func toEventsJSON(evs []book.Event) []eventJSON {
+// toEventsJSON numbers the trades among evs from firstTrade.
+func toEventsJSON(evs []book.Event, firstTrade uint64) []eventJSON {
+	trade := firstTrade
 	out := make([]eventJSON, len(evs))
 	for i, e := range evs {
 		out[i] = eventJSON{
 			Seq: e.Seq, TS: e.Timestamp, Type: e.Kind.String(), OrderID: e.OrderID, MakerID: e.MakerID,
 			Side: sideName(e.Side), Price: int64(e.Price), Qty: int64(e.Qty), Reason: reasonName(e.Reason),
+		}
+		if e.Kind == book.EventTrade {
+			out[i].TradeID = trade
+			trade++
 		}
 		if e.LevelSide.Valid() {
 			out[i].eventLevel = &eventLevel{LevelSide: e.LevelSide.String(), LevelQty: int64(e.LevelQty), LevelOrders: e.LevelOrders}

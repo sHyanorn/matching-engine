@@ -121,6 +121,11 @@ type Config struct {
 	// taken as orders finish. Open orders are always known (D022).
 	History int
 
+	// Trades is how many recent trades each symbol holds for Trades. The
+	// default is 25,000 up to 256 symbols, and above that 6,400,000 divided
+	// among the symbols (D078). The memory for them is taken as they come.
+	Trades int
+
 	// Logger receives the engine's logs: at startup a command log that
 	// was not found or lost a torn tail and the files a crash left, a
 	// symbol's log failure, once, a failed snapshot, and a failed order-ID
@@ -183,13 +188,15 @@ func (t tracer) step(op, path string, err error) error {
 // DefaultSyncInterval is the default of Config.SyncInterval.
 const DefaultSyncInterval = 10 * time.Millisecond
 
-// The defaults of QueueSize and History keep the engine-wide totals of 256
-// symbols when there are more (D067).
+// The defaults of QueueSize, History and Trades keep the engine-wide totals
+// of 256 symbols when there are more (D067, D078).
 const (
 	maxDefaultQueueSize = 4096
 	maxDefaultHistory   = 100_000
+	maxDefaultTrades    = 25_000
 	totalQueued         = 256 * maxDefaultQueueSize
 	totalHistory        = 256 * maxDefaultHistory
+	totalTrades         = 256 * maxDefaultTrades
 )
 
 // defaultQueueSize is the queue capacity of each of n symbols by default.
@@ -198,6 +205,9 @@ func defaultQueueSize(n int) int { return min(maxDefaultQueueSize, totalQueued/n
 // defaultHistory is how many finished orders each of n symbols remembers
 // by default.
 func defaultHistory(n int) int { return min(maxDefaultHistory, totalHistory/n) }
+
+// defaultTrades is how many trades each of n symbols holds by default.
+func defaultTrades(n int) int { return min(maxDefaultTrades, totalTrades/n) }
 
 const defaultMaxBatch = 256
 
@@ -240,6 +250,12 @@ func (c *Config) normalize() error {
 	}
 	if c.History == 0 {
 		c.History = defaultHistory(len(c.Symbols))
+	}
+	if c.Trades < 0 {
+		return fmt.Errorf("engine: negative Trades %d", c.Trades)
+	}
+	if c.Trades == 0 {
+		c.Trades = defaultTrades(len(c.Symbols))
 	}
 	if c.SegmentSize < 0 {
 		return fmt.Errorf("engine: negative SegmentSize %d", c.SegmentSize)
@@ -505,11 +521,13 @@ type NewOrder struct {
 // it concerns, the events the book emitted for it, in order, and that
 // order's status afterwards (the zero OrderStatus if the engine does not
 // know the order). Events is shared with event subscribers and must not
-// be modified.
+// be modified. FirstTrade is the ID of the first trade among them, 0 if
+// there is none, and the next ones follow it by one.
 type Result struct {
-	OrderID book.OrderID
-	Events  []book.Event
-	Status  OrderStatus
+	OrderID    book.OrderID
+	Events     []book.Event
+	FirstTrade uint64
+	Status     OrderStatus
 }
 
 // PlaceOrder assigns the next order ID, validates the order and submits it
@@ -536,7 +554,7 @@ func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 	if resp.id != 0 {
 		id = resp.id
 	}
-	return Result{OrderID: id, Events: resp.events, Status: resp.status}, err
+	return Result{OrderID: id, Events: resp.events, FirstTrade: resp.firstTrade, Status: resp.status}, err
 }
 
 // CancelOrder submits a cancel of order id, sent by account, to the symbol
@@ -558,10 +576,12 @@ func (e *Engine) CancelOrder(ctx context.Context, account Account, id book.Order
 }
 
 // Depth is an L2 snapshot of one book: up to the requested number of
-// levels per side, best first, as of the event with Seq LastSeq.
+// levels per side, best first, as of the event with Seq LastSeq and the
+// trade with ID LastTrade, each 0 if there is none yet.
 type Depth struct {
 	Bids, Asks []book.Level
 	LastSeq    uint64
+	LastTrade  uint64
 }
 
 // Depth returns up to n levels of each side of symbol's book, taken by the

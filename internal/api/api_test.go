@@ -59,6 +59,7 @@ type envConfig struct {
 	listener         net.Listener  // for the HTTP server; nil for a default one
 	httpTimeout      time.Duration // the HTTP server's ReadTimeout and WriteTimeout; 0 for none
 	symbols          []string      // engine.Config.Symbols; nil for btc and eth
+	trades           int           // engine.Config.Trades; 0 for the default
 }
 
 // testEnv is an engine serving BTC-USD and ETH-USD behind an api.Server on
@@ -86,6 +87,7 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 		Symbols:   cfg.symbols,
 		DataDir:   dir,
 		QueueSize: cfg.queueSize,
+		Trades:    cfg.trades,
 		Clock:     clock.Now,
 		OnSync:    fsync.Observe,
 	})
@@ -332,6 +334,7 @@ type event struct {
 	Type        string `json:"type"`
 	OrderID     uint64 `json:"order_id"`
 	MakerID     uint64 `json:"maker_id"`
+	TradeID     uint64 `json:"trade_id"`
 	Side        string `json:"side"`
 	Price       int64  `json:"price"`
 	Qty         int64  `json:"qty"`
@@ -414,8 +417,9 @@ func checkStatus(t *testing.T, got, want orderStatus) {
 
 // checkEvents checks r's events against want, whose Seq and TS are left
 // zero: the events must carry Seq firstSeq, firstSeq+1, ... and all the
-// same TS, which must equal ts unless ts is 0. It also checks which fields
-// each event carries.
+// same TS, which must equal ts unless ts is 0. Trades, whose TradeID is left
+// zero too, must be numbered in turn, and no other event. It also checks
+// which fields each event carries.
 func checkEvents(t *testing.T, r orderReply, firstSeq uint64, ts int64, want ...event) {
 	t.Helper()
 	if len(r.Events) != len(want) {
@@ -427,6 +431,7 @@ func checkEvents(t *testing.T, r orderReply, firstSeq uint64, ts int64, want ...
 			t.Errorf("event ts %d, want a Unix nanosecond timestamp", ts)
 		}
 	}
+	lastTrade := uint64(0)
 	for i, got := range r.Events {
 		if got.Seq != firstSeq+uint64(i) {
 			t.Errorf("event %d (%s): seq %d, want %d", i, got.Type, got.Seq, firstSeq+uint64(i))
@@ -434,7 +439,11 @@ func checkEvents(t *testing.T, r orderReply, firstSeq uint64, ts int64, want ...
 		if got.TS != ts {
 			t.Errorf("event %d (%s): ts %d, want %d", i, got.Type, got.TS, ts)
 		}
-		got.Seq, got.TS = 0, 0
+		if (got.TradeID != 0) != (got.Type == "trade") || (lastTrade != 0 && got.TradeID != 0 && got.TradeID != lastTrade+1) {
+			t.Errorf("event %d (%s): trade_id %d after %d", i, got.Type, got.TradeID, lastTrade)
+		}
+		lastTrade = max(lastTrade, got.TradeID)
+		got.Seq, got.TS, got.TradeID = 0, 0, 0
 		if got != want[i] {
 			t.Errorf("event %d\n got %+v\nwant %+v", i, got, want[i])
 		}
@@ -465,7 +474,7 @@ func checkEventFields(t *testing.T, i int, raw map[string]json.RawMessage, w eve
 	case "rejected":
 		required = append(required, "reason")
 	case "trade":
-		required = append(required, "maker_id", "side", "price", "qty", "level_side", "level_qty", "level_orders")
+		required = append(required, "maker_id", "trade_id", "side", "price", "qty", "level_side", "level_qty", "level_orders")
 	case "rested":
 		required = append(required, "side", "price", "qty", "level_side", "level_qty", "level_orders")
 	case "canceled":
@@ -703,6 +712,8 @@ type streamMsg struct {
 	TakerSide    string   `json:"taker_side"`
 	TakerOrderID uint64   `json:"taker_order_id"`
 	MakerOrderID uint64   `json:"maker_order_id"`
+	TradeID      uint64   `json:"trade_id"`
+	LastTradeID  uint64   `json:"last_trade_id"`
 	TS           int64    `json:"ts"`
 	Code         string   `json:"code"`
 	Message      string   `json:"message"`
@@ -898,14 +909,17 @@ func (s *stream) check(t *testing.T, m streamMsg) {
 	switch m.Type {
 	case "subscribed", "unsubscribed":
 		required = []string{"type", "channel"}
+		if m.Type == "subscribed" && strings.HasPrefix(m.Channel, "trades:") {
+			required = append(required, "last_trade_id")
+		}
 	case "error":
 		required = []string{"type", "code", "message"}
 	case "book_snapshot":
-		required = []string{"type", "channel", "seq", "book_seq", "bids", "asks"}
+		required = []string{"type", "channel", "seq", "book_seq", "last_trade_id", "bids", "asks"}
 	case "book_delta":
 		required = []string{"type", "channel", "seq", "book_seq", "changes"}
 	case "trade":
-		required = []string{"type", "channel", "seq", "book_seq", "price", "qty",
+		required = []string{"type", "channel", "seq", "trade_id", "book_seq", "price", "qty",
 			"taker_side", "taker_order_id", "maker_order_id", "ts"}
 	default:
 		t.Errorf("unknown message type: %s", m.raw)
@@ -1214,6 +1228,12 @@ func TestRequestErrors(t *testing.T) {
 		{"orders after another symbol", "GET", "/v1/orders?symbol=BTC-USD&after=ETH-USD:1", "", 400, "invalid_after"},
 		{"orders after an order ID", "GET", "/v1/orders?after=65536", "", 400, "invalid_after"},
 		{"orders after no number", "GET", "/v1/orders?after=BTC-USD:x", "", 400, "invalid_after"},
+		{"trades of unknown symbol", "GET", "/v1/trades/DOGE-USD", "", 404, "unknown_symbol"},
+		{"trades of unknown symbol after one", "GET", "/v1/trades/DOGE-USD?after=1", "", 404, "unknown_symbol"},
+		{"trades after one not made yet", "GET", "/v1/trades/BTC-USD?after=1", "", 404, "unknown_trade"},
+		{"trades after no number", "GET", "/v1/trades/BTC-USD?after=x", "", 400, "invalid_after"},
+		{"trades after a negative number", "GET", "/v1/trades/BTC-USD?after=-1", "", 400, "invalid_after"},
+		{"trades limit 1001", "GET", "/v1/trades/BTC-USD?limit=1001", "", 400, "invalid_limit"},
 		{"orders limit 0", "GET", "/v1/orders?limit=0", "", 400, "invalid_limit"},
 		{"orders limit 1001", "GET", "/v1/orders?limit=1001", "", 400, "invalid_limit"},
 	}
@@ -1825,10 +1845,11 @@ func checkTrade(t *testing.T, m streamMsg, ev event) {
 		Price, Qty     int64
 		TakerSide      string
 		TakerID, Maker uint64
+		TradeID        uint64
 		TS             int64
 	}
-	got := view{m.Type, m.Channel, m.BookSeq, m.Price, m.Qty, m.TakerSide, m.TakerOrderID, m.MakerOrderID, m.TS}
-	want := view{"trade", tradesBTC, ev.Seq, ev.Price, ev.Qty, ev.Side, ev.OrderID, ev.MakerID, ev.TS}
+	got := view{m.Type, m.Channel, m.BookSeq, m.Price, m.Qty, m.TakerSide, m.TakerOrderID, m.MakerOrderID, m.TradeID, m.TS}
+	want := view{"trade", tradesBTC, ev.Seq, ev.Price, ev.Qty, ev.Side, ev.OrderID, ev.MakerID, ev.TradeID, ev.TS}
 	if got != want {
 		t.Errorf("trade message\n got %+v\nwant %+v", got, want)
 	}

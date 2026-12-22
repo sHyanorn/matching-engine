@@ -100,7 +100,7 @@ func (s *Server) writeResult(w http.ResponseWriter, res engine.Result, err error
 	case err != nil:
 		s.writeEngineError(w, err)
 	default:
-		writeJSON(w, http.StatusOK, orderResponse{Order: toOrderJSON(res.Status), Events: toEventsJSON(res.Events)})
+		writeJSON(w, http.StatusOK, orderResponse{Order: toOrderJSON(res.Status), Events: toEventsJSON(res.Events, res.FirstTrade)})
 	}
 }
 
@@ -258,6 +258,49 @@ func (s *Server) listOrders(w http.ResponseWriter, r *http.Request, account engi
 		page.Next = fmt.Sprintf("%s:%d", last.Symbol, last.RestedSeq)
 	}
 	writeJSON(w, http.StatusOK, page)
+}
+
+// getTrades answers the trades that follow the one its after parameter
+// names, or without one the newest. It never leaves a gap: if some of the
+// trades are no longer held it answers 410 with the oldest one that is.
+func (s *Server) getTrades(w http.ResponseWriter, r *http.Request) {
+	limit, ok := pageLimit(w, r)
+	if !ok {
+		return
+	}
+	symbol := r.PathValue("symbol")
+	var trades []engine.Trade
+	var last uint64
+	var err error
+	if q := r.URL.Query().Get("after"); q == "" {
+		trades, last, err = s.eng.LastTrades(r.Context(), symbol, limit)
+	} else {
+		after, errParse := strconv.ParseUint(q, 10, 64)
+		if errParse != nil {
+			writeError(w, http.StatusBadRequest, "invalid_after", "after must be a trade_id, or 0 for the first trade")
+			return
+		}
+		trades, last, err = s.eng.Trades(r.Context(), symbol, after, limit)
+	}
+	var dropped *engine.TradesDroppedError
+	switch {
+	case errors.As(err, &dropped):
+		var b tradesDropped
+		b.Error.Code, b.Error.Message, b.Error.OldestTradeID = "trades_dropped", err.Error(), dropped.Oldest
+		writeJSON(w, http.StatusGone, b)
+		return
+	case err != nil:
+		s.writeEngineError(w, err)
+		return
+	}
+	res := tradesResponse{Symbol: symbol, Trades: make([]tradeJSON, len(trades)), LastTradeID: last}
+	for i, t := range trades {
+		res.Trades[i] = tradeJSON{
+			TradeID: t.ID, BookSeq: t.Seq, Price: int64(t.Price), Qty: int64(t.Qty),
+			TakerSide: t.TakerSide.String(), TakerOrderID: t.Taker, MakerOrderID: t.Maker, TS: t.Timestamp,
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // pageLimit parses the limit query parameter, and writes the error if it is

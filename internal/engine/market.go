@@ -45,10 +45,12 @@ type request struct {
 type response struct {
 	id     book.OrderID // of the order a retry's client_id names
 	events []book.Event
-	depth  Depth
-	status OrderStatus
-	found  bool
-	err    error
+	// firstTrade is the ID of the first trade among events, 0 if there is none.
+	firstTrade uint64
+	depth      Depth
+	status     OrderStatus
+	found      bool
+	err        error
 }
 
 // market is one symbol: its book, its command log and the goroutine that
@@ -60,20 +62,22 @@ type market struct {
 	layout idLayout // of the engine's order IDs
 	in     chan request
 
-	maxBatch int
-	clock    func() int64
-	book     *book.Book
-	log      *cmdLog
-	batch    []request
-	touched  []Sink // sinks that got a reply in this batch, in order, without repeats of the last
-	logBuf   []byte
-	recEnds  []int        // end offset in logBuf of each command's record
-	out      []book.Event // reused output buffer for book.Apply
-	subs     []*Subscription
-	orders   *orderTracker
-	names    *clientIDs   // shared by every market
-	counter  uint64       // highest order-ID counter of a new order replayed on startup
-	snaps    *snapshotter // told of every sealed segment
+	maxBatch   int
+	clock      func() int64
+	book       *book.Book
+	log        *cmdLog
+	batch      []request
+	touched    []Sink // sinks that got a reply in this batch, in order, without repeats of the last
+	logBuf     []byte
+	recEnds    []int        // end offset in logBuf of each command's record
+	out        []book.Event // reused output buffer for book.Apply
+	firstTrade uint64       // the ID of the first trade in out, 0 if there is none
+	subs       []*Subscription
+	orders     *orderTracker
+	tape       tradeTape
+	names      *clientIDs   // shared by every market
+	counter    uint64       // highest order-ID counter of a new order replayed on startup
+	snaps      *snapshotter // told of every sealed segment
 
 	closeErr error // set by shutdown, read by Engine.Close after run returns
 }
@@ -90,6 +94,7 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 		clock:    cfg.Clock,
 		book:     book.New(),
 		orders:   newOrderTracker(symbol, cfg.History, firstHistory(len(cfg.Symbols))),
+		tape:     tradeTape{limit: cfg.Trades},
 		names:    names,
 	}
 }
@@ -315,6 +320,7 @@ func (m *market) process(batch []request) {
 			if resp.status, resp.found, resp.err = m.apply(r.cmd, r.account, r.clientID); resp.err != nil {
 				break // a cancel that did not reach the book
 			}
+			resp.firstTrade = m.firstTrade
 			resp.events = m.out
 			if r.sink == nil || len(m.subs) > 0 {
 				// One copy, since m.out is overwritten by the next Apply,
@@ -323,12 +329,13 @@ func (m *market) process(batch []request) {
 				resp.events = slices.Clone(m.out)
 			}
 			resp.err = unsynced
-			m.publish(resp.events)
+			m.publish(resp.events, resp.firstTrade)
 		case reqDepth:
 			resp.depth = Depth{
-				Bids:    m.book.Depth(book.Buy, r.n, nil),
-				Asks:    m.book.Depth(book.Sell, r.n, nil),
-				LastSeq: m.book.LastSeq(),
+				Bids:      m.book.Depth(book.Buy, r.n, nil),
+				Asks:      m.book.Depth(book.Sell, r.n, nil),
+				LastSeq:   m.book.LastSeq(),
+				LastTrade: m.tape.last,
 			}
 		case reqRetry, reqReused:
 			resp = m.retry(r)
@@ -380,8 +387,8 @@ func (m *market) retry(r *request) response {
 	return response{id: r.id, status: st, found: true}
 }
 
-// apply applies one logged command, sent by account, to the book and the
-// order statuses, leaves its events in m.out and returns the status of the
+// apply applies one logged command, sent by account, to the book, the order
+// statuses and the trades, leaves its events in m.out and returns the status of the
 // order it concerns. A cancel reaches the book only if its order rests and
 // account placed it; any other cancel changes nothing, leaves m.out empty
 // and returns the error from orderTracker.cancelable (D061). Commands are
@@ -395,6 +402,7 @@ func (m *market) apply(c book.Command, account Account, clientID string) (OrderS
 		}
 	}
 	m.out = m.book.Apply(c, m.out)
+	m.firstTrade = m.tape.record(m.out)
 	st, found := m.orders.track(c, account, clientID, m.out)
 	return st, found, nil
 }
