@@ -128,6 +128,28 @@ func TestOrderIndexMatchesMap(t *testing.T) {
 	}
 }
 
+// TestIDTableSpreadsIDs fills tables to half, their most, with the IDs of
+// consecutive orders of one symbol, numbered from 1 and in the engine's two
+// layouts, which hold the symbol in the low 8 or 16 bits (D070), and checks
+// that a lookup reads fewer than 1.5 slots on average.
+func TestIDTableSpreadsIDs(t *testing.T) {
+	for _, shift := range []uint{0, 8, 16} {
+		for size := 1 << 10; size <= 1<<18; size <<= 2 {
+			table := newIDTable(size)
+			mask, reads := size-1, 0
+			for c := 1; c <= size/2; c++ {
+				id := OrderID(c << shift)
+				i, _ := table.find(id)
+				table.slots[i] = idSlot{id: id}
+				reads += (i-table.home(id))&mask + 1
+			}
+			if mean := float64(reads) / float64(size/2); mean >= 1.5 {
+				t.Errorf("IDs c<<%d, %d slots: %.1f slots read per lookup, want under 1.5", shift, size, mean)
+			}
+		}
+	}
+}
+
 // TestIDTableDeleteKeepsRunsReachable fills a 16-slot table to half with
 // IDs whose homes cluster at its end, so probe runs wrap around to the
 // start, then deletes them in random orders: every remaining ID must stay

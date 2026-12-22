@@ -6,9 +6,9 @@ import "fmt"
 // cancels and duplicate checks (D038).
 //
 // It is a hash table with open addressing and linear probing. An ID's home
-// slot is the top bits of the ID times 2^64/φ (Fibonacci hashing), which
-// spreads consecutive IDs and IDs that share their low bits, as the
-// engine's do (D019). A delete shifts the later entries of its probe run
+// slot is the top bits of the ID times idMultiplier (multiplicative
+// hashing), which spreads consecutive IDs and IDs that share their low
+// bits, as the engine's do (D019, D065). A delete shifts the later entries of its probe run
 // back into the hole (backward-shift deletion), so the table needs no
 // tombstones of its own. ID 0 marks an empty slot: the book never rests an
 // order with ID 0, which Validate rejects, and a lookup of 0 finds nothing.
@@ -35,6 +35,14 @@ type orderIndex struct {
 // inserts. Any step of at least 2 empties the old table before then; 8
 // does it within C/8 inserts and bounds the extra work of one insert.
 const growStep = 8
+
+// idMultiplier spreads the IDs c<<k + s of consecutive c for a fixed s and
+// k = 0, 8 and 16: IDs counted from 1 and the engine's two layouts (D070).
+// The multiples of idMultiplier<<k spread evenly over 2^64 if the continued
+// fraction of idMultiplier<<k / 2^64 has only small terms; here the first
+// 24 are at most 4 for each k. The usual 2^64/φ has 970 among them for
+// k = 16, and its probe runs grow to tens of slots (D038).
+const idMultiplier = 0xB7D3B98D9FDB481D
 
 // minIndexSlots is the size of a new book's table; a power of two.
 const minIndexSlots = 64
@@ -160,7 +168,7 @@ func newIDTable(size int) idTable {
 
 // home returns the slot where a probe for id starts.
 func (t *idTable) home(id OrderID) int {
-	return int(uint64(id) * 0x9E3779B97F4A7C15 >> t.shift)
+	return int(uint64(id) * idMultiplier >> t.shift)
 }
 
 // find returns the slot of id and true, or the empty slot where its probe
