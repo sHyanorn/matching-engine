@@ -250,10 +250,18 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 	}
 	twin := t.TempDir()
 	per := max(60, min(3000, 60000/n)) // requests per symbol
-	// Every request moves the time by 1, and names run out on the way.
+	// Every request moves the time by 1, and names run out on the way. Now
+	// and then the clock jumps ahead by more than the retention, and back.
 	var now atomic.Int64
-	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 4096, sealAtSize: true,
-		Clock: func() int64 { return now.Add(1) }, ClientIDRetention: time.Duration(per * n / 20)}
+	retention := int64(per * n / 20)
+	clock := func() int64 {
+		c := now.Add(1)
+		if c%(3*retention) < retention/10 {
+			c += 2 * retention
+		}
+		return c
+	}
+	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 4096, sealAtSize: true, Clock: clock, ClientIDRetention: time.Duration(retention)}
 	if n > 300 {
 		cfg.SegmentSize = 1024
 	}

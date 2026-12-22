@@ -349,7 +349,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	slices.SortFunc(open, func(a, b *openOrder) int { return cmp.Compare(a.RestedSeq, b.RestedSeq) })
 	for _, o := range open {
 		if o.ClientID != "" {
-			o.name = m.names.table.take(o.Account, o.ClientID, book.Command{OrderID: o.ID, Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty, Timestamp: o.Timestamp})
+			o.name = m.names.table.take(o.Account, o.ClientID, book.Command{OrderID: o.ID, Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty})
 		}
 		t.rest(o)
 	}
@@ -371,7 +371,6 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		if version == 1 && t.open[nm.cmd.OrderID] != nil {
 			continue // its order rests
 		}
-		nm.cmd.Timestamp = now
 		n := m.names.table.take(nm.account, nm.clientID, nm.cmd)
 		if version == 1 {
 			m.names.undated = append(m.names.undated, n)

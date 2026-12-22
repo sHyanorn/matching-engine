@@ -16,9 +16,9 @@ import (
 // log's: the latest timestamp among its records. A name ends at that time
 // when its order does, and each later record drops up to maxExpired of the
 // symbol's names that ended the retention or longer ago, oldest first. A
-// symbol that takes no commands drops none, so whether a name is still held
-// is decided by its end and the new order's own timestamp, not by its being
-// in the table.
+// symbol that takes no commands drops none, so a name in the table can have
+// run out: a new order's own timestamp, and no other time, decides whether
+// it is still held. After the clock has gone back a name is held longer.
 
 // maxExpired bounds the names one record drops, so that the first command
 // after a long pause does not hold its symbol up. A record adds one name at
@@ -59,7 +59,6 @@ type clientIDs struct {
 	retention int64 // nanoseconds, 0 for ever
 
 	mu    sync.Mutex
-	now   int64 // the latest timestamp of a named order in any log
 	names map[clientKey]*name
 }
 
@@ -74,12 +73,11 @@ func (t *clientIDs) claim(account Account, id string, c book.Command) (n *name, 
 	k := clientKey{account, id}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	now := max(t.now, c.Timestamp)
 	// Several orders can have the same name: one whose name has run out in a
 	// symbol that has not dropped it yet, or orders logged before D063. The
 	// latest one that still holds it answers.
 	for o := t.names[k]; o != nil; o = o.other {
-		if (o.open || t.retention == 0 || now-o.ended < t.retention) && (n == nil || o.order > n.order) {
+		if (o.open || t.retention == 0 || c.Timestamp-o.ended < t.retention) && (n == nil || o.order > n.order) {
 			n = o
 		}
 	}
@@ -98,7 +96,6 @@ func (t *clientIDs) take(account Account, id string, c book.Command) *name {
 }
 
 func (t *clientIDs) add(k clientKey, c book.Command) *name {
-	t.now = max(t.now, c.Timestamp)
 	n := &name{clientKey: k, order: c.OrderID, price: c.Price, qty: c.Qty, side: c.Side, typ: c.Type, tif: c.TIF, open: true, other: t.names[k]}
 	t.names[k] = n
 	return n
