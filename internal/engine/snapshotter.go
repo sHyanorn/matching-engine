@@ -23,7 +23,7 @@ import (
 type snapshotter struct {
 	dir     string
 	layout  idLayout
-	limits  Config // History and Trades
+	limits  Config // History, Trades and ClientIDRetention
 	logger  *slog.Logger
 	places  chan struct{} // the engine's fsync places (D068)
 	remove  func(path string) error
@@ -65,7 +65,7 @@ func newSnapshotter(dir string, layout idLayout, symbols []string, cfg Config, p
 	return &snapshotter{
 		dir:       dir,
 		layout:    layout,
-		limits:    Config{History: cfg.History, Trades: cfg.Trades},
+		limits:    Config{History: cfg.History, Trades: cfg.Trades, ClientIDRetention: cfg.ClientIDRetention},
 		logger:    cfg.Logger,
 		places:    places,
 		remove:    cfg.remove,
@@ -218,7 +218,7 @@ func (s *snapshotter) take(i int, covered uint64, sealed []uint64, end uint64) e
 		// fewer records.
 		return fmt.Errorf("engine: a snapshot of %s would cover %d records, and its newest covers %d", symbol, end, covered)
 	}
-	m := newMarket(symbol, i, s.layout, s.limits, newClientIDs())
+	m := newMarket(symbol, i, s.layout, s.limits, newClientIDs(int64(s.limits.ClientIDRetention)))
 	if covered > 0 {
 		path := snapPath(s.dir, symbol, covered)
 		b, err := os.ReadFile(path)
@@ -247,7 +247,7 @@ func (s *snapshotter) take(i int, covered uint64, sealed []uint64, end uint64) e
 	if next-1 != end {
 		return fmt.Errorf("%w: the sealed segments of %s end at record %d, want %d", ErrCorruptLog, symbol, next-1, end)
 	}
-	b, err := m.appendSnapshot(nil, m.names.of(s.layout, i), end)
+	b, err := m.appendSnapshot(nil, end)
 	if err != nil {
 		return err
 	}

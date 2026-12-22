@@ -180,6 +180,7 @@ func dumpMarket(m *market) []byte {
 	for _, s := range t.ring {
 		b = appendStatus(b, s)
 	}
+	b = binary.LittleEndian.AppendUint64(b, uint64(m.names.now))
 	b = binary.LittleEndian.AppendUint64(b, m.tape.last)
 	b = binary.LittleEndian.AppendUint32(b, uint32(cap(m.tape.ring)))
 	return fmt.Append(b, slices.Concat(m.tape.ring[m.tape.next:], m.tape.ring[:m.tape.next]))

@@ -249,12 +249,15 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 		symbols[i] = fmt.Sprintf("S%05d", i)
 	}
 	twin := t.TempDir()
-	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 4096, sealAtSize: true, Clock: func() int64 { return 7 }}
+	per := max(60, min(3000, 60000/n)) // requests per symbol
+	// Every request moves the time by 1, and names run out on the way.
+	var now atomic.Int64
+	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 4096, sealAtSize: true,
+		Clock: func() int64 { return now.Add(1) }, ClientIDRetention: time.Duration(per * n / 20)}
 	if n > 300 {
 		cfg.SegmentSize = 1024
 	}
 	keepIn(&cfg, twin)
-	per := max(60, min(3000, 60000/n)) // requests per symbol
 	gens := make([]*traffic, n)
 	for i, s := range symbols {
 		gens[i] = newTraffic(s, i, layout16, uint64(i))
@@ -304,10 +307,9 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 	fs, ss := startAndClose(t, full), startAndClose(t, snap)
 	for i, s := range symbols {
 		fm, sm := fs.e.markets[i], ss.e.markets[i]
-		fNames, sNames := fs.e.names.of(layout16, i), ss.e.names.of(layout16, i)
 		covered := files[i].snaps[0]
-		fSnap, err1 := fm.appendSnapshot(nil, fNames, covered)
-		sSnap, err2 := sm.appendSnapshot(nil, sNames, covered)
+		fSnap, err1 := fm.appendSnapshot(nil, covered)
+		sSnap, err2 := sm.appendSnapshot(nil, covered)
 		switch {
 		case err1 != nil || err2 != nil:
 			t.Fatalf("%s: %v, %v", s, err1, err2)
@@ -315,7 +317,7 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 			t.Fatalf("%s: the whole log replays to another state than the run's", s)
 		case !bytes.Equal(ss.dumps[i], fs.dumps[i]):
 			t.Fatalf("%s: the start from the snapshot differs from the whole log", s)
-		case !slices.Equal(sNames, fNames) || sm.counter != fm.counter || !bytes.Equal(sSnap, fSnap):
+		case !slices.Equal(namesOf(sm), namesOf(fm)) || sm.counter != fm.counter || !bytes.Equal(sSnap, fSnap):
 			t.Fatalf("%s: names, counter %d and %d, or snapshot differ", s, sm.counter, fm.counter)
 		case len(ss.events[i]) >= len(fs.events[i]) || !slices.Equal(ss.events[i], fs.events[i][len(fs.events[i])-len(ss.events[i]):]):
 			t.Fatalf("%s: the start from the snapshot replayed %d events, not the last of the whole log's %d", s, len(ss.events[i]), len(fs.events[i]))
@@ -325,7 +327,9 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 	// 1,000 more requests, on random symbols in turn, to each, started on
 	// fresh copies: every start reserves more order IDs.
 	var first []string
+	restarted := now.Load()
 	for _, c := range []Config{snap, full} {
+		now.Store(restarted)
 		if c.DataDir == snap.DataDir {
 			c.DataDir = copyDir(t, cfg.DataDir)
 		} else {
@@ -881,7 +885,7 @@ func TestCrashPoints(t *testing.T) {
 			t.Errorf("%s: the start differs from a whole replay", tc.name)
 		}
 		for i := range symbols {
-			if a, b := s.e.names.of(layout16, i), w.e.names.of(layout16, i); !slices.Equal(a, b) {
+			if a, b := namesOf(s.e.markets[i]), namesOf(w.e.markets[i]); !slices.Equal(a, b) {
 				t.Errorf("%s: client_id names %v, a whole replay %v", tc.name, a, b)
 			}
 		}

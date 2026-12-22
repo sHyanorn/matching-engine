@@ -770,3 +770,24 @@ func TestHealthcheck(t *testing.T) {
 		t.Errorf("healthcheck -addr [fe80::1%%lo]:1: %v, want a dial error", err)
 	}
 }
+
+// TestClientIDRetentionFlag: by default a retry gets a finished order; with
+// a retention that has passed it places a new one.
+func TestClientIDRetentionFlag(t *testing.T) {
+	for _, tc := range []struct {
+		flags  []string
+		placed bool
+	}{{nil, false}, {[]string{"-client-id-retention", "1ns"}, true}, {[]string{"-client-id-retention", "0"}, false}} {
+		in := start(t, t.TempDir(), tc.flags...)
+		c := newClient(t, true)
+		o := orderJSON("buy", 100, 1, "c-1")
+		first := place(t, c, in.base, o)
+		decode(t, deleteOrder(c, in.base, first.Order.OrderID), new(orderReply))
+		if again := place(t, c, in.base, o); (again.Order.OrderID != first.Order.OrderID) != tc.placed || (len(again.Events) > 0) != tc.placed {
+			t.Errorf("%v: a retry after the end: %+v, want a new order: %v", tc.flags, again, tc.placed)
+		}
+		if err := in.stop(t); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

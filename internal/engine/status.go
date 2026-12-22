@@ -63,6 +63,7 @@ type orderTracker struct {
 	history  int                   // the most finished orders ring holds
 	next     int                   // ring index the next finished order goes to
 	index    map[book.OrderID]int
+	ended    []*name      // of the orders the last command finished
 	free     []*openOrder // of finished orders, ready for new ones
 }
 
@@ -112,10 +113,11 @@ func (t *orderTracker) cancelable(id book.OrderID, account Account) (OrderStatus
 }
 
 // track updates the statuses for one applied command, sent by account, and
-// its events, and returns the status of the order the command concerns: the
+// its events; nm is the name of a new order with a client_id. It leaves the
+// names of the orders that finished in t.ended, and returns the status of the order the command concerns: the
 // new order, or the resting order a cancel removed (D061 lets no other
 // cancel through).
-func (t *orderTracker) track(c book.Command, account Account, clientID string, evs []book.Event) (OrderStatus, bool) {
+func (t *orderTracker) track(c book.Command, account Account, clientID string, nm *name, evs []book.Event) (OrderStatus, bool) {
 	var taker *openOrder
 	if c.Kind == book.CommandNewOrder {
 		if n := len(t.free); n > 0 {
@@ -123,6 +125,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, e
 		} else {
 			taker = new(openOrder)
 		}
+		taker.name = nm
 		taker.OrderStatus = OrderStatus{
 			Order: book.Order{
 				ID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF,
@@ -191,6 +194,10 @@ func (t *orderTracker) finish(s *openOrder) {
 	if s.block != nil {
 		delete(t.open, s.ID)
 		t.accounts[s.Account].remove(s)
+	}
+	if s.name != nil {
+		t.ended = append(t.ended, s.name)
+		s.name = nil
 	}
 	s.Remaining = 0
 	if len(t.ring) < t.history {

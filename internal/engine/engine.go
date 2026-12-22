@@ -126,6 +126,12 @@ type Config struct {
 	// among the symbols (D078). The memory for them is taken as they come.
 	Trades int
 
+	// ClientIDRetention is how long after an order has ended its client_id
+	// still names it, so that a retry gets the order and places none. It is
+	// measured in the time of the command log, the timestamps from Clock
+	// (D079). 0 is for ever.
+	ClientIDRetention time.Duration
+
 	// Logger receives the engine's logs: at startup a command log that
 	// was not found or lost a torn tail and the files a crash left, a
 	// symbol's log failure, once, a failed snapshot, and a failed order-ID
@@ -257,6 +263,9 @@ func (c *Config) normalize() error {
 	if c.Trades == 0 {
 		c.Trades = defaultTrades(len(c.Symbols))
 	}
+	if c.ClientIDRetention < 0 {
+		return fmt.Errorf("engine: negative ClientIDRetention %v", c.ClientIDRetention)
+	}
 	if c.SegmentSize < 0 {
 		return fmt.Errorf("engine: negative SegmentSize %d", c.SegmentSize)
 	}
@@ -370,7 +379,7 @@ func New(cfg Config) (*Engine, error) {
 	e := &Engine{
 		bySymbol: make(map[string]*market, len(cfg.Symbols)),
 		ids:      idStore{path: filepath.Join(cfg.DataDir, "ids")},
-		names:    newClientIDs(),
+		names:    newClientIDs(int64(cfg.ClientIDRetention)),
 		lock:     lock,
 		logger:   cfg.Logger,
 		maxConns: maxConns,
@@ -538,8 +547,8 @@ type Result struct {
 // and once the order is queued PlaceOrder waits for its result (D020). See
 // ErrLogFailed for what a log failure means.
 //
-// Within an account, a client_id names one order, across restarts (D063).
-// An order whose account and client_id already name an order is not placed
+// Within an account, a client_id names one order, across restarts, until
+// Config.ClientIDRetention after the order has ended (D063, D079). An order whose account and client_id already name an order is not placed
 // again: PlaceOrder returns that order's ID and status and no events, or
 // ErrOrderFinished with its ID if the history no longer holds it. If the
 // two differ in symbol, side, type, tif, price or quantity, it returns

@@ -138,6 +138,8 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	syncInterval := fs.Duration("sync-interval", engine.DefaultSyncInterval, "how often to fsync the command logs; negative: after every batch")
 	queueSize := fs.Int("queue-size", 0, "capacity of each symbol's command queue; 0: 4096, or 1048576 divided among the symbols above 256")
 	segmentSize := fs.Int64("segment-size", 0, "bytes at which a symbol's log segment is sealed and a snapshot of the symbol taken; 0: 64 MiB, or 1 GiB divided among the symbols above 16")
+	retention := fs.Duration("client-id-retention", 24*time.Hour, "how long after an order has ended a retry with its client_id still gets it and places none, in the time of the command log; "+
+		"0: for ever. A longer time set later does not bring back client_ids already dropped")
 	shutdownTimeout := fs.Duration("shutdown-timeout", 10*time.Second, "how long to wait for in-flight requests on shutdown")
 	pprofAddr := fs.String("pprof", "", "address to serve net/http/pprof on, apart from the API; off if empty")
 	oeAddr := fs.String("oe-addr", "", "address to serve OE1 binary order entry on (docs/API.md); off if empty")
@@ -178,14 +180,15 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 
 	fsyncTimes := api.NewFsyncTimes()
 	eng, err := engine.New(engine.Config{
-		Symbols:      symbolList,
-		DataDir:      *data,
-		SyncInterval: *syncInterval,
-		QueueSize:    *queueSize,
-		SegmentSize:  *segmentSize,
-		Logger:       logger,
-		OnSync:       fsyncTimes.Observe,
-		Spin:         spinPool,
+		Symbols:           symbolList,
+		DataDir:           *data,
+		SyncInterval:      *syncInterval,
+		QueueSize:         *queueSize,
+		SegmentSize:       *segmentSize,
+		ClientIDRetention: *retention,
+		Logger:            logger,
+		OnSync:            fsyncTimes.Observe,
+		Spin:              spinPool,
 	})
 	if err != nil {
 		return err

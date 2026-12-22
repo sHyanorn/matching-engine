@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"hash/crc32"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +18,12 @@ import (
 // testMarket returns a market of symbol "A" at index 3, with no log, that
 // remembers history finished orders.
 func testMarket(history int) *market {
-	m := newMarket("A", 3, layout16, Config{History: history, Trades: history, QueueSize: 1}, newClientIDs())
+	return testMarketNaming(history, 0)
+}
+
+// testMarketNaming is testMarket with a retention of client_ids.
+func testMarketNaming(history int, retention int64) *market {
+	m := newMarket("A", 3, layout16, Config{History: history, Trades: history, QueueSize: 1}, newClientIDs(retention))
 	m.log = &cmdLog{}
 	return m
 }
@@ -36,10 +43,12 @@ type stepReply struct {
 // command was applied, and so would be logged.
 func step(m *market, rec logRecord) (stepReply, bool) {
 	c := rec.cmd
+	var n *name
 	if rec.clientID != "" && c.Kind == book.CommandNewOrder {
-		if prior, named := m.names.claim(rec.account, rec.clientID, c); named {
-			r := request{kind: reqRetry, id: prior.OrderID}
-			if !sameOrder(m.layout, prior, c) {
+		var held bool
+		if n, held = m.names.table.claim(rec.account, rec.clientID, c); held {
+			r := request{kind: reqRetry, id: n.order}
+			if !n.asks(m.layout, c) {
 				r.kind = reqReused
 			}
 			resp := m.retry(&r)
@@ -49,7 +58,7 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 	if c.Kind == book.CommandNewOrder {
 		m.counter = max(m.counter, m.layout.counter(c.OrderID))
 	}
-	st, found, err := m.apply(c, rec.account, rec.clientID)
+	st, found, err := m.apply(c, rec.account, rec.clientID, n)
 	return stepReply{events: slices.Clone(m.out), status: st, found: found, err: fmt.Sprint(err)}, true
 }
 
@@ -115,7 +124,7 @@ func marketStream(seed uint64, n int) []logRecord {
 // snapshotOf encodes m's snapshot after covered records.
 func snapshotOf(t testing.TB, m *market, covered uint64) []byte {
 	t.Helper()
-	b, err := m.appendSnapshot(nil, m.names.of(m.layout, m.index), covered)
+	b, err := m.appendSnapshot(nil, covered)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +149,7 @@ func restored(t testing.TB, b []byte, history int) *market {
 func TestSnapshotRoundTrip(t *testing.T) {
 	for _, history := range []int{50, 3000} {
 		for seed := range uint64(4) {
+			retention := int64(seed%2) * 300 // of the stream's 40 client_ids a third of the orders use
 			const n, after = 12_000, 1_000
 			recs := marketStream(seed, n+after)
 			r := rand.New(rand.NewPCG(seed, 7))
@@ -147,18 +157,19 @@ func TestSnapshotRoundTrip(t *testing.T) {
 			for len(cuts) < 12 {
 				cuts[r.IntN(n)] = true
 			}
-			m := testMarket(history)
+			m := testMarketNaming(history, retention)
 			replies := make([]stepReply, len(recs))
 			type cut struct {
-				at   int
-				snap []byte
-				dump []byte
+				at    int
+				snap  []byte
+				dump  []byte
+				names []heldName
 			}
 			var made []cut
 			logged := uint64(0)
 			for i, rec := range recs {
 				if cuts[i] {
-					made = append(made, cut{i, snapshotOf(t, m, logged), dumpMarket(m)})
+					made = append(made, cut{i, snapshotOf(t, m, logged), dumpMarket(m), namesOf(m)})
 				}
 				var applied bool
 				if replies[i], applied = step(m, rec); applied {
@@ -166,12 +177,12 @@ func TestSnapshotRoundTrip(t *testing.T) {
 				}
 			}
 			for _, c := range made {
-				rm := testMarket(history)
+				rm := testMarketNaming(history, retention)
 				covered, err := rm.restore(c.snap)
 				if err != nil {
 					t.Fatalf("history %d, seed %d, cut %d: %v", history, seed, c.at, err)
 				}
-				if again := snapshotOf(t, rm, covered); !bytes.Equal(dumpMarket(rm), c.dump) || !bytes.Equal(again, c.snap) {
+				if again := snapshotOf(t, rm, covered); !bytes.Equal(dumpMarket(rm), c.dump) || !bytes.Equal(again, c.snap) || !slices.Equal(namesOf(rm), c.names) {
 					t.Fatalf("history %d, seed %d, cut %d: restored state or snapshot differs", history, seed, c.at)
 				}
 				if err := rm.book.CheckInvariants(); err != nil {
@@ -183,9 +194,9 @@ func TestSnapshotRoundTrip(t *testing.T) {
 					}
 				}
 			}
-			if len(m.orders.open) == 0 || len(m.orders.ring) == 0 || len(m.names.of(layout16, 3)) == 0 {
+			if len(m.orders.open) == 0 || len(m.orders.ring) == 0 || len(namesOf(m)) == 0 {
 				t.Fatalf("seed %d: the stream leaves %d open orders, %d finished and %d names; want some of each",
-					seed, len(m.orders.open), len(m.orders.ring), len(m.names.of(layout16, 3)))
+					seed, len(m.orders.open), len(m.orders.ring), len(namesOf(m)))
 			}
 		}
 	}
@@ -258,9 +269,9 @@ func TestSnapshotRefusals(t *testing.T) {
 	}{
 		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 2"},
 		{"version 3", testMarket(100), version(3), "snapshot version 3, this engine reads 1 to 2"},
-		{"other symbol", newMarket("B", 3, layout16, Config{History: 100, Trades: 100}, newClientIDs()), snap, `for symbol "A" at index 3`},
-		{"other index", newMarket("A", 4, layout16, Config{History: 100, Trades: 100}, newClientIDs()), snap, `configured "A" at index 4`},
-		{"other ID layout", newMarket("A", 3, layout8, Config{History: 100, Trades: 100}, newClientIDs()), snap, "in 16 bits of an order ID"},
+		{"other symbol", newMarket("B", 3, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `for symbol "A" at index 3`},
+		{"other index", newMarket("A", 4, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `configured "A" at index 4`},
+		{"other ID layout", newMarket("A", 3, layout8, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, "in 16 bits of an order ID"},
 	} {
 		if _, err := tc.m.restore(tc.snap); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", tc.name, err, tc.want)
@@ -283,6 +294,11 @@ func FuzzSnapshotFile(f *testing.F) {
 		}
 		f.Add(snapshotOf(f, m, uint64(n)))
 	}
+	v1, err := os.ReadFile(filepath.Join("testdata", "snapshot1", "BTC-USD.0000000000000004.snap"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(v1)
 	f.Fuzz(func(t *testing.T, b []byte) {
 		if len(b) >= 4 {
 			binary.LittleEndian.PutUint32(b[len(b)-4:], crc32.Checksum(b[:len(b)-4], castagnoli))
@@ -295,6 +311,7 @@ func FuzzSnapshotFile(f *testing.F) {
 		if err := m.book.CheckInvariants(); err != nil {
 			t.Fatal(err)
 		}
+		m.names.advance(0) // a record dates the names of a version 1 snapshot
 		once := snapshotOf(t, m, covered)
 		again := restored(t, once, 30)
 		if !bytes.Equal(snapshotOf(t, again, covered), once) || !bytes.Equal(dumpMarket(again), dumpMarket(m)) {
