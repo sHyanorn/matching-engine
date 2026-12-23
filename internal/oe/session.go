@@ -347,6 +347,8 @@ func (ss *session) Flush() {
 func replyDone(r engine.Reply) (Done, bool) {
 	d := Done{OrderID: r.OrderID}
 	switch {
+	case r.Err != nil && notTaken(r.Err):
+		return refusalDone(r.Kind, r.OrderID, r.Err), false
 	case errors.Is(r.Err, engine.ErrUnknownOrder):
 		// A cancel that did not reach the book (D061): REST answers it with
 		// a status and no events.
@@ -354,9 +356,6 @@ func replyDone(r engine.Reply) (Done, bool) {
 		return d, false
 	case errors.Is(r.Err, engine.ErrOrderFinished):
 		d.Status = StatusOrderFinished
-		return d, false
-	case errors.Is(r.Err, engine.ErrHalted):
-		d.Status = StatusHalted
 		return d, false
 	case len(r.Events) == 0 && r.Err == nil: // the engine always answers with events
 		d.Status = StatusInternal
@@ -378,8 +377,15 @@ func replyDone(r engine.Reply) (Done, bool) {
 	return d, true
 }
 
-// refusalDone is the Done for a command that failed before it was queued,
-// with err from the engine. id is the order the command is about, 0 if it
+// notTaken reports whether err says that the symbol did not take a new order:
+// it is halted, or the order is outside its limits.
+func notTaken(err error) bool {
+	var inv *engine.InvalidError
+	return errors.As(err, &inv) || errors.Is(err, engine.ErrHalted)
+}
+
+// refusalDone is the Done for a command that failed before it was queued, or
+// that the symbol did not take, with err from the engine. id is the order the command is about, 0 if it
 // has none yet.
 func refusalDone(kind book.CommandKind, id book.OrderID, err error) Done {
 	d := Done{OrderID: id}
@@ -399,6 +405,8 @@ func refusalDone(kind book.CommandKind, id book.OrderID, err error) Done {
 		d.Status = StatusUnknownOrder
 	case errors.Is(err, engine.ErrBusy):
 		d.Status = StatusBusy
+	case errors.Is(err, engine.ErrHalted):
+		d.Status = StatusHalted
 	case errors.Is(err, engine.ErrClosed), errors.Is(err, context.Canceled):
 		d.Status = StatusShuttingDown
 	default:

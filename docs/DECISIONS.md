@@ -596,3 +596,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: Orders and halts have one order, that of the log, and one way to disk, so nothing decides which of two files is right after a crash. Log version 5 and snapshot version 3 are new in this release for other reasons, so a record costs two cases in the replay and a byte
 - Alternatives: a file for each symbol that is there while it is halted (a copy of the directory without it opens the symbol, and nobody is told); such a file that is always there and says which (a third kind of file to write in order, back up and check); refusing cancels too (owners could not leave a market that has stopped)
 - Limits: Orders in the queue before the halt are still taken. One request halts one symbol
+
+## D094 Limits on price and quantity are settings, checked before an order is logged
+- Date: 2026-12-23
+- Decision: `-limits-file` gives a symbol a range for the price of its limit orders and one for the quantity of all its orders. The symbol's goroutine checks a new order against them after it has looked its `client_id` up and before it logs it. An order outside gets the answer of an invalid one, `400 invalid_price` or `invalid_qty`, with the symbol's range in the message. The start is refused with the number of each line that names an unknown symbol, repeats one, or has a range that is empty, reversed or wider than the book's
+- When they change: The file is read at a start. Open orders stay, also those outside the new limits. A replay checks no limits, so every logged order is replayed as it was taken. A retry finds an order taken under other limits, since its `client_id` is looked up first: told that it is invalid, its client would think that it holds no order
+- Rationale: The log holds only what was taken, so the limits need not be in it, and the book needs to know nothing of them. The codes are those a client handles already
+- Cost: Four comparisons for each new order
+- Alternatives: limits as commands in the log (they could change without a restart, for two more kinds of record and a place in the snapshot); canceling open orders outside new limits at the start (a typing mistake in the file would empty a book); a new error code (clients would have to learn it to be told the same)
+- Limits: A market order is not limited in price, and there is no limit relative to the last trade or on price times quantity

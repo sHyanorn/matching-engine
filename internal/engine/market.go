@@ -15,11 +15,13 @@ import (
 type reqKind uint8
 
 const (
-	reqCommand reqKind = iota + 1 // log cmd, then apply it to the book
-	reqRetry                      // a new order whose client_id another order holds: answer with that one
-	reqReused                     // the same, but the two ask for different things: refuse it
-	reqHalted                     // a new order while the symbol is halted: refuse it
-	reqRead                       // run read
+	reqCommand  reqKind = iota + 1 // log cmd, then apply it to the book
+	reqRetry                       // a new order whose client_id another order holds: answer with that one
+	reqReused                      // the same, but the two ask for different things: refuse it
+	reqHalted                      // a new order while the symbol is halted: refuse it
+	reqBadPrice                    // a new order with a price outside the symbol's limits: refuse it
+	reqBadQty                      // the same for its quantity
+	reqRead                        // run read
 )
 
 // request is one unit of work for a market's goroutine, passed by value, so
@@ -73,7 +75,8 @@ type market struct {
 	tape       tradeTape
 	traded     chan struct{} // closed at the next trade, nil while nobody waits for one
 	names      symbolNames
-	halted     atomic.Bool  // takes no new orders (D093); written by the goroutine only
+	halted     atomic.Bool // takes no new orders (D093); written by the goroutine only
+	limits     Limits
 	counter    uint64       // highest order-ID counter of a new order replayed on startup
 	snaps      *snapshotter // told of every sealed segment
 
@@ -83,8 +86,13 @@ type market struct {
 // newMarket returns the market of symbol, at index, with an empty book and
 // order history, and no log.
 func newMarket(symbol string, index int, layout idLayout, cfg Config, names *clientIDs) *market {
+	limits, ok := cfg.Limits[symbol]
+	if !ok {
+		limits = NoLimits
+	}
 	return &market{
 		symbol:   symbol,
+		limits:   limits,
 		index:    index,
 		layout:   layout,
 		in:       make(chan request, cfg.QueueSize),
@@ -273,7 +281,8 @@ func (m *market) drain() bool {
 // then every request is handled in arrival order, so a query sees the book
 // as the commands before it left it. A new order whose client_id another
 // order of the account holds at that time is not logged (D063, D079), nor is
-// any other while the symbol is halted (D093). Once every reply
+// any other while the symbol is halted (D093) or outside its limits (D094).
+// Once every reply
 // is out, a full segment is sealed (D072); the snapshotter is told once
 // the seal is durable.
 //
@@ -295,10 +304,9 @@ func (m *market) process(batch []request) {
 		}
 		r.cmd.Timestamp = m.clock()
 		if r.cmd.Kind == book.CommandNewOrder {
-			if halted {
-				r.kind = reqHalted
-			}
-			// Also in a halt, as a retry must find the order placed before it.
+			r.kind = m.admit(r.cmd, halted)
+			// Also for one refused: a retry must find the order that was
+			// placed before the halt or under other limits.
 			if r.clientID != "" {
 				var held bool
 				if r.name, held = m.names.table.claim(r.account, r.clientID, r.cmd, r.kind == reqCommand); held {
@@ -356,10 +364,8 @@ func (m *market) process(batch []request) {
 			}
 			resp.err = unsynced
 			m.publish(Update{Symbol: m.symbol, Events: resp.events, FirstTrade: resp.firstTrade})
-		case reqHalted:
-			if resp.err = m.log.failed; resp.err == nil {
-				resp.err = ErrHalted
-			}
+		case reqHalted, reqBadPrice, reqBadQty:
+			resp.err = m.refusal(r.kind)
 		case reqRetry, reqReused:
 			resp = m.retry(r)
 		case reqRead:
