@@ -1,0 +1,12 @@
+sd=5 owners=0 before 97.09 1.0000
+sd=5 owners=0 by-value 95.49 0.9917
+sd=5 owners=0 after 93.16 0.9606
+sd=5 owners=1000 before 99.04 1.0000
+sd=5 owners=1000 by-value 96.26 0.9768
+sd=5 owners=1000 after 93.63 0.9491
+sd=50 owners=0 before 102.91 1.0000
+sd=50 owners=0 by-value 103.01 1.0033
+sd=50 owners=0 after 100.78 0.9784
+sd=50 owners=1000 before 101.47 1.0000
+sd=50 owners=1000 by-value 103.05 1.0170
+sd=50 owners=1000 after 100.73 0.9918
