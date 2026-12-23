@@ -193,12 +193,13 @@ func TestOperatorAddr(t *testing.T) {
 	}
 }
 
-// TestKillDuringOperatorCancel kills the engine three times while it cancels
-// the 6,000 open orders of an account for the operator, each time once some
-// of them have left the books, and asks again after the restart. No order
-// canceled before a kill is open after it, the last request cancels all that
-// are left and says how many, and the orders of the other account stay as
-// they are.
+// TestKillDuringOperatorCancel kills the engine up to three times while it
+// cancels the 6,000 open orders of an account for the operator, each time
+// once some of them have left the books, and asks again after the restart.
+// No order canceled before a kill is open after it, the last request cancels
+// all that are left and says how many, and the orders of the other account
+// stay as they are. A kill can come after the last cancel and before the
+// answer, but the first one must find orders left.
 func TestKillDuringOperatorCancel(t *testing.T) {
 	const each = 3000 // orders of an account on a symbol
 	bin := buildEngine(t)
@@ -240,7 +241,7 @@ func TestKillDuringOperatorCancel(t *testing.T) {
 	ask := func() outcome { return postTo(f.operator.client, p.ops+"/v1/operator/cancel", `{"account":1}`) }
 	others := listOrders(t, f.accounts[1], p.base)
 	open := 2 * each
-	for kill := range 3 {
+	for kill := 0; kill < 3 && open > 0; kill++ {
 		answer := make(chan outcome, 1)
 		go func() { answer <- ask() }()
 		for resting() == open+2*each && len(answer) == 0 {
@@ -251,9 +252,10 @@ func TestKillDuringOperatorCancel(t *testing.T) {
 		}
 		p = startProcess(t, bin, dir, flags...)
 		left := len(listOrders(t, f.accounts[0], p.base))
-		if left >= open || left == 0 {
+		if left >= open || kill == 0 && left == 0 {
 			t.Fatalf("kill %d: %d orders open, %d were before it; want some of them canceled", kill, left, open)
 		}
+		t.Logf("kill %d: %d of %d orders left", kill, left, open)
 		open = left
 	}
 	if res, want := ask(), fmt.Sprintf(`{"canceled":%d}`, open); res.err != nil || strings.TrimSpace(string(res.body)) != want {
@@ -265,7 +267,6 @@ func TestKillDuringOperatorCancel(t *testing.T) {
 	if now := listOrders(t, f.accounts[1], p.base); !slices.Equal(now, others) {
 		t.Fatalf("the other account has %d orders open, it had %d, or they changed", len(now), len(others))
 	}
-	t.Logf("the last request canceled %d of %d", open, 2*each)
 }
 
 // TestKillDuringUpgrade kills the engine during its first start on a data
