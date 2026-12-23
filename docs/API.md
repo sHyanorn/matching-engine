@@ -31,7 +31,7 @@ Every error has the same shape:
 
 | Status | Codes | Meaning |
 |---|---|---|
-| 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, `invalid_after`, `invalid_limit`, `invalid_wait`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
+| 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, `invalid_after`, `invalid_limit`, `invalid_wait`, `invalid_account`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `unknown_trade`, `not_found` | No such symbol, order, trade or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
@@ -112,8 +112,8 @@ A page of 100 holds up the matching of its symbol for about 4 µs and a page of 
   "status": "open", "reason": "", "ts": 1730000000000000000 }
 ```
 
-- `status`: `open` (resting, possibly partly filled), `filled`, `canceled` (by the user, or the unfilled part of an IOC or market order) or `rejected`.
-- `reason`: why it was canceled or rejected (`user_cancel`, `ioc_remainder`, `fok_unfillable`), otherwise empty.
+- `status`: `open` (resting, possibly partly filled), `filled`, `canceled` (by the user or the operator, or the unfilled part of an IOC or market order) or `rejected`.
+- `reason`: why it was canceled or rejected (`user_cancel`, `operator_cancel`, `ioc_remainder`, `fok_unfillable`), otherwise empty.
 - `remaining_qty`: what is still resting; 0 once the order has finished.
 - `ts`: the order's timestamp in Unix nanoseconds, set by the engine.
 
@@ -234,6 +234,23 @@ One loop for each symbol follows the trades live and closes the gap after a brea
 
 Once a symbol's log has failed the answer is `500 log_failed`, as the last trades may not be on disk. Go on after the restart with the trade you have.
 
+### `POST /v1/operator/cancel`
+
+Cancels open orders, whoever placed them ([D092](DECISIONS.md)):
+
+| Body | Cancels every open order |
+|---|---|
+| `{ "account": 7, "symbol": "ACME" }` | of account 7 on ACME |
+| `{ "account": 7 }` | of account 7, on every symbol |
+| `{ "symbol": "ACME" }` | on ACME, of every account |
+
+`200 OK` with `{ "canceled": 412 }`, once the cancels are on disk. Every order that was open when the request arrived has then left the book: canceled, or filled just before. An order placed later stays, so to clear an account for good take its key out of the keys file and restart first.
+
+- Each order is canceled by a command of its own. Other clients' orders and cancels go on between them. Canceling 100,000 orders took 0.2 s.
+- The owner finds the order `canceled` with the reason `operator_cancel`. The stream shows the levels change as for any cancel.
+- After an error, which also says how many orders were `canceled`, or without an answer, send the request again. It cancels what is left.
+- These cancels are not in `matching_engine_cancels_total`, which counts what clients ask for.
+
 ## Binary order entry (OE1)
 
 OE1 is a binary protocol for sending orders and cancels over a persistent TCP session in fixed-length frames ([D041](DECISIONS.md)). The engine serves it on a listener of its own when started with `-oe-addr`, for example `-oe-addr 127.0.0.1:9000`; without the flag there is none. Like the HTTP API it has no TLS. A session logs in with a key, as a REST request sends one, and its orders belong to the key's account. Depth, order status, trade numbers and market data stay on REST and WebSocket.
@@ -272,7 +289,7 @@ An event is `seq u64, ts i64, type u8, side u8, reason u8, level_side u8, level_
 
 - `side` and `level_side`: buy 1, sell 2. `type` of an order: limit 1, market 2. `tif`: gtc 1, ioc 2, fok 3.
 - `type` of an event: accepted 1, rejected 2, trade 3, rested 4, canceled 5.
-- `reason`: none 0, invalid_command 1, invalid_order_id 2, invalid_side 3, invalid_type 4, invalid_tif 5, market_gtc 6, invalid_price 7, invalid_qty 8, unexpected_field 9, duplicate_order_id 10, unknown_order 11, fok_unfillable 12, user_cancel 13, ioc_remainder 14.
+- `reason`: none 0, invalid_command 1, invalid_order_id 2, invalid_side 3, invalid_type 4, invalid_tif 5, market_gtc 6, invalid_price 7, invalid_qty 8, unexpected_field 9, duplicate_order_id 10, unknown_order 11, fok_unfillable 12, user_cancel 13, ioc_remainder 14, operator_cancel 15. A later version may add numbers at the end.
 
 ### Sessions
 

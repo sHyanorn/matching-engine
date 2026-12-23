@@ -392,16 +392,16 @@ func (m *market) depth(n int) Depth {
 // apply applies one logged command, sent by account, to the book, the order
 // statuses, the trades and the names; n is the name of a new order with a
 // client_id. It leaves the events in m.out and returns the status of the
-// order the command concerns. A cancel reaches the book only if its order rests and
-// account placed it; any other cancel changes nothing, leaves m.out empty
+// order the command concerns. A cancel reaches the book only if its order rests
+// and account placed it or the operator asks; any other cancel changes nothing, leaves m.out empty
 // and returns the error from orderTracker.cancelable (D061). Commands are
 // applied here both live and on replay, so replay makes the same decisions
 // from the logged accounts.
 func (m *market) apply(c book.Command, account Account, clientID string, n *name) (OrderStatus, bool, error) {
 	m.out = m.out[:0]
 	m.names.advance(c.Timestamp)
-	if c.Kind == book.CommandCancel {
-		if st, err := m.orders.cancelable(c.OrderID, account); err != nil {
+	if c.Kind != book.CommandNewOrder {
+		if st, err := m.orders.cancelable(c, account); err != nil {
 			return st, errors.Is(err, ErrOrderFinished), err
 		}
 	}

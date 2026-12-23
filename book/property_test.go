@@ -29,7 +29,11 @@ func genCommands(seed uint64, n int) []Command {
 		ts := int64(i + 1)
 		roll := r.IntN(100)
 		if roll < 25 { // cancel, usually of a recent order
-			cmds = append(cmds, at(ts, cancel(recentID())))
+			c := cancel(recentID())
+			if roll < 5 {
+				c.Kind = CommandOperatorCancel
+			}
+			cmds = append(cmds, at(ts, c))
 			continue
 		}
 		var id OrderID
@@ -200,7 +204,7 @@ func TestPropertyRandomCommands(t *testing.T) {
 		if len(b.orders.cur.slots) > slots {
 			indexGrowths++
 		}
-		if inOld && c.Kind == CommandCancel && evs[0].Kind == EventCanceled {
+		if inOld && c.Kind != CommandNewOrder && evs[0].Kind == EventCanceled {
 			oldTableCancels++
 		}
 		maxResting = max(maxResting, b.orders.len())
@@ -216,7 +220,7 @@ func TestPropertyRandomCommands(t *testing.T) {
 			t.Errorf("no %v events in %d commands", k, n)
 		}
 	}
-	for r := ReasonInvalidCommand; r <= ReasonIOCRemainder; r++ { // every reason
+	for r := ReasonInvalidCommand; r <= ReasonOperatorCancel; r++ { // every reason
 		if reasons[r] == 0 {
 			t.Errorf("no %v in %d commands", r, n)
 		}

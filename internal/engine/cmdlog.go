@@ -32,14 +32,17 @@ import (
 //	         client_id length u8 | client_id
 //
 // The account is the one that placed a new order, or that asked for a
-// cancel (D061); version 2 added it. Version 3 added the number of low bits
+// cancel (D061), and 0 for the operator's cancel; version 2 added it. Version 3 added the number of low bits
 // of an order ID that hold its symbol's index, 8 or 16 (D065, D066). Up to
 // version 3 a symbol's log was one file, <symbol>.log, holding the header
 // and every record; version 4 moved the records into segments. At start the
 // engine links a log of version 2 or 3 to the symbol's first segment, as it
-// is, or renames it there where the link fails, and writes a version 4
+// is, or renames it there where the link fails, and writes a new
 // <symbol>.log in its place; a version 2 log's IDs hold the symbol in 8 bits
-// (D070). A log of version 1 or of a later version is refused.
+// (D070). Version 5 added a kind of record, the operator's cancel. A start
+// goes on in a new segment if an earlier version made the last one, and
+// changes neither that one nor a <symbol>.log of version 4 (D092). A log of
+// version 1 or of a later version is refused.
 //
 // A crash can leave the last record incomplete. Reading stops there and
 // reports a torn tail, which the engine truncates in the last segment;
@@ -48,7 +51,8 @@ import (
 
 const (
 	logMagic   = "MECMDLOG"
-	logVersion = 4
+	logVersion = 5
+	segVersion = 4 // the first with segments
 
 	payloadFixed = 4 + 4*8 + 4 + 1 // enums, four 64-bit fields, account, client_id length
 	payloadMax   = payloadFixed + MaxClientIDLen
@@ -157,28 +161,28 @@ func parseHeader(r io.Reader) (logHeader, error) {
 }
 
 // readSegHeader reads and checks the header of symbol's segment that starts
-// at record first, and returns its length and the layout of its order IDs.
-// Segment 1 may have the header of a log of version 2 or 3, which the
+// at record first. Segment 1 may have the header of a log of version 2 or 3, which the
 // engine linked or renamed to it.
-func readSegHeader(r io.Reader, symbol string, index int, first uint64) (int64, idLayout, error) {
+func readSegHeader(r io.Reader, symbol string, index int, first uint64) (logHeader, error) {
 	h, err := readHeader(r, symbol, index)
 	if err != nil {
-		return 0, 0, err
+		return logHeader{}, err
 	}
-	if h.version < logVersion {
+	if h.version < segVersion {
 		if first != 1 {
-			return 0, 0, fmt.Errorf("%w: a version %d header in the segment of record %d", ErrCorruptLog, h.version, first)
+			return logHeader{}, fmt.Errorf("%w: a version %d header in the segment of record %d", ErrCorruptLog, h.version, first)
 		}
-		return h.size, h.layout, nil
+		return h, nil
 	}
 	var b [8]byte
 	if _, err := io.ReadFull(r, b[:]); err != nil {
-		return 0, 0, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
+		return logHeader{}, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
 	}
 	if got := binary.LittleEndian.Uint64(b[:]); got != first {
-		return 0, 0, fmt.Errorf("%w: segment header gives its first record as %d, its name %d", ErrCorruptLog, got, first)
+		return logHeader{}, fmt.Errorf("%w: segment header gives its first record as %d, its name %d", ErrCorruptLog, got, first)
 	}
-	return h.size + 8, h.layout, nil
+	h.size += 8
+	return h, nil
 }
 
 func appendRecord(dst []byte, rec logRecord) []byte {

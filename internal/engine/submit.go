@@ -114,3 +114,18 @@ func (e *Engine) enqueue(m *market, r request) error {
 		return ErrBusy
 	}
 }
+
+// enqueueWait puts r on m's queue and waits for room until ctx ends.
+func (e *Engine) enqueueWait(ctx context.Context, m *market, r request) error {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.closed {
+		return ErrClosed
+	}
+	select {
+	case m.in <- r:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

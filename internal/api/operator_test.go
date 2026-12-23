@@ -102,6 +102,7 @@ func TestShutdownEndsTheWaitForATrade(t *testing.T) {
 // operatorRoutes are requests that only the operator may make.
 var operatorRoutes = []struct{ method, path, body string }{
 	{http.MethodGet, "/v1/operator/trades/" + btc + "?after=0", ""},
+	{http.MethodPost, "/v1/operator/cancel", `{"symbol":"BTC-USD"}`},
 }
 
 // TestTradingKeyIsNotTheOperators: the operator's routes answer 401 to a
@@ -141,5 +142,90 @@ func TestTradingKeyIsNotTheOperators(t *testing.T) {
 	}
 	if st := env.getOrder(t, id); st.Status != "open" || st.FilledQty != 0 {
 		t.Fatalf("the order is %+v after the refused requests, want it open", st)
+	}
+}
+
+// TestOperatorCancel: the operator cancels the open orders of an account, of
+// a symbol or of an account on a symbol, and is told how many. The owner
+// finds the order canceled by the operator, and the book and its followers
+// see it leave. A request that names nobody, or names an account or a
+// symbol as null, cancels nothing.
+func TestOperatorCancel(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	place := func(key auth.Key, symbol string) uint64 {
+		t.Helper()
+		res, err := env.sendAs("Bearer "+key.String(), http.MethodPost, "/v1/orders", limitOrder("buy", 100, 5).with("symbol", symbol).body())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decodeOrderReply(t, res).Order.OrderID
+	}
+	mine, mineToo, others := place(env.key, btc), place(env.key, eth), place(env.other, btc)
+	for _, c := range []struct {
+		body   string
+		status int
+		code   string
+	}{
+		{`{}`, 400, "bad_request"},
+		{`{"account":null,"symbol":"BTC-USD"}`, 400, "invalid_account"},
+		{`{"account":0,"symbol":"BTC-USD"}`, 400, "invalid_account"},
+		{`{"account":"1","symbol":"BTC-USD"}`, 400, "invalid_account"},
+		{`{"account":4294967296}`, 400, "invalid_account"},
+		{`{"account":1,"symbol":null}`, 400, "bad_request"},
+		{`{"account":1,"symbol":""}`, 400, "bad_request"},
+		{`{"acount":1,"symbol":"BTC-USD"}`, 400, "bad_request"},
+	} {
+		expectError(t, env.operator(t, http.MethodPost, "/v1/operator/cancel", c.body), c.status, c.code)
+	}
+	res := env.operator(t, http.MethodPost, "/v1/operator/cancel", `{"symbol":"NONE"}`)
+	if res.status != http.StatusNotFound || !strings.Contains(string(res.body), `"unknown_symbol"`) || !strings.Contains(string(res.body), `"canceled":0`) {
+		t.Fatalf("cancel on an unknown symbol: %d %s", res.status, res.body)
+	}
+	for _, id := range []uint64{mine, mineToo} {
+		if st := env.getOrder(t, id); st.Status != "open" {
+			t.Fatalf("order %d is %q after the refused cancels, want open", id, st.Status)
+		}
+	}
+
+	ws := env.stream(t)
+	ws.send(t, `{"op":"subscribe","channels":["`+bookBTC+`"]}`)
+	ws.control(t, "subscribed", bookBTC)
+	ws.data(t, bookBTC) // the snapshot
+	cancel := func(body string, want int) {
+		t.Helper()
+		res := env.operator(t, http.MethodPost, "/v1/operator/cancel", body)
+		var got struct {
+			Canceled int `json:"canceled"`
+		}
+		if res.status != http.StatusOK {
+			t.Fatalf("cancel %s: %d %s", body, res.status, res.body)
+		}
+		if decodeStrict(t, res.body, &got); got.Canceled != want {
+			t.Fatalf("cancel %s: %d canceled, want %d", body, got.Canceled, want)
+		}
+	}
+	cancel(`{"account":1,"symbol":"BTC-USD"}`, 1)
+	if st := env.getOrder(t, mine); st.Status != "canceled" || st.Reason != "operator_cancel" || st.RemainingQty != 0 {
+		t.Fatalf("the canceled order: %+v", st)
+	}
+	if m := ws.data(t, bookBTC); len(m.Changes) != 1 || m.Changes[0].Qty != 5 || m.Changes[0].Orders != 1 {
+		t.Fatalf("the stream: %+v, want the level with the other account's 5 left", m)
+	}
+	expectError(t, env.do(t, http.MethodDelete, orderPath(mine), ""), http.StatusConflict, "order_finished")
+	if st := env.getOrder(t, mineToo); st.Status != "open" {
+		t.Fatalf("the order on another symbol: %+v, want it open", st)
+	}
+	cancel(`{"account":1}`, 1)
+	cancel(`{"account":1}`, 0)
+	cancel(`{"symbol":"BTC-USD"}`, 1)
+	if res, err := env.sendAs("Bearer "+env.other.String(), http.MethodGet, orderPath(others), ""); err != nil || !strings.Contains(string(res.body), `"reason":"operator_cancel"`) {
+		t.Fatalf("the other account's order: %s, %v", res.body, err)
+	}
+	if bk := env.book(t, btc, ""); len(bk.Bids) != 0 {
+		t.Fatalf("the book after the cancels: %+v, want it empty", bk)
+	}
+	env.srv.BeginShutdown()
+	if res := env.operator(t, http.MethodPost, "/v1/operator/cancel", `{"account":1}`); res.status != http.StatusServiceUnavailable {
+		t.Fatalf("cancel during a shutdown: %d %s", res.status, res.body)
 	}
 }

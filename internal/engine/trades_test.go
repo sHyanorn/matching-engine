@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -116,18 +115,6 @@ func TestTradesNumberedAcrossRestarts(t *testing.T) {
 	}
 }
 
-// testDir copies testdata/name into a new directory and returns it.
-func testDir(t *testing.T, name string) string {
-	t.Helper()
-	dir := t.TempDir()
-	for name, b := range dirContents(t, filepath.Join("testdata", name)) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return dir
-}
-
 // snapshot1Dir is a copy of testdata/snapshot1. The engine before snapshot version 2 made it, with a clock that
 // stamped hours. On BTC-USD account 1 rested 65536, a sell of 5 at 100
 // named open-1, in hour 1, and 131072, a sell of 3 at 101 named gone-1, in
@@ -137,7 +124,7 @@ func testDir(t *testing.T, name string) string {
 // named fill-2 filled.
 func snapshot1Dir(t *testing.T) string {
 	t.Helper()
-	return testDir(t, "snapshot1")
+	return copyDir(t, filepath.Join("testdata", "snapshot1"))
 }
 
 // TestSnapshotVersion1Opens: a data directory with a snapshot of version 1

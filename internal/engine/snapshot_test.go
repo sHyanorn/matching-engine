@@ -65,7 +65,8 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 // marketStream returns n random commands for the symbol at index 3: orders
 // of every type from three accounts, some named by a client_id and some
 // sent again with the same name, with the same or other fields, and
-// cancels by the owner, by another account and of unknown orders.
+// cancels by the owner, by the operator, by another account and of unknown
+// orders.
 func marketStream(seed uint64, n int) []logRecord {
 	r := rand.New(rand.NewPCG(seed, 0x5a4))
 	var recs []logRecord
@@ -76,12 +77,16 @@ func marketStream(seed uint64, n int) []logRecord {
 		switch k := r.IntN(100); {
 		case k < 25 && len(placed) > 0:
 			p := placed[r.IntN(len(placed))]
-			if r.IntN(4) == 0 {
+			kind := book.CommandCancel
+			switch r.IntN(8) {
+			case 0, 1:
 				acct = p.account + 10 // a stranger
-			} else {
+			case 2:
+				kind, acct = book.CommandOperatorCancel, 0
+			default:
 				acct = p.account
 			}
-			recs = append(recs, logRecord{cmd: book.Command{Kind: book.CommandCancel, OrderID: p.cmd.OrderID, Timestamp: int64(len(recs))}, account: acct})
+			recs = append(recs, logRecord{cmd: book.Command{Kind: kind, OrderID: p.cmd.OrderID, Timestamp: int64(len(recs))}, account: acct})
 		case k < 28:
 			recs = append(recs, logRecord{cmd: book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(counter+5, 3), Timestamp: int64(len(recs))}, account: acct})
 		case k < 36 && len(placed) > 0:

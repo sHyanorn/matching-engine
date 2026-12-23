@@ -2,7 +2,12 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"slices"
 	"time"
+
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // What only the operator of the engine may ask for (D090): the API serves it
@@ -74,3 +79,108 @@ func (e *Engine) SettledTrades(ctx context.Context, symbol string, after uint64,
 		}
 	}
 }
+
+// cancelPage is how many cancels CancelOpen has on their way at once.
+const cancelPage = 256
+
+// CancelOpen cancels, for the operator, every order that is open when it is
+// called: of account on symbol, of account on every symbol if symbol is
+// empty, or of every account on symbol if account is 0. It returns how many
+// it canceled, once their cancels are on disk. An order that fills or is
+// canceled meanwhile is not counted. An order placed meanwhile stays.
+//
+// Each order is canceled by a command of its own, which waits its turn in
+// the symbol's queue, so other commands go on between them (D092). An error
+// can leave some of the orders open, and calling again cancels them.
+func (e *Engine) CancelOpen(ctx context.Context, account Account, symbol string) (canceled int, err error) {
+	markets := e.markets
+	if symbol != "" {
+		m, ok := e.bySymbol[symbol]
+		if !ok {
+			return 0, ErrUnknownSymbol
+		}
+		markets = []*market{m}
+	}
+	for _, m := range markets {
+		n, err := e.cancelOpen(ctx, m, account)
+		canceled += n
+		if err != nil {
+			return canceled, err
+		}
+	}
+	return canceled, nil
+}
+
+// cancelOpen is CancelOpen for one symbol.
+func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (canceled int, err error) {
+	type start struct {
+		accounts []Account
+		lastSeq  uint64 // an order open now came to rest by then
+	}
+	now, err := read(ctx, e, m, func() start {
+		s := start{[]Account{account}, m.book.LastSeq()}
+		if account == 0 {
+			s.accounts = slices.Collect(maps.Keys(m.orders.accounts))
+		}
+		return s
+	})
+	if err != nil {
+		return 0, err
+	}
+	replies := make(cancelReplies, cancelPage)
+	room := make([]OrderStatus, 0, cancelPage)
+	for _, a := range now.accounts {
+		for after := uint64(0); ; {
+			page, err := read(ctx, e, m, func() (page []OrderStatus) {
+				if l := m.orders.accounts[a]; l != nil {
+					page, _ = l.page(room, after)
+				}
+				return page
+			})
+			if err != nil {
+				return canceled, err
+			}
+			sent := 0
+			for _, o := range page {
+				if after = o.RestedSeq; after > now.lastSeq {
+					break
+				}
+				cmd := book.Command{Kind: book.CommandOperatorCancel, OrderID: o.ID}
+				if err = e.enqueueWait(ctx, m, request{kind: reqCommand, cmd: cmd, sink: replies}); err != nil {
+					break
+				}
+				sent++
+			}
+			for range sent {
+				r := <-replies
+				if len(r.Events) > 0 {
+					canceled++
+				}
+				if r.Err != nil && !errors.Is(r.Err, ErrUnknownOrder) && err == nil {
+					err = r.Err
+				}
+			}
+			if err != nil {
+				return canceled, err
+			}
+			if sent < cancelPage {
+				break
+			}
+		}
+	}
+	records, err := read(ctx, e, m, func() uint64 { return m.log.records })
+	if err == nil {
+		err = m.log.waitSynced(ctx, records)
+	}
+	return canceled, err
+}
+
+// cancelReplies takes the replies to the cancels of one CancelOpen, with
+// room for all those on their way.
+type cancelReplies chan Reply
+
+// Reply implements Sink. Of the events only their number is read later.
+func (c cancelReplies) Reply(_ uint64, r Reply) { c <- r }
+
+// Flush implements Sink.
+func (c cancelReplies) Flush() {}

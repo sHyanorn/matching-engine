@@ -586,7 +586,11 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 	if why := c.Validate(); why != ReasonNone {
 		return only(rejected(why))
 	}
-	if c.Kind == CommandCancel {
+	if c.Kind != CommandNewOrder {
+		why := ReasonUserCancel
+		if c.Kind == CommandOperatorCancel {
+			why = ReasonOperatorCancel
+		}
 		o, ok := before[c.OrderID]
 		if !ok {
 			return only(rejected(ReasonUnknownOrder))
@@ -594,7 +598,7 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 		k := l2Key{o.Side, o.Price}
 		return only(Event{
 			Kind: EventCanceled, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Remaining,
-			Reason: ReasonUserCancel, LevelSide: o.Side, LevelQty: level[k] - o.Remaining, LevelOrders: orders[k] - 1,
+			Reason: why, LevelSide: o.Side, LevelQty: level[k] - o.Remaining, LevelOrders: orders[k] - 1,
 		})
 	}
 
@@ -1315,7 +1319,7 @@ func invalidCommandScenarios() []scenario {
 		why  Reason
 	}{
 		{"zero command", Command{}, ReasonInvalidCommand},
-		{"unknown kind echoes its order id", edit(buy, func(c *Command) { c.Kind = 3 }), ReasonInvalidCommand},
+		{"unknown kind echoes its order id", edit(buy, func(c *Command) { c.Kind = 4 }), ReasonInvalidCommand},
 		{"new order with id 0", edit(buy, func(c *Command) { c.OrderID = 0 }), ReasonInvalidOrderID},
 		{"side 0", edit(buy, func(c *Command) { c.Side = 0 }), ReasonInvalidSide},
 		{"side 3", edit(buy, func(c *Command) { c.Side = 3 }), ReasonInvalidSide},

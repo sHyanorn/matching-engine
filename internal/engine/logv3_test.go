@@ -45,7 +45,7 @@ func dirContents(t *testing.T, dir string) map[string]string {
 // BTC-USD was canceled.
 func logV2Dir(t *testing.T) string {
 	t.Helper()
-	return testDir(t, "logv2")
+	return copyDir(t, filepath.Join("testdata", "logv2"))
 }
 
 // TestEngineOpensLogV2DataDir upgrades a data directory of version 2 logs: its

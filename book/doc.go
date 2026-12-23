@@ -33,7 +33,7 @@
 //	new order X:  Rejected(X)
 //	           |  Accepted(X) Trade(taker=X)* [ Rested(X) | Canceled(X, ioc_remainder) ]
 //	cancel X:     Rejected(X)
-//	           |  Canceled(X, user_cancel)
+//	           |  Canceled(X, user_cancel), or operator_cancel for the operator's cancel
 //	any other X:  Rejected(X, invalid_command)
 //
 // Rejected means the command changed nothing. After Accepted, trades come

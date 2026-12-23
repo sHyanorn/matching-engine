@@ -65,12 +65,12 @@ func segmentRecords(t *testing.T, path, symbol string, index int, first uint64) 
 		t.Fatal(err)
 	}
 	r := bytes.NewReader(b)
-	start, _, err := readSegHeader(r, symbol, index, first)
+	h, err := readSegHeader(r, symbol, index, first)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var n uint64
-	if _, torn, err := readRecords(r, start, int64(len(b)), func(logRecord) error { n++; return nil }); err != nil || torn {
+	if _, torn, err := readRecords(r, h.size, int64(len(b)), func(logRecord) error { n++; return nil }); err != nil || torn {
 		t.Fatalf("%s: torn %v, %v", path, torn, err)
 	}
 	return n
@@ -194,11 +194,11 @@ func TestSegmentRefusals(t *testing.T) {
 
 // TestUpgradeFromLogV2AndM10 starts on a data directory of version 2 logs
 // and on one that M10 made, of version 3 logs. Each log becomes segment 1
-// as it is, beside a version 4 log of the directory's ID layout; every order
+// as it is, beside a new log of the directory's ID layout; every order
 // keeps its ID and status, a retry of each named order gets its ID back, and
 // the log goes on into new segments that a restart replays. A start that a
 // crash interrupted after renames, as on a file system with no hard links,
-// with no version 4 log yet and its temporary file left, ends in the same
+// with no new log yet and its temporary file left, ends in the same
 // state.
 func TestUpgradeFromLogV2AndM10(t *testing.T) {
 	ctx := context.Background()
@@ -295,10 +295,10 @@ func TestUpgradeFromLogV2AndM10(t *testing.T) {
 }
 
 // TestUpgradeOrder: an upgrade links each log of version 2 or 3 to its
-// first segment and fsyncs the directory before a version 4 log takes an
+// first segment and fsyncs the directory before a new log takes an
 // old log's name, and fsyncs the directory once they have, so that a crash
-// at any step leaves each symbol its old log or a version 4 log beside its
-// first segment. TestCrashPoints starts from each of those states.
+// at any step leaves each symbol its old log or a new one beside its
+// first segment. The first segment is on disk before the next is made. TestCrashPoints starts from each of those states.
 func TestUpgradeOrder(t *testing.T) {
 	var st steps
 	dir := copyDir(t, filepath.Join("testdata", "logv2"))
@@ -310,11 +310,17 @@ func TestUpgradeOrder(t *testing.T) {
 	got, d := st.take(), filepath.Base(dir)
 	want := []string{"link BTC-USD.0000000000000001.seg", "link ETH-USD.0000000000000001.seg", "syncdir " + d,
 		"create BTC-USD.log", "create ETH-USD.log", "syncdir " + d}
-	if len(got) == len(want) {
-		slices.Sort(got[3:5]) // created at once
+	slices.Sort(got[3:5]) // created at once
+	if !slices.Equal(got[:len(want)], want) {
+		t.Fatalf("steps\n%s\nwant them to begin with\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("steps\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	// Then each symbol, all at once, goes on in a new segment.
+	for _, s := range []string{"BTC-USD", "ETH-USD"} {
+		i := slices.Index(got, "fsync "+s+".0000000000000001.seg")
+		j := slices.IndexFunc(got[len(want):], func(step string) bool { return strings.HasPrefix(step, "create "+s) }) + len(want)
+		if i < len(want) || j < i || slices.Index(got[j:], "syncdir "+d) < 0 {
+			t.Errorf("%s: steps\n%s\nwant its first segment fsynced, the next one created and the directory fsynced", s, strings.Join(got, "\n"))
+		}
 	}
 }
 
