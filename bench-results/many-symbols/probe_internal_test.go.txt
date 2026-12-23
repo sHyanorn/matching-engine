@@ -1,0 +1,350 @@
+package engine
+
+import (
+	"os"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Probe times what the logs of an engine do on their files, and can stand in
+// for other ways to put them on the disk (ProbeLogs).
+type Probe struct {
+	Writes, WriteNs atomic.Int64
+	Syncs, SyncNs   atomic.Int64 // calls of the device's fsync or syncfs
+	mu              sync.Mutex
+	syncTook        []int64
+	lag             []lagOf
+}
+
+// lagOf is a write: how long after it its records were on disk, and how many
+// they are.
+type lagOf struct{ ns, records int64 }
+
+// probeFile is a symbol's segment with a clock.
+type probeFile struct {
+	p       *Probe
+	f       logFile
+	sync    func() error // puts everything written so far on disk
+	mu      sync.Mutex
+	pending []lagOf // written and not on disk: when, and how many records
+}
+
+func (f *probeFile) Write(b []byte) (int, error) {
+	t := time.Now()
+	n, err := f.f.Write(b)
+	end := time.Now()
+	f.p.Writes.Add(1)
+	f.p.WriteNs.Add(int64(end.Sub(t)))
+	f.mu.Lock()
+	f.pending = append(f.pending, lagOf{end.UnixNano(), int64(n / minRecordSize)})
+	f.mu.Unlock()
+	return n, err
+}
+
+func (f *probeFile) Sync() error {
+	f.mu.Lock()
+	n := len(f.pending)
+	f.mu.Unlock()
+	err := f.sync()
+	f.synced(n)
+	return err
+}
+
+// synced notes that the first n writes pending are on disk.
+func (f *probeFile) synced(n int) {
+	now := time.Now().UnixNano()
+	f.mu.Lock()
+	done := slices.Clone(f.pending[:n])
+	f.pending = append(f.pending[:0], f.pending[n:]...)
+	f.mu.Unlock()
+	for i := range done {
+		done[i].ns = now - done[i].ns
+	}
+	f.p.mu.Lock()
+	f.p.lag = append(f.p.lag, done...)
+	f.p.mu.Unlock()
+}
+
+func (f *probeFile) Close() error { return f.f.Close() }
+
+// timed runs one fsync of the device.
+func (p *Probe) timed(sync func() error) error {
+	t := time.Now()
+	err := sync()
+	took := int64(time.Since(t))
+	p.Syncs.Add(1)
+	p.SyncNs.Add(took)
+	p.mu.Lock()
+	p.syncTook = append(p.syncTook, took)
+	p.mu.Unlock()
+	return err
+}
+
+// group has many callers share one flush: a caller is answered by the first
+// flush that begins after its call.
+type group struct {
+	mu      sync.Mutex
+	flush   func() error
+	next    *round
+	running bool
+}
+
+type round struct {
+	done chan struct{}
+	err  error
+}
+
+func (g *group) sync() error {
+	g.mu.Lock()
+	if g.next == nil {
+		g.next = &round{done: make(chan struct{})}
+	}
+	r := g.next
+	if !g.running {
+		g.running = true
+		go g.run()
+	}
+	g.mu.Unlock()
+	<-r.done
+	return r.err
+}
+
+func (g *group) run() {
+	for {
+		g.mu.Lock()
+		r := g.next
+		if r == nil {
+			g.running = false
+			g.mu.Unlock()
+			return
+		}
+		g.next = nil
+		g.mu.Unlock()
+		r.err = g.flush()
+		close(r.done)
+	}
+}
+
+// sharedFile is one file many symbols append to. A symbol that finds no write
+// running writes its records itself; those that come while one runs wait, and
+// the first of them writes for all of them.
+type sharedFile struct {
+	p       *Probe
+	f       *os.File
+	mu      sync.Mutex
+	buf     []byte
+	spare   []byte
+	writing bool
+	wait    *writeRound // of the records in buf, nil while nobody waits
+	pending []lagOf     // written and not on disk
+	syncs   group
+	flushes sync.Mutex // one fsync at a time
+}
+
+type writeRound struct {
+	done chan struct{} // closed once the records are written
+	lead chan struct{} // has one waiter write for all
+	err  error
+}
+
+func (s *sharedFile) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	s.buf = append(s.buf, b...)
+	if s.writing {
+		if s.wait == nil {
+			s.wait = &writeRound{done: make(chan struct{}), lead: make(chan struct{}, 1)}
+		}
+		r := s.wait
+		s.mu.Unlock()
+		select {
+		case <-r.done:
+			return len(b), r.err
+		case <-r.lead:
+		}
+		s.mu.Lock()
+	}
+	s.writing = true
+	buf, r := s.buf, s.wait
+	s.buf, s.wait = s.spare[:0], nil
+	s.mu.Unlock()
+	t := time.Now()
+	_, err := s.f.Write(buf)
+	end := time.Now()
+	s.p.Writes.Add(1)
+	s.p.WriteNs.Add(int64(end.Sub(t)))
+	s.mu.Lock()
+	s.pending = append(s.pending, lagOf{end.UnixNano(), int64(len(buf) / minRecordSize)})
+	s.spare = buf
+	if s.wait != nil {
+		s.wait.lead <- struct{}{}
+	} else {
+		s.writing = false
+	}
+	s.mu.Unlock()
+	if r != nil {
+		r.err = err
+		close(r.done)
+	}
+	return len(b), err
+}
+
+// flush fsyncs the file.
+func (s *sharedFile) flush() error {
+	s.flushes.Lock()
+	defer s.flushes.Unlock()
+	s.mu.Lock()
+	n := len(s.pending)
+	s.mu.Unlock()
+	if n == 0 {
+		return nil
+	}
+	err := s.p.timed(s.f.Sync)
+	now := time.Now().UnixNano()
+	s.mu.Lock()
+	done := slices.Clone(s.pending[:n])
+	s.pending = append(s.pending[:0], s.pending[n:]...)
+	s.mu.Unlock()
+	for i := range done {
+		done[i].ns = now - done[i].ns
+	}
+	s.p.mu.Lock()
+	s.p.lag = append(s.p.lag, done...)
+	s.p.mu.Unlock()
+	return err
+}
+
+// sharedPart is a symbol's end of a sharedFile.
+type sharedPart struct{ s *sharedFile }
+
+func (f sharedPart) Write(b []byte) (int, error) { return f.s.Write(b) }
+func (f sharedPart) Sync() error                 { return f.s.syncs.sync() }
+func (f sharedPart) Close() error                { return nil }
+
+// ProbeLogs wraps the segments of e, which has taken no request yet. kind is
+// "own" for the engine as it is; "syncfs" for one syncfs in place of the
+// fsyncs of all symbols; "shared" for every symbol's records in one of files
+// files with one fsync for all. places above 0 replaces the 32 of D068 for
+// "own". The last two leave out what the design needs
+// beside the writes: they time it and cannot be recovered from.
+func ProbeLogs(e *Engine, kind string, files, places int) (p *Probe, stop func()) {
+	p = &Probe{}
+	share := make(chan struct{}, max(places, 1))
+	every := e.markets[0].log.interval
+	quit := make(chan struct{})
+	var wg sync.WaitGroup
+	// at runs flush every interval, as one goroutine would for all symbols.
+	at := func(flush func() error) {
+		if every < 0 {
+			return // every batch waits for its fsync instead
+		}
+		wg.Go(func() {
+			t := time.NewTicker(every)
+			defer t.Stop()
+			for {
+				select {
+				case <-t.C:
+				case <-quit:
+					return
+				}
+				if err := flush(); err != nil {
+					panic(err)
+				}
+			}
+		})
+	}
+	stop = func() { close(quit); wg.Wait() }
+	var fs *group
+	var shared []*sharedFile
+	var all []*probeFile
+	switch kind {
+	case "syncfs":
+		dir, err := os.Open(e.dataDir)
+		if err != nil {
+			panic(err)
+		}
+		fs = &group{flush: func() error { return p.timed(func() error { return syncfs(dir) }) }}
+	case "shared":
+		for range files {
+			f, err := os.CreateTemp(e.dataDir, "shared")
+			if err != nil {
+				panic(err)
+			}
+			s := &sharedFile{p: p, f: f}
+			s.syncs.flush = s.flush
+			shared = append(shared, s)
+			at(s.flush)
+		}
+	}
+	for i, m := range e.markets {
+		l := m.log
+		if kind == "shared" {
+			l.file = sharedPart{shared[i%files]}
+		} else {
+			file := l.file
+			pf := &probeFile{p: p, f: file, sync: func() error { return p.timed(file.Sync) }}
+			if kind == "syncfs" {
+				pf.sync = fs.sync
+			}
+			all = append(all, pf)
+			l.file = pf
+			if places > 0 {
+				l.places = share
+			}
+		}
+		l.hfile = l.file
+		if kind != "own" {
+			l.places = make(chan struct{}, 1) // the fsyncs run elsewhere, one at a time
+			if every > 0 {
+				l.interval = time.Hour // at replaces the timer of each symbol
+				l.lastSync = time.Now()
+			}
+		}
+	}
+	if kind == "syncfs" {
+		at(func() error {
+			var dirty []*probeFile
+			var n []int
+			for _, f := range all {
+				f.mu.Lock()
+				if len(f.pending) > 0 {
+					dirty, n = append(dirty, f), append(n, len(f.pending))
+				}
+				f.mu.Unlock()
+			}
+			if len(dirty) == 0 {
+				return nil
+			}
+			err := fs.flush()
+			for i, f := range dirty {
+				f.synced(n[i])
+			}
+			return err
+		})
+	}
+	return p, stop
+}
+
+// Took returns the sorted times of the fsyncs, in ns.
+func (p *Probe) Took() []int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	slices.Sort(p.syncTook)
+	return p.syncTook
+}
+
+// Lag returns, for each of the commands, how long after its write it was on
+// disk, sorted, in ns.
+func (p *Probe) Lag() []int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var all []int64
+	for _, l := range p.lag {
+		for range l.records {
+			all = append(all, l.ns)
+		}
+	}
+	slices.Sort(all)
+	return all
+}

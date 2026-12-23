@@ -1,0 +1,17 @@
+diff --git a/internal/engine/cmdlog_file.go b/internal/engine/cmdlog_file.go
+index 50b4194..b298ec4 100644
+--- a/internal/engine/cmdlog_file.go
++++ b/internal/engine/cmdlog_file.go
+@@ -811,10 +811,10 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
+ 	switch {
+ 	case err != nil:
+ 		l.fail("write", err)
+-	case l.everyBatch || time.Since(l.lastSync) >= l.interval:
++	case l.everyBatch:
+ 		l.sync()
+ 	case l.dirty:
+-		l.arm(l.interval - time.Since(l.lastSync))
++		l.arm(l.interval)
+ 	}
+ 	if l.everyBatch {
+ 		return logged, l.failed

@@ -1,0 +1,7 @@
+package main
+import ("fmt";"os";"sort";"sync";"time";"strconv")
+func main(){ dir:=os.Args[1]; n,_:=strconv.Atoi(os.Args[2]); par,_:=strconv.Atoi(os.Args[3])
+ var mu sync.Mutex; var d []time.Duration; var wg sync.WaitGroup; t0:=time.Now()
+ for p:=0;p<par;p++{ wg.Add(1); go func(){ defer wg.Done(); f,_:=os.CreateTemp(dir,"x"); defer os.Remove(f.Name()); b:=make([]byte,64)
+  for i:=0;i<n/par;i++{ f.Write(b); s:=time.Now(); if err:=f.Sync();err!=nil{panic(err)}; e:=time.Since(s); mu.Lock(); d=append(d,e); mu.Unlock() } }() }
+ wg.Wait(); el:=time.Since(t0); sort.Slice(d,func(i,j int)bool{return d[i]<d[j]}); fmt.Printf("par %d: %.0f fsyncs/s p50 %v p99 %v max %v\n",par,float64(len(d))/el.Seconds(),d[len(d)/2],d[len(d)*99/100],d[len(d)-1]) }

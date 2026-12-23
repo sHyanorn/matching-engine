@@ -1,0 +1,194 @@
+package engine_test
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"runtime"
+	"runtime/debug"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/engine"
+)
+
+var (
+	probeSymbols = flag.Int("probe-symbols", 0, "how many symbols TestProbe serves; 0 skips it")
+	probeZipf    = flag.Bool("probe-zipf", false, "symbols by Zipf")
+	probeLog     = flag.String("probe-log", "own", "own, syncfs or shared")
+	probeFiles   = flag.Int("probe-files", 1, "files of -probe-log shared")
+	probePlaces  = flag.Int("probe-places", 0, "fsyncs at once with -probe-log own; 0: as the engine has it")
+	probeSync    = flag.Duration("probe-sync", 0, "Config.SyncInterval")
+	probeCmds    = flag.Int("probe-cmds", symbolsPass, "commands of the pass to send")
+	probeRate    = flag.Float64("probe-rate", 0, "commands a second, each timed from when it is due; 0: as fast as answers allow")
+	probeWindow  = flag.Int("probe-window", senderWindow, "commands each sender has unanswered at most")
+	probeDisk    = flag.String("probe-disk", "", "block device whose writes are counted, as vda")
+	probeLabel   = flag.String("probe-label", "", "copied to the result")
+)
+
+type probeSender struct {
+	tokens chan struct{}
+	sent   []int64 // when each command was sent, or due
+	took   []int64
+	t0     time.Time
+}
+
+func (s *probeSender) Reply(tag uint64, _ engine.Reply) {
+	s.took[tag] = int64(time.Since(s.t0)) - s.sent[tag]
+	<-s.tokens
+}
+func (s *probeSender) Flush() {}
+
+// TestProbe sends the pass of BenchmarkEngineSymbols and prints one line of
+// JSON on what it took.
+func TestProbe(t *testing.T) {
+	n := *probeSymbols
+	if n == 0 {
+		t.Skip("-probe-symbols is 0")
+	}
+	streams, orders := symbolStreams(n, *probeZipf)
+	each := *probeCmds / symbolSenders
+	names := symbolNames(n)
+	e, err := engine.New(engine.Config{Symbols: names, DataDir: t.TempDir(), AllowSelfTrade: true, SyncInterval: *probeSync})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, stop := engine.ProbeLogs(e, *probeLog, *probeFiles, *probePlaces)
+	ids := make([][][]book.OrderID, symbolSenders)
+	senders := make([]*probeSender, symbolSenders)
+	for j := range ids {
+		ids[j] = make([][]book.OrderID, n)
+		for s := range ids[j] {
+			ids[j][s] = make([]book.OrderID, 1, orders[j][s]+1)
+		}
+		senders[j] = &probeSender{tokens: make(chan struct{}, *probeWindow), sent: make([]int64, each), took: make([]int64, each)}
+	}
+	runtime.GC()
+	debug.FreeOSMemory()
+	var busy [symbolSenders]int
+	disk0, ru0 := diskWrites(), rusage()
+	t0 := time.Now()
+	var wg sync.WaitGroup
+	for j, s := range senders {
+		s.t0 = t0
+		wg.Go(func() {
+			a := engine.Account(j + 1)
+			for i := range streams[j][:each] {
+				op := &streams[j][i]
+				if *probeRate > 0 {
+					due := time.Duration((float64(i*symbolSenders+j) + 1) / *probeRate * 1e9)
+					if d := due - time.Since(t0); d > 0 {
+						time.Sleep(d)
+					}
+					s.sent[i] = int64(due)
+				}
+				for {
+					s.tokens <- struct{}{}
+					if *probeRate == 0 {
+						s.sent[i] = int64(time.Since(t0))
+					}
+					var err error
+					if op.cancel {
+						err = e.SendCancel(s, uint64(i), a, ids[j][op.sym][op.order])
+					} else {
+						var id book.OrderID
+						if id, err = e.SendOrder(s, uint64(i), engineOrder(a, names[op.sym], op)); err == nil {
+							ids[j][op.sym] = append(ids[j][op.sym], id)
+						}
+					}
+					if err == nil {
+						break
+					}
+					if !errors.Is(err, engine.ErrBusy) {
+						t.Error(err)
+						return
+					}
+					<-s.tokens
+					busy[j]++
+					runtime.Gosched()
+				}
+			}
+			for range *probeWindow {
+				s.tokens <- struct{}{}
+			}
+		})
+	}
+	wg.Wait()
+	took := time.Since(t0)
+	disk1, ru1 := diskWrites(), rusage()
+	fds, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncs, syncNs := p.Syncs.Load(), p.SyncNs.Load()
+	writes, writeNs := p.Writes.Load(), p.WriteNs.Load()
+	threads := threadsMade()
+	stop()
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var lat []int64
+	for _, s := range senders {
+		lat = append(lat, s.took...)
+	}
+	slices.Sort(lat)
+	st, lag := p.Took(), p.Lag()
+	cmds := float64(each * symbolSenders)
+	sec := took.Seconds()
+	out, _ := json.Marshal(map[string]any{
+		"label": *probeLabel, "log": *probeLog, "files": *probeFiles, "places": *probePlaces, "procs": runtime.GOMAXPROCS(0), "symbols": n, "zipf": *probeZipf, "sync": probeSync.String(),
+		"rate": *probeRate, "window": *probeWindow, "cmds": cmds, "s": round(sec), "cmds_s": round(cmds / sec),
+		"fsyncs": syncs, "cmds_fsync": round(cmds / float64(max(syncs, 1))), "fsyncs_s": round(float64(syncs) / sec),
+		"fsync_sum_s": round(float64(syncNs) / 1e9), "fsync_p50_us": at(st, 50), "fsync_p99_us": at(st, 99),
+		"writes": writes, "write_mean_us": round(float64(writeNs) / 1e3 / float64(max(writes, 1))),
+		"ans_p50_us": at(lat, 50), "ans_p99_us": at(lat, 99), "ans_p999_us": at(lat, 99.9), "ans_max_us": at(lat, 100),
+		"lag_p50_us": at(lag, 50), "lag_p99_us": at(lag, 99), "lag_max_us": at(lag, 100),
+		"cpu_user_s": round(ru1[0] - ru0[0]), "cpu_sys_s": round(ru1[1] - ru0[1]), "cpus": round((ru1[0] + ru1[1] - ru0[0] - ru0[1]) / sec),
+		"open_files": len(fds) - 1, "threads": threads, "busy": busy[0] + busy[1],
+		"dev_writes": disk1[0] - disk0[0], "dev_mb": round((disk1[1] - disk0[1]) / 2048), "dev_flushes": disk1[2] - disk0[2],
+	})
+	fmt.Printf("PROBE %s\n", out)
+}
+
+func round(v float64) float64 {
+	r, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 4, 64), 64)
+	return r
+}
+
+// at is the p-th percentile of sorted ns, in µs.
+func at(sorted []int64, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	i := int(float64(len(sorted))*p/100+0.5) - 1
+	return round(float64(sorted[min(max(i, 0), len(sorted)-1)]) / 1e3)
+}
+
+func rusage() [2]float64 {
+	var ru syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
+		panic(err)
+	}
+	return [2]float64{float64(ru.Utime.Nano()) / 1e9, float64(ru.Stime.Nano()) / 1e9}
+}
+
+// diskWrites is the writes, sectors written and flushes of -probe-disk.
+func diskWrites() (d [3]float64) {
+	b, err := os.ReadFile("/sys/block/" + *probeDisk + "/stat")
+	if *probeDisk == "" || err != nil {
+		return d
+	}
+	f := strings.Fields(string(b))
+	for i, k := range []int{4, 6, 15} {
+		d[i], _ = strconv.ParseFloat(f[k], 64)
+	}
+	return d
+}

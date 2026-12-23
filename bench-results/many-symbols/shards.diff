@@ -1,0 +1,201 @@
+diff --git a/internal/engine/engine.go b/internal/engine/engine.go
+index 13acfc2..589be2c 100644
+--- a/internal/engine/engine.go
++++ b/internal/engine/engine.go
+@@ -11,6 +11,7 @@ import (
+ 	"path/filepath"
+ 	"regexp"
+ 	"slices"
++	"strconv"
+ 	"sync"
+ 	"sync/atomic"
+ 	"time"
+@@ -305,7 +306,7 @@ func (c *Config) normalize() error {
+ 		return fmt.Errorf("engine: negative SegmentSize %d", c.SegmentSize)
+ 	}
+ 	if c.SegmentSize == 0 {
+-		c.SegmentSize = defaultSegmentSize(len(c.Symbols))
++		c.SegmentSize = defaultSegmentSize(min(len(c.Symbols), shardCount))
+ 	}
+ 	if least := minSegmentSize(c.Symbols); c.SegmentSize < least {
+ 		return fmt.Errorf("engine: SegmentSize %d is below %d bytes, a segment header and one record", c.SegmentSize, least)
+@@ -364,6 +365,14 @@ func checkOpenFiles(n int) (int, error) {
+ 	return int(min(limit-need, math.MaxInt32)), nil
+ }
+ 
++// shardCount is how many goroutines, queues and logs serve the symbols.
++var shardCount = func() int {
++	if n, err := strconv.Atoi(os.Getenv("SHARDS")); err == nil {
++		return n
++	}
++	return 16
++}()
++
+ // Engine runs one order book per symbol, each on its own goroutine that
+ // owns the book and processes requests one at a time (D003), so books need
+ // no locks and every book's result is deterministic. All Engine methods are
+@@ -551,7 +560,11 @@ func New(cfg Config) (*Engine, error) {
+ 	if len(halted) > 0 {
+ 		cfg.Logger.Warn("these symbols are halted and take no new orders, as the operator left them", "symbols", halted)
+ 	}
+-	for _, m := range e.markets {
++	for i, m := range e.markets {
++		if m.home = e.markets[i%shardCount]; m.home != m {
++			continue
++		}
++		m.in = make(chan request, cfg.QueueSize*((len(e.markets)-i+shardCount-1)/shardCount))
+ 		core := reserveCore(cfg.Spin, m.symbol) // here, so that the symbols take cores in order
+ 		e.wg.Add(1)
+ 		go func() {
+@@ -585,7 +598,9 @@ func (e *Engine) Close() error {
+ 		e.closed = true
+ 		close(e.stopClock)
+ 		for _, m := range e.markets {
+-			close(m.in)
++			if m.home == m {
++				close(m.in)
++			}
+ 		}
+ 	}
+ 	e.mu.Unlock()
+@@ -594,6 +609,9 @@ func (e *Engine) Close() error {
+ 	e.unlock.Do(func() { e.errLock = unlockDir(e.lock) })
+ 	var errs []error
+ 	for _, m := range e.markets {
++		if m.home != m {
++			m.closeErr = m.log.close()
++		}
+ 		errs = append(errs, m.closeErr)
+ 	}
+ 	return errors.Join(append(errs, e.errLock)...)
+diff --git a/internal/engine/market.go b/internal/engine/market.go
+index 5d6641f..77ef8aa 100644
+--- a/internal/engine/market.go
++++ b/internal/engine/market.go
+@@ -30,6 +30,7 @@ const (
+ // (capacity 1), so the goroutine never blocks on a caller that stopped
+ // waiting.
+ type request struct {
++	m        *market // the symbol's; its home's goroutine handles the request
+ 	kind     reqKind
+ 	account  Account
+ 	cmd      book.Command
+@@ -56,6 +57,7 @@ type response struct {
+ // run has started.
+ type market struct {
+ 	symbol string
++	home   *market // whose queue, goroutine and log this symbol uses
+ 	index  int
+ 	layout idLayout // of the engine's order IDs
+ 	in     chan request
+@@ -227,7 +229,9 @@ func (m *market) run(core *spin.Lease) {
+ 		m.batch = append(m.batch[:0], r)
+ 		open = m.drain()
+ 		m.process(m.batch)
+-		m.openOrders.Store(int64(len(m.orders.open)))
++		for i := range m.batch {
++			m.batch[i].m.openOrders.Store(int64(len(m.batch[i].m.orders.open)))
++		}
+ 		clear(m.batch) // drop references to finished requests
+ 		if !open {
+ 			return
+@@ -295,14 +299,15 @@ func (m *market) drain() bool {
+ // leaves the batch in the file, so the batch is applied. When every batch
+ // is fsynced, the commands applied after a failed write or fsync get the
+ // error too, with their events: durability was promised and is unknown.
+-func (m *market) process(batch []request) {
+-	m.logBuf, m.recEnds = m.logBuf[:0], m.recEnds[:0]
+-	halted := m.halted.Load() // after the records so far
++func (h *market) process(batch []request) {
++	h.logBuf, h.recEnds = h.logBuf[:0], h.recEnds[:0]
+ 	for i := range batch {
+ 		r := &batch[i]
++		m := r.m
+ 		if r.kind != reqCommand {
+ 			continue
+ 		}
++		halted := m.halted.Load()
+ 		r.cmd.Timestamp = m.clock()
+ 		if r.cmd.Kind == book.CommandNewOrder {
+ 			r.kind = m.admit(r.cmd, halted)
+@@ -321,23 +326,21 @@ func (m *market) process(batch []request) {
+ 				continue
+ 			}
+ 		}
+-		if changesTrading(r.cmd.Kind) {
+-			halted = r.cmd.Kind == commandHalt
+-		}
+-		m.logBuf = appendRecord(m.logBuf, logRecord{cmd: r.cmd, account: r.account, clientID: r.clientID})
+-		m.recEnds = append(m.recEnds, len(m.logBuf))
++		h.logBuf = appendRecord(h.logBuf, logRecord{cmd: r.cmd, account: r.account, clientID: r.clientID})
++		h.recEnds = append(h.recEnds, len(h.logBuf))
+ 	}
+-	logged, unsynced := m.log.write(m.logBuf, m.recEnds)
++	logged, unsynced := h.log.write(h.logBuf, h.recEnds)
+ 
+ 	cmd := 0
+ 	for i := range batch {
+ 		r := &batch[i]
++		m := r.m
+ 		var resp response
+ 		switch r.kind {
+ 		case reqCommand:
+ 			cmd++
+ 			if cmd > logged {
+-				resp.err = m.log.failed
++				resp.err = h.log.failed
+ 				break
+ 			}
+ 			was := m.halted.Load()
+@@ -378,19 +381,19 @@ func (m *market) process(batch []request) {
+ 				id = resp.id
+ 			}
+ 			r.sink.Reply(r.tag, Reply{Kind: r.cmd.Kind, OrderID: id, Events: resp.events, Status: resp.status, Err: resp.err})
+-			if n := len(m.touched); n == 0 || m.touched[n-1] != r.sink {
+-				m.touched = append(m.touched, r.sink)
++			if n := len(h.touched); n == 0 || h.touched[n-1] != r.sink {
++				h.touched = append(h.touched, r.sink)
+ 			}
+ 			continue
+ 		}
+ 		r.reply <- resp
+ 	}
+-	for i, s := range m.touched {
++	for i, s := range h.touched {
+ 		s.Flush()
+-		m.touched[i] = nil
++		h.touched[i] = nil
+ 	}
+-	m.touched = m.touched[:0]
+-	m.log.rotate()
++	h.touched = h.touched[:0]
++	h.log.rotate()
+ }
+ 
+ // retry answers r, a new order whose client_id the order of r.name holds,
+diff --git a/internal/engine/submit.go b/internal/engine/submit.go
+index 8293af6..c0b42f2 100644
+--- a/internal/engine/submit.go
++++ b/internal/engine/submit.go
+@@ -108,8 +108,9 @@ func (e *Engine) enqueue(m *market, r request) error {
+ 	if e.closed {
+ 		return ErrClosed
+ 	}
++	r.m = m
+ 	select {
+-	case m.in <- r:
++	case m.home.in <- r:
+ 		return nil
+ 	default:
+ 		return ErrBusy
+@@ -123,8 +124,9 @@ func (e *Engine) enqueueWait(ctx context.Context, m *market, r request) error {
+ 	if e.closed {
+ 		return ErrClosed
+ 	}
++	r.m = m
+ 	select {
+-	case m.in <- r:
++	case m.home.in <- r:
+ 		return nil
+ 	case <-ctx.Done():
+ 		return ctx.Err()
