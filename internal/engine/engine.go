@@ -400,11 +400,19 @@ func New(cfg Config) (*Engine, error) {
 		for _, m := range e.markets {
 			_ = m.log.close() // err is the error to report
 		}
-		for _, path := range created {
-			_ = os.Remove(path)
+		// Logs first, durably, as a log without its segment is refused (D081).
+		for _, kind := range []string{".log", ".seg"} {
+			for _, path := range created {
+				if filepath.Ext(path) == kind {
+					_ = cfg.trace.step("remove", path, os.Remove(path))
+				}
+			}
+			if len(created) > 0 {
+				_ = cfg.trace.step("syncdir", cfg.DataDir, syncDir(cfg.DataDir))
+			}
 		}
 		_ = undoUpgrade(cfg.DataDir, upgraded) // err is the one to report
-		if len(created)+len(upgraded) > 0 {
+		if len(upgraded) > 0 {
 			_ = syncDir(cfg.DataDir)
 		}
 		_ = unlockDir(lock)
@@ -465,6 +473,9 @@ func New(cfg Config) (*Engine, error) {
 	start, err := e.ids.load()
 	if err != nil {
 		return fail(err)
+	}
+	if !hasState && maxCounter > 0 {
+		cfg.Logger.Warn("the data directory has no ids file, as an incomplete copy: order IDs go on after the highest in the logs", "path", e.ids.path)
 	}
 	start = max(start, maxCounter)
 	e.lastIssued.Store(start)
