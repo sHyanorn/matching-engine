@@ -815,7 +815,8 @@ func (e *Engine) ClientIDCount() int {
 func (e *Engine) DataBytes() (n int64, err error) {
 	entries, err := os.ReadDir(e.dataDir)
 	for _, entry := range entries {
-		info, err := entry.Info()
+		// On Windows the entry's own size lags behind while a file is open.
+		info, err := os.Stat(filepath.Join(e.dataDir, entry.Name()))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // removed since
 		}
