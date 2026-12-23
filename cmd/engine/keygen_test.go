@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -78,6 +79,54 @@ func TestKeygenMakesAKeyAndItsLine(t *testing.T) {
 	// The key of account 7 cannot be listed again for account 8.
 	if err := keygen([]string{"-keys", keysFile, "8", keyFile}, nil); err == nil || !strings.Contains(err.Error(), "for account 7, not 8") {
 		t.Fatalf("err = %v, want a refusal", err)
+	}
+}
+
+// TestKeygenKeepsARevokedKeyOut: a key whose line was taken out of the keys
+// file is not put back by a keygen that finds its key file (D083). With the
+// key file gone the same command makes another key.
+func TestKeygenKeepsARevokedKeyOut(t *testing.T) {
+	dir := t.TempDir()
+	keyFile, keysFile := filepath.Join(dir, "a.key"), filepath.Join(dir, "keys")
+	args := []string{"-keys", keysFile, "2", keyFile}
+	if err := errors.Join(keygen([]string{"-keys", keysFile, "1", filepath.Join(dir, "b.key")}, nil), keygen(args, nil)); err != nil {
+		t.Fatal(err)
+	}
+	old, err := auth.ReadKeyFile(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := readFile(t, keysFile)
+	for _, without := range []string{strings.Replace(all, auth.Line(2, old)+"\n", "", 1), ""} {
+		if err := os.WriteFile(keysFile, []byte(without), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := keygen(args, nil); err == nil || !strings.Contains(err.Error(), keyFile+" holds a key that "+keysFile+" does not list") {
+			t.Errorf("err = %v, want a refusal that names both files", err)
+		}
+		if got := readFile(t, keysFile); got != without {
+			t.Errorf("the refused keygen left the keys file as %q, want %q", got, without)
+		}
+	}
+	if err := os.Remove(keyFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := keygen(args, nil); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := auth.Load(keysFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	made, err := auth.ReadKeyFile(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := keys.Account(made); !ok || a != 2 {
+		t.Errorf("the new key is of account %d, %v; want 2", a, ok)
+	}
+	if _, ok := keys.Account(old); ok || made == old {
+		t.Error("the old key is listed again")
 	}
 }
 
