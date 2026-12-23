@@ -25,6 +25,7 @@ of 10 ms, so a run is watched for a second at least.
 
 import datetime
 import glob
+import itertools
 import json
 import os
 import shlex
@@ -32,6 +33,7 @@ import subprocess
 import sys
 import time
 
+CPU_DIR = "/sys/devices/system/cpu"
 LIMIT = 8
 GATE = 0.02
 VOID = float(os.environ.get("HOST_LIMIT", "0.10"))
@@ -56,28 +58,44 @@ def cpu_list(text):
     return out
 
 
-def layout():
-    """The CPUs, one L3 cache after the other and in it core by core: the
-    first half is the engine's and the second the load generator's, so that
-    they share no core unless one CPU of it is allowed. The matcher and the
-    drainer of the flash1-dev harness get two cores of one L3 cache."""
-    place = {}
-    for c in os.sched_getaffinity(0):
-        d = f"/sys/devices/system/cpu/cpu{c}/"
-        core = min(cpu_list(read(d + "topology/thread_siblings_list", str(c))))
-        cache = min(cpu_list(read(d + "cache/index3/shared_cpu_list", "0")))
-        place[c] = (cache, core)
-    cpus = sorted(place, key=lambda c: (place[c], c))[:LIMIT]
+def places(cpus):
+    """The L3 cache and the core of each CPU, each by its lowest CPU."""
+    out = {}
+    for c in cpus:
+        cache = min(cpu_list(read(f"{CPU_DIR}/cpu{c}/cache/index3/shared_cpu_list", "0")))
+        core = min(cpu_list(read(f"{CPU_DIR}/cpu{c}/topology/thread_siblings_list", str(c))))
+        out[c] = (cache, core)
+    return out
+
+
+def split(place):
+    """Who gets which of the CPUs in place. The cores with both threads ours
+    come first, then the others, each kind one L3 cache after the other. The
+    first half is the engine's and the second the load generator's, so no core
+    has CPUs of both unless a half is an odd number. The matcher and the drainer
+    of the flash1-dev harness get the first two cores that share an L3 cache or,
+    if none do, the first two."""
+    cores = {}
+    for c in sorted(place):
+        cores.setdefault(place[c], []).append(c)
+    cpus = [c for p in sorted(cores, key=lambda p: (-len(cores[p]), p)) for c in cores[p]][:LIMIT]
     half = len(cpus) // 2
-    drainer = next((c for c in cpus[1:] if place[c][0] == place[cpus[0]][0] and place[c][1] != place[cpus[0]][1]), cpus[-1])
-    return {"cpus": cpus, "engine": cpus[:half], "loadgen": cpus[half:], "matcher": cpus[:1], "drainer": [drainer], "place": place}
+    heads = [c for c in cpus if c == cores[place[c]][0]]  # a CPU of each core
+    pairs = list(itertools.combinations(heads, 2))
+    near = [p for p in pairs if place[p[0]][0] == place[p[1]][0]]
+    matcher, drainer = (near or pairs or [(cpus[0], cpus[-1])])[0]
+    return {"cpus": cpus, "engine": cpus[:half], "loadgen": cpus[half:], "matcher": [matcher], "drainer": [drainer], "caches": "one" if near else "two"}
+
+
+def layout():
+    return split(places(os.sched_getaffinity(0)))
 
 
 def siblings(cpus):
     """The CPUs that share a core with one of cpus and are not ours."""
     out = set()
     for c in cpus:
-        out |= cpu_list(read(f"/sys/devices/system/cpu/cpu{c}/topology/thread_siblings_list"))
+        out |= cpu_list(read(f"{CPU_DIR}/cpu{c}/topology/thread_siblings_list"))
     return sorted(out - set(cpus))
 
 
@@ -112,7 +130,7 @@ def throttled():
 
 
 def mhz(cpus):
-    khz = [int(read(f"/sys/devices/system/cpu/cpu{c}/cpufreq/scaling_cur_freq", "0")) for c in cpus]
+    khz = [int(read(f"{CPU_DIR}/cpu{c}/cpufreq/scaling_cur_freq", "0")) for c in cpus]
     return round(sum(khz) / len(khz) / 1000)
 
 
@@ -223,7 +241,8 @@ def main(args):
         lay = layout()
         for name in ("cpus", "engine", "loadgen", "matcher", "drainer"):
             print(f"{name}={shlex.quote(','.join(map(str, lay[name])))}")
-        print("place=" + shlex.quote(" ".join(f"{c}:L3-{lay['place'][c][0]}:core-{lay['place'][c][1]}" for c in lay["cpus"])))
+        print("caches=" + lay["caches"])
+        print("place=" + shlex.quote(" ".join(f"{c}:L3-{cache}:core-{core}" for c, (cache, core) in places(lay["cpus"]).items())))
         print("outside=" + shlex.quote(",".join(map(str, siblings(lay["cpus"])))))
         return 0
     if args[:1] == ["gate"] and len(args) == 3:

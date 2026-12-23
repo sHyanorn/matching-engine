@@ -28,6 +28,8 @@ jobs:
       - run: |
           ! scripts/harness.sh summary scripts/testdata/summary/broken 2> err.txt
           grep -F 'broken/runs/matching-engine/normal/1.txt' err.txt
+      # Who gets which CPUs of a rented machine (D100).
+      - run: python3 -B bench-results/rented/host_test.py
       # perf, audit and the summary of D055 against a stand-in for the benchmark's harness.
       - run: scripts/harness-test.sh
 
