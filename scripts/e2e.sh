@@ -11,8 +11,10 @@
 # loadgen started and ended) and, per run, loadgen's report (rate-R-N.json
 # and .txt) and the engine's /metrics at the end (rate-R-N.metrics.txt).
 # Settings: REPEATS (runs per rate, default 3), WARMUP (10s), DURATION
-# (30s), PORT (18080), ENGINE_FLAGS, LOADGEN_FLAGS, and COMMIT, which
-# env.txt names in place of git's HEAD, for a copy without git.
+# (30s), PORT (18080), ENGINE_FLAGS, LOADGEN_FLAGS, COMMIT, which env.txt
+# names in place of git's HEAD, for a copy without git, ENGINE and LOADGEN,
+# programs to use in place of building them, and ENGINE_CPUS and
+# LOADGEN_CPUS, lists of CPUs such as 0-3 to hold each to.
 set -euo pipefail
 
 out=${1:?usage: scripts/e2e.sh OUT [RATE...]}
@@ -25,8 +27,14 @@ mkdir -p "$out"
 bin=$(mktemp -d)
 pid=
 trap 'rm -rf "$bin"; [ -z "$pid" ] || kill "$pid" 2>/dev/null || true' EXIT
-go build -o "$bin/engine" ./cmd/engine
-go build -o "$bin/loadgen" ./cmd/loadgen
+if [ -n "${ENGINE:-}" ]; then cp "$ENGINE" "$bin/engine"; else go build -o "$bin/engine" ./cmd/engine; fi
+if [ -n "${LOADGEN:-}" ]; then cp "$LOADGEN" "$bin/loadgen"; else go build -o "$bin/loadgen" ./cmd/loadgen; fi
+# v0.2.1 and earlier let an account trade with itself and have no flag for it.
+self=
+case $("$bin/engine" -h 2>&1 || true) in *-allow-self-trade*) self=-allow-self-trade ;; esac
+on_engine=() on_loadgen=()
+[ -z "${ENGINE_CPUS:-}" ] || on_engine=(taskset -c "$ENGINE_CPUS")
+[ -z "${LOADGEN_CPUS:-}" ] || on_loadgen=(taskset -c "$LOADGEN_CPUS")
 # The engine reads the keys file and loadgen presents its key (D060).
 "$bin/engine" keygen -keys "$bin/keys" 1 "$bin/key"
 
@@ -41,8 +49,9 @@ data=$(mktemp -d)
 		echo "cpu: $(sysctl -n machdep.cpu.brand_string 2>/dev/null), $(sysctl -n hw.ncpu 2>/dev/null) logical CPUs"
 	fi
 	echo "data directory filesystem: $(df -PT "$data" 2>/dev/null | awk 'NR==2 {print $2}')"
-	echo "engine flags: -symbols BTC-USD -allow-self-trade ${ENGINE_FLAGS:-}"
+	echo "engine flags: -symbols BTC-USD $self ${ENGINE_FLAGS:-}"
 	echo "loadgen flags: -warmup $warmup -duration $duration ${LOADGEN_FLAGS:-}"
+	[ -z "${ENGINE_CPUS:-}${LOADGEN_CPUS:-}" ] || echo "CPUs: engine ${ENGINE_CPUS:-all}, loadgen ${LOADGEN_CPUS:-all}"
 } > "$out/env.txt"
 rm -rf "$data"
 
@@ -52,7 +61,7 @@ for rate in "$@"; do
 	for n in $(seq "$repeats"); do
 		data=$(mktemp -d)
 		# shellcheck disable=SC2086 # the flags are meant to split
-		"$bin/engine" -addr "$addr" -data "$data" -symbols BTC-USD -keys "$bin/keys" -allow-self-trade ${ENGINE_FLAGS:-} 2> "$out/rate-$rate-$n.engine.log" > /dev/null &
+		"${on_engine[@]}" "$bin/engine" -addr "$addr" -data "$data" -symbols BTC-USD -keys "$bin/keys" $self ${ENGINE_FLAGS:-} 2> "$out/rate-$rate-$n.engine.log" > /dev/null &
 		pid=$!
 		up=
 		for _ in $(seq 100); do
@@ -63,7 +72,7 @@ for rate in "$@"; do
 		echo "== $rate/s, run $n"
 		start=$(date -u +%FT%TZ)
 		# shellcheck disable=SC2086
-		"$bin/loadgen" -addr "$addr" -key-file "$bin/key" -rate "$rate" -warmup "$warmup" -duration "$duration" \
+		"${on_loadgen[@]}" "$bin/loadgen" -addr "$addr" -key-file "$bin/key" -rate "$rate" -warmup "$warmup" -duration "$duration" \
 			-out "$out/rate-$rate-$n.json" ${LOADGEN_FLAGS:-} | tee "$out/rate-$rate-$n.txt" && valid=$((valid + 1)) || failed=1
 		echo "rate-$rate-$n $start $(date -u +%FT%TZ)" >> "$out/runs.txt"
 		curl -fs "http://$addr/metrics" > "$out/rate-$rate-$n.metrics.txt" || true

@@ -9,7 +9,7 @@ percentile, on HdrHistogram's 1/(1-p) axis, one line per DIR. sweep plots
 p50, p99 and p99.9 of the same latency against the target rate. A rate's
 valid run with the median p99 stands for it. symbols plots the commands per
 second of the book and of the engine against the number of symbols, from
-the out/MODE directory of bench-results/symbols/run.sh (D069): the median
+the out directory of bench-results/symbols/run.sh (D069): the median
 of each case's runs, with their range. Requires matplotlib.
 """
 
