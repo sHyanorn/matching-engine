@@ -219,7 +219,7 @@ bin/engine keygen -keys keys/keys operator keys/operator.key
 bin/engine -keys keys/keys -symbols ACME,ZETA -operator-addr 127.0.0.1:8081
 ```
 
-The routes below are on that port only, and only an operator's key opens them. Any other key gets `401 unauthorized`. An operator's key has no account and gets the same answer on the other routes and over OE1. So whoever steals a trading key can act for its account and see what that account sees, and nothing here. There is no TLS on this port either: keep it on the machine itself or on a network you trust.
+[In a container](REFERENCE.md#in-a-container) the port must be published too. The routes below are on that port only, and only an operator's key opens them. Any other key gets `401 unauthorized`. An operator's key has no account and gets the same answer on the other routes and over OE1. So whoever steals a trading key can act for its account and see what that account sees, and nothing here. There is no TLS on this port either: keep it on the machine itself or on a network you trust.
 
 ### `GET /v1/operator/trades/{symbol}?after=117&wait=30`
 

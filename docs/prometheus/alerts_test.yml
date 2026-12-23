@@ -17,6 +17,11 @@ tests:
       - {series: 'matching_engine_clock_steps_total{job="matching-engine", instance="a"}', values: '0x60'}
       - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="POST /v1/orders", code="200", le="0.0256"}', values: '0+6000x60'}
       - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="POST /v1/orders", code="200", le="+Inf"}', values: '0+6000x60'}
+      # The operator waits up to 60 s for each trade, and has a symbol halted.
+      - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="GET /v1/operator/trades/{symbol}", code="200", le="0.0512"}', values: '0x60'}
+      - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="GET /v1/operator/trades/{symbol}", code="200", le="0.1024"}', values: '0x60'}
+      - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="GET /v1/operator/trades/{symbol}", code="200", le="+Inf"}', values: '0+6000x60'}
+      - {series: 'matching_engine_orders_total{job="matching-engine", instance="a", symbol="ACME", result="halted"}', values: '0+6000x60'}
     alert_rule_test:
       - {alertname: MatchingEngineDown, eval_time: 30m}
       - {alertname: MatchingEngineLogFailed, eval_time: 30m}
