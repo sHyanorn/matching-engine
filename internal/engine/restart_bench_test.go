@@ -22,6 +22,8 @@ var (
 	restartDir     = flag.String("restart-dir", "", "the set TestWriteRestartSet writes and TestRestartMatchesReplay checks, or the data directory BenchmarkRestart starts on")
 	restartSymbols = flag.Int("restart-symbols", 1, "symbols in the set")
 	restartK       = flag.Int("restart-k", 1, "segments the snapshot of the set covers")
+	restartRecs    = flag.Int("restart-records", 0, "records in each symbol's segments the snapshot covers, in place of those of D075")
+	restartLast    = flag.Int("restart-tail", 0, "with -restart-records, records in each symbol's last segment")
 	restartFlow    = flag.String("restart-flow", "capped", "flow of the set: capped, uncapped, or named (capped with a client_id on every order)")
 )
 
@@ -53,7 +55,8 @@ func (b restartBook) Rests(order int) bool {
 // restartRecords returns the records of m's flow, in which the order
 // numbered n has the counter n. Symbol i draws its flow from seed i+1 with
 // sd 5; capped flows hold at most restartResting/symbols orders resting,
-// and the named flow gives every order account 1 and the client_id c<n>.
+// and the named flow gives every order of symbol i account i+1 and the
+// client_id c<n>.
 func restartRecords(m *market, name string, symbols int) (func(ts int64) logRecord, error) {
 	var g interface{ Next() flow.Op }
 	seed := uint64(m.index) + 1
@@ -71,7 +74,7 @@ func restartRecords(m *market, name string, symbols int) (func(ts int64) logReco
 		c.OrderID = m.layout.orderID(uint64(op.Order), m.index)
 		rec := logRecord{cmd: c}
 		if name == "named" {
-			rec.account = 1
+			rec.account = Account(1 + m.index) // so that no two symbols share a name
 			if !op.Cancel {
 				rec.clientID = "c" + strconv.Itoa(op.Order)
 			}
@@ -82,7 +85,7 @@ func restartRecords(m *market, name string, symbols int) (func(ts int64) logReco
 
 // TestWriteRestartSet writes a set of D075 to -restart-dir. With S symbols,
 // each symbol's log has k segments of 2^20/S records and a last one of
-// 2^17/S. full holds every segment; snap holds the snapshot of the first k
+// 2^17/S, or those of -restart-records and -restart-tail. full holds every segment; snap holds the snapshot of the first k
 // and the last. The records are those the engine logs for the flow, and
 // the snapshot is the one the snapshotter takes of them.
 func TestWriteRestartSet(t *testing.T) {
@@ -91,6 +94,9 @@ func TestWriteRestartSet(t *testing.T) {
 	}
 	n, k := *restartSymbols, uint64(*restartK)
 	seg, tail := uint64(restartSegment/n), uint64(restartTail/n)
+	if *restartRecs > 0 {
+		seg, tail = uint64(*restartRecs), uint64(*restartLast)
+	}
 	full, snap := filepath.Join(*restartDir, "full"), filepath.Join(*restartDir, "snap")
 	for _, d := range []string{full, snap} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
