@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -69,6 +70,19 @@ func newMetrics(eng *engine.Engine, fsync *FsyncTimes, version string) *metrics 
 		Name: "matching_engine_build_info", Help: "1, labeled with the engine's version.",
 		ConstLabels: prometheus.Labels{"version": version},
 	}, func() float64 { return 1 }))
+	m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "matching_engine_data_dir_bytes", Help: "Size of the files in the data directory.",
+	}, func() float64 {
+		n, err := eng.DataBytes()
+		if err != nil {
+			return math.NaN()
+		}
+		return float64(n)
+	}), prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "matching_engine_client_ids", Help: "client_ids that name an order.",
+	}, func() float64 { return float64(eng.ClientIDCount()) }), prometheus.NewCounterFunc(prometheus.CounterOpts{
+		Name: "matching_engine_clock_steps_total", Help: "Times the system clock moved by more than two seconds against the time that passed.",
+	}, func() float64 { return float64(eng.ClockSteps()) }))
 	for _, c := range closeCauses {
 		m.wsClosed.WithLabelValues(c.label)
 	}
@@ -95,6 +109,9 @@ func newMetrics(eng *engine.Engine, fsync *FsyncTimes, version string) *metrics 
 			n, _ := eng.QueueLen(s)
 			return float64(n)
 		}), prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "matching_engine_open_orders", Help: "Orders resting in a symbol's book.",
+			ConstLabels: prometheus.Labels{"symbol": s},
+		}, func() float64 { return float64(eng.OpenOrderCount(s)) }), prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "matching_engine_log_failed", Help: "1 once a symbol's command log has failed; it then accepts no commands.",
 			ConstLabels: prometheus.Labels{"symbol": s},
 		}, func() float64 {

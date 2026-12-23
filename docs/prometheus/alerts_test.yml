@@ -1,0 +1,68 @@
+# promtool test rules alerts_test.yml: each alert fires on its fault and is
+# silent on a healthy engine.
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - name: healthy
+    interval: 1m
+    input_series:
+      - {series: 'up{job="matching-engine", instance="a"}', values: '1x60'}
+      - {series: 'matching_engine_log_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '0x60'}
+      - {series: 'matching_engine_order_ids_failed{job="matching-engine", instance="a"}', values: '0x60'}
+      - {series: 'process_start_time_seconds{job="matching-engine", instance="a"}', values: '1000x60'}
+      - {series: 'process_start_time_seconds{job="other", instance="b"}', values: '1000 2000x59'}
+      - {series: 'matching_engine_snapshot_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '0x60'}
+      - {series: 'matching_engine_removal_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '0x60'}
+      - {series: 'matching_engine_data_dir_bytes{job="matching-engine", instance="a"}', values: '1e9x60'}
+      - {series: 'matching_engine_clock_steps_total{job="matching-engine", instance="a"}', values: '0x60'}
+      - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="POST /v1/orders", code="200", le="0.0256"}', values: '0+6000x60'}
+      - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="POST /v1/orders", code="200", le="+Inf"}', values: '0+6000x60'}
+    alert_rule_test:
+      - {alertname: MatchingEngineDown, eval_time: 30m}
+      - {alertname: MatchingEngineLogFailed, eval_time: 30m}
+      - {alertname: MatchingEngineOrderIDsFailed, eval_time: 30m}
+      - {alertname: MatchingEngineRestarted, eval_time: 3m}
+      - {alertname: MatchingEngineLogNotCut, eval_time: 30m}
+      - {alertname: MatchingEngineDataDirLarge, eval_time: 30m}
+      - {alertname: MatchingEngineSlow, eval_time: 30m}
+      - {alertname: MatchingEngineClockStep, eval_time: 30m}
+  - name: faults
+    interval: 1m
+    input_series:
+      - {series: 'up{job="matching-engine", instance="a"}', values: '0x60'}
+      - {series: 'matching_engine_log_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '1x60'}
+      - {series: 'matching_engine_order_ids_failed{job="matching-engine", instance="a"}', values: '1x60'}
+      - {series: 'process_start_time_seconds{job="matching-engine", instance="a"}', values: '1000 2000x59'}
+      - {series: 'matching_engine_removal_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '1x60'}
+      - {series: 'matching_engine_data_dir_bytes{job="matching-engine", instance="a"}', values: '3e10x60'}
+      - {series: 'matching_engine_clock_steps_total{job="matching-engine", instance="a"}', values: '0x20 1x39'}
+      # 2% of the orders take 0.2 to 0.4 s.
+      - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="POST /v1/orders", code="200", le="0.0256"}', values: '0+5880x60'}
+      - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="POST /v1/orders", code="200", le="0.2048"}', values: '0+5880x60'}
+      - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="POST /v1/orders", code="200", le="0.4096"}', values: '0+6000x60'}
+      - {series: 'matching_engine_http_request_duration_seconds_bucket{job="matching-engine", instance="a", route="POST /v1/orders", code="200", le="+Inf"}', values: '0+6000x60'}
+    alert_rule_test:
+      - alertname: MatchingEngineDown
+        eval_time: 30m
+        exp_alerts: [{exp_labels: {severity: critical, job: matching-engine, instance: a}, exp_annotations: {summary: "a does not answer"}}]
+      - alertname: MatchingEngineLogFailed
+        eval_time: 30m
+        exp_alerts: [{exp_labels: {severity: critical, job: matching-engine, instance: a, symbol: ACME}, exp_annotations: {summary: "ACME refuses orders and cancels until a restart: its log cannot be written"}}]
+      - alertname: MatchingEngineOrderIDsFailed
+        eval_time: 30m
+        exp_alerts: [{exp_labels: {severity: critical, job: matching-engine, instance: a}, exp_annotations: {summary: "a refuses every new order: the ids file cannot be written"}}]
+      - alertname: MatchingEngineRestarted
+        eval_time: 3m
+        exp_alerts: [{exp_labels: {severity: warning, job: matching-engine, instance: a}, exp_annotations: {summary: "a was started again"}}]
+      - alertname: MatchingEngineLogNotCut
+        eval_time: 30m
+        exp_alerts: [{exp_labels: {severity: warning, job: matching-engine, instance: a, symbol: ACME}, exp_annotations: {summary: "The log of ACME grows: its snapshot fails, or old files cannot be removed"}}]
+      - alertname: MatchingEngineDataDirLarge
+        eval_time: 30m
+        exp_alerts: [{exp_labels: {severity: warning, job: matching-engine, instance: a}, exp_annotations: {summary: "The data directory of a holds 27.94GiB"}}]
+      - alertname: MatchingEngineSlow
+        eval_time: 30m
+        exp_alerts: [{exp_labels: {severity: warning, instance: a}, exp_annotations: {summary: "One order in a hundred takes 307.2ms or longer on a"}}]
+      - alertname: MatchingEngineClockStep
+        eval_time: 25m
+        exp_alerts: [{exp_labels: {severity: critical, job: matching-engine, instance: a}, exp_annotations: {summary: "The clock of a jumped: an order sent again may be placed twice"}}]

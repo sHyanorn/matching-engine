@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"math"
 	"os"
@@ -313,8 +314,9 @@ func (c *Config) normalize() error {
 // and 24 of the engine's own and of the process: the lock, the
 // snapshotter's file, the order ID reservation's, the standard streams,
 // the network poller's, the runtime's, up to three listeners and a
-// connection each is refusing, one for each of the four /metrics requests
-// the API answers at once, and a few to spare.
+// connection each is refusing, two for each of the four /metrics requests
+// the API answers at once, one under /proc and the data directory, and a few
+// to spare.
 func openFiles(n int) uint64 { return 2*uint64(n) + maxSyncs + 24 }
 
 // minConns is how many network connections the limit on open files must
@@ -482,6 +484,7 @@ func New(cfg Config) (*Engine, error) {
 		maxCounter = max(maxCounter, m.counter)
 		replayed += m.log.records - covered
 		open += len(m.orders.open)
+		m.openOrders.Store(int64(len(m.orders.open)))
 	}
 	start, err := e.ids.load()
 	if err != nil {
@@ -739,6 +742,39 @@ func (e *Engine) QueueLen(symbol string) (int, bool) {
 		return 0, false
 	}
 	return len(m.in), true
+}
+
+// OpenOrderCount returns how many orders rested on symbol after its last
+// batch of requests, without asking the symbol's goroutine.
+func (e *Engine) OpenOrderCount(symbol string) int64 {
+	m, ok := e.bySymbol[symbol]
+	if !ok {
+		return 0
+	}
+	return m.openOrders.Load()
+}
+
+// ClientIDCount returns how many client_ids of every account name an order.
+func (e *Engine) ClientIDCount() int {
+	e.names.mu.Lock()
+	defer e.names.mu.Unlock()
+	return len(e.names.names)
+}
+
+// DataBytes returns the size of the files in the data directory.
+func (e *Engine) DataBytes() (n int64, err error) {
+	entries, err := os.ReadDir(e.dataDir)
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // removed since
+		}
+		if err != nil {
+			return 0, err
+		}
+		n += info.Size()
+	}
+	return n, err
 }
 
 // marketOf returns the market an order ID was issued for, if the engine

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
@@ -72,6 +73,7 @@ type market struct {
 	names      symbolNames
 	counter    uint64       // highest order-ID counter of a new order replayed on startup
 	snaps      *snapshotter // told of every sealed segment
+	openOrders atomic.Int64 // len(orders.open) after the last batch, for other goroutines
 
 	closeErr error // set by shutdown, read by Engine.Close after run returns
 }
@@ -214,6 +216,7 @@ func (m *market) run(core *spin.Lease) {
 		m.batch = append(m.batch[:0], r)
 		open = m.drain()
 		m.process(m.batch)
+		m.openOrders.Store(int64(len(m.orders.open)))
 		clear(m.batch) // drop references to finished requests
 		if !open {
 			return
