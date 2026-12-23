@@ -335,13 +335,13 @@ func (c *Config) normalize() error {
 // holds open apart from its network connections: two for each symbol, its
 // segment and the next one, created ahead or not yet closed after a seal
 // (D072), one for each fsync place, which opens the directory to fsync it,
-// and 24 of the engine's own and of the process: the lock, the
-// snapshotter's file, the order ID reservation's, the standard streams,
-// the network poller's, the runtime's, up to four listeners and a
-// connection each is refusing, two for each of the four /metrics requests
-// the API answers at once, one under /proc and the data directory, and a few
-// to spare.
-func openFiles(n int) uint64 { return 2*uint64(n) + maxSyncs + 24 }
+// and 28 of the engine's own and of the process: the lock, the
+// snapshotter's file, the order ID reservation's, the three standard
+// streams, two of the network poller, two of the runtime, up to four
+// listeners and a connection each is refusing, two for each of the four
+// /metrics requests the API answers at once, one under /proc and the data
+// directory, and two to spare.
+func openFiles(n int) uint64 { return 2*uint64(n) + maxSyncs + 28 }
 
 // minConns is how many network connections the limit on open files must
 // leave room for beside openFiles for New to start.

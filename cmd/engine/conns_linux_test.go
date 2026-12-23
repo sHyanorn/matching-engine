@@ -27,8 +27,8 @@ import (
 // symbol, which have each create its next segment, leave every symbol
 // serving; and a closed connection frees its place.
 func TestConnectionsLeaveSymbolsTheirFiles(t *testing.T) {
-	const n, conns, clients = 100, 32, 80
-	limit := 2*n + 32 + 24 + conns // openFiles(100), then the connections
+	const n, own, conns, clients = 100, 28, 32, 80
+	limit := 2*n + 32 + own + conns // openFiles(100), then the connections
 	bin := buildEngine(t)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -36,10 +36,13 @@ func TestConnectionsLeaveSymbolsTheirFiles(t *testing.T) {
 	}
 	pprofAddr := l.Addr().String() // free for the engine, almost surely
 	_ = l.Close()
-	dir := t.TempDir()
+	dir, keys := t.TempDir(), keysFile(t)
+	if err := keygen([]string{"-keys", keys, "operator", filepath.Join(t.TempDir(), "operator")}, nil); err != nil {
+		t.Fatal(err)
+	}
 	p := &process{cmd: exec.Command("sh", "-c", `ulimit -n "$0" && exec "$@"`, strconv.Itoa(limit), bin,
-		"-addr", "127.0.0.1:0", "-data", dir, "-symbols-file", writeSymbols(t, n), "-keys", keysFile(t),
-		"-segment-size", "2048", "-oe-addr", "127.0.0.1:0", "-pprof", pprofAddr)}
+		"-addr", "127.0.0.1:0", "-data", dir, "-symbols-file", writeSymbols(t, n), "-keys", keys,
+		"-segment-size", "2048", "-oe-addr", "127.0.0.1:0", "-operator-addr", "127.0.0.1:0", "-pprof", pprofAddr)}
 	p.cmd.Stderr = &p.stderr
 	stdout, err := p.cmd.StdoutPipe()
 	if err != nil {
@@ -78,6 +81,17 @@ func TestConnectionsLeaveSymbolsTheirFiles(t *testing.T) {
 		t.Fatalf("the engine wrote no listening lines within %v", waitFor)
 	}
 	base := "http://" + addr
+
+	// Each symbol holds its segment open now. Of the engine's own files the
+	// snapshotter's and the order IDs' are missing, a connection each of the
+	// four listeners refuses, and two for each of four scrapes.
+	files, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", p.cmd.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(files) - n + 2 + 4 + 2*4; got > own {
+		t.Errorf("the engine can hold %d files of its own open, and openFiles counts %d", got, own)
+	}
 
 	c := newClient(t, true)
 	if o := get(t, c, base+"/healthz"); o.status != http.StatusOK { // opens the connection the orders use
