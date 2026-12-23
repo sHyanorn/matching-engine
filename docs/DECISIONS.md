@@ -596,6 +596,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Cost: A scrape lists the data directory and takes the lock of the client_id table once. The number of open orders is one atomic store on the symbol's goroutine after a batch has been answered. BenchmarkPlaceOrder shows no difference (`bench-results/metrics/place-order.txt`)
 - Alternatives: asking each symbol's goroutine for its open orders (a scrape would wait behind a full queue, just when it matters); the free space of the disk (node_exporter has it, for every platform)
 - Limits: the latency is the time an order spends in the engine. It rises with a slow disk or a full queue, and not when the whole process gets no processor time, as requests then wait in the operating system
+- Update 2026-12-23: The rule for a restart counts changes of `matching_engine_start_time_seconds`, which the engine sets once. `process_start_time_seconds` is worked out from the system clock, so a clock set by 1 s fired the rule. A fall of `process_cpu_seconds_total` does not always show a restart: a process that replays its log before the first scrape can show as much as the one before it, as in 3 of 7 restarts tried. The rule for the clock also fires if no sample stands ten minutes before a count above 0, as after a step ahead where Prometheus runs on the same machine
 
 ## D086 A clock that jumps is logged and counted
 - Date: 2026-12-23

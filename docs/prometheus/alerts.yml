@@ -1,6 +1,9 @@
 # Alerts for Prometheus. The scrape job must be named matching-engine. Set the
 # size of the data directory and the latency to what your disk and your
-# clients allow. docs/REFERENCE.md says what to do on each.
+# clients allow. docs/REFERENCE.md says what to do on each. Run Prometheus on
+# another machine: on the engine's it shares the fault of its clock, and once
+# that has gone back it takes no samples for a while, so that an engine which
+# is down still counts as up.
 groups:
   - name: matching-engine
     rules:
@@ -24,7 +27,7 @@ groups:
           summary: "{{ $labels.instance }} refuses every new order: the ids file cannot be written"
 
       - alert: MatchingEngineRestarted
-        expr: changes(process_start_time_seconds{job="matching-engine"}[5m]) > 0
+        expr: changes(matching_engine_start_time_seconds[5m]) > 0
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.instance }} was started again"
@@ -53,7 +56,12 @@ groups:
           summary: "One order in a hundred takes {{ $value | humanizeDuration }} or longer on {{ $labels.instance }}"
 
       - alert: MatchingEngineClockStep
-        expr: increase(matching_engine_clock_steps_total[10m]) > 0
+        # The first sample after a step ahead already has the new count, and
+        # no sample stands in the ten minutes before it by the new time.
+        expr: >-
+          increase(matching_engine_clock_steps_total[10m]) > 0
+          or (matching_engine_clock_steps_total > 0
+          unless matching_engine_clock_steps_total <= matching_engine_clock_steps_total offset 10m)
         labels: {severity: critical}
         annotations:
           summary: "The clock of {{ $labels.instance }} jumped: an order sent again may be placed twice"

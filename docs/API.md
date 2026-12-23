@@ -379,6 +379,7 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 | `matching_engine_log_failed` | gauge | `symbol`; 1 once its command log has failed |
 | `matching_engine_snapshot_failed` | gauge | `symbol`; 1 while its last snapshot has failed |
 | `matching_engine_removal_failed` | gauge | `symbol`; 1 while the files its last snapshot covers could not be removed |
+| `matching_engine_start_time_seconds` | gauge | Unix time of the engine's start. A later change of the clock does not move it, as it does `process_start_time_seconds` |
 | `matching_engine_build_info` | gauge | `version`; always 1 |
 | `matching_engine_order_ids_failed` | gauge | 1 while reserving order IDs fails |
 | `matching_engine_log_fsync_duration_seconds` | histogram | `symbol` |

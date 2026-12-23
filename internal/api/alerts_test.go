@@ -13,9 +13,16 @@ import (
 )
 
 // TestStateMetrics: /metrics says how many orders rest on each symbol, how
-// many client_ids name an order, and how large the data directory is.
+// many client_ids name an order, how large the data directory is, and when
+// the engine started, which stays as it is from one scrape to the next.
 func TestStateMetrics(t *testing.T) {
+	before := time.Now()
 	env := newEnv(t, envConfig{})
+	const start = "matching_engine_start_time_seconds"
+	started := env.metrics(t).value(start)
+	if lo, hi := float64(before.Unix()), float64(time.Now().Unix()+1); started < lo || started > hi {
+		t.Errorf("started at %v, want from %v to %v", started, lo, hi)
+	}
 	var ids []uint64
 	for i := range 3 {
 		ids = append(ids, env.place(t, limitOrder("buy", int64(100+i), 1).with("client_id", fmt.Sprint("c-", i))).Order.OrderID)
@@ -48,6 +55,9 @@ func TestStateMetrics(t *testing.T) {
 	}
 	if n := m.value("matching_engine_data_dir_bytes"); size == 0 || n != float64(size) {
 		t.Errorf("data directory %v bytes, its files hold %d", n, size)
+	}
+	if again := m.value(start); again != started {
+		t.Errorf("started at %v, and later at %v", started, again)
 	}
 	if n := m.value("matching_engine_clock_steps_total"); n != 0 {
 		t.Errorf("clock steps %v, want 0", n)

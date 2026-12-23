@@ -1793,6 +1793,7 @@ func TestMetrics(t *testing.T) {
 		"matching_engine_client_ids":                    "gauge",
 		"matching_engine_data_dir_bytes":                "gauge",
 		"matching_engine_clock_steps_total":             "counter",
+		"matching_engine_start_time_seconds":            "gauge",
 		"matching_engine_log_fsync_duration_seconds":    "histogram",
 		"matching_engine_ws_disconnects_total":          "counter",
 		"go_goroutines":                                 "gauge",
