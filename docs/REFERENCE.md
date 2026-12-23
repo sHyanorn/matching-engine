@@ -52,7 +52,7 @@ flowchart LR
 | `-addr` | `:8080` | Address of REST, WebSocket and the page |
 | `-keys` | none, required | The keys file. It is read at the start only, so a changed key takes a restart, which ends OE1 sessions |
 | `-data` | `data` | The data directory |
-| `-symbols` | `BTC-USD,ETH-USD` | The symbols, separated by commas. Their order must not change between runs; add new ones at the end |
+| `-symbols` | `BTC-USD,ETH-USD` | The symbols, separated by commas. Their order must not change between runs; add new ones at the end. Leaving out one that the data directory holds [stops the start](#leaving-out-a-symbol) |
 | `-symbols-file` | none | A file with one symbol on each line, in place of `-symbols` |
 | `-sync-interval` | `10ms` | How often the logs are fsynced. Negative: after every batch, before its answers |
 | `-segment-size` | 64 MiB, above 16 symbols 1 GiB divided among them | Size at which a log segment ends and a snapshot follows |
@@ -80,6 +80,15 @@ One engine at a time can use a data directory ([D028](DECISIONS.md)). It holds:
 - The size of a symbol's files has no fixed bound. The snapshot grows with the open orders and the `client_id`s still held. While snapshots fail, every segment is kept. A segment can grow past its size until the next one is ready.
 - Building a snapshot applies the commands of the segment a second time. At full load that takes processor time from the engine, and requests wait longer while it runs ([figures](BENCHMARKS.md#with-segments-and-snapshots)).
 - A damaged snapshot or segment stops the engine at the start. The segments a snapshot covered are gone, so starting from less would lose orders ([D074](DECISIONS.md)).
+
+### Leaving out a symbol
+
+The engine refuses to start while the directory holds files of a symbol that is not configured. It names the symbol and its index, counted from 0, and changes nothing ([D080](DECISIONS.md)). There are two ways on:
+
+- **Serve it.** Add it to `-symbols` at that index.
+- **Stop serving it for good.** Move its `.log`, `.seg`, `.snap` and `.next` files out of the directory, and leave `ids` where it is. Every other symbol keeps its index, so if the symbol was not the last, put a new one in its place. Order IDs are not given out again. The `client_id`s of its orders are free again.
+
+If a symbol was once started at the index of another, both cannot be served from one directory. Move the files of one of them out.
 
 ## After a crash
 

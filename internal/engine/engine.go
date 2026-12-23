@@ -73,7 +73,8 @@ type Config struct {
 	// Symbols lists the symbols the engine serves, one book each. A
 	// symbol's index in this list is part of every order ID issued for
 	// it and is recorded in its command log, so the order must not change
-	// between runs.
+	// between runs. New refuses a DataDir that holds a symbol left out of
+	// the list (D080).
 	Symbols []string
 
 	// DataDir holds each symbol's command log, <symbol>.log and its
@@ -219,6 +220,12 @@ const defaultMaxBatch = 256
 
 var symbolPattern = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]{0,31}$`)
 
+// validSymbol says whether s can be a symbol. IsLocal rejects a log name
+// that this Windows maps to a device, such as CON.log or NUL.log.
+func validSymbol(s string) bool {
+	return symbolPattern.MatchString(s) && filepath.IsLocal(s+".log")
+}
+
 // normalize rejects an invalid Config and fills in the defaults.
 func (c *Config) normalize() error {
 	if len(c.Symbols) == 0 {
@@ -229,9 +236,7 @@ func (c *Config) normalize() error {
 	}
 	seen := make(map[string]bool, len(c.Symbols))
 	for _, s := range c.Symbols {
-		// IsLocal rejects a log name that this Windows maps to a device,
-		// such as CON.log or NUL.log.
-		if !symbolPattern.MatchString(s) || !filepath.IsLocal(s+".log") {
+		if !validSymbol(s) {
 			return fmt.Errorf("engine: invalid symbol %q, want a match of %s that is a valid file name with .log added", s, symbolPattern)
 		}
 		if seen[s] {

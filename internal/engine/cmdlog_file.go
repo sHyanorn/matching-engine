@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -160,7 +162,10 @@ type symbolFiles struct {
 	next  bool
 }
 
-// scanDir lists dir once and returns the files of each of symbols.
+// scanDir lists dir once and returns the files of each of symbols. It
+// refuses a directory that holds files of another symbol, whose orders
+// would disappear without a word and whose index another symbol could take
+// (D080). A temporary file alone holds nothing the engine has answered.
 func scanDir(dir string, symbols []string) ([]symbolFiles, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -171,11 +176,18 @@ func scanDir(dir string, symbols []string) ([]symbolFiles, error) {
 		index[s] = i
 	}
 	files := make([]symbolFiles, len(symbols))
+	leftOut := make(map[string][]string) // the files of symbols not configured
 	for _, e := range entries {
 		base, temp := strings.CutSuffix(e.Name(), ".tmp")
 		symbol, kind, n, ok := parseName(base)
 		i, known := index[symbol]
-		if !ok || !known {
+		if !ok {
+			continue
+		}
+		if !known {
+			if !temp && validSymbol(symbol) {
+				leftOut[symbol] = append(leftOut[symbol], e.Name())
+			}
 			continue
 		}
 		f := &files[i]
@@ -192,11 +204,54 @@ func scanDir(dir string, symbols []string) ([]symbolFiles, error) {
 			f.snaps = append(f.snaps, n)
 		}
 	}
+	if len(leftOut) > 0 {
+		return nil, leftOutError(dir, leftOut)
+	}
 	for i := range files {
 		slices.Sort(files[i].segs)
 		slices.Sort(files[i].snaps)
 	}
 	return files, nil
+}
+
+// leftOutError is the refusal of dir for the symbols it holds that are not
+// configured, given with their files: it names the first ten by index and
+// says what to do.
+func leftOutError(dir string, files map[string][]string) error {
+	index := make(map[string]int, len(files))
+	for s, names := range files {
+		index[s] = headerIndex(dir, s, names)
+	}
+	symbols := slices.SortedFunc(maps.Keys(files), func(a, b string) int {
+		return cmp.Or(cmp.Compare(index[a], index[b]), strings.Compare(a, b))
+	})
+	const shown = 10
+	var list []string
+	for _, s := range symbols[:min(len(symbols), shown)] {
+		if i := index[s]; i < MaxSymbols {
+			list = append(list, fmt.Sprintf("%q at index %d", s, i))
+		} else {
+			list = append(list, strconv.Quote(s))
+		}
+	}
+	more := ""
+	if n := len(symbols) - shown; n > 0 {
+		more = fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Errorf("engine: the data directory %s holds symbols that are not configured: %s%s (the first index is 0). "+
+		"Add each to -symbols or -symbols-file at its index, or, to stop serving it for good, "+
+		"move its .log, .seg, .snap and .next files out of the directory and keep every other symbol at its index", dir, strings.Join(list, ", "), more)
+}
+
+// headerIndex returns the index that the header of a log or segment of
+// symbol among the files names in dir gives, or MaxSymbols if none does.
+func headerIndex(dir, symbol string, names []string) int {
+	for _, name := range names {
+		if h, err := readFile(filepath.Join(dir, name), parseHeader); err == nil && h.symbol == symbol {
+			return h.index
+		}
+	}
+	return MaxSymbols
 }
 
 // parseName splits the name of a log, next segment, segment or snapshot

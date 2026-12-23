@@ -94,16 +94,30 @@ func appendSegHeader(dst []byte, symbol string, index int, layout idLayout, firs
 	return binary.LittleEndian.AppendUint64(appendHeader(dst, symbol, index, layout), first)
 }
 
-// logHeader is what a log header says, apart from the symbol and index.
+// logHeader is what a log header says.
 type logHeader struct {
 	size    int64 // bytes
 	version uint16
 	layout  idLayout // of the order IDs
+	symbol  string
+	index   int
 }
 
-// readHeader reads and checks the header of a log or, up to the first
-// record number, of a segment.
+// readHeader reads the header of a log or, up to the first record number,
+// of a segment, and checks that it is symbol's at index.
 func readHeader(r io.Reader, symbol string, index int) (logHeader, error) {
+	h, err := parseHeader(r)
+	if err == nil && (h.symbol != symbol || h.index != index) {
+		err = fmt.Errorf("engine: command log is for symbol %q at index %d, configured %q at index %d", h.symbol, h.index, symbol, index)
+	}
+	if err != nil {
+		return logHeader{}, err
+	}
+	return h, nil
+}
+
+// parseHeader reads the header of any symbol's log or segment.
+func parseHeader(r io.Reader) (logHeader, error) {
 	var fixed [len(logMagic) + 2 + 2 + 2]byte
 	start := fixed[:len(fixed)-1] // a version 2 header has no layout byte
 	if _, err := io.ReadFull(r, start); err != nil {
@@ -137,9 +151,7 @@ func readHeader(r io.Reader, symbol string, index int) (logHeader, error) {
 	if _, err := io.ReadFull(r, name); err != nil {
 		return logHeader{}, fmt.Errorf("%w: header: %w", ErrCorruptLog, err)
 	}
-	if got := int(binary.LittleEndian.Uint16(rest[2:])); string(name) != symbol || got != index {
-		return logHeader{}, fmt.Errorf("engine: command log is for symbol %q at index %d, configured %q at index %d", name, got, symbol, index)
-	}
+	h.symbol, h.index = string(name), int(binary.LittleEndian.Uint16(rest[2:]))
 	h.size = int64(len(start) + len(name))
 	return h, nil
 }
