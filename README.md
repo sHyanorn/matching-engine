@@ -15,7 +15,22 @@ Take another engine if one of these fits better:
 
 ## Run it
 
-You need Go 1.27.5 or later. These commands run the main branch. The list of open orders, the trade numbers and the safe retry need v0.2.0 or later.
+With Docker, from the published image:
+
+```bash
+docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
+  ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 1 /keys/alice.key
+docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
+  ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 2 /keys/bob.key
+docker run -d --name matching-engine -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
+  ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
+until curl -sf localhost:8080/healthz > /dev/null; do sleep 1; done
+mkdir -p keys
+docker cp matching-engine:/keys/alice.key keys/alice.key
+docker cp matching-engine:/keys/bob.key keys/bob.key
+```
+
+Or from source, the main branch, with Go 1.27.5 or later:
 
 ```bash
 git clone https://github.com/sHyanorn/matching-engine && cd matching-engine
@@ -26,9 +41,9 @@ bin/engine keygen -keys keys/keys 2 keys/bob.key
 bin/engine -keys keys/keys -symbols ACME,ZETA
 ```
 
-This makes a key for account 1 and one for account 2, and serves two symbols of your own. http://localhost:8080 shows the book of the first. The order of the symbols must stay the same from one start to the next, so add new ones at the end.
+Either way this makes a key for account 1 and one for account 2, and serves two symbols of your own. http://localhost:8080 shows the book of the first. The order of the symbols must stay the same from one start to the next: add new ones at the end and leave none out.
 
-With Docker, `docker compose up -d --wait` serves BTC-USD and ETH-USD, and `docker compose cp keys:/keys/client.key client.key` copies out the key of account 1.
+In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD and ETH-USD, and `docker compose cp keys:/keys/client.key client.key` copies out the key of account 1.
 
 ### Place an order
 
@@ -108,10 +123,10 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 
 - **The engine crashes.** No answered order, cancel or trade is lost. A test kills the engine again and again while orders trade, and compares every trade, order and level after each restart.
 - **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With `-sync-interval=-1ms` the engine writes to disk before every answer, which is slower.
-- **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. An order answered this way without events was not placed. The book can still be read, and other symbols go on while they can write. `/healthz` says `degraded` and names the symbol. Free some space and restart.
+- **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. An order answered this way without events was not placed. The book can still be read, and other symbols go on while they can write. `/healthz` says `degraded` and names the symbol. Free some space first, then restart.
 - **A restart** loads each symbol's last snapshot and replays the log written after it, usually 64 MiB or less for each symbol. Replaying a log without a snapshot ran at 1.87 million commands a second. A start from a snapshot is not timed yet.
 
-[The reference](docs/REFERENCE.md) covers flags, files, upgrades and the limits on memory and open files.
+[The reference](docs/REFERENCE.md) covers flags, files, containers, upgrades and the limits on memory and open files.
 
 ## Results
 

@@ -45,7 +45,7 @@ flowchart LR
 |---|---|
 | `engine -keys FILE [flags]` | Serves |
 | `engine keygen -keys FILE ACCOUNT KEYFILE` | Writes a new key for ACCOUNT to KEYFILE and its hash to FILE |
-| `engine healthcheck [-addr ADDR]` | Asks a running engine for `/healthz`, for container health checks |
+| `engine healthcheck [-addr ADDR]` | Asks a running engine for `/healthz`, for container health checks. Exits with 0 also when the answer is `degraded` ([why](#on-a-full-disk)) |
 | `engine -version` | Prints the version, which also stands in the start log and in `matching_engine_build_info` of `/metrics` |
 
 | Flag of `engine` | Default | Meaning |
@@ -106,21 +106,51 @@ If an answer did not arrive, send the order again with its `client_id` ([how](AP
 
 | What cannot be written | What happens | How it ends |
 |---|---|---|
-| A symbol's log | The symbol answers orders and cancels with `500 log_failed` until a restart. Its book and orders can still be read | Free some space and restart |
+| A symbol's log | The symbol answers orders and cancels with `500 log_failed` until a restart. Its book and orders can still be read | Free some space, then restart |
 | The `ids` file, about every 65,536 orders | New orders get `500 internal` on every symbol. Cancels and queries are served | By itself, with the first order after there is space |
 | A snapshot | The symbol serves as before and keeps the log | By itself, with the snapshot after the next full segment |
 
-`/healthz` says `degraded` in each case and names the symbols, and `/metrics` has a gauge for each ([operations](API.md#operations)). An order that got `log_failed` with `events` in the answer took effect but may not last. Without `events` it was not placed.
+`/healthz` says `degraded` in each case and names the symbols, and `/metrics` has a gauge for each ([operations](API.md#operations)).
+
+- **Free the space before you restart.** A start writes to the data directory too. On a full disk it fails, and then the books cannot be read either.
+- **Alert on `matching_engine_log_failed`** and `matching_engine_order_ids_failed`: at 1, orders are being refused. `engine healthcheck` still exits with 0, so that an orchestrator does not restart an engine whose books can be read.
+
+An order that got `log_failed` with `events` in the answer took effect but may not last. Without `events` it was not placed.
 
 ## How long a restart takes
 
 A start restores each symbol's snapshot and replays the log after it. The time grows with the open orders and the `client_id`s still held, plus at most a few segments of log. A replay without a snapshot ran at 1.87M commands/s ([startup and replay](BENCHMARKS.md#startup-and-replay)). A start from a snapshot has a fixed way to be timed and no figure yet ([D075](DECISIONS.md)).
 
+## In a container
+
+- **A directory of the host** mounted at `/data` or `/keys` must belong to user 65532, as whom the image runs: `sudo chown 65532:65532 data`. A named volume does from the start.
+- **Another account** needs a key and a restart, as the engine reads the keys file only when it starts. With the names of the [README](../README.md#run-it):
+
+```bash
+docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
+  ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 3 /keys/carol.key
+docker restart matching-engine
+docker cp matching-engine:/keys/carol.key keys/carol.key
+```
+
 ## Upgrading
 
+In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all.
+
+```bash
+docker stop -t 35 matching-engine
+docker run --rm -v me-data:/from:ro -v me-data-old:/to alpine cp -a /from/. /to
+docker rm matching-engine
+docker run -d --name matching-engine -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
+  ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
+```
+
+To go back, start the old image in the same way with `-v me-data-old:/data`. What happened after the copy is not in it.
+
+- **From v0.2.0.** The files are the same, and v0.2.0 opens a directory that v0.2.1 has used.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.
-- **There is no way back.** An older engine refuses a directory that this one has started on. A start that fails leaves it as it was.
+- **There is no way back to v0.1.0** except with a copy made before: it refuses a directory that a later engine has started on. A start that fails leaves it as it was.
 - **A crash during the first start** leaves a directory that an older engine reads as before or refuses. On a file system without hard links, such as FAT, it can leave a symbol without its log, and an older engine then starts that symbol with an empty book. Copy the directory first ([D072](DECISIONS.md)).
 
 ## Memory and open files

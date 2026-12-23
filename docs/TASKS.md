@@ -122,3 +122,8 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The limits of price and quantity stand in the error and in API.md
 - [x] Kill tests in which orders trade
 - [x] README of at most 1,500 words, a reference page, release notes of v0.2.0
+
+## v0.2.1
+- [x] A start that leaves out a symbol the data directory holds is refused (D080)
+- [x] `engine -version`; the start log says the version, what was recovered and when a directory was converted
+- [x] README and reference for the published image: first start, another account, upgrade
