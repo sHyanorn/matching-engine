@@ -126,7 +126,7 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 - **The engine crashes.** No answered order, cancel or trade is lost. A test kills the engine again and again while orders trade, and compares every trade, order and level after each restart.
 - **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With `-sync-interval=-1ms` the engine writes to disk before every answer, which is slower.
 - **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. An order answered this way without events was not placed. The book can still be read, and other symbols go on while they can write. `/healthz` says `degraded` and names the symbol. Free some space first, then restart.
-- **A restart** loads each symbol's last snapshot and replays the log written after it, usually 64 MiB or less for each symbol. That took 9 to 34 seconds in [our runs](docs/REFERENCE.md#how-long-a-restart-takes). A smaller `-segment-size` shortens it.
+- **A restart** loads each symbol's last snapshot and replays the log written after it, usually 64 MiB or less for each symbol. That took 8 to 34 seconds in [our runs](docs/REFERENCE.md#how-long-a-restart-takes). A smaller `-segment-size` shortens it.
 
 [The reference](docs/REFERENCE.md) covers flags, files, [backups](docs/REFERENCE.md#backup-and-restore), [leaked keys](docs/REFERENCE.md#a-leaked-key), [alerts](docs/prometheus/alerts.yml), upgrades and memory.
 

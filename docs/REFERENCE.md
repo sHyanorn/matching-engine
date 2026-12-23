@@ -143,10 +143,10 @@ backup in /backup/monday: symbol_count 2, open_orders 14, commands_replayed 5120
 ```
 
 - **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. Each symbol is saved at a moment of its own, and one that is [halted](API.md#post-v1operatorhalt-and-post-v1operatorresume) stays halted after a restore.
-- **What is not in it.** The keys file, and the file of `-limits-file` if you use one. Keep a copy of both: `docker cp matching-engine:/keys/keys keys/keys`. An account whose key is lost gets a new one from `keygen` under its old number and has its orders again.
+- **What is not in it.** The keys file, which is in another volume, and the file of `-limits-file` if you use one. Keep a copy of both: `docker cp matching-engine:/keys/keys keys/keys`. An account whose key is lost gets a new one from `keygen` under its old number and has its orders again.
 - **It is checked.** The command reads every record of the copy and builds the books from it, as a start does. Until that is done the directory is named `monday.partial`. If the command was killed, delete that directory.
 - **What it costs.** About the work of one snapshot of every symbol, the memory of the largest symbol's state, and the disk space of the data directory.
-- **Where it runs.** On the machine of the engine. Afterwards copy the finished directory elsewhere with any tool.
+- **Where it runs.** On the machine of the engine. Afterwards copy the finished directory elsewhere with any tool. A copy inside the data directory is not counted in `matching_engine_data_dir_bytes`.
 
 To restore, put the copy into a new volume and start the engine on it with the flags it had, the same `-symbols` above all. On another machine the volume `me-keys` needs the keys file first:
 
@@ -286,10 +286,10 @@ To go back, start the old image in the same way with `-v me-data-old:/data`. Wha
 
 ## If the clock jumps
 
-The system clock stamps every command, and a `client_id` is held for 24 hours of those stamps. If the clock is set ahead by a day, an order that had ended can be placed a second time when its request is sent again. The engine logs `the system clock moved ahead of the time that passed` with the `step`, and counts it in `matching_engine_clock_steps_total`, for each move of more than two seconds in either direction ([D086](DECISIONS.md)). Then:
+The system clock stamps every command, and a `client_id` is held for 24 hours of those stamps. If the clock is set ahead by a day, an order that had ended can be placed a second time when its request is sent again. For each move of more than two seconds the engine logs `the system clock moved ahead of the time that passed` or `the system clock moved back`, with the `step`, and counts it in `matching_engine_clock_steps_total` ([D086](DECISIONS.md)). Then:
 
-1. **Set the clock right.** The engine uses it at once and needs no restart.
-2. **After a step ahead,** tell clients to read their open orders and the trades before they send an older order again, and to cancel what was placed twice.
+1. **Set the clock right.** The engine uses it at once and needs no restart. This does not bring back the `client_id`s that the step has ended.
+2. **After a step ahead,** an order that had ended before it can be placed a second time if its request is sent again, also once the clock is right. Tell clients to read their open orders and the trades before they send an order from before the step again, and to cancel what was placed twice.
 3. Commands taken meanwhile keep their wrong times, and the `client_id`s of orders that ended meanwhile are held longer by the step.
 
 A machine that slept or a virtual machine that was paused can log the same line. Its clock is right then, and nothing is to be done. A clock that is already wrong at the start is not noticed, so keep it synchronised.
