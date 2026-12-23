@@ -250,6 +250,10 @@ func TestBackupRefusals(t *testing.T) {
 	delete(noA, segPath("", "A", 1))
 	noSeg := maps.Clone(dirContents(t, good))
 	delete(noSeg, segPath("", "B", 1))
+	cutShort := filepath.Join(t.TempDir(), "copy")
+	if err := os.Mkdir(cutShort+".partial", 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name string
 		dir  string
@@ -257,6 +261,7 @@ func TestBackupRefusals(t *testing.T) {
 		want string
 	}{
 		{"an existing target", good, t.TempDir(), "exists"},
+		{"a backup cut short", good, cutShort, "copy.partial exists: a backup was cut short there"},
 		{"no data directory", filepath.Join(t.TempDir(), "none"), "", "none"},
 		{"an empty directory", t.TempDir(), "", "holds no symbol's log"},
 		{"a directory of v0.1.0", logV2Dir(t), "", "is of version 2"},
