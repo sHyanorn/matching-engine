@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -296,5 +297,55 @@ func TestBackupRefusals(t *testing.T) {
 	defer func() { _ = root.Close() }() // only read from
 	if _, err := openSymbol(root, "A", symbolFiles{segs: []uint64{1, 9}}); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a segment that is gone: %v, want ErrNotExist", err)
+	}
+}
+
+// TestBackupChecksSpace: a backup that does not fit with room to spare is
+// refused before it copies anything. Where the free space is not known it is
+// made.
+func TestBackupChecksSpace(t *testing.T) {
+	dir, _ := makeDataDir(t, "A", "B")
+	var size uint64
+	for name, content := range dirContents(t, dir) {
+		if name != "ids" {
+			size += uint64(len(content))
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		free  uint64
+		known bool
+		ok    bool
+	}{
+		{"enough", spaceFor(size), true, true},
+		{"a byte short", spaceFor(size) - 1, true, false},
+		{"not known", 0, false, true},
+	} {
+		parent := t.TempDir()
+		_, err := backup(dir, filepath.Join(parent, "copy"), func(part string) (uint64, bool) {
+			if left := dirContents(t, part); len(left) > 0 {
+				t.Errorf("%s: %d files were copied before the check", tc.name, len(left))
+			}
+			return tc.free, tc.known
+		})
+		if tc.ok {
+			if err != nil {
+				t.Errorf("%s: %v", tc.name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "has 67.1 MB free, and a copy of 0.0 MB needs 67.1 MB") {
+			t.Errorf("%s: Backup err = %v, want both sizes", tc.name, err)
+		}
+		if left := dirContents(t, parent); len(left) > 0 {
+			t.Errorf("%s: left %v", tc.name, slices.Sorted(maps.Keys(left)))
+		}
+	}
+	if got := spaceFor(1 << 30); got != 2<<30 {
+		t.Errorf("a copy of 1 GiB needs %d bytes, want 2 GiB", got)
+	}
+	free, ok := freeSpace(dir)
+	if known := slices.Contains([]string{"darwin", "linux", "windows"}, runtime.GOOS); ok != known || known && free == 0 {
+		t.Errorf("freeSpace = %d, %t on %s", free, ok, runtime.GOOS)
 	}
 }

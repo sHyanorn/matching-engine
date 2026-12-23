@@ -145,7 +145,8 @@ backup in /backup/monday: symbol_count 2, open_orders 14, commands_replayed 5120
 - **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. Each symbol is saved at a moment of its own, and one that is [halted](API.md#post-v1operatorhalt-and-post-v1operatorresume) stays halted after a restore.
 - **What is not in it.** The keys file, which is in another volume, and the file of `-limits-file` if you use one. Keep a copy of both: `docker cp matching-engine:/keys/keys keys/keys`. An account whose key is lost gets a new one from `keygen` under its old number and has its orders again.
 - **It is checked.** The command reads every record of the copy and builds the books from it, as a start does. Until that is done the directory is named `monday.partial`. If the command was killed, delete that directory.
-- **What it costs.** About the work of one snapshot of every symbol, the memory of the largest symbol's state, and the disk space of the data directory.
+- **What it costs.** About the work of one snapshot of every symbol, the memory of the largest symbol's state, and the disk space of the data directory. The command refuses a disk without room for twice the copy, or for the copy and 64 MiB if that is more, as the data can grow meanwhile.
+- **Put backups on another disk** than the data: a full disk stops the symbols whose logs it holds until a restart, and a broken one takes the backups with it.
 - **Where it runs.** On the machine of the engine. Afterwards copy the finished directory elsewhere with any tool. A copy inside the data directory is not counted in `matching_engine_data_dir_bytes`.
 
 To restore, put the copy into a new volume and start the engine on it with the flags it had, the same `-symbols` above all. On another machine the volume `me-keys` needs the keys file first:

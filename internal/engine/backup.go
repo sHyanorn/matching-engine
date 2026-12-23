@@ -33,10 +33,16 @@ const backupBatch = 64
 // lists, its open files belong together, and stay readable whatever happens
 // to their names. Otherwise it tries that symbol again.
 //
+// A target disk that is too small is refused before the first byte is copied.
+//
 // Each copy is then opened as a start opens it, one symbol at a time. Until
 // all are checked and durable the directory is named to with .partial added,
 // which a failure removes.
-func Backup(dir, to string) (info BackupInfo, err error) {
+func Backup(dir, to string) (BackupInfo, error) { return backup(dir, to, freeSpace) }
+
+// backup is Backup with the function that returns the bytes free on the disk
+// of a directory, or false if it cannot tell.
+func backup(dir, to string, free func(path string) (uint64, bool)) (info BackupInfo, err error) {
 	to = filepath.Clean(to)
 	symbols, layout, err := loggedSymbols(dir)
 	if err != nil {
@@ -70,6 +76,9 @@ func Backup(dir, to string) (info BackupInfo, err error) {
 
 	files, err := scanDir(dir, symbols)
 	if err != nil {
+		return info, err
+	}
+	if err := checkSpace(root, symbols, files, to, part, free); err != nil {
 		return info, err
 	}
 	var todo []int
@@ -140,6 +149,43 @@ func backupSymbols(root *os.Root, dir string, batch []int, before []symbolFiles,
 	return again, after, nil
 }
 
+// checkSpace refuses to copy files, those of symbols, to the disk of to if it
+// has less than spaceFor asks for. part is the directory made there.
+func checkSpace(root *os.Root, symbols []string, files []symbolFiles, to, part string, free func(string) (uint64, bool)) error {
+	have, ok := free(part)
+	if !ok {
+		return nil
+	}
+	var size uint64
+	for i, symbol := range symbols {
+		for _, name := range startFiles(symbol, files[i]) {
+			info, err := root.Stat(name)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // no next segment, or renamed or removed since the list
+			}
+			if err != nil {
+				return err
+			}
+			size += uint64(info.Size())
+		}
+	}
+	if want := spaceFor(size); have < want {
+		const mb = 1e6
+		return fmt.Errorf("engine: the disk of %s has %.1f MB free, and a copy of %.1f MB needs %.1f MB, as the data can grow while it is made",
+			to, float64(have)/mb, float64(size)/mb, float64(want)/mb)
+	}
+	return nil
+}
+
+// spaceFor returns the free space that a copy of size bytes needs on its
+// disk. If that is the disk of the data, a full one stops every symbol whose
+// log cannot grow, until a restart. So there must be room for what an engine
+// at full load writes meanwhile: with 16 symbols on 4 CPUs its logs and new
+// snapshots came to half the size of the copy at most. As much again as the
+// copy is twice that. For a small copy the fsyncs take the time and not the
+// bytes, so the room is at least a segment of the default size.
+func spaceFor(size uint64) uint64 { return size + max(size, 64<<20) }
+
 // loggedSymbols returns the symbols whose logs dir holds, each at its index,
 // and the layout of their order IDs.
 func loggedSymbols(dir string) ([]string, idLayout, error) {
@@ -191,12 +237,10 @@ func closeFiles(files []openFile) {
 	}
 }
 
-// openSymbol opens the files a start reads of symbol, of which root holds
-// files: its log, its next segment if there is one, its newest snapshot and
-// the segments after that. If the last segment is sealed meanwhile, the next
-// one can lack the records before it, and copySymbol drops it as a start
-// does: it then holds only commands taken since Backup began.
-func openSymbol(root *os.Root, symbol string, files symbolFiles) (open []openFile, err error) {
+// startFiles names the files a start reads of symbol, of which a directory
+// holds files: its log, its next segment, which need not be there, its newest
+// snapshot and the segments after that.
+func startFiles(symbol string, files symbolFiles) []string {
 	names := []string{logPath("", symbol), nextPath("", symbol)}
 	var covered uint64
 	if n := len(files.snaps); n > 0 {
@@ -208,7 +252,15 @@ func openSymbol(root *os.Root, symbol string, files symbolFiles) (open []openFil
 			names = append(names, segPath("", symbol, first))
 		}
 	}
-	for i, name := range names {
+	return names
+}
+
+// openSymbol opens the files a start reads of symbol, of which root holds
+// files. If the last segment is sealed meanwhile, the next one can lack the
+// records before it, and copySymbol drops it as a start does: it then holds
+// only commands taken since Backup began.
+func openSymbol(root *os.Root, symbol string, files symbolFiles) (open []openFile, err error) {
+	for i, name := range startFiles(symbol, files) {
 		f, err := root.Open(name)
 		if i == 1 && errors.Is(err, fs.ErrNotExist) {
 			continue
