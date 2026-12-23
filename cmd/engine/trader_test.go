@@ -70,10 +70,11 @@ type trader struct {
 	sent    int
 	orders  []*sentOrder // those with an ID, in the order the trader learned it
 
-	fills      map[string][]fill // told by answers since the last check, by symbol
-	unanswered []*sentOrder      // to send again after the restart
-	cancel     *sentOrder        // its cancel got no answer
-	failed     string            // the first answer that was not as it should be
+	fills      map[string][]fill         // told by answers since the last check, by symbol
+	unanswered []*sentOrder              // to send again after the restart
+	halts      func(symbol string) int64 // the operator's count of the symbol's halts
+	cancel     *sentOrder                // its cancel got no answer
+	failed     string                    // the first answer that was not as it should be
 }
 
 func (w *trader) answer(o *sentOrder, r orderReply) {
@@ -100,7 +101,7 @@ func (w *trader) run(base string, acks *atomic.Int64) {
 				return
 			case res.status == http.StatusOK:
 				o.canceled = true
-			case res.status != http.StatusConflict: // filled or canceled before
+			case errorCode(res.body) != "order_finished": // filled or canceled before
 				w.failed = fmt.Sprintf("DELETE %d: %d %s", o.id, res.status, res.body)
 				return
 			}
@@ -111,10 +112,19 @@ func (w *trader) run(base string, acks *atomic.Int64) {
 			account: w.account, symbol: w.symbols[w.rng.IntN(len(w.symbols))], side: []string{"buy", "sell"}[w.rng.IntN(2)],
 			name: fmt.Sprintf("%s-%d", w.name, w.sent), price: 95 + w.rng.Int64N(11), qty: 1 + w.rng.Int64N(10),
 		}
+		from := w.halts(o.symbol)
 		res := post(w.client, base, o.body())
 		if res.err != nil {
 			w.unanswered = append(w.unanswered, o)
 			return
+		}
+		refused := errorCode(res.body) == "halted"
+		if halted, open := judge(from, w.halts(o.symbol)); (halted && !refused) || (open && refused) {
+			w.failed = fmt.Sprintf("POST %s: %d %s; the symbol was halted: %v", o.body(), res.status, res.body, halted)
+			return
+		}
+		if refused {
+			continue // it was not placed, and its client_id is free
 		}
 		var r orderReply
 		if res.status != http.StatusOK || json.Unmarshal(res.body, &r) != nil || len(r.Events) == 0 {
@@ -171,6 +181,7 @@ type floor struct {
 	tape     map[string][]fill // every trade of each symbol
 	byID     map[uint64]*sentOrder
 	operator *collector
+	halted   int // symbols found halted after a restart
 }
 
 // newFloor returns n traders, by turns of account 1 and 2, with an operator
@@ -189,19 +200,20 @@ func newFloor(t *testing.T, n int, symbols ...string) (f *floor, flags []string)
 	}
 	f = &floor{
 		symbols: symbols, accounts: []*http.Client{client(testKey), client(second)}, tape: map[string][]fill{}, byID: map[uint64]*sentOrder{},
-		operator: &collector{client: client(ops), trades: make([][]settled, len(symbols))},
+		operator: &collector{client: client(ops), trades: make([][]settled, len(symbols)), halts: make([]halts, len(symbols))},
 	}
 	for i := range n {
 		f.traders = append(f.traders, &trader{
 			name: fmt.Sprintf("t%d", i), account: uint32(1 + i%2), client: client([]auth.Key{testKey, second}[i%2]), symbols: symbols,
-			rng: rand.New(rand.NewPCG(uint64(i), 0x7ade)), fills: map[string][]fill{},
+			halts: func(symbol string) int64 { return f.operator.halts[slices.Index(symbols, symbol)].n.Load() },
+			rng:   rand.New(rand.NewPCG(uint64(i), 0x7ade)), fills: map[string][]fill{},
 		})
 	}
 	return f, []string{"-symbols", strings.Join(symbols, ","), "-keys", keys, "-operator-addr", "127.0.0.1:0"}
 }
 
-// run has every trader send, and the operator collect the trades, until the
-// engine is gone. wait returns once all have stopped.
+// run has every trader send, and the operator collect the trades and halt and
+// resume the symbols, until the engine is gone. wait returns once all have stopped.
 func (f *floor) run(t *testing.T, p *process) (acks *atomic.Int64, wait func()) {
 	acks = new(atomic.Int64)
 	var wg sync.WaitGroup
@@ -213,6 +225,7 @@ func (f *floor) run(t *testing.T, p *process) (acks *atomic.Int64, wait func()) 
 			for f.operator.next(p.ops, f.symbols, i, 5) {
 			}
 		})
+		wg.Go(func() { f.operator.haltOnAndOff(p.ops, f.symbols, i) })
 	}
 	return acks, func() {
 		t.Helper()
@@ -225,10 +238,11 @@ func (f *floor) run(t *testing.T, p *process) (acks *atomic.Int64, wait func()) 
 	}
 }
 
-func (f *floor) settle(t *testing.T, base string) {
+func (f *floor) settle(t *testing.T, p *process) {
 	t.Helper()
+	f.checkHalts(t, p)
 	for _, w := range f.traders {
-		w.settle(t, base)
+		w.settle(t, p.base)
 	}
 }
 

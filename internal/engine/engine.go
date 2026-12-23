@@ -35,6 +35,9 @@ var (
 	// client_id name an order with another symbol, side, type, tif, price
 	// or quantity (D063).
 	ErrClientIDReused = errors.New("engine: client_id names an order with other parameters")
+	// ErrHalted is returned for a new order on a symbol the operator has
+	// halted (D093). Nothing was applied.
+	ErrHalted = errors.New("engine: the symbol is halted and takes no new orders, only cancels")
 	// ErrLogFailed reports that a symbol's command log could not be
 	// written or synced. The symbol accepts no more commands. A command
 	// answered with it and no events was not applied and never will be;
@@ -448,6 +451,7 @@ func New(cfg Config) (*Engine, error) {
 	e.snaps = newSnapshotter(cfg.DataDir, e.layout, cfg.Symbols, cfg, places)
 	var maxCounter, replayed uint64
 	var open int
+	var halted []string
 	for i, s := range cfg.Symbols {
 		m, covered, segs, err := openMarket(cfg.DataDir, s, i, e.layout, files[i], cfg, places, e.names)
 		if err != nil {
@@ -467,6 +471,9 @@ func New(cfg Config) (*Engine, error) {
 		maxCounter = max(maxCounter, m.counter)
 		replayed += m.log.records - covered
 		open += len(m.orders.open)
+		if m.halted.Load() {
+			halted = append(halted, s)
+		}
 	}
 	start, err := e.ids.load()
 	if err != nil {
@@ -492,6 +499,9 @@ func New(cfg Config) (*Engine, error) {
 		cfg.Logger.Info("converted the data directory of an earlier version; an older engine can no longer open it", "symbol_count", n)
 	}
 	cfg.Logger.Info("recovered", "symbol_count", len(cfg.Symbols), "open_orders", open, "commands_replayed", replayed, "took", time.Since(began).String())
+	if len(halted) > 0 {
+		cfg.Logger.Warn("these symbols are halted and take no new orders, as the operator left them", "symbols", halted)
+	}
 	for _, m := range e.markets {
 		core := reserveCore(cfg.Spin, m.symbol) // here, so that the symbols take cores in order
 		e.wg.Add(1)
@@ -617,11 +627,13 @@ func (e *Engine) CancelOrder(ctx context.Context, account Account, id book.Order
 
 // Depth is an L2 snapshot of one book: up to the requested number of
 // levels per side, best first, as of the event with Seq LastSeq and the
-// trade with ID LastTrade, each 0 if there is none yet.
+// trade with ID LastTrade, each 0 if there is none yet, and whether the
+// symbol is halted.
 type Depth struct {
 	Bids, Asks []book.Level
 	LastSeq    uint64
 	LastTrade  uint64
+	Halted     bool
 }
 
 // Depth returns up to n levels of each side of symbol's book, taken by the

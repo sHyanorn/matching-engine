@@ -212,12 +212,15 @@ type healthBody struct {
 	SnapshotFailed []string `json:"snapshot_failed,omitempty"`
 	RemovalFailed  []string `json:"removal_failed,omitempty"`
 	OrderIDsFailed bool     `json:"order_ids_failed,omitempty"`
+	Halted         []string `json:"halted,omitempty"`
 }
 
 // health reports shutdown with 503. A symbol whose log failed, whose last
 // snapshot failed or that has files a durable snapshot covers left, or
 // failing order-ID reservations, make the status "degraded" but keep 200:
-// cancels and queries, and the other symbols, still serve (D029, D073).
+// cancels and queries, and the other symbols, still serve (D029, D073). A
+// halted symbol is as the operator wants it, so it is named and the status
+// stays "ok" (D093).
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	if s.stopping.Load() {
 		writeJSON(w, http.StatusServiceUnavailable, healthBody{Status: "shutting_down"})
@@ -233,6 +236,9 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 		}
 		if s.eng.RemovalErr(sym) != nil {
 			b.RemovalFailed = append(b.RemovalFailed, sym)
+		}
+		if s.eng.Halted(sym) {
+			b.Halted = append(b.Halted, sym)
 		}
 	}
 	b.OrderIDsFailed = s.eng.ReservationErr() != nil

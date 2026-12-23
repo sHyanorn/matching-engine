@@ -355,6 +355,9 @@ func replyDone(r engine.Reply) (Done, bool) {
 	case errors.Is(r.Err, engine.ErrOrderFinished):
 		d.Status = StatusOrderFinished
 		return d, false
+	case errors.Is(r.Err, engine.ErrHalted):
+		d.Status = StatusHalted
+		return d, false
 	case len(r.Events) == 0 && r.Err == nil: // the engine always answers with events
 		d.Status = StatusInternal
 		return d, false

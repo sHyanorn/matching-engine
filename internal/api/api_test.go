@@ -538,6 +538,7 @@ type level struct {
 type bookReply struct {
 	Symbol string  `json:"symbol"`
 	Seq    uint64  `json:"seq"`
+	Halted bool    `json:"halted"`
 	Bids   []level `json:"bids"`
 	Asks   []level `json:"asks"`
 }
@@ -549,7 +550,11 @@ func (e *testEnv) book(t *testing.T, symbol, query string) bookReply {
 		t.Fatalf("GET book %s%s: status %d, want 200; body %s", symbol, query, res.status, res.body)
 	}
 	requireJSON(t, res)
-	requireFields(t, "book", fields(t, res.body), "symbol", "seq", "bids", "asks")
+	want := []string{"symbol", "seq", "bids", "asks"}
+	if e.eng.Halted(symbol) {
+		want = append(want, "halted")
+	}
+	requireFields(t, "book", fields(t, res.body), want...)
 	var raw struct {
 		Bids []map[string]json.RawMessage `json:"bids"`
 		Asks []map[string]json.RawMessage `json:"asks"`
@@ -741,6 +746,7 @@ type streamMsg struct {
 	MakerOrderID uint64   `json:"maker_order_id"`
 	TradeID      uint64   `json:"trade_id"`
 	LastTradeID  uint64   `json:"last_trade_id"`
+	Halted       bool     `json:"halted"`
 	TS           int64    `json:"ts"`
 	Code         string   `json:"code"`
 	Message      string   `json:"message"`
@@ -939,6 +945,11 @@ func (s *stream) check(t *testing.T, m streamMsg) {
 		if m.Type == "subscribed" && strings.HasPrefix(m.Channel, "trades:") {
 			required = append(required, "last_trade_id")
 		}
+		if m.Halted {
+			required = append(required, "halted")
+		}
+	case "halted", "resumed":
+		required = []string{"type", "channel", "book_seq"}
 	case "error":
 		required = []string{"type", "code", "message"}
 	case "book_snapshot":

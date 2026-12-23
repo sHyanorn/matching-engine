@@ -135,6 +135,7 @@ func scaleTraffic(e *Engine, sym string, i int) ([]Result, error) {
 // runs m.
 func dumpMarket(m *market) []byte {
 	b := binary.LittleEndian.AppendUint64(nil, m.book.LastSeq())
+	b = fmt.Append(b, m.halted.Load())
 	for _, s := range []book.Side{book.Buy, book.Sell} {
 		levels := m.book.Depth(s, 1<<30, nil)
 		b = binary.LittleEndian.AppendUint32(b, uint32(len(levels)))

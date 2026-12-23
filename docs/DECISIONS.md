@@ -586,3 +586,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: One command for each order holds the symbol's goroutine no longer than any other cancel, where one command for 100,000 orders would stop the symbol for all of them. A request cut off by a crash has canceled some of the orders, and the same request cancels the rest
 - Alternatives: one command for all orders of an account (atomic, but it stops the symbol, and its record means more work the longer the list); the plain cancel in the owner's name (no new kind, but the owner would read `user_cancel`); writing the new version into the headers of the old files (it changes files that hold orders)
 - Limits: Orders placed during the request stay. The engine reads its keys at a start, so an account whose key is revoked can place orders until the restart
+
+## D093 A halt is a record of the symbol's log
+- Date: 2026-12-23
+- Decision: `POST /v1/operator/halt` and `/resume` set whether one symbol takes new orders. In a halt every new order gets `409 halted` and is not logged, and cancels go through. The request is a command: it takes its turn in the symbol's queue, waits for room in a full one, and is logged as kind 64 or 65, which the book never sees. It is answered once its record is on disk. A snapshot of version 3 has one byte for it
+- What clients see: The book's `seq` does not move, as nothing reaches the book. `halted` and `resumed` on the stream carry no `seq` of the subscription, so a client that does not know them finds no gap. `/healthz` stays `ok` and names the symbol, since the operator wants it so
+- Retries: The `client_id` is looked up before the halt is. A client whose answer was lost still finds the order it placed before the halt, and an order refused in a halt has not used its `client_id` up
+- Checked: The kill tests halt and resume the symbols while orders trade. No order sent and answered within a halt is taken and none outside one is refused with `halted`, and each start finds every symbol as the last answered request left it
+- Rationale: Orders and halts have one order, that of the log, and one way to disk, so nothing decides which of two files is right after a crash. Log version 5 and snapshot version 3 are new in this release for other reasons, so a record costs two cases in the replay and a byte
+- Alternatives: a file for each symbol that is there while it is halted (a copy of the directory without it opens the symbol, and nobody is told); such a file that is always there and says which (a third kind of file to write in order, back up and check); refusing cancels too (owners could not leave a market that has stopped)
+- Limits: Orders in the queue before the halt are still taken. One request halts one symbol

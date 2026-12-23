@@ -212,7 +212,7 @@ function connect() {
   const url = new URL("/v1/stream", location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(url);
-  let bookSeq = 0, tradeSeq = 0;
+  let bookSeq = 0, tradeSeq = 0, live;
   const resync = () => ws.close();
   ws.onopen = () => ws.send(JSON.stringify({ op: "subscribe", channels: ["book:" + symbol, "trades:" + symbol] }));
   ws.onmessage = e => {
@@ -222,7 +222,7 @@ function connect() {
       bookSeq = m.seq;
       asks.reset(m.asks); bids.reset(m.bids);
       backoff = 500;
-      status("Live", "live");
+      status(...live);
       break;
     case "book_delta":
       if (m.seq !== bookSeq + 1) return resync();
@@ -237,6 +237,12 @@ function connect() {
       trades.unshift({ time: new Date(m.ts / 1e6), price: m.price, qty: m.qty, side: m.taker_side });
       if (trades.length > TRADES) trades.length = TRADES;
       break;
+    case "subscribed":
+    case "resumed":
+    case "halted":
+      if (m.channel === "book:" + symbol) live = m.halted || m.type === "halted" ? ["Halted", "down"] : ["Live", "live"];
+      if (m.type !== "subscribed") status(...live);
+      return;
     case "error":
       status(m.message, "down");
       return;

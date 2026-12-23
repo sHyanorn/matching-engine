@@ -23,6 +23,8 @@ func (s *Server) OperatorHandler() http.Handler {
 	mux := http.NewServeMux()
 	s.handle(mux, "GET /v1/operator/trades/{symbol}", s.operator(s.settledTrades))
 	s.handle(mux, "POST /v1/operator/cancel", s.operator(s.cancelOpen))
+	s.handle(mux, "POST /v1/operator/halt", s.operator(s.halt(true)))
+	s.handle(mux, "POST /v1/operator/resume", s.operator(s.halt(false)))
 	return withJSONErrors(mux)
 }
 
@@ -131,6 +133,38 @@ type cancelResponse struct {
 type cancelFailure struct {
 	errorBody
 	Canceled int `json:"canceled"`
+}
+
+type haltRequest struct {
+	Symbol string `json:"symbol"`
+}
+
+var haltFields = jsonNames(haltRequest{})
+
+type haltResponse struct {
+	Symbol string `json:"symbol"`
+	Halted bool   `json:"halted"`
+}
+
+// halt stops new orders on a symbol, or lets them through again (D093).
+func (s *Server) halt(halt bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req haltRequest
+		if !decodeBody(w, r, &req, haltFields) {
+			return
+		}
+		err := engine.ErrClosed
+		if !s.stopping.Load() { // see BeginShutdown
+			err = s.eng.Halt(r.Context(), req.Symbol, halt)
+			extendWriteDeadline(w, r)
+		}
+		s.opts.Logger.Info("the operator halted or resumed a symbol", "symbol", req.Symbol, "halted", halt, "err", err)
+		if err != nil {
+			s.writeEngineError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, haltResponse{Symbol: req.Symbol, Halted: halt})
+	}
 }
 
 type settledResponse struct {

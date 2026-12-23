@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
@@ -17,6 +18,7 @@ const (
 	reqCommand reqKind = iota + 1 // log cmd, then apply it to the book
 	reqRetry                      // a new order whose client_id another order holds: answer with that one
 	reqReused                     // the same, but the two ask for different things: refuse it
+	reqHalted                     // a new order while the symbol is halted: refuse it
 	reqRead                       // run read
 )
 
@@ -71,6 +73,7 @@ type market struct {
 	tape       tradeTape
 	traded     chan struct{} // closed at the next trade, nil while nobody waits for one
 	names      symbolNames
+	halted     atomic.Bool  // takes no new orders (D093); written by the goroutine only
 	counter    uint64       // highest order-ID counter of a new order replayed on startup
 	snaps      *snapshotter // told of every sealed segment
 
@@ -172,7 +175,7 @@ func segPaths(dir, symbol string, segs []uint64) []string {
 // to it.
 func (m *market) replay(rec logRecord, onReplay func(symbol string, evs []book.Event)) error {
 	c := rec.cmd
-	if r := c.Validate(); r != book.ReasonNone {
+	if r := c.Validate(); r != book.ReasonNone && !changesTrading(c.Kind) {
 		return fmt.Errorf("logged command is invalid: %v", r) // the engine never logs one
 	}
 	var n *name
@@ -269,7 +272,8 @@ func (m *market) drain() bool {
 // to the log with one write before any of them is applied (write-ahead);
 // then every request is handled in arrival order, so a query sees the book
 // as the commands before it left it. A new order whose client_id another
-// order of the account holds at that time is not logged (D063, D079). Once every reply
+// order of the account holds at that time is not logged (D063, D079), nor is
+// any other while the symbol is halted (D093). Once every reply
 // is out, a full segment is sealed (D072); the snapshotter is told once
 // the seal is durable.
 //
@@ -283,21 +287,33 @@ func (m *market) drain() bool {
 // error too, with their events: durability was promised and is unknown.
 func (m *market) process(batch []request) {
 	m.logBuf, m.recEnds = m.logBuf[:0], m.recEnds[:0]
+	halted := m.halted.Load() // after the records so far
 	for i := range batch {
 		r := &batch[i]
 		if r.kind != reqCommand {
 			continue
 		}
 		r.cmd.Timestamp = m.clock()
-		if r.clientID != "" && r.cmd.Kind == book.CommandNewOrder {
-			var held bool
-			if r.name, held = m.names.table.claim(r.account, r.clientID, r.cmd); held {
-				r.kind = reqRetry
-				if !r.name.asks(m.layout, r.cmd) {
-					r.kind = reqReused
+		if r.cmd.Kind == book.CommandNewOrder {
+			if halted {
+				r.kind = reqHalted
+			}
+			// Also in a halt, as a retry must find the order placed before it.
+			if r.clientID != "" {
+				var held bool
+				if r.name, held = m.names.table.claim(r.account, r.clientID, r.cmd, r.kind == reqCommand); held {
+					r.kind = reqRetry
+					if !r.name.asks(m.layout, r.cmd) {
+						r.kind = reqReused
+					}
 				}
+			}
+			if r.kind != reqCommand {
 				continue
 			}
+		}
+		if changesTrading(r.cmd.Kind) {
+			halted = r.cmd.Kind == commandHalt
 		}
 		m.logBuf = appendRecord(m.logBuf, logRecord{cmd: r.cmd, account: r.account, clientID: r.clientID})
 		m.recEnds = append(m.recEnds, len(m.logBuf))
@@ -315,8 +331,16 @@ func (m *market) process(batch []request) {
 				resp.err = m.log.failed
 				break
 			}
+			was := m.halted.Load()
 			if resp.status, _, resp.err = m.apply(r.cmd, r.account, r.clientID, r.name); resp.err != nil {
 				break // a cancel that did not reach the book
+			}
+			if changesTrading(r.cmd.Kind) {
+				resp.err = unsynced
+				if now := m.halted.Load(); now != was {
+					m.publish(Update{Symbol: m.symbol, Halted: now, Resumed: !now})
+				}
+				break
 			}
 			resp.firstTrade = m.firstTrade
 			if m.firstTrade != 0 && m.traded != nil {
@@ -331,7 +355,11 @@ func (m *market) process(batch []request) {
 				resp.events = slices.Clone(m.out)
 			}
 			resp.err = unsynced
-			m.publish(resp.events, resp.firstTrade)
+			m.publish(Update{Symbol: m.symbol, Events: resp.events, FirstTrade: resp.firstTrade})
+		case reqHalted:
+			if resp.err = m.log.failed; resp.err == nil {
+				resp.err = ErrHalted
+			}
 		case reqRetry, reqReused:
 			resp = m.retry(r)
 		case reqRead:
@@ -379,7 +407,7 @@ func (m *market) retry(r *request) response {
 // depth returns up to n levels of each side, none if n is 0, with the last
 // event and trade.
 func (m *market) depth(n int) Depth {
-	d := Depth{LastSeq: m.book.LastSeq(), LastTrade: m.tape.last}
+	d := Depth{LastSeq: m.book.LastSeq(), LastTrade: m.tape.last, Halted: m.halted.Load()}
 	if n > 0 {
 		d.Bids, d.Asks = m.book.Depth(book.Buy, n, nil), m.book.Depth(book.Sell, n, nil)
 	}
@@ -395,8 +423,12 @@ func (m *market) depth(n int) Depth {
 // applied here both live and on replay, so replay makes the same decisions
 // from the logged accounts.
 func (m *market) apply(c book.Command, account Account, clientID string, n *name) (OrderStatus, bool, error) {
-	m.out = m.out[:0]
+	m.out, m.firstTrade = m.out[:0], 0
 	m.names.advance(c.Timestamp)
+	if changesTrading(c.Kind) {
+		m.halted.Store(c.Kind == commandHalt)
+		return OrderStatus{}, false, nil
+	}
 	if c.Kind != book.CommandNewOrder {
 		if st, err := m.orders.cancelable(c, account); err != nil {
 			return st, errors.Is(err, ErrOrderFinished), err
