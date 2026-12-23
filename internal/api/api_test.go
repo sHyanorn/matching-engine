@@ -66,15 +66,18 @@ type envConfig struct {
 
 // testEnv is an engine serving BTC-USD and ETH-USD behind an api.Server on
 // an httptest.Server. Requests present key, of account 1, unless a test
-// says otherwise; other is a key of account 2.
+// says otherwise; other is a key of account 2, and ops serves the operator
+// and its key opsKey.
 type testEnv struct {
-	dir   string // the engine's DataDir
-	eng   *engine.Engine
-	srv   *api.Server
-	http  *httptest.Server
-	clock *testclock.Clock
-	key   auth.Key
-	other auth.Key
+	dir    string // the engine's DataDir
+	eng    *engine.Engine
+	srv    *api.Server
+	http   *httptest.Server
+	ops    *httptest.Server
+	clock  *testclock.Clock
+	key    auth.Key
+	other  auth.Key
+	opsKey auth.Key
 }
 
 func newEnv(t *testing.T, cfg envConfig) *testEnv {
@@ -105,8 +108,8 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 			t.Errorf("engine.Close: %v", err)
 		}
 	})
-	key, other := auth.NewKey(), auth.NewKey()
-	keys, err := auth.Parse(strings.NewReader(auth.Line(1, key) + "\n" + auth.Line(2, other)))
+	key, other, opsKey := auth.NewKey(), auth.NewKey(), auth.NewKey()
+	keys, err := auth.Parse(strings.NewReader(auth.Line(1, key) + "\n" + auth.Line(2, other) + "\n" + auth.Line(auth.Operator, opsKey)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,13 +122,17 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 	}
 	hs.Start()
 	t.Cleanup(hs.Close)
+	ops := httptest.NewUnstartedServer(srv.OperatorHandler())
+	ops.Config.ReadTimeout, ops.Config.WriteTimeout = cfg.httpTimeout, cfg.httpTimeout
+	ops.Start()
+	t.Cleanup(ops.Close)
 	hs.Client().Transport.(*http.Transport).DialContext = redial
 	// Cleanups run last first: end any stall, then close the WebSocket
 	// connections (httptest.Server.Close does not wait for hijacked ones),
 	// then the HTTP server, then the engine.
 	t.Cleanup(srv.CloseStreams)
 	t.Cleanup(clock.ReleaseAll)
-	return &testEnv{dir: dir, eng: eng, srv: srv, http: hs, clock: clock, key: key, other: other}
+	return &testEnv{dir: dir, eng: eng, srv: srv, http: hs, ops: ops, clock: clock, key: key, other: other, opsKey: opsKey}
 }
 
 // redial dials, retrying a refused connection for a while: Windows refuses
@@ -161,13 +168,27 @@ func (e *testEnv) send(method, path, body string) (httpResult, error) {
 // sendAs is send with authorization as the Authorization header, none if
 // it is empty.
 func (e *testEnv) sendAs(authorization, method, path, body string) (httpResult, error) {
+	return sendTo(e.http, authorization, method, path, body)
+}
+
+// operator makes one request to the operator's port with its key.
+func (e *testEnv) operator(t *testing.T, method, path, body string) httpResult {
+	t.Helper()
+	res, err := sendTo(e.ops, "Bearer "+e.opsKey.String(), method, path, body)
+	if err != nil {
+		t.Fatalf("operator %s %s: %v", method, path, err)
+	}
+	return res
+}
+
+func sendTo(srv *httptest.Server, authorization, method, path, body string) (httpResult, error) {
 	var r io.Reader
 	if body != "" {
 		r = strings.NewReader(body)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*waitFor)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, e.http.URL+path, r)
+	req, err := http.NewRequestWithContext(ctx, method, srv.URL+path, r)
 	if err != nil {
 		return httpResult{}, err
 	}
@@ -177,7 +198,7 @@ func (e *testEnv) sendAs(authorization, method, path, body string) (httpResult, 
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
-	resp, err := e.http.Client().Do(req)
+	resp, err := srv.Client().Do(req)
 	if err != nil {
 		return httpResult{}, err
 	}

@@ -90,6 +90,13 @@ type tradeJSON struct {
 	TS           int64        `json:"ts"`
 }
 
+func toTradeJSON(t engine.Trade) tradeJSON {
+	return tradeJSON{
+		TradeID: t.ID, BookSeq: t.Seq, Price: int64(t.Price), Qty: int64(t.Qty),
+		TakerSide: t.TakerSide.String(), TakerOrderID: t.Taker, MakerOrderID: t.Maker, TS: t.Timestamp,
+	}
+}
+
 // tradesDropped answers a request for trades no longer held.
 type tradesDropped struct {
 	Error struct {

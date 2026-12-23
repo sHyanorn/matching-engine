@@ -25,9 +25,11 @@ type faultyLog struct {
 	f       *os.File
 	limit   int // bytes still accepted; negative means no limit
 	syncErr error
-	stall   chan struct{}
-	syncing chan struct{}
-	once    sync.Once
+	// failOnce fails the next Sync only.
+	failOnce atomic.Bool
+	stall    chan struct{}
+	syncing  chan struct{}
+	once     sync.Once
 }
 
 var errInjected = errors.New("injected failure")
@@ -51,6 +53,9 @@ func (l *faultyLog) Sync() error {
 	}
 	if l.syncErr != nil {
 		return l.syncErr
+	}
+	if l.failOnce.Swap(false) {
+		return errInjected
 	}
 	return l.f.Sync()
 }

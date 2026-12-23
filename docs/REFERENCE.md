@@ -44,7 +44,7 @@ flowchart LR
 | Command | What it does |
 |---|---|
 | `engine -keys FILE [flags]` | Serves |
-| `engine keygen -keys FILE ACCOUNT KEYFILE` | Writes a new key for ACCOUNT to KEYFILE and its hash to FILE. A KEYFILE that is there already stays as it is, and one whose key FILE does not list is [refused](#a-leaked-key) |
+| `engine keygen -keys FILE ACCOUNT KEYFILE` | Writes a new key for ACCOUNT to KEYFILE and its hash to FILE. With `operator` as ACCOUNT the key is one of [the operator's](API.md#the-operator). A KEYFILE that is there already stays as it is, and one whose key FILE does not list is [refused](#a-leaked-key) |
 | `engine backup -data DIR TO` | Copies the data directory of a running engine to the new directory TO ([how](#backup-and-restore)) |
 | `engine healthcheck [-addr ADDR]` | Asks a running engine for `/healthz`, for container health checks. Exits with 0 also when the answer is `degraded` ([why](#on-a-full-disk)) |
 | `engine -version` | Prints the version, which also stands in the start log and in `matching_engine_build_info` of `/metrics` |
@@ -60,6 +60,8 @@ flowchart LR
 | `-segment-size` | 64 MiB, above 16 symbols 1 GiB divided among them | Size at which a log segment ends and a snapshot follows |
 | `-client-id-retention` | `24h` | How long after an order has ended its `client_id` still names it. 0: for ever. A longer time set later does not bring back names already dropped |
 | `-queue-size` | 4,096, above 256 symbols 1,048,576 divided among them | Requests that can wait for one symbol |
+| `-trades` | 100,000, above 64 symbols 6,400,000 divided among them | How many trades each symbol holds, for clients and for the operator after a break ([how many you need](API.md#the-operator)) |
+| `-operator-addr` | off | Address of [the operator's routes](API.md#the-operator). Needs a key of the operator's in `-keys` |
 | `-shutdown-timeout` | `10s` | How long a shutdown waits for requests in flight |
 | `-oe-addr` | off | Address of the [binary order entry](API.md#binary-order-entry-oe1), for at most 256 symbols |
 | `-oe-spin` | off | Gives the binary path CPUs of its own that poll, on Linux |
@@ -239,7 +241,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 
 To go back, start the old image in the same way with `-v me-data-old:/data`. What happened after the copy is not in it.
 
-- **From v0.2.0.** The files are the same, and v0.2.0 opens a directory that v0.2.1 has used.
+- **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. Those versions refuse the directory once this one has written a snapshot in it, so make the copy first.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.
 - **There is no way back to v0.1.0** except with a copy made before: it refuses a directory that a later engine has started on. A start that fails leaves it as it was.
@@ -260,7 +262,9 @@ A machine that slept or a virtual machine that was paused can log the same line.
 | What is held | Size |
 |---|---|
 | Finished orders | The last 100,000 of each symbol, 141 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
-| Trades | The last 25,000 of each symbol, 64 bytes each. Above 256 symbols 6,400,000 divided among them ([D078](DECISIONS.md)) |
+| Trades | The last 100,000 of each symbol, 72 bytes each. Above 64 symbols 6,400,000 divided among them ([D091](DECISIONS.md)) |
 | `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
+
+Each trade held takes 57 bytes in every snapshot too. 100,000 of them add 5.7 MB and 9 ms to a snapshot and 5 ms to a start, 1,000,000 add 57 MB, 86 ms and 75 ms ([`bench-results/trades-held`](../bench-results/trades-held/README.md)).
 
 Each symbol holds up to two files open. 10,000 symbols need 20,056 open files with the process's own, and the engine leaves room for at least 32 network connections, 20,088 in all. Where the system limits open files, the engine refuses to start below that: raise the limit with `ulimit -n` or `LimitNOFILE`. The engine closes any connection beyond the room the limit leaves, so that none takes a file a symbol's log needs ([D072](DECISIONS.md)).

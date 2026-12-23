@@ -81,6 +81,7 @@ type bookReply struct {
 type instance struct {
 	base   string // http://host:port
 	oe     string // host:port of the OE1 listener, with -oe-addr
+	ops    string // http://host:port of the operator, with -operator-addr
 	cancel context.CancelFunc
 	done   chan struct{}
 	err    error // run's result; set before done is closed
@@ -107,15 +108,17 @@ func start(t *testing.T, dir string, flags ...string) *instance {
 		}
 	})
 
-	wantOE := slices.Contains(flags, "-oe-addr")
-	lines := make(chan string, 2)
+	wantOE, wantOps := slices.Contains(flags, "-oe-addr"), slices.Contains(flags, "-operator-addr")
+	lines := make(chan string, 3)
 	go func() {
 		br := bufio.NewReader(pr)
 		line, _ := br.ReadString('\n') // a short line is reported below
 		lines <- line
-		if wantOE {
-			line, _ = br.ReadString('\n')
-			lines <- line
+		for _, want := range []bool{wantOE, wantOps} {
+			if want {
+				line, _ = br.ReadString('\n')
+				lines <- line
+			}
 		}
 		_, _ = io.Copy(io.Discard, br) // never block run on stdout
 	}()
@@ -145,17 +148,23 @@ func start(t *testing.T, dir string, flags ...string) *instance {
 		t.Fatalf("listening on %q, want 127.0.0.1 and the port actually bound", addr)
 	}
 	in.base = "http://" + addr
-	if wantOE {
+	next := func(who string) string {
 		select {
 		case line = <-lines:
 		case <-time.After(waitFor):
-			t.Fatalf("run wrote no second line to stdout within %v", waitFor)
+			t.Fatalf("run did not write that %s is listening within %v", who, waitFor)
 		}
-		addr, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "oe listening on ")
+		addr, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), who+" listening on ")
 		if host, port, err := net.SplitHostPort(addr); !ok || err != nil || host != "127.0.0.1" || port == "0" {
-			t.Fatalf("second line %q, want \"oe listening on HOST:PORT\"", line)
+			t.Fatalf("line %q, want \"%s listening on HOST:PORT\"", line, who)
 		}
-		in.oe = addr
+		return addr
+	}
+	if wantOE {
+		in.oe = next("oe")
+	}
+	if wantOps {
+		in.ops = "http://" + next("operator")
 	}
 	return in
 }

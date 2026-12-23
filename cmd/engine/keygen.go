@@ -12,13 +12,13 @@ import (
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
-// keygen makes sure the file KEYFILE holds a key for ACCOUNT, and that the
-// keys file given with -keys lists it. A missing KEYFILE gets a new key
-// from crypto/rand, readable by its owner only; an existing one is kept, so
-// running keygen again changes nothing. An existing key that the keys file
-// does not list is refused: its line may have been taken out because the key
-// leaked (D083). Without -keys the key's line for a keys file is printed
-// instead.
+// keygen makes sure the file KEYFILE holds a key for ACCOUNT, a number or
+// the word operator, and that the keys file given with -keys lists it. A
+// missing KEYFILE gets a new key from crypto/rand, readable by its owner
+// only; an existing one is kept, so running keygen again changes nothing. An
+// existing key that the keys file does not list is refused: its line may
+// have been taken out because the key leaked (D083). Without -keys the key's
+// line for a keys file is printed instead.
 func keygen(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
 	keysPath := flags.String("keys", "", "keys file to add the key's line to, created if missing; without it the line is printed")
@@ -32,7 +32,7 @@ func keygen(args []string, stdout io.Writer) error {
 	if flags.NArg() != 2 {
 		return errors.New("keygen: want ACCOUNT KEYFILE")
 	}
-	account, err := auth.ParseAccount(flags.Arg(0))
+	account, err := auth.ParseHolder(flags.Arg(0))
 	if err != nil {
 		return fmt.Errorf("keygen: %w", err)
 	}
@@ -93,9 +93,9 @@ func lists(path string, account engine.Account, key auth.Key) (bool, error) {
 	case err != nil:
 		return false, err
 	}
-	a, ok := keys.Account(key)
+	a, ok := keys.Holder(key)
 	if ok && a != account {
-		return false, fmt.Errorf("%s lists this key for account %d, not %d", path, a, account)
+		return false, fmt.Errorf("%s lists this key for account %s, not %s", path, auth.HolderName(a), auth.HolderName(account))
 	}
 	return ok, nil
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,6 +24,7 @@ import (
 
 // sentOrder is a limit order a trader sent, and what is known of it.
 type sentOrder struct {
+	account            uint32
 	symbol, side, name string
 	price, qty         int64
 
@@ -61,6 +63,7 @@ type fill struct {
 
 type trader struct {
 	name    string
+	account uint32
 	client  *http.Client
 	symbols []string
 	rng     *rand.Rand
@@ -105,7 +108,7 @@ func (w *trader) run(base string, acks *atomic.Int64) {
 		}
 		w.sent++
 		o := &sentOrder{
-			symbol: w.symbols[w.rng.IntN(len(w.symbols))], side: []string{"buy", "sell"}[w.rng.IntN(2)],
+			account: w.account, symbol: w.symbols[w.rng.IntN(len(w.symbols))], side: []string{"buy", "sell"}[w.rng.IntN(2)],
 			name: fmt.Sprintf("%s-%d", w.name, w.sent), price: 95 + w.rng.Int64N(11), qty: 1 + w.rng.Int64N(10),
 		}
 		res := post(w.client, base, o.body())
@@ -167,39 +170,49 @@ type floor struct {
 	accounts []*http.Client
 	tape     map[string][]fill // every trade of each symbol
 	byID     map[uint64]*sentOrder
+	operator *collector
 }
 
-// newFloor returns n traders, by turns of account 1 and 2, and the flags
-// that have an engine serve them.
-func newFloor(t *testing.T, n int, symbols ...string) (f *floor, keys string) {
+// newFloor returns n traders, by turns of account 1 and 2, with an operator
+// that collects their trades, and the flags that have an engine serve them.
+func newFloor(t *testing.T, n int, symbols ...string) (f *floor, flags []string) {
 	t.Helper()
-	second := auth.NewKey()
-	keys = filepath.Join(t.TempDir(), "keys")
-	if err := os.WriteFile(keys, []byte(auth.Line(1, testKey)+"\n"+auth.Line(2, second)+"\n"), 0o644); err != nil {
+	second, ops := auth.NewKey(), auth.NewKey()
+	keys := filepath.Join(t.TempDir(), "keys")
+	if err := os.WriteFile(keys, []byte(auth.Line(1, testKey)+"\n"+auth.Line(2, second)+"\n"+auth.Line(auth.Operator, ops)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	client := func(i int) *http.Client {
+	client := func(key auth.Key) *http.Client {
 		tr := &http.Transport{}
 		t.Cleanup(tr.CloseIdleConnections)
-		return &http.Client{Transport: asKey{tr, []auth.Key{testKey, second}[i%2]}, Timeout: 3 * waitFor}
+		return &http.Client{Transport: asKey{tr, key}, Timeout: 3 * waitFor}
 	}
-	f = &floor{symbols: symbols, accounts: []*http.Client{client(0), client(1)}, tape: map[string][]fill{}, byID: map[uint64]*sentOrder{}}
+	f = &floor{
+		symbols: symbols, accounts: []*http.Client{client(testKey), client(second)}, tape: map[string][]fill{}, byID: map[uint64]*sentOrder{},
+		operator: &collector{client: client(ops), trades: make([][]settled, len(symbols))},
+	}
 	for i := range n {
 		f.traders = append(f.traders, &trader{
-			name: fmt.Sprintf("t%d", i), client: client(i), symbols: symbols,
+			name: fmt.Sprintf("t%d", i), account: uint32(1 + i%2), client: client([]auth.Key{testKey, second}[i%2]), symbols: symbols,
 			rng: rand.New(rand.NewPCG(uint64(i), 0x7ade)), fills: map[string][]fill{},
 		})
 	}
-	return f, keys
+	return f, []string{"-symbols", strings.Join(symbols, ","), "-keys", keys, "-operator-addr", "127.0.0.1:0"}
 }
 
-// run has every trader send until the engine is gone. wait returns once all
-// have stopped.
-func (f *floor) run(t *testing.T, base string) (acks *atomic.Int64, wait func()) {
+// run has every trader send, and the operator collect the trades, until the
+// engine is gone. wait returns once all have stopped.
+func (f *floor) run(t *testing.T, p *process) (acks *atomic.Int64, wait func()) {
 	acks = new(atomic.Int64)
 	var wg sync.WaitGroup
 	for _, w := range f.traders {
-		wg.Go(func() { w.run(base, acks) })
+		wg.Go(func() { w.run(p.base, acks) })
+	}
+	for i := range f.symbols {
+		wg.Go(func() {
+			for f.operator.next(p.ops, f.symbols, i, 5) {
+			}
+		})
 	}
 	return acks, func() {
 		t.Helper()
@@ -219,7 +232,7 @@ func (f *floor) settle(t *testing.T, base string) {
 	}
 }
 
-// check compares the engine at base with what its answers told the traders,
+// check compares the engine p with what its answers told the traders,
 // once they have settled:
 //
 //   - each symbol's trades are numbered without a gap, every trade an answer
@@ -228,9 +241,12 @@ func (f *floor) settle(t *testing.T, base string) {
 //   - each account's open orders are exactly those that its answers and the
 //     trades leave open, each with the fills its trades add up to;
 //   - the book is the sum of the open orders, and its seq the number of
-//     events that all of this makes.
-func (f *floor) check(t *testing.T, base string) {
+//     events that all of this makes;
+//   - the operator, who followed the trades across the kills, has each once,
+//     with the accounts whose traders sent the two orders.
+func (f *floor) check(t *testing.T, p *process) {
 	t.Helper()
+	base := p.base
 	orders := 0
 	for _, w := range f.traders {
 		orders += len(w.orders)
@@ -247,6 +263,7 @@ func (f *floor) check(t *testing.T, base string) {
 	for _, symbol := range f.symbols {
 		f.checkTrades(t, base, symbol)
 	}
+	f.checkOperator(t, p)
 	if len(f.byID) != orders {
 		t.Fatalf("%d orders have %d IDs", orders, len(f.byID))
 	}
