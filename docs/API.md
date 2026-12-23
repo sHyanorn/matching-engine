@@ -2,7 +2,7 @@
 
 The [README](../README.md) shows a first order, and the [reference](REFERENCE.md) covers flags, files, crashes and upgrades.
 
-All requests and responses are JSON. Prices are whole ticks and quantities whole lots, each from 1 to 1,000,000,000 ([D012](DECISIONS.md)). A number with a fraction is refused. You choose what a tick and a lot are worth. With a lot of one satoshi the largest order is 10 BTC, so take a larger lot if you need larger orders.
+All requests and responses are JSON. Prices are whole ticks and quantities whole lots, each from 1 to 1,000,000,000 ([D012](DECISIONS.md)). A number with a fraction is refused. The operator can set [narrower limits](REFERENCE.md#limits-on-price-and-quantity) for a symbol. You choose what a tick and a lot are worth. With a lot of one satoshi the largest order is 10 BTC, so take a larger lot if you need larger orders.
 
 `POST` and `DELETE` answer with the order inside `order`. `GET` answers with the order itself:
 
@@ -320,7 +320,7 @@ A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by inde
 | `status` | REST answer |
 |---|---|
 | ok 1 | 200 |
-| invalid 2 | 400 with a validation reason, which `Done.reason` carries; nothing was applied |
+| invalid 2 | 400 with a validation reason, which `Done.reason` carries, also for an order outside the symbol's limits; nothing was applied |
 | unknown_symbol 3 | 404 `unknown_symbol` |
 | unknown_order 4 | 404 `unknown_order` |
 | order_finished 5 | 409 `order_finished` |

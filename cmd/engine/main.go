@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -168,6 +169,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	keysPath := fs.String("keys", "", "file of the keys that may place, cancel and look up orders, one \"ACCOUNT SHA256\" line per key (required; see keygen)")
 	symbols := fs.String("symbols", "BTC-USD,ETH-USD", "comma-separated symbols; their order must not change between runs")
 	symbolsFile := fs.String("symbols-file", "", "file of the symbols, one per line, in place of -symbols; their order must not change between runs")
+	limitsFile := fs.String("limits-file", "", "file of limits on the price and quantity of new orders, one symbol per line: SYMBOL price=LOW:HIGH qty=LOW:HIGH")
 	syncInterval := fs.Duration("sync-interval", engine.DefaultSyncInterval, "how often to fsync the command logs; negative: after every batch")
 	queueSize := fs.Int("queue-size", 0, "capacity of each symbol's command queue; 0: 4096, or 1048576 divided among the symbols above 256")
 	segmentSize := fs.Int64("segment-size", 0, "bytes at which a symbol's log segment is sealed and a snapshot of the symbol taken; 0: 64 MiB, or 1 GiB divided among the symbols above 16")
@@ -214,6 +216,14 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		return fmt.Errorf("engine: -operator-addr needs a key of the operator's, and %s has none (make one with: engine keygen -keys %s operator KEYFILE)", *keysPath, *keysPath)
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	limits, err := readLimits(*limitsFile, symbolList)
+	if err != nil {
+		return err
+	}
+	if *limitsFile != "" {
+		free := slices.DeleteFunc(slices.Clone(symbolList), func(s string) bool { _, ok := limits[s]; return ok })
+		logger.Info("limits on new orders", "symbol_count", len(limits), "without_limits", listSymbols(free))
+	}
 	var spinPool *spin.Pool // nil without -oe-spin
 	if *oeSpin {
 		if spinPool, err = spin.New(logger); err != nil {
@@ -230,6 +240,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		SegmentSize:       *segmentSize,
 		ClientIDRetention: *retention,
 		Trades:            *trades,
+		Limits:            limits,
 		Logger:            logger,
 		OnSync:            fsyncTimes.Observe,
 		Spin:              spinPool,

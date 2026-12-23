@@ -57,7 +57,7 @@ func (e *Engine) prepareOrder(ctx context.Context, o NewOrder) (m *market, cmd b
 		Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty,
 	}
 	if r := cmd.Validate(); r != book.ReasonNone {
-		return nil, cmd, &InvalidError{Reason: r}
+		return nil, cmd, &InvalidError{Reason: r, Limits: m.limits}
 	}
 	return m, cmd, nil
 }

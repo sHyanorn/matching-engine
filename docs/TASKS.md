@@ -143,5 +143,5 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] Each trade with both accounts, on disk before it is told, live and after a break (D091)
 - [x] The operator cancels all open orders of an account, of a symbol, or of an account in one symbol (D092)
 - [x] A symbol can be halted, and a restart keeps it halted (D093)
-- [ ] Limits per symbol on price and quantity
+- [x] Limits per symbol on price and quantity (D094)
 - [ ] An account does not trade with itself

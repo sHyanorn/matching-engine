@@ -54,21 +54,23 @@ var (
 // MaxClientIDLen is the longest client_id the engine accepts.
 const MaxClientIDLen = 64
 
-// InvalidError reports a command that failed [book.Command.Validate]. The
+// InvalidError reports a command that failed [book.Command.Validate], or a new
+// order outside its symbol's limits. The
 // engine answers it without logging or applying the command (D009), so it
 // consumes no Seq.
 type InvalidError struct {
 	Reason book.Reason
+	Limits Limits // of the symbol of a new order
 }
 
 // Error names the reason, and the range of a price or quantity out of it.
 func (e *InvalidError) Error() string {
 	msg := "engine: invalid command: " + e.Reason.String()
 	if e.Reason == book.ReasonInvalidPrice {
-		msg += fmt.Sprintf(": the price is 1 to %d ticks for a limit order, and 0 or left out for a market order", book.MaxPrice)
+		msg += fmt.Sprintf(": the price is %d to %d ticks for a limit order, and 0 or left out for a market order", e.Limits.MinPrice, e.Limits.MaxPrice)
 	}
 	if e.Reason == book.ReasonInvalidQty {
-		msg += fmt.Sprintf(": the quantity is 1 to %d lots", book.MaxQty)
+		msg += fmt.Sprintf(": the quantity is %d to %d lots", e.Limits.MinQty, e.Limits.MaxQty)
 	}
 	return msg
 }
@@ -131,6 +133,10 @@ type Config struct {
 	// SettledTrades. The default is 100,000 up to 64 symbols, and above that
 	// 6,400,000 divided among the symbols (D091). The memory for them is taken as they come.
 	Trades int
+
+	// Limits bounds the new orders of the symbols it names. A symbol
+	// without an entry has NoLimits (D094).
+	Limits map[string]Limits
 
 	// ClientIDRetention is how long after an order has ended its client_id
 	// still names it, so that a retry gets the order and places none. It is
@@ -254,6 +260,14 @@ func (c *Config) normalize() error {
 			return fmt.Errorf("engine: duplicate symbol %q", s)
 		}
 		seen[s] = true
+	}
+	for s, l := range c.Limits {
+		if !seen[s] {
+			return fmt.Errorf("engine: limits for %q, which is not a configured symbol", s)
+		}
+		if err := l.Validate(); err != nil {
+			return fmt.Errorf("engine: limits for %q: %w", s, err)
+		}
 	}
 	if c.DataDir == "" {
 		return errors.New("engine: no data directory configured")
