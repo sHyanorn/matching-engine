@@ -56,8 +56,8 @@ type Server struct {
 const defaultWriteTimeout = 10 * time.Second
 
 // maxScrapes is how many /metrics requests are answered at once; more get
-// 503. Each opens a file under /proc, one at a time, so that these stay
-// within the files the engine counts to spare beside those of the symbols
+// 503. Each opens a file under /proc, one at a time, and lists the data
+// directory, so that these stay within the files the engine counts to spare beside those of the symbols
 // and the connections (D072).
 const maxScrapes = 4
 

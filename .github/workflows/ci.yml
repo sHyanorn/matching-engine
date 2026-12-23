@@ -169,6 +169,16 @@ jobs:
       - if: always()
         run: docker logs matching-engine || true
 
+  # The alert rules, and that each fires on its fault and on nothing else
+  # (D085). That their metrics exist is a Go test.
+  alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm -v "$PWD/docs/prometheus:/rules:ro" --entrypoint promtool "$PROMETHEUS" test rules /rules/alerts_test.yml
+        env:
+          PROMETHEUS: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+
   lint:
     runs-on: ubuntu-latest
     steps:

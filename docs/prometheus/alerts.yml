@@ -1,0 +1,59 @@
+# Alerts for Prometheus. The scrape job must be named matching-engine. Set the
+# size of the data directory and the latency to what your disk and your
+# clients allow. docs/REFERENCE.md says what to do on each.
+groups:
+  - name: matching-engine
+    rules:
+      - alert: MatchingEngineDown
+        expr: up{job="matching-engine"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} does not answer"
+
+      - alert: MatchingEngineLogFailed
+        expr: matching_engine_log_failed == 1
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.symbol }} refuses orders and cancels until a restart: its log cannot be written"
+
+      - alert: MatchingEngineOrderIDsFailed
+        expr: matching_engine_order_ids_failed == 1
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} refuses every new order: the ids file cannot be written"
+
+      - alert: MatchingEngineRestarted
+        expr: changes(process_start_time_seconds{job="matching-engine"}[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} was started again"
+
+      - alert: MatchingEngineLogNotCut
+        expr: matching_engine_snapshot_failed == 1 or matching_engine_removal_failed == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "The log of {{ $labels.symbol }} grows: its snapshot fails, or old files cannot be removed"
+
+      - alert: MatchingEngineDataDirLarge
+        expr: matching_engine_data_dir_bytes > 20e9
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "The data directory of {{ $labels.instance }} holds {{ $value | humanize1024 }}B"
+
+      - alert: MatchingEngineSlow
+        expr: >-
+          histogram_quantile(0.99, sum by (instance, le)
+          (rate(matching_engine_http_request_duration_seconds_bucket{route="POST /v1/orders"}[5m]))) > 0.05
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "One order in a hundred takes {{ $value | humanizeDuration }} or longer on {{ $labels.instance }}"
+
+      - alert: MatchingEngineClockStep
+        expr: increase(matching_engine_clock_steps_total[10m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "The clock of {{ $labels.instance }} jumped: an order sent again may be placed twice"
