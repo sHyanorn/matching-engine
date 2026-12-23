@@ -162,7 +162,7 @@ func TestPropertyRandomCommands(t *testing.T) {
 		if freshNew && b.side(c.Side.Opposite()).best == nil {
 			intoEmptySide[half]++
 		}
-		if freshNew && c.TIF == FOK && b.available(c) == c.Qty {
+		if freshNew && c.TIF == FOK && b.available(&c) == c.Qty {
 			fokExact++
 		}
 

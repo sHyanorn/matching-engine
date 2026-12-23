@@ -464,7 +464,7 @@ func TestAvailable(t *testing.T) {
 		{"market sell takes all bids", marketFOK(20, Sell, 1_000), 12},
 	}
 	for _, tt := range tests {
-		if got := b.available(tt.cmd); got != tt.want {
+		if got := b.available(&tt.cmd); got != tt.want {
 			t.Errorf("%s: available = %d, want %d", tt.name, got, tt.want)
 		}
 	}

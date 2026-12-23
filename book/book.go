@@ -46,15 +46,18 @@ func New() *Book {
 //
 // The returned slice aliases out: the next call overwrites it, so a caller
 // that hands events to another goroutine must copy them first.
+//
+// The functions below take cmd by pointer, as copying it from each to the
+// next cost 2 to 3% (D095). None of them changes or keeps it.
 func (b *Book) Apply(cmd Command, out []Event) []Event {
 	if r := cmd.Validate(); r != ReasonNone {
-		return b.reject(out, cmd, r)
+		return b.reject(out, &cmd, r)
 	}
 	switch cmd.Kind {
 	case CommandNewOrder:
-		return b.newOrder(out, cmd)
+		return b.newOrder(out, &cmd)
 	case CommandCancel, CommandOperatorCancel:
-		return b.cancel(out, cmd)
+		return b.cancel(out, &cmd)
 	}
 	panic(fmt.Sprintf("book: Validate accepted command kind %d, which Apply does not handle", cmd.Kind)) // see D014
 }
@@ -92,13 +95,13 @@ func (b *Book) emit(out []Event, ts int64, e Event) []Event {
 	return append(out, e)
 }
 
-func (b *Book) reject(out []Event, cmd Command, r Reason) []Event {
+func (b *Book) reject(out []Event, cmd *Command, r Reason) []Event {
 	return b.emit(out, cmd.Timestamp, Event{Kind: EventRejected, OrderID: cmd.OrderID, Reason: r})
 }
 
 // newOrder handles a valid new-order command: stateful checks, then matching
 // against the opposite side, then the remainder rests or is canceled.
-func (b *Book) newOrder(out []Event, cmd Command) []Event {
+func (b *Book) newOrder(out []Event, cmd *Command) []Event {
 	if b.orders.get(cmd.OrderID) != nil {
 		return b.reject(out, cmd, ReasonDuplicateOrderID)
 	}
@@ -135,7 +138,7 @@ func (b *Book) newOrder(out []Event, cmd Command) []Event {
 
 // crosses reports whether an incoming order cmd may trade at price p: a
 // market order trades at any price, a limit order at its limit or better.
-func crosses(cmd Command, p Price) bool {
+func crosses(cmd *Command, p Price) bool {
 	return cmd.Type == Market || cmd.Side.Crosses(cmd.Price, p)
 }
 
@@ -145,7 +148,7 @@ func crosses(cmd Command, p Price) bool {
 // it may not trade with that (D095). Every trade is at the resting (maker)
 // order's price (SPEC §6.1). It returns the quantity left untraded, and
 // whether the owner's order stopped it.
-func (b *Book) match(out []Event, cmd Command) (_ []Event, remaining Qty, self bool) {
+func (b *Book) match(out []Event, cmd *Command) (_ []Event, remaining Qty, self bool) {
 	opposite := b.side(cmd.Side.Opposite())
 	remaining = cmd.Qty
 	for remaining > 0 {
@@ -189,7 +192,7 @@ func (b *Book) match(out []Event, cmd Command) (_ []Event, remaining Qty, self b
 // crosses, adding whole levels from the best price outward until the total
 // reaches at least cmd.Qty, so the result may exceed cmd.Qty. It is the FOK
 // pre-check, and it walks only the levels a fill would consume.
-func (b *Book) available(cmd Command) Qty {
+func (b *Book) available(cmd *Command) Qty {
 	var total Qty
 	for level := b.side(cmd.Side.Opposite()).best; level != nil && total < cmd.Qty; level = level.next() {
 		if !crosses(cmd, level.price) {
@@ -203,7 +206,7 @@ func (b *Book) available(cmd Command) Qty {
 // meetsOwner reports whether cmd, which the levels it crosses can fill, would
 // reach a resting order of its own owner before it is filled. It walks the
 // orders a fill would consume, one by one.
-func (b *Book) meetsOwner(cmd Command) bool {
+func (b *Book) meetsOwner(cmd *Command) bool {
 	left := cmd.Qty
 	for level := b.side(cmd.Side.Opposite()).best; level != nil; level = level.next() {
 		for o := level.head; o != nil; o = o.next {
@@ -221,7 +224,7 @@ func (b *Book) meetsOwner(cmd Command) bool {
 // rest puts the untraded remainder of a GTC limit order at the tail of its
 // price level, creating the level if the price is new. match stopped because
 // the opposite best no longer crosses, so the book stays uncrossed.
-func (b *Book) rest(out []Event, cmd Command, remaining Qty) []Event {
+func (b *Book) rest(out []Event, cmd *Command, remaining Qty) []Event {
 	own := b.side(cmd.Side)
 	level := own.find(cmd.Price)
 	if level == nil {
@@ -243,7 +246,7 @@ func (b *Book) rest(out []Event, cmd Command, remaining Qty) []Event {
 
 // cancel removes a resting order: an O(1) index lookup and queue unlink,
 // plus O(log P) to remove its level if the order was the last one there.
-func (b *Book) cancel(out []Event, cmd Command) []Event {
+func (b *Book) cancel(out []Event, cmd *Command) []Event {
 	o := b.orders.get(cmd.OrderID)
 	if o == nil {
 		return b.reject(out, cmd, ReasonUnknownOrder)
