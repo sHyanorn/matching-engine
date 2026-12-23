@@ -1,8 +1,8 @@
 # Self-trade prevention, before and after (D095)
 
-Before is v0.2.1, commit 737ed0f, and after is 5f661ee. Both ran by turns on
+Before is v0.2.1, commit 737ed0f, and after is d4dc143. Both ran by turns on
 one cloud VM: Intel Xeon 2.10 GHz, 4 vCPUs, Linux 6.18, ext4, Go 1.27.5. The
-link layouts ran at c2091cb, which has the same book.
+link layouts ran at f87c5df, which has the same book.
 
 ## Order to trade through the engine
 
@@ -64,5 +64,5 @@ has the means over the links, with 95% bootstrap intervals.
 | sd=50, 1,000 owners | 129.2 ns | 127.3 ns | -0.6% (-1.4% to +0.4%) |
 
 Before knows no owners, so its orders have none in any row. `by-value` in the
-files is the commit before, ae89bf4, whose functions copied the command: 1.8%
+files is the commit before, c99160a, whose functions copied the command: 1.8%
 (0.8% to 3.2%) slower than before at sd=50 without owners.

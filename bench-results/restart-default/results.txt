@@ -1,5 +1,5 @@
 # bash bench-results/restart-default/run.sh, 2026-12-23, 07:50 to 08:07 UTC, on
-# the engine of bb16de9.
+# the engine of 2d7ab34.
 # Intel Xeon 2.80 GHz (KVM), 4 vCPUs, 15 GB, Linux 6.18, ext4, Go 1.27.5, a
 # shared cloud VM. go vet ran beside the second and third start of log-10,
 # which are its slowest. The sets, in the order they were written: log-1,
