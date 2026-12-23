@@ -201,8 +201,9 @@ func TestOperatorAddr(t *testing.T) {
 // once some of them have left the books, and asks again after the restart.
 // No order canceled before a kill is open after it, the last request cancels
 // all that are left and says how many, and the orders of the other account
-// stay as they are. A kill can come after the last cancel and before the
-// answer, but the first one must find orders left.
+// stay as they are. With few orders left a kill can come after the last
+// cancel or after the answer, and then none may be open. The first one must
+// find orders left.
 func TestKillDuringOperatorCancel(t *testing.T) {
 	const each = 3000 // orders of an account on a symbol
 	bin := buildEngine(t)
@@ -250,13 +251,14 @@ func TestKillDuringOperatorCancel(t *testing.T) {
 		for resting() == open+2*each && len(answer) == 0 {
 		}
 		p.kill(t)
-		if res := <-answer; res.err == nil {
-			t.Fatalf("kill %d came after the answer %s", kill, res.body)
-		}
+		res := <-answer
 		p = startProcess(t, bin, dir, flags...)
 		left := len(listOrders(t, f.accounts[0], p.base))
 		if left >= open || kill == 0 && left == 0 {
 			t.Fatalf("kill %d: %d orders open, %d were before it; want some of them canceled", kill, left, open)
+		}
+		if res.err == nil && left != 0 {
+			t.Fatalf("kill %d: %d orders open after the answer %s", kill, left, res.body)
 		}
 		t.Logf("kill %d: %d of %d orders left", kill, left, open)
 		open = left
