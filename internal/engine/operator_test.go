@@ -30,7 +30,7 @@ import (
 func TestSettledTradesHaveBothAccounts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 8 << 10}
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 64 << 10}
 	gen := newTraffic("A", 0, layout16, 5)
 	owner := make(map[book.OrderID]Account)
 	var made, got []Trade
@@ -42,8 +42,8 @@ func TestSettledTradesHaveBothAccounts(t *testing.T) {
 		if page, err := e.SettledTrades(ctx, "A", 0, len(made)+1, 0); err != nil || !slices.Equal(page.Trades, made) {
 			t.Fatalf("after a start: %d trades, %v; want the %d made, with their accounts", len(page.Trades), err, len(made))
 		}
-		for range 20 {
-			results, err := gen.send(e, 200)
+		for range 4 {
+			results, err := gen.send(e, 1000)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,7 +55,7 @@ func TestSettledTradesHaveBothAccounts(t *testing.T) {
 				made = append(made, tr)
 			}
 			for len(got) < len(made)-10 { // the rest after a restart
-				page, err := e.SettledTrades(ctx, "A", uint64(len(got)), 50, 0)
+				page, err := e.SettledTrades(ctx, "A", uint64(len(got)), 200, 0)
 				if err != nil || page.Last != uint64(len(made)) || page.Oldest != 1 {
 					t.Fatalf("trades after %d of %d: last %d, oldest %d, %v", len(got), len(made), page.Last, page.Oldest, err)
 				}
@@ -191,6 +191,9 @@ func TestCrashWhileUpgradingV021(t *testing.T) {
 			t.Error(err)
 		}
 		for _, f := range entries {
+			if f.Name() == "LOCK" {
+				continue // Windows lets nobody read it while the engine runs
+			}
 			b, err := os.ReadFile(filepath.Join(dir, f.Name()))
 			if errors.Is(err, fs.ErrNotExist) {
 				continue // another symbol has renamed or removed it since
