@@ -53,7 +53,9 @@ func Backup(dir, to string) (info BackupInfo, err error) {
 	}
 	defer func() { _ = root.Close() }() // only read from
 	part := to + ".partial"
-	if err := os.Mkdir(part, 0o755); err != nil {
+	if err := os.Mkdir(part, 0o755); errors.Is(err, fs.ErrExist) {
+		return info, fmt.Errorf("engine: %s exists: a backup was cut short there, or still runs. If none runs, delete it", part)
+	} else if err != nil {
 		return info, err
 	}
 	defer func() {
