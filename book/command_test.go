@@ -154,6 +154,7 @@ func FuzzCommandValidate(f *testing.F) {
 		{Kind: CommandNewOrder, OrderID: 4, Side: Sell, Type: Limit, TIF: GTC, Price: MaxPrice, Qty: MaxQty},
 		{Kind: CommandNewOrder, OrderID: 5, Side: Buy, Type: Market, TIF: IOC, Qty: MaxQty},
 		{Kind: CommandCancel, OrderID: 1},
+		{Kind: CommandOperatorCancel, OrderID: 1},
 		{Kind: CommandCancel, OrderID: 1, Qty: 1},
 		{Kind: CommandCancel, OrderID: 1, Price: -1},
 		{Kind: CommandCancel, OrderID: 1, TIF: 9},
@@ -204,8 +205,8 @@ func checkAccepted(t *testing.T, c Command) {
 				t.Fatalf("accepted market %+v that has a price or could rest", c)
 			}
 		}
-	case CommandCancel:
-		if c != (Command{Kind: CommandCancel, OrderID: c.OrderID, Timestamp: c.Timestamp}) {
+	case CommandCancel, CommandOperatorCancel:
+		if c != (Command{Kind: c.Kind, OrderID: c.OrderID, Timestamp: c.Timestamp}) {
 			t.Fatalf("accepted cancel %+v with stray fields", c)
 		}
 	default:
