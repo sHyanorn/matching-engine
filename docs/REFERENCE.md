@@ -279,11 +279,11 @@ A key file left behind cannot bring the key back: from version 0.3.0 `keygen` re
 
 ## Upgrading
 
-In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all.
+In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all. The copy is named after the version that made it, here 0.2.1. If you run another, write that one here and in the commands to go back.
 
 ```bash
 docker stop -t 35 matching-engine
-docker run --rm -v me-data:/from:ro -v me-data-old:/to alpine \
+docker run --rm -v me-data:/from:ro -v me-data-0.2.1:/to alpine \
   sh -c 'test -z "$(ls -A /to)" && cp -a /from/. /to || { echo "not copied"; exit 1; }' && {
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
@@ -292,7 +292,7 @@ docker run --rm -v me-data:/from:ro -v me-data-old:/to alpine \
 }
 ```
 
-If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-old` holds files already, as after an earlier upgrade, take a new name for the volume.
+If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-0.2.1` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
 
 To go back, start the old image on the copy. What happened after the copy is not in it. The first command takes the key of the operator, if you have made one, out of the keys file, as v0.2.1 and earlier do not start with it (`account "operator": want a number`):
 
@@ -301,11 +301,11 @@ docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /key
 docker stop -t 35 matching-engine
 docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v me-keys:/keys:ro -v me-data-old:/data \
+  -v me-keys:/keys:ro -v me-data-0.2.1:/data \
   ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
-**From now on the data is in `me-data-old`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
+**From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
 
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
