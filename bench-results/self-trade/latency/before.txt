@@ -1,0 +1,140 @@
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      25	       216.2 ns/op	        41.00 clock-p50-ns	        52.00 clock-p99-ns	   1088452 max-ns	       115.0 p50-ns	       236.0 p90-ns	       501.0 p99-ns	      2623 p99.9-ns	     23796 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       207.6 ns/op	        30.00 clock-p50-ns	        38.00 clock-p99-ns	    740983 max-ns	       122.0 p50-ns	       220.0 p90-ns	       428.0 p99-ns	      2590 p99.9-ns	     17216 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      15	       310.6 ns/op	        30.00 clock-p50-ns	        39.00 clock-p99-ns	    762372 max-ns	       230.0 p50-ns	       376.0 p90-ns	       579.0 p99-ns	      1006 p99.9-ns	     22409 p99.99-ns	   96181 B/op	    1002 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       515.1 ns/op	        30.00 clock-p50-ns	        42.00 clock-p99-ns	   8609661 max-ns	       276.0 p50-ns	       498.0 p90-ns	      3029 p99-ns	     16164 p99.9-ns	    162163 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      25	       206.1 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    346766 max-ns	       112.0 p50-ns	       220.0 p90-ns	       490.0 p99-ns	      2439 p99.9-ns	     21353 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       208.5 ns/op	        30.00 clock-p50-ns	        36.00 clock-p99-ns	    648387 max-ns	       122.0 p50-ns	       219.0 p90-ns	       430.0 p99-ns	      2876 p99.9-ns	     19668 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      18	       283.3 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    190547 max-ns	       207.0 p50-ns	       329.0 p90-ns	       522.0 p99-ns	       850.0 p99.9-ns	     16067 p99.99-ns	   80151 B/op	     835 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       520.9 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   7874978 max-ns	       274.0 p50-ns	       493.0 p90-ns	      3198 p99-ns	     16529 p99.9-ns	    182733 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      25	       212.1 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    778408 max-ns	       115.0 p50-ns	       237.0 p90-ns	       510.0 p99-ns	      2158 p99.9-ns	     23858 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       217.3 ns/op	        30.00 clock-p50-ns	        35.00 clock-p99-ns	    739541 max-ns	       123.0 p50-ns	       224.0 p90-ns	       499.0 p99-ns	      3140 p99.9-ns	     23501 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      18	       300.5 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    206509 max-ns	       226.0 p50-ns	       362.0 p90-ns	       558.0 p99-ns	       925.0 p99.9-ns	     18565 p99.99-ns	   80151 B/op	     835 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       515.9 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   7807551 max-ns	       287.0 p50-ns	       501.0 p90-ns	      2604 p99-ns	     10730 p99.9-ns	    183303 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      24	       210.6 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    677621 max-ns	       114.0 p50-ns	       235.0 p90-ns	       509.0 p99-ns	      2466 p99.9-ns	     20674 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       205.1 ns/op	        30.00 clock-p50-ns	        37.00 clock-p99-ns	    698939 max-ns	       121.0 p50-ns	       217.0 p90-ns	       409.0 p99-ns	      2417 p99.9-ns	     16597 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      18	       314.7 ns/op	        30.00 clock-p50-ns	        36.00 clock-p99-ns	    195624 max-ns	       235.0 p50-ns	       386.0 p90-ns	       589.0 p99-ns	      1010 p99.9-ns	     19968 p99.99-ns	   80151 B/op	     835 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       617.0 ns/op	        30.00 clock-p50-ns	        40.00 clock-p99-ns	   6895156 max-ns	       364.0 p50-ns	       652.0 p90-ns	      3258 p99-ns	     21436 p99.9-ns	    185916 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      21	       220.8 ns/op	        30.00 clock-p50-ns	        36.00 clock-p99-ns	    634308 max-ns	       115.0 p50-ns	       244.0 p90-ns	       614.0 p99-ns	      3372 p99.9-ns	     23774 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      25	       214.6 ns/op	        30.00 clock-p50-ns	        39.00 clock-p99-ns	    622327 max-ns	       124.0 p50-ns	       231.0 p90-ns	       484.0 p99-ns	      2714 p99.9-ns	     21705 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      15	       343.9 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   1336702 max-ns	       247.0 p50-ns	       406.0 p90-ns	       628.0 p99-ns	      2730 p99.9-ns	     36644 p99.99-ns	   96181 B/op	    1002 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       581.5 ns/op	        30.00 clock-p50-ns	        42.00 clock-p99-ns	  26432626 max-ns	       304.0 p50-ns	       556.0 p90-ns	      1273 p99-ns	     12657 p99.9-ns	    174112 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      20	       242.6 ns/op	        38.00 clock-p50-ns	        54.00 clock-p99-ns	   2729216 max-ns	       122.0 p50-ns	       267.0 p90-ns	       618.0 p99-ns	      3646 p99.9-ns	     38748 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      25	       203.5 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    299180 max-ns	       121.0 p50-ns	       216.0 p90-ns	       406.0 p99-ns	      2298 p99.9-ns	     17294 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      18	       323.6 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    326856 max-ns	       233.0 p50-ns	       390.0 p90-ns	       606.0 p99-ns	      1145 p99.9-ns	     39404 p99.99-ns	   80151 B/op	     835 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       521.8 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   8160320 max-ns	       277.0 p50-ns	       492.0 p90-ns	      2884 p99-ns	     11678 p99.9-ns	    180635 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      24	       206.0 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    916380 max-ns	       111.0 p50-ns	       221.0 p90-ns	       503.0 p99-ns	      2154 p99.9-ns	     20331 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       203.3 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    864960 max-ns	       121.0 p50-ns	       214.0 p90-ns	       402.0 p99-ns	      2260 p99.9-ns	     16477 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      15	       320.6 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    185012 max-ns	       242.0 p50-ns	       398.0 p90-ns	       604.0 p99-ns	      1048 p99.9-ns	     19194 p99.99-ns	   96181 B/op	    1002 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       518.6 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   8208312 max-ns	       280.0 p50-ns	       509.0 p90-ns	      2703 p99-ns	      9724 p99.9-ns	    181074 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      25	       204.1 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    637610 max-ns	       111.0 p50-ns	       216.0 p90-ns	       489.0 p99-ns	      2124 p99.9-ns	     19659 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       202.6 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    803923 max-ns	       121.0 p50-ns	       213.0 p90-ns	       396.0 p99-ns	      2255 p99.9-ns	     15743 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      16	       307.1 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    241055 max-ns	       232.0 p50-ns	       372.0 p90-ns	       566.0 p99-ns	       924.0 p99.9-ns	     18705 p99.99-ns	   90170 B/op	     939 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       509.3 ns/op	        30.00 clock-p50-ns	        39.00 clock-p99-ns	   6829736 max-ns	       277.0 p50-ns	       501.0 p90-ns	      2539 p99-ns	     15984 p99.9-ns	    185140 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      25	       211.5 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    839143 max-ns	       114.0 p50-ns	       229.0 p90-ns	       507.0 p99-ns	      2489 p99.9-ns	     21485 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      24	       210.6 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    776022 max-ns	       123.0 p50-ns	       225.0 p90-ns	       438.0 p99-ns	      3029 p99.9-ns	     19349 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      15	       307.0 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    801650 max-ns	       229.0 p50-ns	       377.0 p90-ns	       584.0 p99-ns	       975.0 p99.9-ns	     19663 p99.99-ns	   96181 B/op	    1002 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       518.5 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	  29092883 max-ns	       273.0 p50-ns	       486.0 p90-ns	      1495 p99-ns	      8798 p99.9-ns	    151779 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      24	       217.4 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   1498016 max-ns	       112.0 p50-ns	       225.0 p90-ns	       522.0 p99-ns	      2869 p99.9-ns	     34863 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      25	       209.6 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    608534 max-ns	       121.0 p50-ns	       213.0 p90-ns	       401.0 p99-ns	      2692 p99.9-ns	     27182 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      16	       294.6 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    495930 max-ns	       211.0 p50-ns	       332.0 p90-ns	       521.0 p99-ns	       850.0 p99.9-ns	     23669 p99.99-ns	   90170 B/op	     939 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       523.8 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   7449493 max-ns	       275.0 p50-ns	       489.0 p90-ns	      2722 p99-ns	     12440 p99.9-ns	    192253 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      26	       204.0 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    635139 max-ns	       111.0 p50-ns	       215.0 p90-ns	       484.0 p99-ns	      2515 p99.9-ns	     18761 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       204.1 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    807294 max-ns	       121.0 p50-ns	       215.0 p90-ns	       403.0 p99-ns	      2331 p99.9-ns	     17045 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      16	       288.9 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    351547 max-ns	       215.0 p50-ns	       339.0 p90-ns	       530.0 p99-ns	       860.0 p99.9-ns	     18007 p99.99-ns	   90170 B/op	     939 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       541.3 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	  11138317 max-ns	       279.0 p50-ns	       509.0 p90-ns	      3191 p99-ns	     12452 p99.9-ns	    160916 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      25	       213.2 ns/op	        30.00 clock-p50-ns	        39.00 clock-p99-ns	    655999 max-ns	       113.0 p50-ns	       236.0 p90-ns	       531.0 p99-ns	      2513 p99.9-ns	     24671 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       216.1 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    616248 max-ns	       125.0 p50-ns	       234.0 p90-ns	       472.0 p99-ns	      2601 p99.9-ns	     21381 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      16	       295.2 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    251257 max-ns	       219.0 p50-ns	       352.0 p90-ns	       548.0 p99-ns	       885.0 p99.9-ns	     17687 p99.99-ns	   90170 B/op	     939 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       547.7 ns/op	        31.00 clock-p50-ns	        48.00 clock-p99-ns	   8534312 max-ns	       293.0 p50-ns	       526.0 p90-ns	      3235 p99-ns	     18928 p99.9-ns	    151236 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      22	       227.2 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    936365 max-ns	       117.0 p50-ns	       258.0 p90-ns	       580.0 p99-ns	      3383 p99.9-ns	     31660 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       209.2 ns/op	        30.00 clock-p50-ns	        37.00 clock-p99-ns	   1254939 max-ns	       122.0 p50-ns	       220.0 p90-ns	       449.0 p99-ns	      2430 p99.9-ns	     18326 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      15	       322.5 ns/op	        30.00 clock-p50-ns	        37.00 clock-p99-ns	    454174 max-ns	       235.0 p50-ns	       398.0 p90-ns	       618.0 p99-ns	      1236 p99.9-ns	     24476 p99.99-ns	   96181 B/op	    1002 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       508.4 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   8892019 max-ns	       274.0 p50-ns	       497.0 p90-ns	      2646 p99-ns	      9140 p99.9-ns	    182127 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      25	       208.1 ns/op	        30.00 clock-p50-ns	        35.00 clock-p99-ns	    761208 max-ns	       112.0 p50-ns	       226.0 p90-ns	       507.0 p99-ns	      2241 p99.9-ns	     20394 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      25	       201.1 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    493946 max-ns	       121.0 p50-ns	       214.0 p90-ns	       393.0 p99-ns	      2166 p99.9-ns	     15219 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      16	       287.4 ns/op	        30.00 clock-p50-ns	        33.00 clock-p99-ns	    230072 max-ns	       205.0 p50-ns	       341.0 p90-ns	       540.0 p99-ns	       827.0 p99.9-ns	     19650 p99.99-ns	   90170 B/op	     939 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       508.1 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   7793839 max-ns	       282.0 p50-ns	       501.0 p90-ns	      2473 p99-ns	      9552 p99.9-ns	    181023 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      26	       202.9 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    691454 max-ns	       110.0 p50-ns	       216.0 p90-ns	       490.0 p99-ns	      2217 p99.9-ns	     18040 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       202.9 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    761525 max-ns	       121.0 p50-ns	       213.0 p90-ns	       396.0 p99-ns	      2271 p99.9-ns	     16095 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      19	       274.2 ns/op	        30.00 clock-p50-ns	        34.00 clock-p99-ns	    106789 max-ns	       190.0 p50-ns	       317.0 p90-ns	       511.0 p99-ns	       781.0 p99.9-ns	     16511 p99.99-ns	   75932 B/op	     791 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       490.2 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   8031485 max-ns	       266.0 p50-ns	       477.0 p90-ns	      2477 p99-ns	      8828 p99.9-ns	    181164 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      25	       206.3 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   1087555 max-ns	       111.0 p50-ns	       218.0 p90-ns	       489.0 p99-ns	      2164 p99.9-ns	     18875 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       206.5 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    508819 max-ns	       122.0 p50-ns	       217.0 p90-ns	       426.0 p99-ns	      2369 p99.9-ns	     16609 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      19	       270.9 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	     76667 max-ns	       185.0 p50-ns	       312.0 p90-ns	       505.0 p99-ns	       774.0 p99.9-ns	     15499 p99.99-ns	   75932 B/op	     791 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       503.9 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	  12327764 max-ns	       282.0 p50-ns	       488.0 p90-ns	      2485 p99-ns	      9207 p99.9-ns	    171812 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      25	       205.1 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    810002 max-ns	       111.0 p50-ns	       219.0 p90-ns	       481.0 p99-ns	      2139 p99.9-ns	     18198 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       205.7 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    833773 max-ns	       121.0 p50-ns	       216.0 p90-ns	       415.0 p99-ns	      2402 p99.9-ns	     16165 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      19	       275.3 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    131391 max-ns	       194.0 p50-ns	       318.0 p90-ns	       512.0 p99-ns	       783.0 p99.9-ns	     15614 p99.99-ns	   75932 B/op	     791 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       500.2 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	  19269094 max-ns	       278.0 p50-ns	       479.0 p90-ns	      1014 p99-ns	      9006 p99.9-ns	     93459 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      26	       201.9 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   1069001 max-ns	       110.0 p50-ns	       217.0 p90-ns	       479.0 p99-ns	      2056 p99.9-ns	     18312 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       203.5 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    607943 max-ns	       121.0 p50-ns	       214.0 p90-ns	       402.0 p99-ns	      2222 p99.9-ns	     15415 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      20	       270.3 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	     89884 max-ns	       184.0 p50-ns	       312.0 p90-ns	       513.0 p99-ns	       824.0 p99.9-ns	     16388 p99.99-ns	   72136 B/op	     751 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       511.6 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   6729091 max-ns	       274.0 p50-ns	       488.0 p90-ns	      3247 p99-ns	     13928 p99.9-ns	    177606 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      26	       204.1 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   1028185 max-ns	       111.0 p50-ns	       217.0 p90-ns	       476.0 p99-ns	      2059 p99.9-ns	     18875 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       197.4 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    760960 max-ns	       120.0 p50-ns	       209.0 p90-ns	       367.0 p99-ns	      2074 p99.9-ns	     14613 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      19	       260.8 ns/op	        30.00 clock-p50-ns	        38.00 clock-p99-ns	     86809 max-ns	       167.0 p50-ns	       295.0 p90-ns	       493.0 p99-ns	       747.0 p99.9-ns	     17317 p99.99-ns	   75932 B/op	     791 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       512.0 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   7859563 max-ns	       280.0 p50-ns	       492.0 p90-ns	      2773 p99-ns	     14786 p99.9-ns	    179774 p99.99-ns	163271168 B/op	 1002015 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApplyLatency/sd=5         	      26	       204.9 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   1034554 max-ns	       111.0 p50-ns	       215.0 p90-ns	       474.0 p99-ns	      2582 p99.9-ns	     20187 p99.99-ns	 2493600 B/op	   15045 allocs/op
+BenchmarkApplyLatency/sd=50        	      26	       203.5 ns/op	        30.00 clock-p50-ns	        31.00 clock-p99-ns	    330252 max-ns	       121.0 p50-ns	       215.0 p90-ns	       398.0 p99-ns	      2198 p99.9-ns	     16013 p99.99-ns	 1274224 B/op	    7847 allocs/op
+BenchmarkApplyLatency/resting=1M/sd=5         	      18	       275.2 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	    796219 max-ns	       187.0 p50-ns	       314.0 p90-ns	       510.0 p99-ns	       792.0 p99.9-ns	     16274 p99.99-ns	   80151 B/op	     835 allocs/op
+BenchmarkApplyLatency/empty-to-1M             	       1	       488.4 ns/op	        30.00 clock-p50-ns	        32.00 clock-p99-ns	   7745501 max-ns	       273.0 p50-ns	       475.0 p90-ns	      2546 p99-ns	      8638 p99.9-ns	    181464 p99.99-ns	163271168 B/op	 1002015 allocs/op

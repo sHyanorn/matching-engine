@@ -1,0 +1,95 @@
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+                            │  before.txt   │              after.txt              │
+                            │    sec/op     │   sec/op     vs base                │
+Apply/sd=5                     140.7n ±  4%   136.8n ± 3%        ~ (p=0.387 n=20)
+Apply/sd=50                    130.2n ±  7%   132.2n ± 4%        ~ (p=0.560 n=20)
+ApplyDeep/resting=10k/sd=5    105.95n ±  8%   96.03n ± 8%   -9.36% (p=0.003 n=20)
+ApplyDeep/resting=10k/sd=50    110.9n ±  5%   104.5n ± 2%   -5.82% (p=0.000 n=20)
+ApplyDeep/resting=1M/sd=5      164.6n ±  8%   120.5n ± 3%  -26.74% (p=0.000 n=20)
+ApplyDeep/resting=1M/sd=50     165.7n ±  5%   127.5n ± 7%  -23.02% (p=0.000 n=20)
+RestingOrders                  500.3m ± 11%   439.9m ± 5%  -12.07% (p=0.018 n=20)
+Apply/sd=5/owners                             138.4n ± 4%
+Apply/sd=50/owners                            135.1n ± 5%
+geomean                        1.166µ         657.4n       -11.71%
+
+                            │  before.txt  │              after.txt              │
+                            │  allocs/cmd  │ allocs/cmd   vs base                │
+Apply/sd=5                    229.6m ±  0%   229.6m ± 0%        ~ (p=0.605 n=20)
+Apply/sd=50                   119.8m ±  0%   119.8m ± 0%        ~ (p=0.525 n=20)
+ApplyDeep/resting=10k/sd=5    4.603m ±  6%   4.119m ± 4%  -10.51% (p=0.000 n=20)
+ApplyDeep/resting=10k/sd=50   2.504m ±  7%   2.351m ± 2%   -6.13% (p=0.000 n=20)
+ApplyDeep/resting=1M/sd=5     7.025m ±  6%   5.191m ± 6%  -26.10% (p=0.000 n=20)
+ApplyDeep/resting=1M/sd=50    3.622m ± 10%   2.810m ± 8%  -22.42% (p=0.000 n=20)
+Apply/sd=5/owners                            229.6m ± 0%
+Apply/sd=50/owners                           119.9m ± 0%
+geomean                       14.16m         23.91m       -11.46%
+
+                            │ before.txt  │              after.txt               │
+                            │   cmds/s    │    cmds/s     vs base                │
+Apply/sd=5                    7.110M ± 4%    7.310M ± 3%        ~ (p=0.398 n=20)
+Apply/sd=50                   7.683M ± 7%    7.568M ± 4%        ~ (p=0.565 n=20)
+ApplyDeep/resting=10k/sd=5    9.439M ± 7%   10.413M ± 8%  +10.33% (p=0.003 n=20)
+ApplyDeep/resting=10k/sd=50   9.018M ± 5%    9.572M ± 2%   +6.15% (p=0.000 n=20)
+ApplyDeep/resting=1M/sd=5     6.077M ± 7%    8.294M ± 3%  +36.49% (p=0.000 n=20)
+ApplyDeep/resting=1M/sd=50    6.035M ± 5%    7.839M ± 7%  +29.89% (p=0.000 n=20)
+Apply/sd=5/owners                            7.225M ± 4%
+Apply/sd=50/owners                           7.401M ± 6%
+geomean                       7.447M         8.135M       +13.18%
+
+                            │ before.txt  │             after.txt              │
+                            │ trades/cmd  │ trades/cmd   vs base               │
+Apply/sd=5                    368.0m ± 0%   368.0m ± 0%       ~ (p=1.000 n=20)
+Apply/sd=50                   528.1m ± 0%   528.1m ± 0%       ~ (p=0.523 n=20)
+ApplyDeep/resting=10k/sd=5    368.0m ± 0%   368.0m ± 0%       ~ (p=1.000 n=20)
+ApplyDeep/resting=10k/sd=50   528.1m ± 0%   528.1m ± 0%       ~ (p=0.096 n=20)
+ApplyDeep/resting=1M/sd=5     368.0m ± 0%   368.0m ± 0%       ~ (p=1.000 n=20)
+ApplyDeep/resting=1M/sd=50    528.1m ± 0%   528.1m ± 0%       ~ (p=0.334 n=20)
+Apply/sd=5/owners                           368.1m ± 0%
+Apply/sd=50/owners                          528.0m ± 0%
+geomean                       440.9m        440.9m       +0.00%
+
+                            │   before.txt   │               after.txt               │
+                            │      B/op      │     B/op      vs base                 │
+Apply/sd=5                      38.00 ± 0%       38.00 ± 0%       ~ (p=1.000 n=20) ¹
+Apply/sd=50                     19.00 ± 0%       19.00 ± 0%       ~ (p=1.000 n=20) ¹
+ApplyDeep/resting=10k/sd=5      0.000 ± 0%       0.000 ± 0%       ~ (p=1.000 n=20)
+ApplyDeep/resting=10k/sd=50     0.000 ± 0%       0.000 ± 0%       ~ (p=1.000 n=20) ¹
+ApplyDeep/resting=1M/sd=5       0.000 ± 0%       0.000 ± 0%       ~ (p=1.000 n=20) ¹
+ApplyDeep/resting=1M/sd=50      0.000 ± 0%       0.000 ± 0%       ~ (p=1.000 n=20) ¹
+RestingOrders                 155.7Mi ± 0%     155.7Mi ± 0%       ~ (p=1.000 n=20) ¹
+Apply/sd=5/owners                                38.00 ± 0%
+Apply/sd=50/owners                               19.00 ± 0%
+geomean                                    ²                 +0.00%                ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                            │  before.txt   │              after.txt               │
+                            │   allocs/op   │  allocs/op   vs base                 │
+Apply/sd=5                     0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=20) ¹
+Apply/sd=50                    0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=20) ¹
+ApplyDeep/resting=10k/sd=5     0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=20) ¹
+ApplyDeep/resting=10k/sd=50    0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=20) ¹
+ApplyDeep/resting=1M/sd=5      0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=20) ¹
+ApplyDeep/resting=1M/sd=50     0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=20) ¹
+RestingOrders                 1.002M ± 0%     1.002M ± 0%       ~ (p=1.000 n=20) ¹
+Apply/sd=5/owners                              0.000 ± 0%
+Apply/sd=50/owners                             0.000 ± 0%
+geomean                                   ²                +0.00%                ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+              │ before.txt │           after.txt            │
+              │  B/order   │  B/order    vs base            │
+RestingOrders   129.7 ± 0%   129.7 ± 0%  ~ (p=1.000 n=20) ¹
+¹ all samples are equal
+
+              │ before.txt │           after.txt            │
+              │    MiB     │    MiB      vs base            │
+RestingOrders   123.7 ± 0%   123.7 ± 0%  ~ (p=1.000 n=20) ¹
+¹ all samples are equal
+
+              │  before.txt  │              after.txt              │
+              │  sec/order   │  sec/order   vs base                │
+RestingOrders   500.3n ± 11%   439.9n ± 5%  -12.07% (p=0.018 n=20)
