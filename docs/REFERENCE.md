@@ -162,6 +162,8 @@ The `recovered` line must show the three numbers that the backup printed. To try
 
 What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so have clients read their open orders and the last trades again before they send.
 
+**If the operator reads the trades to settle them,** compare its last trade of each symbol with `last_trade_id` of the restored engine before you let clients in. The trades above that number are settled and no longer in the engine, and the next trades take their numbers. Go on after `last_trade_id`: whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it.
+
 ## After a crash
 
 | What crashed | What is lost |

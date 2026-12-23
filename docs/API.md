@@ -243,7 +243,7 @@ One loop for each symbol follows the trades live and closes the gap after a brea
 2. Ask for the trades after it, with `wait=30`.
 3. Store them, and go on with step 1.
 
-**A trade you are given is final.** The engine answers once the trade is on disk, by default about 10 ms after it was made, so a crash of the machine does not undo it. The trades on the public routes come sooner and [can be undone](#reconnecting-without-missing-or-doubling-a-trade).
+**A trade you are given is final.** The engine answers once the trade is on disk, by default about 10 ms after it was made, so a crash of the machine does not undo it. Only a [restored backup](REFERENCE.md#backup-and-restore) can lack it. The trades on the public routes come sooner and [can be undone](#reconnecting-without-missing-or-doubling-a-trade).
 
 **Do not stay away too long.** Each symbol holds its last 100,000 trades, and fewer above 64 symbols. If you ask for one that is gone you get `410 trades_dropped`, never a list with a gap. The distance from your last trade to `oldest_trade_id` says how much room is left. Set `-trades` to the trades a second of your busiest symbol, times the longest break in seconds that you want to survive: 50 trades a second and an hour make 180,000. [What they cost](REFERENCE.md#memory-and-open-files).
 
