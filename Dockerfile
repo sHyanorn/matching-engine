@@ -22,9 +22,15 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 COPY --from=build /out/engine /out/loadgen /usr/local/bin/
 COPY --from=build /licenses /usr/share/licenses/matching-engine/
-# Both made here are owned by the nonroot user, and so are the named
-# volumes compose mounts on them: the command logs, and the keys.
+# All made here are owned by the nonroot user, and so are the named volumes
+# mounted on them: the keys, the backups and the command logs.
 WORKDIR /keys
+WORKDIR /backup
 WORKDIR /data
 EXPOSE 8080
+# The image has no shell, so the check is a program and its arguments. An
+# engine answers once it has replayed its logs; the first answer ends the
+# start period.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5m --start-interval=1s \
+    CMD ["/usr/local/bin/engine", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/engine", "-data=/data"]
