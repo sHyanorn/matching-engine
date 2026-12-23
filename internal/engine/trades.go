@@ -13,7 +13,9 @@ import (
 // snapshot keeps the count (D078). Each symbol also holds its most recent
 // trades, for a client that missed some.
 
-// Trade is one execution on a symbol's book.
+// Trade is one execution on a symbol's book. Only the operator is told the
+// accounts (D090). Both are 0 on a trade from a snapshot older than version
+// 3 if an order of it was no longer remembered.
 type Trade struct {
 	ID        uint64 // the symbol's trades count from 1
 	Seq       uint64 // of the trade's event
@@ -23,6 +25,9 @@ type Trade struct {
 	Price     book.Price
 	Qty       book.Qty
 	TakerSide book.Side
+
+	TakerAccount Account
+	MakerAccount Account
 }
 
 // ErrUnknownTrade is returned for the trades after an ID that no trade has
@@ -43,14 +48,16 @@ func (e *TradesDroppedError) Error() string {
 // owned by the market's goroutine and rebuilt by replay.
 type tradeTape struct {
 	last  uint64  // the ID of the last trade, 0 before the first
+	bare  uint64  // the ID of the last trade held without its accounts, 0 if none
 	ring  []Trade // oldest overwritten first once full
 	next  int     // ring index the next trade goes to once full
 	limit int
 }
 
-// record adds the trades among evs, and returns the ID of the first, 0 if
+// record adds the trades among evs, of an order of account taker with orders
+// of the accounts makers in turn, and returns the ID of the first, 0 if
 // there is none.
-func (t *tradeTape) record(evs []book.Event) (first uint64) {
+func (t *tradeTape) record(evs []book.Event, taker Account, makers []Account) (first uint64) {
 	for i := range evs {
 		e := &evs[i]
 		if e.Kind != book.EventTrade {
@@ -60,7 +67,8 @@ func (t *tradeTape) record(evs []book.Event) (first uint64) {
 		if first == 0 {
 			first = t.last
 		}
-		tr := Trade{ID: t.last, Seq: e.Seq, Timestamp: e.Timestamp, Taker: e.OrderID, Maker: e.MakerID, Price: e.Price, Qty: e.Qty, TakerSide: e.Side}
+		tr := Trade{ID: t.last, Seq: e.Seq, Timestamp: e.Timestamp, Taker: e.OrderID, Maker: e.MakerID, Price: e.Price, Qty: e.Qty, TakerSide: e.Side, TakerAccount: taker, MakerAccount: makers[0]}
+		makers = makers[1:]
 		if len(t.ring) < t.limit {
 			t.ring = append(grown(t.ring, t.limit), tr)
 			continue
@@ -71,6 +79,10 @@ func (t *tradeTape) record(evs []book.Event) (first uint64) {
 	return first
 }
 
+// oldest returns the ID of the oldest trade held, or of the next one if none
+// is.
+func (t *tradeTape) oldest() uint64 { return t.last - uint64(len(t.ring)) + 1 }
+
 // after appends to dst, up to its capacity, the trades that follow the one
 // with ID id. It refuses an ID above the last trade's, and one that leaves a
 // gap before the oldest trade held.
@@ -80,7 +92,7 @@ func (t *tradeTape) after(dst []Trade, id uint64) ([]Trade, error) {
 	case id > t.last:
 		return nil, fmt.Errorf("%w: %d asked for, the last trade is %d", ErrUnknownTrade, id, t.last)
 	case t.last-id > held:
-		return nil, &TradesDroppedError{Oldest: t.last - held + 1}
+		return nil, &TradesDroppedError{Oldest: t.oldest()}
 	}
 	n := min(int(t.last-id), cap(dst)-len(dst))
 	for i := range n {

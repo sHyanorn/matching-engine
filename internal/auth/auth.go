@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -63,9 +64,25 @@ func ReadKeyFile(path string) (Key, error) {
 	return k, nil
 }
 
-// Line returns the line of a keys file for key k of account a.
+// Operator holds the keys of the operator, in place of an account: they open
+// the operator's port and no other (D090). No account has this number.
+const Operator engine.Account = 0
+
+// operatorWord stands for Operator in a keys file and on a command line.
+const operatorWord = "operator"
+
+// HolderName is how a keys file names a, an account or Operator.
+func HolderName(a engine.Account) string {
+	if a == Operator {
+		return operatorWord
+	}
+	return strconv.FormatUint(uint64(a), 10)
+}
+
+// Line returns the line of a keys file for key k of holder a, an account or
+// Operator.
 func Line(a engine.Account, k Key) string {
-	return fmt.Sprintf("%d %x", a, sha256.Sum256(k[:]))
+	return fmt.Sprintf("%s %x", HolderName(a), sha256.Sum256(k[:]))
 }
 
 // ErrNoKeys reports a keys file that lists no key.
@@ -83,7 +100,8 @@ type entry struct {
 }
 
 // Parse reads a keys file. Each line is "ACCOUNT SHA256": an account from 1
-// to 4294967295, then the SHA-256 of a key's 32 bytes in 64 hex digits.
+// to 4294967295 or the word operator, then the SHA-256 of a key's 32 bytes
+// in 64 hex digits.
 // Blank lines and lines that start with # are skipped. An account may have
 // several keys, so that a new key can be added before an old one is
 // removed. A malformed line, a hash listed twice and a file with no key are
@@ -122,7 +140,7 @@ func parseLine(line string) (entry, error) {
 	if len(fields) != 2 {
 		return e, fmt.Errorf("want 2 fields, ACCOUNT SHA256, got %d", len(fields))
 	}
-	a, err := ParseAccount(fields[0])
+	a, err := ParseHolder(fields[0])
 	if err != nil {
 		return e, err
 	}
@@ -136,11 +154,15 @@ func parseLine(line string) (entry, error) {
 	return e, nil
 }
 
-// ParseAccount reads an account number, from 1 to 4294967295.
-func ParseAccount(s string) (engine.Account, error) {
+// ParseHolder reads who holds a key: an account number, from 1 to
+// 4294967295, or the word operator, for Operator.
+func ParseHolder(s string) (engine.Account, error) {
+	if s == operatorWord {
+		return Operator, nil
+	}
 	n, err := strconv.ParseUint(s, 10, 32)
 	if err != nil || n == 0 {
-		return 0, fmt.Errorf("account %q: want a number from 1 to 4294967295", s)
+		return 0, fmt.Errorf("account %q: want a number from 1 to 4294967295, or operator", s)
 	}
 	return engine.Account(n), nil
 }
@@ -159,11 +181,29 @@ func Load(path string) (*Keys, error) {
 	return k, nil
 }
 
-// Account returns the account of key, and false if key is not configured.
-// It compares the key's hash with every configured hash, each in constant
-// time, and goes through all of them whichever matches, so how long it
-// takes does not depend on the key presented.
+// Account returns the account of key, and false if key is not configured or
+// is the operator's, which may not trade.
 func (k *Keys) Account(key Key) (engine.Account, bool) {
+	a, ok := k.Holder(key)
+	return a, ok && a != Operator
+}
+
+// IsOperator reports whether key is configured as one of the operator's.
+func (k *Keys) IsOperator(key Key) bool {
+	a, ok := k.Holder(key)
+	return ok && a == Operator
+}
+
+// HasOperator reports whether a key of the operator's is configured.
+func (k *Keys) HasOperator() bool {
+	return slices.ContainsFunc(k.entries, func(e entry) bool { return e.account == Operator })
+}
+
+// Holder returns who holds key, an account or Operator, and false if key is
+// not configured. It compares the key's hash with every configured hash,
+// each in constant time, and goes through all of them whichever matches, so
+// how long it takes does not depend on the key presented.
+func (k *Keys) Holder(key Key) (engine.Account, bool) {
 	sum := sha256.Sum256(key[:])
 	var account uint32
 	found := 0

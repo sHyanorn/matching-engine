@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	_ "embed" // for pageHTML
 	"log/slog"
 	"maps"
@@ -47,6 +48,8 @@ type Server struct {
 	mux      *http.ServeMux
 	metrics  *metrics
 	stopping atomic.Bool
+	stop     context.Context // ends when stopping is set
+	endStop  context.CancelFunc
 
 	mu      sync.Mutex
 	streams map[*stream]struct{}
@@ -76,26 +79,31 @@ func New(eng *engine.Engine, opts Options) *Server {
 		metrics: newMetrics(eng, opts.FsyncTimes, opts.Version),
 		streams: make(map[*stream]struct{}),
 	}
-	s.handle("POST /v1/orders", s.authorized(s.placeOrder))
-	s.handle("GET /v1/orders", s.authorized(s.listOrders))
-	s.handle("DELETE /v1/orders/{id}", s.authorized(s.cancelOrder))
-	s.handle("GET /v1/orders/{id}", s.authorized(s.getOrder))
-	s.handle("GET /v1/books/{symbol}", s.getBook)
-	s.handle("GET /v1/trades/{symbol}", s.getTrades)
-	s.handle("GET /healthz", s.health)
+	s.stop, s.endStop = context.WithCancel(context.Background())
+	s.handle(s.mux, "POST /v1/orders", s.authorized(s.placeOrder))
+	s.handle(s.mux, "GET /v1/orders", s.authorized(s.listOrders))
+	s.handle(s.mux, "DELETE /v1/orders/{id}", s.authorized(s.cancelOrder))
+	s.handle(s.mux, "GET /v1/orders/{id}", s.authorized(s.getOrder))
+	s.handle(s.mux, "GET /v1/books/{symbol}", s.getBook)
+	s.handle(s.mux, "GET /v1/trades/{symbol}", s.getTrades)
+	s.handle(s.mux, "GET /healthz", s.health)
 	s.mux.Handle("GET /metrics", promhttp.HandlerFor(s.metrics.reg, promhttp.HandlerOpts{MaxRequestsInFlight: maxScrapes}))
 	s.mux.HandleFunc("GET /v1/stream", s.stream) // long-lived: not timed
 	s.mux.HandleFunc("GET /{$}", page(eng.Symbols()[0]))
 	return s
 }
 
-// Handler returns the handler for every route.
-func (s *Server) Handler() http.Handler {
+// Handler returns the handler for every route but the operator's.
+func (s *Server) Handler() http.Handler { return withJSONErrors(s.mux) }
+
+// withJSONErrors serves mux, with the replies it makes itself in the error
+// shape.
+func withJSONErrors(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pattern := s.mux.Handler(r); pattern == "" {
+		if _, pattern := mux.Handler(r); pattern == "" {
 			w = &muxError{w} // no route: the mux answers 404 or 405 itself
 		}
-		s.mux.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r)
 	})
 }
 
@@ -115,10 +123,13 @@ func (e *muxError) Write(p []byte) (int, error) { return len(p), nil } // drops 
 
 // BeginShutdown makes /healthz answer 503, and new orders, cancels and
 // WebSocket connections 503 shutting_down, so a load balancer stops
-// sending traffic and nothing is applied whose reply could be lost. Call
-// it before http.Server.Shutdown: a request on a connection that Shutdown
+// sending traffic and nothing is applied whose reply could be lost. It ends
+// the requests that wait for a trade. Call it before http.Server.Shutdown: a request on a connection that Shutdown
 // closes as idle is then refused rather than applied.
-func (s *Server) BeginShutdown() { s.stopping.Store(true) }
+func (s *Server) BeginShutdown() {
+	s.stopping.Store(true)
+	s.endStop()
+}
 
 // CloseStreams closes every open WebSocket connection with code 1001 and
 // waits for their handlers to finish.
@@ -132,10 +143,10 @@ func (s *Server) CloseStreams() {
 	s.wg.Wait()
 }
 
-// handle registers h for pattern and records its duration by route and
+// handle registers h on mux for pattern and records its duration by route and
 // status code.
-func (s *Server) handle(pattern string, h http.HandlerFunc) {
-	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handle(mux *http.ServeMux, pattern string, h http.HandlerFunc) {
+	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, code: http.StatusOK}
 		h(rec, r)
@@ -152,28 +163,34 @@ func (s *Server) handle(pattern string, h http.HandlerFunc) {
 // unread body before it answers.
 func (s *Server) authorized(h func(http.ResponseWriter, *http.Request, engine.Account)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		account, ok := s.account(r)
+		key, ok := bearerKey(r)
+		if !ok || s.opts.Keys == nil {
+			unauthorized(w)
+			return
+		}
+		account, ok := s.opts.Keys.Account(key)
 		if !ok {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			w.Header().Set("Connection", "close")
-			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or unknown key")
+			unauthorized(w)
 			return
 		}
 		h(w, r, account)
 	}
 }
 
-// account returns the account of the key r presents.
-func (s *Server) account(r *http.Request) (engine.Account, bool) {
+func unauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	w.Header().Set("Connection", "close")
+	writeError(w, http.StatusUnauthorized, "unauthorized", "missing or unknown key")
+}
+
+// bearerKey returns the key r presents.
+func bearerKey(r *http.Request) (auth.Key, bool) {
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || s.opts.Keys == nil {
-		return 0, false
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return auth.Key{}, false
 	}
 	key, err := auth.ParseKey(token)
-	if err != nil {
-		return 0, false
-	}
-	return s.opts.Keys.Account(key)
+	return key, err == nil
 }
 
 type statusRecorder struct {

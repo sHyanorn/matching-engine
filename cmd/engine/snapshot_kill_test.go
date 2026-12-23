@@ -85,8 +85,8 @@ func TestKillDuringSnapshot(t *testing.T) {
 	)
 	bin := buildEngine(t)
 	dir, twin := t.TempDir(), t.TempDir()
-	f, keys := newFloor(t, traders, symbol)
-	flags := []string{"-segment-size", "16384", "-keys", keys}
+	f, flags := newFloor(t, traders, symbol)
+	flags = append(flags, "-segment-size", "16384")
 	stop, watched := make(chan struct{}), make(chan error, 1)
 	tmpSeen, snapSeen, nextSeen := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	go func() { watched <- linkSegments(dir, twin, stop, tmpSeen, snapSeen, nextSeen) }()
@@ -119,7 +119,7 @@ func TestKillDuringSnapshot(t *testing.T) {
 	for k := 0; k < kills || (k < maxKills && (leftTmp == 0 || leftCovered == 0 || leftNext == 0)); k++ {
 		p := startProcess(t, bin, dir, flags...)
 		f.settle(t, p.base)
-		f.check(t, p.base)
+		f.check(t, p)
 		if t.Failed() {
 			t.Fatalf("after %d kills", k)
 		}
@@ -136,7 +136,7 @@ func TestKillDuringSnapshot(t *testing.T) {
 		case <-nextSeen:
 		default:
 		}
-		_, traded := f.run(t, p.base)
+		_, traded := f.run(t, p)
 		// Past the twenty, only kills at what no start has removed yet.
 		var wait <-chan struct{}
 		switch {
@@ -159,7 +159,7 @@ func TestKillDuringSnapshot(t *testing.T) {
 	// Every acknowledged command survived.
 	p := startProcess(t, bin, dir, flags...)
 	f.settle(t, p.base)
-	f.check(t, p.base)
+	f.check(t, p)
 	f.checkEveryOrder(t, p.base)
 	p.kill(t)
 	removed(p)

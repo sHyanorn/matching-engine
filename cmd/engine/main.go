@@ -155,8 +155,9 @@ func listSymbols(symbols []string) string {
 // accepting and finishes in-flight requests (up to -shutdown-timeout),
 // WebSocket connections and OE1 sessions are closed, and the engine drains
 // its queues, syncs and closes its logs. Before serving it writes one line,
-// "listening on HOST:PORT", to stdout, and with -oe-addr a second one,
-// "oe listening on HOST:PORT". Its listeners together hold no more
+// "listening on HOST:PORT", to stdout, then with -oe-addr
+// "oe listening on HOST:PORT" and with -operator-addr
+// "operator listening on HOST:PORT". Its listeners together hold no more
 // connections than the limit on open files leaves room for, and close
 // the others at once. With -version it prints the version and serves
 // nothing.
@@ -172,6 +173,8 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	segmentSize := fs.Int64("segment-size", 0, "bytes at which a symbol's log segment is sealed and a snapshot of the symbol taken; 0: 64 MiB, or 1 GiB divided among the symbols above 16")
 	retention := fs.Duration("client-id-retention", 24*time.Hour, "how long after an order has ended a retry with its client_id still gets it and places none, in the time of the command log; "+
 		"0: for ever. A longer time set later does not bring back client_ids already dropped")
+	trades := fs.Int("trades", 0, "how many recent trades each symbol holds; the operator loses those it has not read by then. 0: 100000, or 6400000 divided among the symbols above 64")
+	operatorAddr := fs.String("operator-addr", "", "address to serve the operator's routes on (docs/API.md), apart from the API; needs a key of the operator's in -keys; off if empty")
 	shutdownTimeout := fs.Duration("shutdown-timeout", 10*time.Second, "how long to wait for in-flight requests on shutdown")
 	pprofAddr := fs.String("pprof", "", "address to serve net/http/pprof on, apart from the API; off if empty")
 	oeAddr := fs.String("oe-addr", "", "address to serve OE1 binary order entry on (docs/API.md); off if empty")
@@ -207,6 +210,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	if err != nil {
 		return fmt.Errorf("engine: -keys: %w", err)
 	}
+	if *operatorAddr != "" && !keys.HasOperator() {
+		return fmt.Errorf("engine: -operator-addr needs a key of the operator's, and %s has none (make one with: engine keygen -keys %s operator KEYFILE)", *keysPath, *keysPath)
+	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	var spinPool *spin.Pool // nil without -oe-spin
 	if *oeSpin {
@@ -223,6 +229,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		QueueSize:         *queueSize,
 		SegmentSize:       *segmentSize,
 		ClientIDRetention: *retention,
+		Trades:            *trades,
 		Logger:            logger,
 		OnSync:            fsyncTimes.Observe,
 		Spin:              spinPool,
@@ -250,12 +257,27 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	// timeout once its result is ready, as a queued command is applied
 	// however long it waited (D020). A WebSocket connection is hijacked,
 	// which clears the timeouts; ws.go bounds its own writes.
-	hs := &http.Server{
-		Handler:        srv.Handler(),
-		ReadTimeout:    5 * time.Second,
-		WriteTimeout:   5 * time.Second,
-		IdleTimeout:    60 * time.Second,
-		MaxHeaderBytes: 16 << 10,
+	newServer := func(h http.Handler) *http.Server {
+		return &http.Server{
+			Handler:        h,
+			ReadTimeout:    5 * time.Second,
+			WriteTimeout:   5 * time.Second,
+			IdleTimeout:    60 * time.Second,
+			MaxHeaderBytes: 16 << 10,
+		}
+	}
+	hs, ops := newServer(srv.Handler()), newServer(srv.OperatorHandler())
+	var opsLn net.Listener
+	if *operatorAddr != "" {
+		if opsLn, err = net.Listen("tcp", *operatorAddr); err != nil {
+			return errors.Join(err, ln.Close())
+		}
+		go func() {
+			if err := ops.Serve(conns.listen(opsLn)); !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("operator listener failed", "err", err)
+			}
+		}()
+		defer func() { _ = ops.Close() }() // before the engine closes
 	}
 	if *pprofAddr != "" {
 		pl, err := net.Listen("tcp", *pprofAddr)
@@ -292,6 +314,12 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		}
 		logger.Info("serving oe", "addr", oeLn.Addr().String())
 	}
+	if opsLn != nil {
+		if _, err := fmt.Fprintf(stdout, "operator listening on %s\n", opsLn.Addr()); err != nil {
+			return errors.Join(err, ln.Close())
+		}
+		logger.Info("serving the operator", "addr", opsLn.Addr().String())
+	}
 	logger.Info("listening", "version", engineVersion(), "addr", ln.Addr().String(), "symbols", listSymbols(symbolList), "data", *data)
 
 	served := make(chan error, 1)
@@ -309,7 +337,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), *shutdownTimeout)
 	defer cancel()
-	err = hs.Shutdown(shutdownCtx)
+	err = errors.Join(hs.Shutdown(shutdownCtx), ops.Shutdown(shutdownCtx))
 	srv.CloseStreams()
 	if errServe := <-served; !errors.Is(errServe, http.ErrServerClosed) {
 		err = errors.Join(err, errServe)

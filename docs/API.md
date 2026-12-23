@@ -18,7 +18,7 @@ The engine assigns order IDs, and each is unique across symbols. The low 16 bits
 
 `POST /v1/orders`, `GET /v1/orders`, `DELETE /v1/orders/{id}` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The book, the trades, the stream, the page, `/healthz` and `/metrics` need no key.
 
-The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing, and it does not put back a key whose line was taken out of FILE ([a leaked key](REFERENCE.md#a-leaked-key)). loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
+The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. A line with the word `operator` in place of the account is a key of [the operator's](#the-operator). `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing, and it does not put back a key whose line was taken out of FILE ([a leaked key](REFERENCE.md#a-leaked-key)). loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
 
 ## Errors
 
@@ -31,7 +31,7 @@ Every error has the same shape:
 
 | Status | Codes | Meaning |
 |---|---|---|
-| 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, `invalid_after`, `invalid_limit`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
+| 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, `invalid_after`, `invalid_limit`, `invalid_wait`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `unknown_trade`, `not_found` | No such symbol, order, trade or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
@@ -157,7 +157,7 @@ Each symbol numbers its trades from 1. The next trade is always one higher, also
 - `limit`: 1 to 1000 trades in one answer, default 100. They stand oldest first.
 - `last_trade_id`: the symbol's last trade, 0 if there is none.
 
-The engine holds the last 25,000 trades of each symbol, and above 256 symbols 6,400,000 divided by the number of symbols ([D078](DECISIONS.md)). If you ask for older ones you get `410 trades_dropped`, and `oldest_trade_id` in the error names the oldest one held. An answer never has a gap. An `after` above the last trade gets `404 unknown_trade`.
+The engine holds the last 100,000 trades of each symbol, and above 64 symbols 6,400,000 divided by the number of symbols. `-trades` sets another number ([D091](DECISIONS.md)). If you ask for older ones you get `410 trades_dropped`, and `oldest_trade_id` in the error names the oldest one held. An answer never has a gap. An `after` above the last trade gets `404 unknown_trade`.
 
 ### WebSocket `/v1/stream`
 
@@ -194,6 +194,45 @@ Keep the last trade you handled, all of it. A crash of the server's machine can 
 **Your own fills.** A trade is yours if one of its two order IDs is yours. It can arrive before the answer to your order, so keep trades of unknown orders until all yours are answered, then look again.
 
 The filled quantity of an order is its `filled_qty`, in an answer or from `GET /v1/orders/{id}`. Read it again at each trade of the order and set your figure to it. Never add a trade to it: it can already hold trades that reach you later. The sum of an order's trades, each `trade_id` once, is right only if you have them all.
+
+## The operator
+
+The operator is whoever runs the engine: it settles the trades and looks after the market. It has keys of its own and a port of its own, which `-operator-addr` opens ([D090](DECISIONS.md)):
+
+```bash
+bin/engine keygen -keys keys/keys operator keys/operator.key
+bin/engine -keys keys/keys -symbols ACME,ZETA -operator-addr 127.0.0.1:8081
+```
+
+The routes below are on that port only, and only an operator's key opens them. Any other key gets `401 unauthorized`. An operator's key has no account and gets the same answer on the other routes and over OE1. So whoever steals a trading key can act for its account and see what that account sees, and nothing here. There is no TLS on this port either: keep it on the machine itself or on a network you trust.
+
+### `GET /v1/operator/trades/{symbol}?after=117&wait=30`
+
+The trades after number 117, oldest first, each with the accounts of both orders:
+
+```json
+{ "symbol": "ACME", "last_trade_id": 118, "oldest_trade_id": 1,
+  "trades": [ { "trade_id": 118, "book_seq": 7, "price": 10000, "qty": 2, "taker_side": "buy",
+                "taker_order_id": 131072, "maker_order_id": 65536, "ts": 1730000000000000000,
+                "taker_account": 2, "maker_account": 1 } ] }
+```
+
+- `after`: required. The number of the last trade you have, 0 for none.
+- `wait`: up to this many seconds, at most 60, the engine holds the request until there is a trade to answer with. Default 0. If none comes the answer has no trades.
+- `limit`: 1 to 1000 trades in one answer, default 100.
+- `oldest_trade_id`: the oldest trade you can still ask for.
+
+One loop for each symbol follows the trades live and closes the gap after a break. No trade is missing and none is there twice:
+
+1. Take the number of the last trade you have stored, 0 at the first start.
+2. Ask for the trades after it, with `wait=30`.
+3. Store them, and go on with step 1.
+
+**A trade you are given is final.** The engine answers once the trade is on disk, by default about 10 ms after it was made, so a crash of the machine does not undo it. The trades on the public routes come sooner and [can be undone](#reconnecting-without-missing-or-doubling-a-trade).
+
+**Do not stay away too long.** Each symbol holds its last 100,000 trades, and fewer above 64 symbols. If you ask for one that is gone you get `410 trades_dropped`, never a list with a gap. The distance from your last trade to `oldest_trade_id` says how much room is left. Set `-trades` to the trades a second of your busiest symbol, times the longest break in seconds that you want to survive: 50 trades a second and an hour make 180,000. [What they cost](REFERENCE.md#memory-and-open-files).
+
+Once a symbol's log has failed the answer is `500 log_failed`, as the last trades may not be on disk. Go on after the restart with the trade you have.
 
 ## Binary order entry (OE1)
 

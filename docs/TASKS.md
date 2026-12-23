@@ -137,3 +137,11 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] Metrics of the data directory, the open orders and the `client_id`s, and alert rules (D085)
 - [x] A clock that jumps is logged and counted (D086)
 - [x] A refused directory names the user it must belong to; another symbol in a container
+
+## v0.3.0: what the operator of a venue needs
+- [x] The operator has keys and a port of its own (D090)
+- [x] Each trade with both accounts, on disk before it is told, live and after a break (D091)
+- [ ] The operator cancels all open orders of an account, of a symbol, or of an account in one symbol
+- [ ] A symbol can be halted, and a restart keeps it halted
+- [ ] Limits per symbol on price and quantity
+- [ ] An account does not trade with itself

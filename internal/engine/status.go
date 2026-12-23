@@ -67,6 +67,7 @@ type orderTracker struct {
 	next          int           // ring index the next finished order goes to
 	index         map[book.OrderID]int
 	ended         []*name      // of the orders the last command finished
+	makers        []Account    // of the last command's trades, in turn
 	free          []*openOrder // of finished orders, ready for new ones
 }
 
@@ -117,10 +118,12 @@ func (t *orderTracker) cancelable(id book.OrderID, account Account) (OrderStatus
 
 // track updates the statuses for one applied command, sent by account, and
 // its events; nm is the name of a new order with a client_id. It leaves the
-// names of the orders that finished in t.ended, and returns the status of the order the command concerns: the
+// names of the orders that finished in t.ended and the makers' accounts in
+// t.makers, and returns the status of the order the command concerns: the
 // new order, or the resting order a cancel removed (D061 lets no other
 // cancel through).
 func (t *orderTracker) track(c book.Command, account Account, clientID string, nm *name, evs []book.Event) (OrderStatus, bool) {
+	t.makers = t.makers[:0]
 	var taker *openOrder
 	if c.Kind == book.CommandNewOrder {
 		if n := len(t.free); n > 0 {
@@ -141,13 +144,13 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 		switch e.Kind {
 		case book.EventTrade:
 			taker.Filled += e.Qty
-			if m := t.open[e.MakerID]; m != nil {
-				m.Filled += e.Qty
-				m.Remaining -= e.Qty
-				if m.Remaining == 0 {
-					m.State = StateFilled
-					t.finish(m)
-				}
+			m := t.open[e.MakerID]
+			t.makers = append(t.makers, m.Account)
+			m.Filled += e.Qty
+			m.Remaining -= e.Qty
+			if m.Remaining == 0 {
+				m.State = StateFilled
+				t.finish(m)
 			}
 		case book.EventRested:
 			taker.Remaining, taker.RestedSeq, taker.State = e.Qty, e.Seq, StateOpen

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ func buildEngine(t *testing.T, flags ...string) string {
 type process struct {
 	cmd    *exec.Cmd
 	base   string // http://host:port
+	ops    string // the same of the operator's port, with -operator-addr
 	stderr bytes.Buffer
 }
 
@@ -85,6 +87,10 @@ func tryStart(t *testing.T, bin, dir string, flags ...string) (*process, string)
 	go func() {
 		br := bufio.NewReader(stdout)
 		line, _ := br.ReadString('\n')
+		if slices.Contains(flags, "-operator-addr") {
+			second, _ := br.ReadString('\n')
+			p.ops = "http://" + strings.TrimPrefix(strings.TrimSpace(second), "operator listening on ")
+		}
 		lines <- line
 		_, _ = br.WriteTo(io.Discard) // until the process exits
 	}()
@@ -150,7 +156,8 @@ func deleteOrder(c *http.Client, base string, id uint64) outcome {
 // each other and cancels are in flight, on two symbols and from two
 // accounts, restarts it on the same data directory and checks that every
 // acknowledged command survived (D017, D031): every trade, each account's
-// list of open orders, every order and the books, as floor.check says. An
+// list of open orders, every order and the books, as floor.check says, and
+// every trade with both accounts for an operator who follows them. An
 // order whose answer was lost is sent again and must not be placed twice.
 // It does not cover a machine crash, which can lose the last unsynced
 // interval.
@@ -158,10 +165,9 @@ func TestKillUnderLoad(t *testing.T) {
 	const ackTarget = 4000 // acknowledged orders before the kill
 	bin := buildEngine(t)
 	dir := t.TempDir()
-	f, keys := newFloor(t, 16, "BTC-USD", "ETH-USD")
-	flags := []string{"-symbols", strings.Join(f.symbols, ","), "-keys", keys}
+	f, flags := newFloor(t, 16, "BTC-USD", "ETH-USD")
 	first := startProcess(t, bin, dir, flags...)
-	acks, wait := f.run(t, first.base)
+	acks, wait := f.run(t, first)
 	for deadline := time.Now().Add(waitFor); acks.Load() < ackTarget; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("only %d orders acknowledged within %v", acks.Load(), waitFor)
@@ -186,7 +192,7 @@ func TestKillUnderLoad(t *testing.T) {
 
 	second := startProcess(t, bin, dir, flags...)
 	f.settle(t, second.base)
-	f.check(t, second.base)
+	f.check(t, second)
 	f.checkEveryOrder(t, second.base)
 	if len(f.tape["BTC-USD"]) < 500 || len(f.tape["ETH-USD"]) < 500 {
 		t.Errorf("%d and %d trades, want the orders to trade", len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]))
