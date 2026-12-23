@@ -44,10 +44,11 @@
 // Accepted, so it never trades partially (SPEC §6.4).
 //
 // An order that names its owner ([Command.Owner]) does not trade with a
-// resting order of the same owner. The trades before it in priority stand,
-// what is left is Canceled(self_trade) whatever the order's type, and the
-// resting order keeps its place. A FOK order that would reach one before it is
-// filled is Rejected(self_trade).
+// resting order of the same owner, unless [Command.AllowSelfTrade] is set.
+// The trades with orders ahead of that one stand, what is left is
+// Canceled(self_trade) whatever the order's type, and the resting order keeps
+// its place. A FOK order that would reach one before it is filled is
+// Rejected(self_trade).
 //
 // # Quantity conservation
 //
