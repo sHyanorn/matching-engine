@@ -144,6 +144,9 @@ func (f *floor) checkOperator(t *testing.T, p *process) {
 		}
 		for n, tr := range f.operator.trades[i] {
 			taker, maker := f.byID[tr.Taker], f.byID[tr.Maker]
+			if tr.TakerAccount == tr.MakerAccount {
+				t.Fatalf("%s: an account traded with itself: %+v", symbol, tr)
+			}
 			if tr.fill != f.tape[symbol][n] || taker == nil || maker == nil || tr.TakerAccount != taker.account || tr.MakerAccount != maker.account {
 				t.Fatalf("%s: the operator has trade %+v, followed while it was made: %v; it is %+v, of orders %+v and %+v", symbol, tr, n < followed, f.tape[symbol][n], taker, maker)
 			}

@@ -135,7 +135,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 		taker.name = nm
 		taker.OrderStatus = OrderStatus{
 			Order: book.Order{
-				ID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF,
+				ID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF, Owner: uint32(account),
 				Price: c.Price, Qty: c.Qty, Timestamp: c.Timestamp,
 			},
 			Account: account, Symbol: t.symbol, ClientID: clientID,

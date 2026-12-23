@@ -88,6 +88,7 @@ func TestCommandValidate(t *testing.T) {
 		{"cancel with unknown side", with(cancel, func(c *Command) { c.Side = 3 }), ReasonUnexpectedField},
 		{"cancel with unknown type", with(cancel, func(c *Command) { c.Type = 3 }), ReasonUnexpectedField},
 		{"cancel with unknown tif", with(cancel, func(c *Command) { c.TIF = 4 }), ReasonUnexpectedField},
+		{"cancel with an owner", with(cancel, func(c *Command) { c.Owner = 1 }), ReasonUnexpectedField},
 		{"cancel with negative price", with(cancel, func(c *Command) { c.Price = -1 }), ReasonUnexpectedField},
 	}
 	for _, tt := range tests {

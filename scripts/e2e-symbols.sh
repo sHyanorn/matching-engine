@@ -22,7 +22,7 @@ for i in $(seq 0 $((symbols - 1))); do printf 'S%05d\n' "$i"; done > "$bin/symbo
 
 # start launches the engine on data and waits until it is healthy.
 start() {
-	"$bin/engine" -addr "$addr" -data "$data" -symbols-file "$bin/symbols" -keys "$bin/keys" 2>> "$out/engine.log" > /dev/null &
+	"$bin/engine" -addr "$addr" -data "$data" -symbols-file "$bin/symbols" -keys "$bin/keys" -allow-self-trade 2>> "$out/engine.log" > /dev/null &
 	pid=$!
 	local t0=$SECONDS
 	until curl -fs "http://$addr/healthz" > /dev/null; do

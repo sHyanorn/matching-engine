@@ -190,8 +190,16 @@ func counters(t *testing.T, h http.Handler) map[string]string {
 // TestMatchesREST sends the same commands to two engines, one over REST
 // and one over OE1, and checks that every reply says the same, event for
 // event, that the two command logs are the same bytes, and that the orders,
-// cancels and trades counters of the two end the same.
+// cancels and trades counters of the two end the same. The commands are all
+// of one account: once with trades between its orders, and once with the
+// engine canceling those that would trade so.
 func TestMatchesREST(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		t.Run(fmt.Sprintf("AllowSelfTrade=%v", allow), func(t *testing.T) { matchesREST(t, allow) })
+	}
+}
+
+func matchesREST(t *testing.T, allow bool) {
 	n := 4_000
 	if testing.Short() {
 		n = 400
@@ -201,11 +209,11 @@ func TestMatchesREST(t *testing.T) {
 		return func() int64 { return now.Add(1) }
 	}
 	dirA, dirB := t.TempDir(), t.TempDir()
-	a, err := engine.New(engine.Config{Symbols: testSymbols, DataDir: dirA, Clock: clock()})
+	a, err := engine.New(engine.Config{Symbols: testSymbols, DataDir: dirA, Clock: clock(), AllowSelfTrade: allow})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := engine.New(engine.Config{Symbols: testSymbols, DataDir: dirB, Clock: clock()})
+	b, err := engine.New(engine.Config{Symbols: testSymbols, DataDir: dirB, Clock: clock(), AllowSelfTrade: allow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +284,7 @@ func TestMatchesREST(t *testing.T) {
 		`matching_engine_cancels_total{result="unknown",symbol="ETH-USD"}`,
 		`matching_engine_trades_total{symbol="BTC-USD"}`,
 	} {
-		if v := rest[series]; v == "" || v == "0" {
+		if v := rest[series]; (v == "" || v == "0") && (allow || !strings.Contains(series, "trades")) {
 			t.Errorf("%s is %q over REST: the commands do not reach it", series, v)
 		}
 	}
@@ -288,8 +296,8 @@ func TestMatchesREST(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range testSymbols {
-		la, errA := os.ReadFile(filepath.Join(dirA, s+".log"))
-		lb, errB := os.ReadFile(filepath.Join(dirB, s+".log"))
+		la, errA := os.ReadFile(filepath.Join(dirA, s+".0000000000000001.seg"))
+		lb, errB := os.ReadFile(filepath.Join(dirB, s+".0000000000000001.seg"))
 		if errA != nil || errB != nil {
 			t.Fatal(errA, errB)
 		}
@@ -365,7 +373,7 @@ func compareReplies(t *testing.T, i int, cmd parityCommand, rest restReply, evs 
 // TestSessionSeesOnlyItsOwnEvents: a client whose order is filled by
 // another client's gets no frame for it.
 func TestSessionSeesOnlyItsOwnEvents(t *testing.T) {
-	e, err := engine.New(engine.Config{Symbols: testSymbols, DataDir: t.TempDir()})
+	e, err := engine.New(engine.Config{Symbols: testSymbols, DataDir: t.TempDir(), AllowSelfTrade: true})
 	if err != nil {
 		t.Fatal(err)
 	}

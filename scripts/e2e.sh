@@ -41,7 +41,7 @@ data=$(mktemp -d)
 		echo "cpu: $(sysctl -n machdep.cpu.brand_string 2>/dev/null), $(sysctl -n hw.ncpu 2>/dev/null) logical CPUs"
 	fi
 	echo "data directory filesystem: $(df -PT "$data" 2>/dev/null | awk 'NR==2 {print $2}')"
-	echo "engine flags: -symbols BTC-USD ${ENGINE_FLAGS:-}"
+	echo "engine flags: -symbols BTC-USD -allow-self-trade ${ENGINE_FLAGS:-}"
 	echo "loadgen flags: -warmup $warmup -duration $duration ${LOADGEN_FLAGS:-}"
 } > "$out/env.txt"
 rm -rf "$data"
@@ -52,7 +52,7 @@ for rate in "$@"; do
 	for n in $(seq "$repeats"); do
 		data=$(mktemp -d)
 		# shellcheck disable=SC2086 # the flags are meant to split
-		"$bin/engine" -addr "$addr" -data "$data" -symbols BTC-USD -keys "$bin/keys" ${ENGINE_FLAGS:-} 2> "$out/rate-$rate-$n.engine.log" > /dev/null &
+		"$bin/engine" -addr "$addr" -data "$data" -symbols BTC-USD -keys "$bin/keys" -allow-self-trade ${ENGINE_FLAGS:-} 2> "$out/rate-$rate-$n.engine.log" > /dev/null &
 		pid=$!
 		up=
 		for _ in $(seq 100); do

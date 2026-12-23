@@ -27,7 +27,7 @@ const (
 //	byte 0: bits 0-1 operation (cancel when 2, new order otherwise),
 //	        bits 2-4 order type and TIF, bit 5 side, bit 6 makes a cancel
 //	        the operator's, bit 7 unused
-//	byte 1: order ID, 1 + b%16
+//	byte 1: order ID, 1 + b%16, and owner of a new order, b/16%4
 //	byte 2: b >= 0xF0: extreme price, 1 for even b, MaxPrice for odd;
 //	        otherwise 92 + b%16, moved 6 ticks away from the other side
 //	        (down for a buy, up for a sell) unless bit 4 is set
@@ -85,6 +85,7 @@ func decodeCommands(data []byte) []Command {
 			default: // 0, 1, 2 and 7: a GTC limit order
 				c = limit(id, side, price, qty)
 			}
+			c.Owner = uint32(b[1] / 16 % 4)
 		}
 
 		if b[4] >= 0xF0 {
@@ -177,7 +178,7 @@ func FuzzBook(f *testing.F) {
 			if err := checkCommandEvents(c, evs, model.orders); err != nil {
 				t.Fatalf("command %d %+v: %v\nevents:%s", i, c, err, formatEvents(evs))
 			}
-			if err := model.record(evs); err != nil {
+			if err := model.record(c, evs); err != nil {
 				t.Fatalf("command %d %+v: %v", i, c, err)
 			}
 			if err := model.check(b); err != nil {
@@ -237,6 +238,7 @@ func TestDecodeCommands(t *testing.T) {
 		{"extreme qty max", [5]byte{0x00, 0, 0x10, 0xf0, 0}, limit(1, Buy, 92, MaxQty)},
 		{"extreme qty max-1", [5]byte{0x00, 0, 0x10, 0xf1, 0}, limit(1, Buy, 92, MaxQty-1)},
 		{"valid just below the invalid range", [5]byte{0x00, 0, 0x10, 0, 0xef}, base},
+		{"owner", [5]byte{0x00, 0x70, 0x10, 0, 0}, with(func(c *Command) { c.Owner = 3 })},
 		{"operator's cancel", [5]byte{0x42, 0, 0x10, 0, 0}, Command{Kind: CommandOperatorCancel, OrderID: 1}},
 		{"invalid 0: kind", [5]byte{0x00, 0, 0x10, 0, 0xf0}, with(func(c *Command) { c.Kind = 24 })},
 		{"invalid 1: order ID", [5]byte{0x00, 0, 0x10, 0, 0xf1}, with(func(c *Command) { c.OrderID = 0 })},

@@ -42,7 +42,7 @@ import (
 //	CRC-32C of everything before it, u32
 //
 // A resting order's remaining quantity is its quantity less its fills, and
-// a finished order's is 0. history is the limit the ring was kept under.
+// a finished order's is 0. Its owner in the book is its account. history is the limit the ring was kept under.
 //
 // A resting order with a client_id holds its name, so no section lists it.
 //
@@ -108,6 +108,9 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	dst = le.AppendUint32(dst, uint32(len(resting)))
 	for _, o := range resting {
 		s := t.open[o.ID]
+		if s != nil {
+			o.Owner = s.Owner // the book may have none (giveOwners)
+		}
 		if s == nil || s.Order != o {
 			return nil, fmt.Errorf("engine: snapshot of %s: order %d rests in the book as %+v, its status is %+v", m.symbol, o.ID, o, s)
 		}
@@ -276,6 +279,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		if !ours(o.ID) {
 			return bad("order %d is not one of this symbol's up to counter %d", o.ID, counter)
 		}
+		o.Owner = uint32(a)
 		resting[i] = o
 		open[i] = &openOrder{OrderStatus: OrderStatus{Order: o, Account: a, Symbol: m.symbol, ClientID: id, State: StateOpen}}
 	}
@@ -300,7 +304,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		if s.Account, s.ClientID, err = r.client(); err != nil {
 			return bad("%v", err)
 		}
-		s.Symbol = m.symbol
+		s.Symbol, s.Owner = m.symbol, uint32(s.Account)
 		if s.State < StateFilled || s.State > StateRejected || !ours(s.ID) {
 			return bad("finished order %d in state %v is not one of this symbol's up to counter %d", s.ID, s.State, counter)
 		}

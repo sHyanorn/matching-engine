@@ -33,7 +33,9 @@ const (
 	// Stateful rejections: found by the book against its current state and
 	// reported by EventRejected. The command was valid and changed nothing.
 	// A new order is checked for a resting duplicate ID before the FOK
-	// pre-check, so a FOK that is both gets duplicate_order_id.
+	// pre-check, so a FOK that is both gets duplicate_order_id. One that
+	// could not fill even with its owner's resting orders gets
+	// fok_unfillable, and not self_trade below.
 	ReasonDuplicateOrderID Reason = 10 // a new order reuses the ID of a resting order
 	ReasonUnknownOrder     Reason = 11 // a cancel names an ID that is not resting (never existed, filled or canceled)
 	ReasonFOKUnfillable    Reason = 12 // a FOK order cannot fill in full right now, so nothing traded
@@ -45,6 +47,12 @@ const (
 
 	// ReasonOperatorCancel: a CommandOperatorCancel removed a resting order.
 	ReasonOperatorCancel Reason = 15
+
+	// ReasonSelfTrade: a new order reached a resting order of its own owner
+	// (Command.Owner). Reported by EventCanceled for what was left of it,
+	// which never rested, and by EventRejected for a FOK order that would
+	// have reached one before it was filled, which traded nothing.
+	ReasonSelfTrade Reason = 16
 )
 
 var reasonNames = [...]string{
@@ -64,6 +72,7 @@ var reasonNames = [...]string{
 	ReasonUserCancel:       "user_cancel",
 	ReasonIOCRemainder:     "ioc_remainder",
 	ReasonOperatorCancel:   "operator_cancel",
+	ReasonSelfTrade:        "self_trade",
 }
 
 // String returns the snake_case code, such as "invalid_price", or "Reason(n)"

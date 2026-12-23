@@ -175,7 +175,7 @@ envtxt() {
 
 engine() {
 	envtxt
-	exec bin/engine -addr 127.0.0.1:8080 -oe-addr 0.0.0.0:9000 -data "$(mktemp -d)" -keys "$keys/keys"
+	exec bin/engine -addr 127.0.0.1:8080 -oe-addr 0.0.0.0:9000 -data "$(mktemp -d)" -keys "$keys/keys" -allow-self-trade
 }
 
 # publish masks the results, packs the masked copy, prints the log copy of the

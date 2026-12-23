@@ -67,7 +67,7 @@ A `log_failed` reply to `POST` or `DELETE` that also holds `order` (when there i
 { "order": { ... order status ... }, "events": [ ... events ... ] }
 ```
 
-A FOK order that cannot fill in full also returns `200`, with `"status": "rejected"` and `"reason": "fok_unfillable"`.
+A FOK order that cannot fill in full also returns `200`, with `"status": "rejected"` and `"reason": "fok_unfillable"`. So does an order that stops [at one of its own account](#orders-of-one-account). Look at `status`, not only at the 200.
 
 #### Sending an order again
 
@@ -78,6 +78,20 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 - It gets `409 client_id_reused` if the symbol, side, type, tif, price or qty differs.
 
 **A retry after that time places a new order.** `-client-id-retention` sets another time, and 0 keeps every `client_id` for ever. The time is that of the engine's command log, so a server clock that jumps ahead ends it early.
+
+#### Orders of one account
+
+An account does not trade with itself ([D095](DECISIONS.md)). A new order trades with the orders ahead in price and time as usual. When the next one is an order of the same account, whichever key placed it, what is left of the new order is canceled:
+
+```json
+{ "order": { "status": "canceled", "reason": "self_trade", "qty": 5, "filled_qty": 2, ... },
+  "events": [ { "type": "accepted", ... }, { "type": "trade", "qty": 2, ... },
+              { "type": "canceled", "qty": 3, "reason": "self_trade", ... } ] }
+```
+
+The resting order stays as it is. A FOK order that would reach one of its own account before it is filled is `rejected` with the same reason and trades nothing. An order that does not reach one rests as always, so an account can have orders on both sides. To replace a price, cancel the resting order first.
+
+An engine started with `-allow-self-trade` lets such orders trade.
 
 ### `GET /v1/orders?symbol=BTC-USD&limit=100`
 
@@ -112,8 +126,8 @@ A page of 100 holds up the matching of its symbol for about 4 µs and a page of 
   "status": "open", "reason": "", "ts": 1730000000000000000 }
 ```
 
-- `status`: `open` (resting, possibly partly filled), `filled`, `canceled` (by the user or the operator, or the unfilled part of an IOC or market order) or `rejected`.
-- `reason`: why it was canceled or rejected (`user_cancel`, `operator_cancel`, `ioc_remainder`, `fok_unfillable`), otherwise empty.
+- `status`: `open` (resting, possibly partly filled), `filled`, `canceled` (by the user or the operator, the unfilled part of an IOC or market order, or what was left of an order that reached one of its own account) or `rejected`.
+- `reason`: why it was canceled or rejected (`user_cancel`, `operator_cancel`, `ioc_remainder`, `self_trade`, `fok_unfillable`), otherwise empty.
 - `remaining_qty`: what is still resting; 0 once the order has finished.
 - `ts`: the order's timestamp in Unix nanoseconds, set by the engine.
 
@@ -303,7 +317,7 @@ An event is `seq u64, ts i64, type u8, side u8, reason u8, level_side u8, level_
 
 - `side` and `level_side`: buy 1, sell 2. `type` of an order: limit 1, market 2. `tif`: gtc 1, ioc 2, fok 3.
 - `type` of an event: accepted 1, rejected 2, trade 3, rested 4, canceled 5.
-- `reason`: none 0, invalid_command 1, invalid_order_id 2, invalid_side 3, invalid_type 4, invalid_tif 5, market_gtc 6, invalid_price 7, invalid_qty 8, unexpected_field 9, duplicate_order_id 10, unknown_order 11, fok_unfillable 12, user_cancel 13, ioc_remainder 14, operator_cancel 15. A later version may add numbers at the end.
+- `reason`: none 0, invalid_command 1, invalid_order_id 2, invalid_side 3, invalid_type 4, invalid_tif 5, market_gtc 6, invalid_price 7, invalid_qty 8, unexpected_field 9, duplicate_order_id 10, unknown_order 11, fok_unfillable 12, user_cancel 13, ioc_remainder 14, operator_cancel 15, self_trade 16. A later version may add numbers at the end.
 
 ### Sessions
 
@@ -331,7 +345,7 @@ A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by inde
 | shutting_down 10 | 503 `shutting_down` |
 | halted 11 | 409 `halted` |
 
-`order_id` is the new order's ID, also when it failed validation (its ID was taken), or the ID the cancel named; 0 if the command got no ID. `order_state` is the order's status after the command, open 1, filled 2, canceled 3 or rejected 4, and 0 if the REST answer holds no order, as a 409 does. For any status but invalid, `reason` is the reason in that order status (`user_cancel`, `ioc_remainder`, `fok_unfillable`), or 0.
+`order_id` is the new order's ID, also when it failed validation (its ID was taken), or the ID the cancel named; 0 if the command got no ID. `order_state` is the order's status after the command, open 1, filled 2, canceled 3 or rejected 4, and 0 if the REST answer holds no order, as a 409 does. For any status but invalid, `reason` is the reason in that order status (`user_cancel`, `ioc_remainder`, `fok_unfillable`, `self_trade`), or 0.
 
 ### Disconnects
 

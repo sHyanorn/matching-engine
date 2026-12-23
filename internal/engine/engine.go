@@ -137,6 +137,11 @@ type Config struct {
 	// without an entry has NoLimits (D094).
 	Limits map[string]Limits
 
+	// AllowSelfTrade lets an account's orders trade with each other.
+	// Without it a new order stops at a resting order of its own account
+	// (D095). Account 0 stands for no account, and its orders always can.
+	AllowSelfTrade bool
+
 	// ClientIDRetention is how long after an order has ended its client_id
 	// still names it, so that a retry gets the order and places none. It is
 	// measured in the time of the command log, the timestamps from Clock
@@ -366,12 +371,14 @@ type Engine struct {
 	ids        idStore
 	layout     idLayout // of the order IDs, the data directory's (D070)
 	names      *clientIDs
-	snaps      *snapshotter
-	logger     *slog.Logger
-	maxConns   int      // see MaxConns
-	lock       *os.File // held on DataDir until Close (D028)
-	unlock     sync.Once
-	errLock    error // of releasing lock
+	// allowSelfTrade is Config.AllowSelfTrade.
+	allowSelfTrade bool
+	snaps          *snapshotter
+	logger         *slog.Logger
+	maxConns       int      // see MaxConns
+	lock           *os.File // held on DataDir until Close (D028)
+	unlock         sync.Once
+	errLock        error // of releasing lock
 
 	// mu guards closed and the sends to market queues, so Close never
 	// closes a queue while a send to it is in progress.
@@ -409,6 +416,8 @@ func New(cfg Config) (*Engine, error) {
 		lock:     lock,
 		logger:   cfg.Logger,
 		maxConns: maxConns,
+
+		allowSelfTrade: cfg.AllowSelfTrade,
 	}
 	// A failed start removes the logs and segments it created, which hold
 	// only a header: one left behind would bind its symbol to this

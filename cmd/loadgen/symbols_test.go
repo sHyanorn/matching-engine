@@ -26,7 +26,7 @@ func TestMeasureSymbols(t *testing.T) {
 	for i := range symbols {
 		symbols[i] = fmt.Sprintf("S%03d", i)
 	}
-	eng, err := engine.New(engine.Config{Symbols: symbols, DataDir: t.TempDir(), SyncInterval: time.Hour})
+	eng, err := engine.New(engine.Config{Symbols: symbols, DataDir: t.TempDir(), SyncInterval: time.Hour, AllowSelfTrade: true})
 	if err != nil {
 		t.Fatal(err)
 	}

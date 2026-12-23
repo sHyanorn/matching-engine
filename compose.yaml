@@ -11,7 +11,9 @@ services:
     build: .
     image: matching-engine
     pull_policy: build
-    command: ["-keys=/keys/keys"]
+    # loadgen has one key, and its orders must trade with each other. Leave
+    # the second flag out for a market with real accounts.
+    command: ["-keys=/keys/keys", "-allow-self-trade"]
     ports: ["127.0.0.1:8080:8080"]
     volumes: [data:/data, keys:/keys:ro]
     healthcheck:

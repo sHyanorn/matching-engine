@@ -77,6 +77,7 @@ type market struct {
 	names      symbolNames
 	halted     atomic.Bool // takes no new orders (D093); written by the goroutine only
 	limits     Limits
+	ownerless  bool         // orders without an owner may rest in the book (giveOwners)
 	counter    uint64       // highest order-ID counter of a new order replayed on startup
 	snaps      *snapshotter // told of every sealed segment
 
@@ -151,6 +152,9 @@ func openMarket(dir, symbol string, index int, layout idLayout, files symbolFile
 		}
 	}
 	m.log = log
+	if !cfg.AllowSelfTrade && m.ownerless {
+		m.giveOwners() // here, so that no order waits for it
+	}
 	if len(covers) > 0 {
 		// The snapshot is durable before the records it covers go.
 		err := cfg.trace.step("syncdir", dir, syncDir(dir))
@@ -440,6 +444,13 @@ func (m *market) apply(c book.Command, account Account, clientID string, n *name
 			return st, errors.Is(err, ErrOrderFinished), err
 		}
 	}
+	if c.Kind == book.CommandNewOrder {
+		if c.Owner == 0 {
+			m.ownerless = true
+		} else if m.ownerless {
+			m.giveOwners()
+		}
+	}
 	m.out = m.book.Apply(c, m.out)
 	st, found := m.orders.track(c, account, clientID, n, m.out)
 	m.firstTrade = m.tape.record(m.out, account, m.orders.makers)
@@ -449,6 +460,25 @@ func (m *market) apply(c book.Command, account Account, clientID string, n *name
 		m.orders.ended = m.orders.ended[:0]
 	}
 	return st, found, nil
+}
+
+// giveOwners gives every order in the book the account that placed it as its
+// owner. The book keeps no owner for an order that was taken while accounts
+// could trade with themselves, by an earlier version or with
+// Config.AllowSelfTrade, and a new order that must not do so could then
+// trade with one of its own account. Only such a new order looks at the
+// owners, so it does not matter when this is done before the first of them
+// (D095).
+func (m *market) giveOwners() {
+	orders := m.book.Orders(make([]book.Order, 0, len(m.orders.open)))
+	for i := range orders {
+		orders[i].Owner = uint32(m.orders.open[orders[i].ID].Account)
+	}
+	b, err := book.Restore(orders, m.book.LastSeq())
+	if err != nil {
+		panic(fmt.Sprintf("engine: %s: the book's own orders: %v", m.symbol, err))
+	}
+	m.book, m.ownerless = b, false
 }
 
 // shutdown runs when the loop ends: it ends every subscription, then has

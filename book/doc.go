@@ -31,7 +31,7 @@
 // Every command produces exactly one of these event sequences:
 //
 //	new order X:  Rejected(X)
-//	           |  Accepted(X) Trade(taker=X)* [ Rested(X) | Canceled(X, ioc_remainder) ]
+//	           |  Accepted(X) Trade(taker=X)* [ Rested(X) | Canceled(X, ioc_remainder or self_trade) ]
 //	cancel X:     Rejected(X)
 //	           |  Canceled(X, user_cancel), or operator_cancel for the operator's cancel
 //	any other X:  Rejected(X, invalid_command)
@@ -42,6 +42,12 @@
 // order or a market order); a fully filled order ends with its last Trade. A
 // FOK order that cannot fill in full is Rejected(fok_unfillable) with no
 // Accepted, so it never trades partially (SPEC §6.4).
+//
+// An order that names its owner ([Command.Owner]) does not trade with a
+// resting order of the same owner. The trades before it in priority stand,
+// what is left is Canceled(self_trade) whatever the order's type, and the
+// resting order keeps its place. A FOK order that would reach one before it is
+// filled is Rejected(self_trade).
 //
 // # Quantity conservation
 //

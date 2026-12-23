@@ -35,10 +35,10 @@ func (k CommandKind) String() string {
 //
 // Fields used by each Kind:
 //
-//	Kind             OrderID  Side  Type  TIF                 Price                       Qty
-//	CommandNewOrder  new ID   set   set   limit: any          limit: [1, MaxPrice]        [1, MaxQty]
-//	                                      market: IOC or FOK  market: 0
-//	CommandCancel    target   0     0     0                   0                           0
+//	Kind             OrderID  Side  Type  TIF                 Owner  Price                 Qty
+//	CommandNewOrder  new ID   set   set   limit: any          any    limit: [1, MaxPrice]  [1, MaxQty]
+//	                                      market: IOC or FOK         market: 0
+//	CommandCancel    target   0     0     0                   0      0                     0
 //
 // CommandOperatorCancel uses the fields of CommandCancel. Every kind uses
 // Timestamp. Every field a Kind does not use must be zero, so
@@ -50,10 +50,18 @@ func (k CommandKind) String() string {
 // to the engine, which records it alongside the Command, and client data to
 // the engine and API, which keeps Command free of strings.
 type Command struct {
-	Kind    CommandKind
-	Side    Side
-	Type    OrderType
-	TIF     TIF
+	Kind CommandKind
+	Side Side
+	Type OrderType
+	TIF  TIF
+
+	// Owner is who places the new order, as a number of the caller's, or 0
+	// for nobody. An order with an owner does not trade with a resting
+	// order of the same owner: when it reaches one it stops, and what is
+	// left of it is canceled with [ReasonSelfTrade]. The resting order
+	// stays as it is.
+	Owner uint32
+
 	OrderID OrderID
 	Price   Price
 	Qty     Qty
@@ -74,8 +82,8 @@ type Command struct {
 //	cancel:     kind, order ID, unexpected field
 //
 // Validate knows nothing about book state: a valid new order can still be
-// rejected with [ReasonDuplicateOrderID] or [ReasonFOKUnfillable], and a
-// valid cancel with [ReasonUnknownOrder]. The engine calls Validate after
+// rejected with [ReasonDuplicateOrderID], [ReasonFOKUnfillable] or
+// [ReasonSelfTrade], and a valid cancel with [ReasonUnknownOrder]. The engine calls Validate after
 // it has assigned the OrderID (see [OrderID]) and neither logs nor applies
 // a command that fails, which the API answers with 400. The book calls it
 // again for every command, so the outcome never depends on who called it
@@ -117,7 +125,7 @@ func (c Command) validateCancel() Reason {
 	switch {
 	case c.OrderID == 0:
 		return ReasonInvalidOrderID
-	case c.Side != 0 || c.Type != 0 || c.TIF != 0 || c.Price != 0 || c.Qty != 0:
+	case c.Side != 0 || c.Type != 0 || c.TIF != 0 || c.Owner != 0 || c.Price != 0 || c.Qty != 0:
 		return ReasonUnexpectedField
 	default:
 		return ReasonNone

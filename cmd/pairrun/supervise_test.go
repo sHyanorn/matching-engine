@@ -170,7 +170,7 @@ func TestSupervisorConfigs(t *testing.T) {
 	} {
 		h := st.start(t, c.config)
 		rep, dir := st.stub(t)
-		wantArgs := append([]string{"-addr", st.httpAddr, "-oe-addr", st.oeAddr, "-data", dir, "-keys", st.keys}, c.extra...)
+		wantArgs := append([]string{"-addr", st.httpAddr, "-oe-addr", st.oeAddr, "-data", dir, "-keys", st.keys, "-allow-self-trade"}, c.extra...)
 		if !reflect.DeepEqual(rep.Args, wantArgs) {
 			t.Errorf("%s: engine args %v, want %v", c.config, rep.Args, wantArgs)
 		}

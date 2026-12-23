@@ -62,6 +62,7 @@ type envConfig struct {
 	trades           int           // engine.Config.Trades; 0 for the default
 	history          int           // engine.Config.History; 0 for the default
 	dir              string        // engine.Config.DataDir; "" for a new one
+	noSelfTrade      bool          // not engine.Config.AllowSelfTrade: most tests trade between orders of account 1
 }
 
 // testEnv is an engine serving BTC-USD and ETH-USD behind an api.Server on
@@ -99,6 +100,8 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 		History:   cfg.history,
 		Clock:     clock.Now,
 		OnSync:    fsync.Observe,
+
+		AllowSelfTrade: !cfg.noSelfTrade,
 	})
 	if err != nil {
 		t.Fatalf("engine.New: %v", err)

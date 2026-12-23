@@ -27,7 +27,8 @@ import (
 //	<symbol>.<first record, 16 lowercase hex digits>.seg holds records:
 //	header:  the same header | first record u64
 //	record:  payload length u32 | payload | CRC-32C of payload u32
-//	payload: kind u8 | side u8 | type u8 | tif u8 | order ID u64 |
+//	payload: kind u8, plus 128 for a new order that must not trade with
+//	         its own account | side u8 | type u8 | tif u8 | order ID u64 |
 //	         price i64 | qty i64 | timestamp i64 | account u32 |
 //	         client_id length u8 | client_id
 //
@@ -41,7 +42,8 @@ import (
 // <symbol>.log in its place; a version 2 log's IDs hold the symbol in 8 bits
 // (D070). Version 5 added three kinds of record: the operator's cancel, and
 // a halt and a resumption of the symbol, which hold a time and nothing else
-// and never reach the book (D093). A start
+// and never reach the book (D093). It also added the mark of new orders that
+// must not trade with their own account; one without it could (D095). A start
 // goes on in a new segment if an earlier version made the last one, and
 // changes neither that one nor a <symbol>.log of version 4 (D092). A log of
 // version 1 or of a later version is refused.
@@ -72,6 +74,10 @@ func minSegmentSize(symbols []string) int64 {
 	}
 	return int64(segHeaderFixed + longest + minRecordSize)
 }
+
+// ownerMark is added to the kind of a new order whose command names its
+// account as the owner (book.Command.Owner).
+const ownerMark = 128
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 
@@ -191,7 +197,11 @@ func appendRecord(dst []byte, rec logRecord) []byte {
 	start := len(dst)
 	dst = append(dst, 0, 0, 0, 0) // payload length, filled in below
 	c := rec.cmd
-	dst = append(dst, byte(c.Kind), byte(c.Side), byte(c.Type), byte(c.TIF))
+	kind := byte(c.Kind)
+	if c.Owner != 0 {
+		kind |= ownerMark
+	}
+	dst = append(dst, kind, byte(c.Side), byte(c.Type), byte(c.TIF))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.OrderID))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.Price))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.Qty))
@@ -210,15 +220,20 @@ func decodePayload(p []byte) (logRecord, error) {
 		return logRecord{}, fmt.Errorf("payload is %d bytes, want %d plus the length its client_id length byte states", len(p), payloadFixed)
 	}
 	le := binary.LittleEndian
+	account := le.Uint32(p[36:])
+	var owner uint32
+	if p[0]&ownerMark != 0 {
+		owner = account
+	}
 	return logRecord{
 		cmd: book.Command{
-			Kind: book.CommandKind(p[0]), Side: book.Side(p[1]), Type: book.OrderType(p[2]), TIF: book.TIF(p[3]),
+			Kind: book.CommandKind(p[0] &^ ownerMark), Owner: owner, Side: book.Side(p[1]), Type: book.OrderType(p[2]), TIF: book.TIF(p[3]),
 			OrderID:   book.OrderID(le.Uint64(p[4:])),
 			Price:     book.Price(le.Uint64(p[12:])),
 			Qty:       book.Qty(le.Uint64(p[20:])),
 			Timestamp: int64(le.Uint64(p[28:])),
 		},
-		account:  Account(le.Uint32(p[36:])),
+		account:  Account(account),
 		clientID: string(p[payloadFixed:]),
 	}, nil
 }

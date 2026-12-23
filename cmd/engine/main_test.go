@@ -363,7 +363,7 @@ func testShutdownUnderLoad(t *testing.T, keepAlive bool) {
 		ackTarget = 200 // acknowledged flood orders before ctx is canceled
 	)
 	dir := t.TempDir()
-	first := start(t, dir)
+	first := start(t, dir, "-allow-self-trade") // one client is on both sides
 	client := newClient(t, true)
 	flood := newClient(t, keepAlive)
 
@@ -708,7 +708,7 @@ func TestOEOrdersReachTheBook(t *testing.T) {
 // TestOECommandsAreCounted: orders and a cancel sent over OE1 are in the
 // counters /metrics serves as soon as their Dones are read.
 func TestOECommandsAreCounted(t *testing.T) {
-	in := start(t, t.TempDir(), "-oe-addr", "127.0.0.1:0")
+	in := start(t, t.TempDir(), "-oe-addr", "127.0.0.1:0", "-allow-self-trade")
 	conn, err := net.Dial("tcp", in.oe)
 	if err != nil {
 		t.Fatal(err)
