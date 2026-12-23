@@ -26,7 +26,7 @@ func systemClocks() func() (wall, passed time.Duration) {
 }
 
 // watchClock compares the two clocks that read returns every clockEvery,
-// until the engine closes.
+// until the engine closes. A step counted is in the log already.
 func (e *Engine) watchClock(read func() (wall, passed time.Duration)) {
 	ticker := time.NewTicker(clockEvery)
 	defer ticker.Stop()
@@ -40,11 +40,11 @@ func (e *Engine) watchClock(read func() (wall, passed time.Duration)) {
 		w, p := read()
 		switch step := (w - wall) - (p - passed); {
 		case step > clockStep:
-			e.clockSteps.Add(1)
 			e.logger.Error("the system clock moved ahead of the time that passed: client_ids can run out early, and an order sent again can then be placed twice", "step", step.String())
-		case step < -clockStep:
 			e.clockSteps.Add(1)
+		case step < -clockStep:
 			e.logger.Error("the system clock moved back: commands get earlier timestamps, and client_ids are held longer", "step", step.String())
+			e.clockSteps.Add(1)
 		}
 		wall, passed = w, p
 	}
