@@ -142,12 +142,13 @@ It prints what the copy holds:
 backup in /backup/monday: symbol_count 2, open_orders 14, commands_replayed 5120
 ```
 
-- **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. Each symbol is saved at a moment of its own.
+- **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. Each symbol is saved at a moment of its own, and one that is [halted](API.md#post-v1operatorhalt-and-post-v1operatorresume) stays halted after a restore.
+- **What is not in it.** The keys file, and the file of `-limits-file` if you use one. Keep a copy of both: `docker cp matching-engine:/keys/keys keys/keys`. An account whose key is lost gets a new one from `keygen` under its old number and has its orders again.
 - **It is checked.** The command reads every record of the copy and builds the books from it, as a start does. Until that is done the directory is named `monday.partial`. If the command was killed, delete that directory.
 - **What it costs.** About the work of one snapshot of every symbol, the memory of the largest symbol's state, and the disk space of the data directory.
 - **Where it runs.** On the machine of the engine. Afterwards copy the finished directory elsewhere with any tool.
 
-To restore, put the copy into a new volume and start the engine on it with the same `-symbols`:
+To restore, put the copy into a new volume and start the engine on it with the flags it had, the same `-symbols` above all. On another machine the volume `me-keys` needs the keys file first:
 
 ```bash
 docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine cp -a /from/monday/. /to
@@ -226,6 +227,20 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
   ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA,NEW
 ```
 
+- **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only:
+
+```bash
+docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
+  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys operator /keys/operator.key
+docker stop -t 35 matching-engine && docker rm matching-engine
+docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
+  -p 127.0.0.1:8081:8081 -v me-keys:/keys:ro -v me-data:/data \
+  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
+docker cp matching-engine:/keys/operator.key keys/operator.key
+```
+
+- **[Limits](#limits-on-price-and-quantity)** in a file `limits` of the host: add `-v "$PWD/limits:/limits:ro"` before the image and `-limits-file=/limits` after it.
+
 ### A leaked key
 
 The old key works until the engine is restarted. For account 2:
@@ -241,6 +256,8 @@ docker cp matching-engine:/keys/bob.key keys/bob.key
 1. The first command takes every key of account 2 out of the keys file and deletes the old key file. If the account has other keys that are safe, take out only the line that `engine keygen 2 KEYFILE` prints for the leaked one.
 2. The second makes a new key, and the restart puts both into effect. A request with the old key now gets `401`.
 3. Orders placed with the old key are still open. List them with the new key, `GET /v1/orders`, and cancel those the account does not know.
+
+For a key of the operator's write `operator` in place of the 2, and the name of its key file in place of `bob.key`.
 
 A key file left behind cannot bring the key back: from version 0.3.0 `keygen` refuses one whose key the keys file does not list ([D083](DECISIONS.md)).
 
@@ -285,4 +302,4 @@ A machine that slept or a virtual machine that was paused can log the same line.
 
 Each trade held takes 57 bytes in every snapshot too. 100,000 of them add 5.7 MB and 9 ms to a snapshot and 5 ms to a start, 1,000,000 add 57 MB, 86 ms and 75 ms ([`bench-results/trades-held`](../bench-results/trades-held/README.md)).
 
-Each symbol holds up to two files open. 10,000 symbols need 20,056 open files with the process's own, and the engine leaves room for at least 32 network connections, 20,088 in all. Where the system limits open files, the engine refuses to start below that: raise the limit with `ulimit -n` or `LimitNOFILE`. The engine closes any connection beyond the room the limit leaves, so that none takes a file a symbol's log needs ([D072](DECISIONS.md)).
+Each symbol holds up to two files open. 10,000 symbols need 20,060 open files with the process's own, and the engine leaves room for at least 32 network connections, 20,092 in all. Where the system limits open files, the engine refuses to start below that: raise the limit with `ulimit -n` or `LimitNOFILE`. The engine closes any connection beyond the room the limit leaves, so that none takes a file a symbol's log needs ([D072](DECISIONS.md)).
