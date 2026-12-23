@@ -167,6 +167,10 @@ type Config struct {
 	// symbol's goroutine. Benchmarks use it.
 	onSeal func(symbol string, took time.Duration)
 
+	// clocks reads the system clock and the monotonic one (default: the
+	// process's). Tests set the first ahead.
+	clocks func() (wall, passed time.Duration)
+
 	// sealAtSize has a full segment wait for the next segment the helper
 	// creates, so that segments are sealed at the segment size. Tests use
 	// it.
@@ -296,6 +300,9 @@ func (c *Config) normalize() error {
 	if c.remove == nil {
 		c.remove = os.Remove
 	}
+	if c.clocks == nil {
+		c.clocks = systemClocks()
+	}
 	return nil
 }
 
@@ -349,8 +356,11 @@ type Engine struct {
 	names      *clientIDs
 	snaps      *snapshotter
 	logger     *slog.Logger
-	maxConns   int      // see MaxConns
-	lock       *os.File // held on DataDir until Close (D028)
+	maxConns   int // see MaxConns
+	dataDir    string
+	clockSteps atomic.Uint64
+	stopClock  chan struct{} // closed by Close
+	lock       *os.File      // held on DataDir until Close (D028)
 	unlock     sync.Once
 	errLock    error // of releasing lock
 
@@ -390,6 +400,9 @@ func New(cfg Config) (*Engine, error) {
 		lock:     lock,
 		logger:   cfg.Logger,
 		maxConns: maxConns,
+		dataDir:  cfg.DataDir,
+
+		stopClock: make(chan struct{}),
 	}
 	// A failed start removes the logs and segments it created, which hold
 	// only a header: one left behind would bind its symbol to this
@@ -495,6 +508,7 @@ func New(cfg Config) (*Engine, error) {
 			m.run(core)
 		}()
 	}
+	e.wg.Go(func() { e.watchClock(cfg.clocks) })
 	e.snaps.start()
 	return e, nil
 }
@@ -518,6 +532,7 @@ func (e *Engine) Close() error {
 	e.mu.Lock()
 	if !e.closed {
 		e.closed = true
+		close(e.stopClock)
 		for _, m := range e.markets {
 			close(m.in)
 		}
