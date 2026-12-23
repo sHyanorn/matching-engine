@@ -211,7 +211,7 @@ func TestKillDuringOperatorCancel(t *testing.T) {
 	f, flags := newFloor(t, 0, "BTC-USD", "ETH-USD")
 	p := startProcess(t, bin, dir, flags...)
 	var wg sync.WaitGroup
-	for a, c := range f.accounts {
+	for a, c := range f.accounts[:2] {
 		for _, symbol := range f.symbols {
 			wg.Go(func() {
 				for n := range each {

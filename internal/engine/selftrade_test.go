@@ -10,23 +10,37 @@ import (
 	"github.com/sHyanorn/matching-engine/book"
 )
 
-// TestSelfTradeAcrossSettings runs random traffic of three accounts with
-// restarts from snapshots between stretches in which accounts may trade with
-// themselves and stretches in which they may not. No trade of a stretch of
-// the second kind has one account on both sides, though orders of the first
-// kind still rest, and some of the first do. The orders are judged alike on
-// a replay: a restart, from snapshots and from every record, under either
-// setting has the same state.
+// TestSelfTradeAcrossSettings runs random traffic of three accounts, on a new
+// directory and on one of v0.2.1 whose book holds orders of each account on
+// both sides, with restarts from snapshots between stretches in which
+// accounts may trade with themselves and stretches in which they may not. No
+// trade of a stretch of the second kind has one account on both sides, though
+// orders of the first kind still rest, and some of the first do. A replay
+// judges each order as it was judged live, whatever the setting then: a start
+// from snapshots has the same state, and a replay of every record, where
+// there is one, the same events too.
 func TestSelfTradeAcrossSettings(t *testing.T) {
+	t.Run("new", func(t *testing.T) { selfTradeAcrossSettings(t, t.TempDir(), true) })
+	t.Run("v0.2.1", func(t *testing.T) {
+		dir, _ := v021Dir(t)
+		selfTradeAcrossSettings(t, dir, false)
+	})
+}
+
+func selfTradeAcrossSettings(t *testing.T, dir string, wholeLog bool) {
 	ctx := context.Background()
-	symbols := []string{"A"}
-	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 8 << 10, Trades: 100_000}
+	const symbol = "BTC-USD"
+	cfg := Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 8 << 10, Trades: 100_000}
 	keepSegments(&cfg)
-	gen := newTraffic("A", 0, layout16, 31)
-	last := uint64(0)
+	gen := newTraffic(symbol, 0, layout16, 31)
+	var live []book.Event
 	for stretch, allow := range []bool{true, false, true, false, false} {
 		cfg.AllowSelfTrade = allow
 		e, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, err := e.Depth(ctx, symbol, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -36,11 +50,12 @@ func TestSelfTradeAcrossSettings(t *testing.T) {
 		}
 		stopped := 0
 		for _, r := range results {
+			live = append(live, r.Events...)
 			if r.Status.Reason == book.ReasonSelfTrade {
 				stopped++
 			}
 		}
-		page, err := e.SettledTrades(ctx, "A", last, 100_000, 0)
+		page, err := e.SettledTrades(ctx, symbol, before.LastTrade, 100_000, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,21 +65,25 @@ func TestSelfTradeAcrossSettings(t *testing.T) {
 				self++
 			}
 		}
-		if last = page.Last; (self > 0) != allow || (stopped > 0) == allow {
+		if (self > 0) != allow || (stopped > 0) == allow {
 			t.Fatalf("stretch %d, self-trades allowed %v: %d of %d trades were, %d orders stopped", stretch, allow, self, len(page.Trades), stopped)
 		}
 		waitSnapshots(t, e)
-		st := closeAndDump(t, e, cfg.DataDir, make([][]book.Event, 1))
+		st := closeAndDump(t, e, cfg.DataDir, nil)
 		for _, setting := range []bool{true, false} {
 			again := cfg
 			again.AllowSelfTrade = setting
-			if d := replayScale(t, again).dumps[0]; !bytes.Equal(d, st.dumps[0]) {
+			if got := replayScale(t, again); !slices.EqualFunc(got.dumps, st.dumps, bytes.Equal) {
 				t.Fatalf("stretch %d: a start from snapshots with AllowSelfTrade %v has another state", stretch, setting)
+			}
+			if !wholeLog {
+				continue
 			}
 			again.DataDir = copyDir(t, cfg.DataDir)
 			removeSnapshots(t, again.DataDir)
-			if d := replayScale(t, again).dumps[0]; !bytes.Equal(d, st.dumps[0]) {
-				t.Fatalf("stretch %d: a replay of every record with AllowSelfTrade %v has another state", stretch, setting)
+			got := replayScale(t, again)
+			if !slices.EqualFunc(got.dumps, st.dumps, bytes.Equal) || !slices.Equal(got.events[0], live) {
+				t.Fatalf("stretch %d: a replay of every record with AllowSelfTrade %v has another state or other events", stretch, setting)
 			}
 		}
 	}
@@ -119,32 +138,35 @@ func TestV021OrdersDoNotSelfTrade(t *testing.T) {
 }
 
 // TestSelfTradeMarkInTheLog: the log's kind byte says which new orders must
-// not trade with their own account, and no other record can have the mark.
+// not trade with their account's own, and no other record can say it.
 func TestSelfTradeMarkInTheLog(t *testing.T) {
-	order := book.Command{Kind: book.CommandNewOrder, OrderID: 1 << 16, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 1, Qty: 1}
-	owned := order
-	owned.Owner = 7
-	for _, want := range []logRecord{{cmd: order, account: 7}, {cmd: owned, account: 7, clientID: "c"}} {
-		payload := appendRecord(nil, want)
+	order := book.Command{Kind: book.CommandNewOrder, OrderID: 1 << 16, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 1, Qty: 1, Owner: 7}
+	allowed := order
+	allowed.AllowSelfTrade = true
+	for _, tc := range []struct {
+		rec  logRecord
+		kind byte
+	}{{logRecord{cmd: order, account: 7, clientID: "c"}, 1 + 128}, {logRecord{cmd: allowed, account: 7}, 1}} {
+		payload := appendRecord(nil, tc.rec)
 		payload = payload[4 : len(payload)-4]
-		if got, err := decodePayload(payload); err != nil || got != want {
-			t.Errorf("%+v, %v; want %+v", got, err, want)
-		}
-		if marked := payload[0] == 1+128; marked != (want.cmd.Owner != 0) || (!marked && payload[0] != 1) {
-			t.Errorf("owner %d: kind byte %d", want.cmd.Owner, payload[0])
+		if got, err := decodePayload(payload); err != nil || got != tc.rec || payload[0] != tc.kind {
+			t.Errorf("kind byte %d, read as %+v, %v; want %d and %+v", payload[0], got, err, tc.kind, tc.rec)
 		}
 	}
-	for _, kind := range []book.CommandKind{book.CommandCancel, book.CommandOperatorCancel} {
-		payload := appendRecord(nil, logRecord{cmd: book.Command{Kind: kind, OrderID: 1 << 16}, account: 7})
+	for _, rec := range []logRecord{
+		{cmd: book.Command{Kind: book.CommandCancel, OrderID: 1 << 16}, account: 7},
+		{cmd: book.Command{Kind: book.CommandOperatorCancel, OrderID: 1 << 16}},
+		{cmd: book.Command{Kind: commandHalt}},
+	} {
+		payload := appendRecord(nil, rec)
 		payload = payload[4 : len(payload)-4]
 		payload[0] |= 128
-		rec, err := decodePayload(payload)
+		marked, err := decodePayload(payload)
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := testMarket(10)
-		if err := m.replay(rec, nil); err == nil {
-			t.Errorf("a marked %v is replayed", kind)
+		if err := testMarket(10).replay(marked, nil); err == nil {
+			t.Errorf("a marked %v is replayed", rec.cmd.Kind)
 		}
 	}
 }

@@ -66,7 +66,7 @@ func genCommands(seed uint64, n int) []Command {
 		if r.IntN(20) == 0 {
 			qty = Qty(1 + r.IntN(1_000))
 		}
-		owner := uint32(r.IntN(8)) // 0 is nobody
+		owner, allow := uint32(r.IntN(8)), r.IntN(4) == 0 // owner 0 is nobody
 		var c Command
 		switch {
 		case roll < 70:
@@ -104,7 +104,7 @@ func genCommands(seed uint64, n int) []Command {
 			}
 		}
 		if c.Kind == CommandNewOrder {
-			c.Owner = owner
+			c.Owner, c.AllowSelfTrade = owner, allow
 		}
 		cmds = append(cmds, at(ts, c))
 	}

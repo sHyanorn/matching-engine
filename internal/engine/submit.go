@@ -55,9 +55,7 @@ func (e *Engine) prepareOrder(ctx context.Context, o NewOrder) (m *market, cmd b
 	cmd = book.Command{
 		Kind: book.CommandNewOrder, OrderID: m.layout.orderID(counter, m.index),
 		Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty,
-	}
-	if !e.allowSelfTrade {
-		cmd.Owner = uint32(o.Account)
+		Owner: uint32(o.Account), AllowSelfTrade: e.allowSelfTrade,
 	}
 	if r := cmd.Validate(); r != book.ReasonNone {
 		return nil, cmd, &InvalidError{Reason: r, Limits: m.limits}

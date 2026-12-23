@@ -189,7 +189,7 @@ func dumpMarket(m *market) []byte {
 
 func appendOrder(b []byte, o book.Order) []byte {
 	b = append(b, byte(o.Side), byte(o.Type), byte(o.TIF))
-	for _, v := range []uint64{uint64(o.ID), uint64(o.Price), uint64(o.Qty), uint64(o.Filled), uint64(o.Remaining), uint64(o.Timestamp), o.RestedSeq} {
+	for _, v := range []uint64{uint64(o.ID), uint64(o.Owner), uint64(o.Price), uint64(o.Qty), uint64(o.Filled), uint64(o.Remaining), uint64(o.Timestamp), o.RestedSeq} {
 		b = binary.LittleEndian.AppendUint64(b, v)
 	}
 	return b

@@ -39,6 +39,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: Command (40 bytes), Event (64 bytes), Order (64 bytes) and LevelUpdate consist only of fixed-size integer fields and can be compared with `==`. All event kinds share one Event struct, distinguished by Kind; field usage is documented in the Event comments. The M1 interface is `Book.Apply(cmd Command, out []Event) []Event`, called as `buf = b.Apply(cmd, buf[:0])`; the next call overwrites buf, so copy it before handing it to another goroutine. `contract_test.go` pins the sizes of these types and checks that their fields are integers only
 - Rationale: Once the buffer has grown, emitting events no longer allocates, and the GC does not scan the event slice. Preliminary benchmark (Xeon 2.1GHz): appending 3 events takes about 27 ns with 0 allocations. Table-driven and replay tests can compare whole event sequences with `slices.Equal`
 - Alternatives: one struct per event kind wrapped in an interface (one allocation per event, and type switches everywhere); callbacks (no allocation, but every test needs a recorder)
+- Update 2026-12-23: Command has 48 bytes and one boolean field (D095)
 
 ## D007 The engine fills OrderID and Timestamp into the Command before logging
 - Date: 2026-11-04
@@ -655,3 +656,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Cost: Four comparisons for each new order
 - Alternatives: limits as commands in the log (they could change without a restart, for two more kinds of record and a place in the snapshot); canceling open orders outside new limits at the start (a typing mistake in the file would empty a book); a new error code (clients would have to learn it to be told the same)
 - Limits: A market order is not limited in price, and there is no limit relative to the last trade or on price times quantity
+
+## D095 An account does not trade with itself
+- Date: 2026-12-23
+- Decision: A new order stops at a resting order of its own account. Its trades with the orders before that one stand, what is left of it is canceled with the reason `self_trade`, and the resting order keeps its place. A FOK order that would reach one before it is filled is rejected and trades nothing. The rule is on by default, `-allow-self-trade` turns it off for the whole engine, and there is no other policy
+- How: `Command.Owner` is the account, the book keeps it with each resting order, and `Command.AllowSelfTrade` lifts the rule for one order. The log adds 128 to the kind of each order taken under the rule, so a replay judges every order as it was judged live, whatever the flag says at the restart
+- Orders of earlier versions: Their records and snapshots have the account, so an order that v0.2.1 left resting stops a new one of its account. Their records have no mark, and are replayed as they traded
+- Rationale: A trade with oneself moves nothing and shows a price and a volume to everyone else. The client who sent the newest order reads in the answer what became of it, while a canceled resting order would leave the queue without its owner having asked. Kraken cancels the newest by default too, and Coinbase Exchange prevents self-trades by default with another policy, decrement and cancel
+- Checked: TestAgainstPlainBook and FuzzBook compare the book, event by event, with one written as plainly as possible. TestSelfTradeAcrossSettings switches the flag between restarts, on a new directory and on one of v0.2.1, and TestMatchesREST compares REST and OE1. In the kill tests the orders of three accounts meet their own
+- Cost: COST
+- Alternatives: canceling the oldest or both, or a choice for each order (each a rule to explain and to test, until a venue asks for it); off by default (whoever forgets the flag has self-trades on the tape); an owner of 0 for the orders that may trade so (built first: the book then lacked their owners, had to be built anew when the flag changed, and was COST2 slower)
+- Limits: A FOK order walks the orders that would fill it one by one before it trades, FOKLIMIT, in which its symbol does nothing else. Two accounts of one person can trade with each other. The policy is one for all symbols

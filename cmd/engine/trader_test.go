@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/internal/auth"
+	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
 // The traders of the kill tests send crossing orders and cancels while the
@@ -180,7 +181,8 @@ func (w *trader) settle(t *testing.T, base string) {
 	w.unanswered, w.cancel = nil, nil
 }
 
-// floor is a set of traders of two accounts on one engine.
+// floor is a set of traders of three accounts on one engine, whose orders
+// also meet those of their own account.
 type floor struct {
 	symbols  []string
 	traders  []*trader
@@ -189,15 +191,21 @@ type floor struct {
 	byID     map[uint64]*sentOrder
 	operator *collector
 	halted   int // symbols found halted after a restart
+	stopped  int // orders in byID that stopped at one of their own account
+	partly   int // those of them that had traded before
 }
 
-// newFloor returns n traders, by turns of account 1 and 2, with an operator
+// newFloor returns n traders, by turns of account 1 to 3, with an operator
 // that collects their trades, and the flags that have an engine serve them.
 func newFloor(t *testing.T, n int, symbols ...string) (f *floor, flags []string) {
 	t.Helper()
-	second, ops := auth.NewKey(), auth.NewKey()
+	accounts, ops := []auth.Key{testKey, auth.NewKey(), auth.NewKey()}, auth.NewKey()
+	lines := auth.Line(auth.Operator, ops) + "\n"
+	for i, key := range accounts {
+		lines += auth.Line(engine.Account(1+i), key) + "\n"
+	}
 	keys := filepath.Join(t.TempDir(), "keys")
-	if err := os.WriteFile(keys, []byte(auth.Line(1, testKey)+"\n"+auth.Line(2, second)+"\n"+auth.Line(auth.Operator, ops)+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(keys, []byte(lines), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	client := func(key auth.Key) *http.Client {
@@ -206,12 +214,16 @@ func newFloor(t *testing.T, n int, symbols ...string) (f *floor, flags []string)
 		return &http.Client{Transport: asKey{tr, key}, Timeout: 3 * waitFor}
 	}
 	f = &floor{
-		symbols: symbols, accounts: []*http.Client{client(testKey), client(second)}, tape: map[string][]fill{}, byID: map[uint64]*sentOrder{},
+		symbols: symbols, tape: map[string][]fill{}, byID: map[uint64]*sentOrder{},
 		operator: &collector{client: client(ops), trades: make([][]settled, len(symbols)), halts: make([]halts, len(symbols))},
 	}
+	for _, key := range accounts {
+		f.accounts = append(f.accounts, client(key))
+	}
 	for i := range n {
+		a := i % len(accounts)
 		f.traders = append(f.traders, &trader{
-			name: fmt.Sprintf("t%d", i), account: uint32(1 + i%2), client: client([]auth.Key{testKey, second}[i%2]), symbols: symbols,
+			name: fmt.Sprintf("t%d", i), account: uint32(1 + a), client: client(accounts[a]), symbols: symbols,
 			halts: func(symbol string) int64 { return f.operator.halts[slices.Index(symbols, symbol)].n.Load() },
 			rng:   rand.New(rand.NewPCG(uint64(i), 0x7ade)), fills: map[string][]fill{},
 		})
@@ -294,10 +306,17 @@ func (f *floor) check(t *testing.T, p *process) {
 		want[i] = map[uint64]*sentOrder{}
 	}
 	seq := map[string]uint64{}
-	for i, w := range f.traders {
+	f.stopped, f.partly = 0, 0
+	for _, w := range f.traders {
 		for _, o := range w.orders {
 			if o.status() == "open" {
-				want[i%2][o.id] = o
+				want[w.account-1][o.id] = o
+			}
+			if o.self {
+				f.stopped++
+			}
+			if o.self && o.taken > 0 {
+				f.partly++
 			}
 			seq[o.symbol]++ // accepted
 			if o.taken < o.qty && !o.self {

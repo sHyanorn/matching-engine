@@ -301,13 +301,19 @@ func TestOperatorHalt(t *testing.T) {
 
 // TestSelfTradeOverREST: an order that reaches one of its own account is
 // canceled with the reason self_trade, after its trades with others, and the
-// order it reached stays. A FOK order is rejected and trades nothing.
+// order it reached stays. A FOK order is rejected and trades nothing. The
+// stream has the trades and the levels they changed, and no more.
 func TestSelfTradeOverREST(t *testing.T) {
 	env := newEnv(t, envConfig{noSelfTrade: true})
 	if res, err := env.sendAs("Bearer "+env.other.String(), http.MethodPost, "/v1/orders", limitOrder("sell", 100, 2).body()); err != nil || res.status != http.StatusOK {
 		t.Fatalf("the other account's order: %d %s, %v", res.status, res.body, err)
 	}
 	mine := env.place(t, limitOrder("sell", 100, 3)).Order.OrderID
+	ws := env.stream(t)
+	ws.send(t, `{"op":"subscribe","channels":["trades:BTC-USD","book:BTC-USD"]}`)
+	ws.control(t, "subscribed", tradesBTC)
+	ws.control(t, "subscribed", bookBTC)
+	ws.data(t, bookBTC) // the snapshot
 	fok := env.place(t, limitOrder("buy", 100, 4).with("tif", "fok"))
 	if o := fok.Order; o.Status != "rejected" || o.Reason != "self_trade" || o.FilledQty != 0 || len(fok.Events) != 1 {
 		t.Fatalf("the FOK order: %+v", fok)
@@ -316,6 +322,11 @@ func TestSelfTradeOverREST(t *testing.T) {
 	if o := r.Order; o.Status != "canceled" || o.Reason != "self_trade" || o.FilledQty != 2 || o.RemainingQty != 0 || len(tradeEvents(r)) != 1 {
 		t.Fatalf("the order: %+v, want 2 filled and the rest canceled", r)
 	}
+	if m := ws.data(t, bookBTC); m.Type != "book_delta" || !slices.Equal(m.Changes, []change{{"sell", 100, 3, 1}}) {
+		t.Fatalf("the stream after the order: %s, want 3 of one order left at 100", m.raw)
+	}
+	checkTrade(t, ws.data(t, tradesBTC), tradeEvents(r)[0])
+	ws.requireNoPending(t)
 	if st := env.getOrder(t, mine); st.Status != "open" || st.RemainingQty != 3 {
 		t.Fatalf("the order it reached: %+v, want it open", st)
 	}
