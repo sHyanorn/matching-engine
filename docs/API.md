@@ -242,6 +242,7 @@ One loop for each symbol follows the trades live and closes the gap after a brea
 1. Take the number of the last trade you have stored, 0 at the first start.
 2. Ask for the trades after it, with `wait=30`.
 3. Store them, and go on with step 1.
+4. If the answer is `410 trades_dropped`, some of the trades you lack are no longer held, and asking again does not bring them back. Note the gap, and go on with step 2 from `oldest_trade_id - 1`, with the `oldest_trade_id` in the error. A loop that begins at 0 meets this when the symbol has made more trades than it holds.
 
 **A trade you are given is final.** The engine answers once the trade is on disk, by default about 10 ms after it was made, so a crash of the machine does not undo it. Only a [restored backup](REFERENCE.md#backup-and-restore) can lack it. The trades on the public routes come sooner and [can be undone](#reconnecting-without-missing-or-doubling-a-trade).
 

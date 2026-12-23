@@ -152,14 +152,23 @@ backup in /backup/monday: symbol_count 2, open_orders 14, commands_replayed 5120
 To restore, put the copy into a new volume and start the engine on it with the flags it had, the same `-symbols` above all. On another machine the volume `me-keys` needs the keys file first:
 
 ```bash
-docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine cp -a /from/monday/. /to
-docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v me-keys:/keys:ro -v me-data-2:/data \
-  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
+docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine \
+  sh -c 'test -z "$(ls -A /to)" && cp -a /from/monday/. /to || { echo "not restored"; exit 1; }' && {
+  docker stop -t 35 matching-engine
+  docker rm matching-engine
+  docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
+    -v me-keys:/keys:ro -v me-data-2:/data \
+    ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
+}
+```
+
+The old engine is stopped only once the copy is in place, and its volume `me-data` stays as it is. On another machine `docker stop` and `docker rm` find no container, which does no harm. If the block says `not restored`, the old engine still runs and nothing was started. When `me-data-2` holds files already, as after an earlier restore, take a new name for the volume, in both places.
+
+```bash
 docker logs matching-engine 2>&1 | grep recovered
 ```
 
-The `recovered` line must show the three numbers that the backup printed. To try a backup beside the running engine, give this one another name, port and volume.
+The `recovered` line comes once the start is done, and must show the three numbers that the backup printed. To try a backup beside the running engine, leave out `docker stop` and `docker rm`, and give this one another name, port and volume.
 
 What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so have clients read their open orders and the last trades again before they send.
 
@@ -277,7 +286,11 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
   ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
-To go back, start the old image in the same way with `-v me-data-old:/data`. What happened after the copy is not in it.
+To go back, start the old image in the same way with `-v me-data-old:/data`. What happened after the copy is not in it. If you have made a key for the operator, take its line out of the keys file first. v0.2.1 and earlier do not start with it (`account "operator": want a number`):
+
+```bash
+docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /keys/keys
+```
 
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
