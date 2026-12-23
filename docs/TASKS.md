@@ -102,7 +102,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The SPEC §9 flow capped at a number of resting orders, so histories of any length end with the same live state (`flow.Capped`)
 - [x] Log segments, the snapshot file and its writer, and the log truncated behind each snapshot (D072, D073, D074)
 - [x] End to end at 10,000 requests/s with and without segments and snapshots (`bench-results/e2e-segments`)
-- [ ] Restart time at 1M, 10M and 100M commands, with and without a snapshot
+- [ ] Restart time at 1M, 10M and 100M commands, with and without a snapshot, on the rented machine (D075, D100)
 
 ## M10 Scale to 10,000 symbols
 - [x] Order IDs carry the symbol's index in 16 bits; command log version 3 names the layout (D065, D066)
@@ -111,7 +111,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] At most 32 log fsyncs at once, no fsync timer for an idle symbol, missing logs created in parallel (D068)
 - [x] Replay of every symbol compared byte for byte: 300 symbols under the race detector, 10,000 in CI
 - [x] loadgen `-symbols-file`; end-to-end run in CI at 10,000 symbols with every book compared across a restart
-- [ ] Throughput and memory from 1 to 10,000 symbols on the laptop (D069)
+- [ ] Throughput and memory from 1 to 10,000 symbols on the rented machine (D069, D100)
 - [ ] README, BENCHMARKS and release notes
 
 ## M11 Everyday needs of a small exchange
@@ -150,3 +150,8 @@ Check off each item when it is done. All tests must pass at the end of every mil
 ## v0.3.1: after a failed disk
 - [x] After a failed fsync no file with answered commands is emptied or named (D120)
 - [x] A start puts on disk what it reads, and says what the disk lacked (D121)
+## The speed of v0.3.0
+- [x] The rules of the measurement on one rented machine, before its first run (D100)
+- [x] One command that measures v0.3.0 there, goes on after a restart and ends with one archive (`bench-results/rented`)
+- [ ] The run, its results in `bench-results/rented` and docs/BENCHMARKS.md
+- [ ] README: one machine and one version in its table, and a figure for more than one symbol
