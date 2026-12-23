@@ -148,7 +148,7 @@ keyfiles() {
 		echo "pair: ENGINE_KEY is not set" >&2
 		exit 1
 	fi
-	bin/engine keygen -keys "$keys/keys" 1 "$keys/key"
+	bin/engine keygen 1 "$keys/key" > "$keys/keys"
 }
 
 # show prints the first line of a file, or that it cannot be read.
