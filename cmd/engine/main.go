@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -63,9 +64,20 @@ func main() {
 		stop()
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, withOwner(err))
 		os.Exit(1)
 	}
+}
+
+// withOwner adds to a refused access to a file which user needs it. A
+// directory of the host mounted into a container often belongs to another.
+func withOwner(err error) error {
+	var file *fs.PathError
+	if uid := os.Getuid(); uid >= 0 && errors.As(err, &file) && errors.Is(file, fs.ErrPermission) {
+		return fmt.Errorf("%w: the engine runs as user %d, to whom the directory must belong "+
+			"(for one of the host mounted into a container: sudo chown -R %d:%d DIRECTORY)", err, uid, uid, os.Getgid())
+	}
+	return err
 }
 
 // healthcheck asks the engine listening on -addr for /healthz and fails
