@@ -553,12 +553,17 @@ func inParallel(n int, f func(i int) error) error {
 
 // createLog creates a log or segment at path holding only header. The
 // header goes to a temporary file that is synced and then renamed into
-// place, so a crash never leaves a file with a partial header.
+// place, so a crash never leaves a file with a partial header. The rename
+// goes through an os.Root, which on Windows replaces a file that a backup
+// has open too, as when renew replaces a segment.
 func createLog(path string, header []byte) error {
 	tmp := path + ".tmp"
 	err := writeFileSync(tmp, header)
 	if err == nil {
-		err = os.Rename(tmp, path)
+		var r *os.Root
+		if r, err = os.OpenRoot(filepath.Dir(path)); err == nil {
+			err = errors.Join(r.Rename(filepath.Base(tmp), filepath.Base(path)), r.Close())
+		}
 	}
 	if err != nil {
 		_ = os.Remove(tmp) // best effort; err is the one to report
@@ -931,7 +936,7 @@ func (l *cmdLog) renew() (undo func() error, err error) {
 	if err != nil {
 		return nil, err
 	}
-	// Windows renames no file over an open one.
+	// Windows replaces no file that is open like this one.
 	if err = l.file.Close(); err == nil {
 		err = l.begin()
 	}
