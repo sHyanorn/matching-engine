@@ -2,6 +2,7 @@
 //
 //	engine -keys FILE [flags]               serve
 //	engine keygen [-keys FILE] ACCOUNT KEYFILE   make a key for ACCOUNT
+//	engine backup [-data DIR] TO            copy the data directory of a running engine
 //	engine healthcheck [-addr ADDR]         ask a running engine for /healthz
 //	engine -version                         print the version
 package main
@@ -54,6 +55,8 @@ func main() {
 		err = healthcheck(os.Args[2:])
 	case len(os.Args) > 1 && os.Args[1] == "keygen":
 		err = keygen(os.Args[2:], os.Stdout)
+	case len(os.Args) > 1 && os.Args[1] == "backup":
+		err = backup(os.Args[2:], os.Stdout)
 	default:
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		err = run(ctx, os.Args[1:], os.Stdout)
@@ -169,7 +172,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return fmt.Errorf("engine: unexpected argument %q, want flags only (healthcheck and keygen only as the first argument)", fs.Arg(0))
+		return fmt.Errorf("engine: unexpected argument %q, want flags only (backup, healthcheck and keygen only as the first argument)", fs.Arg(0))
 	}
 	if *showVersion {
 		_, err := fmt.Fprintln(stdout, engineVersion())

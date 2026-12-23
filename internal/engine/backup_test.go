@@ -1,0 +1,232 @@
+package engine
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+// TestBackupUnderLoad takes backups one after the other of an engine whose
+// symbols seal a segment of 1 KiB and take a snapshot all the time. A start
+// from each must hold every command answered before the backup began, and
+// each symbol's state must be exactly the one that its first records, as many
+// as the backup holds, lead to (D082).
+func TestBackupUnderLoad(t *testing.T) {
+	const backups = 60
+	twin := t.TempDir()
+	symbols := []string{"A", "B", "C"}
+	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true, History: 100, Trades: 100}
+	keepIn(&cfg, twin)
+	var snapshots atomic.Int64
+	cfg.onSnapshot = func(string, uint64, error) { snapshots.Add(1) }
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	answered := make([]atomic.Uint64, len(symbols)) // the Seq of the last event an answer told of
+	for i, s := range symbols {
+		g := newTraffic(s, i, layout16, uint64(i))
+		wg.Go(func() {
+			for !stop.Load() {
+				res, err := g.send(e, 1)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for _, r := range res {
+					answered[i].Store(r.Events[len(r.Events)-1].Seq)
+				}
+			}
+		})
+	}
+	defer wg.Wait()
+	defer stop.Store(true)
+
+	type state struct {
+		records uint64
+		dump    []byte
+	}
+	copied := make([][]state, len(symbols))
+	parent := t.TempDir()
+	for k := range backups {
+		var before []uint64
+		for i := range answered {
+			before = append(before, answered[i].Load())
+		}
+		to := filepath.Join(parent, fmt.Sprint(k))
+		info, err := Backup(cfg.DataDir, to)
+		if err != nil {
+			t.Fatalf("backup %d: %v", k, err)
+		}
+		c, err := New(Config{Symbols: symbols, DataDir: to, History: 100, Trades: 100})
+		if err != nil {
+			t.Fatalf("start from backup %d: %v", k, err)
+		}
+		mustClose(t, c)
+		open := 0
+		for i, m := range c.markets {
+			if seq := m.book.LastSeq(); seq < before[i] {
+				t.Fatalf("backup %d ends at Seq %d of %s; Seq %d was answered before it began", k, seq, m.symbol, before[i])
+			}
+			copied[i] = append(copied[i], state{m.log.records, dumpMarket(m)})
+			open += len(m.orders.open)
+		}
+		if info.Symbols != len(symbols) || info.OpenOrders != open {
+			t.Fatalf("backup %d says %+v; the start from it has %d symbols and %d open orders", k, info, len(symbols), open)
+		}
+		if err := os.RemoveAll(to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop.Store(true)
+	wg.Wait()
+	waitSnapshots(t, e)
+	mustClose(t, e)
+	if n := snapshots.Load(); n < backups {
+		t.Errorf("%d snapshots during %d backups, want more", n, backups)
+	}
+	if left := dirContents(t, parent); len(left) > 0 {
+		t.Errorf("left beside the backups: %v", slices.Sorted(maps.Keys(left)))
+	}
+
+	// The states that the whole logs go through.
+	whole := wholeLog(t, cfg.DataDir, twin)
+	files, err := scanDir(whole, symbols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := cfg
+	if err := limits.normalize(); err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range symbols {
+		m := newMarket(s, i, layout16, limits, newClientIDs(0))
+		var n uint64
+		check := func() {
+			for len(copied[i]) > 0 && copied[i][0].records == n {
+				if !bytes.Equal(copied[i][0].dump, dumpMarket(m)) {
+					t.Errorf("%s: a backup of %d records has another state than their replay", s, n)
+				}
+				copied[i] = copied[i][1:]
+			}
+		}
+		check()
+		for _, first := range files[i].segs {
+			if err := eachRecord(segPath(whole, s, first), s, i, first, func(rec logRecord) error {
+				defer check()
+				n++
+				return m.replay(rec, nil)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(copied[i]) > 0 {
+			t.Errorf("%s: a backup holds %d records, the log %d", s, copied[i][0].records, n)
+		}
+	}
+}
+
+// eachRecord hands every record of the segment at path to fn.
+func eachRecord(path, symbol string, index int, first uint64, fn func(logRecord) error) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	r := bytes.NewReader(b)
+	start, _, err := readSegHeader(r, symbol, index, first)
+	if err != nil {
+		return err
+	}
+	_, _, err = readRecords(r, start, int64(len(b)), fn)
+	return err
+}
+
+// TestBackupOfALargeDirectory backs up more symbols than a backup holds open
+// at once, and compares the files.
+func TestBackupOfALargeDirectory(t *testing.T) {
+	var symbols []string
+	for i := range 2*backupBatch + 1 {
+		symbols = append(symbols, fmt.Sprintf("S%03d", i))
+	}
+	dir, _ := makeDataDir(t, symbols...)
+	to := filepath.Join(t.TempDir(), "copy")
+	info, err := Backup(dir, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(symbols)
+	if want := (BackupInfo{Symbols: n, OpenOrders: n, Commands: uint64(n)}); info != want {
+		t.Errorf("info %+v, want %+v", info, want)
+	}
+	if !maps.Equal(dirContents(t, dir), dirContents(t, to)) {
+		t.Error("the backup differs from the directory")
+	}
+}
+
+// TestBackupRefusals: a backup that cannot be made says why, leaves the data
+// directory as it was and nothing of its own.
+func TestBackupRefusals(t *testing.T) {
+	good, _ := makeDataDir(t, "A", "B")
+	damaged := maps.Clone(dirContents(t, good))
+	b := []byte(damaged[segPath("", "B", 1)])
+	b[len(b)-20] ^= 1
+	damaged[segPath("", "B", 1)] = string(b) + string(b[len(b)-recordSize-1:])
+	noA := maps.Clone(dirContents(t, good))
+	delete(noA, "A.log")
+	delete(noA, segPath("", "A", 1))
+	noSeg := maps.Clone(dirContents(t, good))
+	delete(noSeg, segPath("", "B", 1))
+	for _, tc := range []struct {
+		name string
+		dir  string
+		to   string
+		want string
+	}{
+		{"an existing target", good, t.TempDir(), "exists"},
+		{"no data directory", filepath.Join(t.TempDir(), "none"), "", "none"},
+		{"an empty directory", t.TempDir(), "", "holds no symbol's log"},
+		{"a directory of v0.1.0", logV2Dir(t), "", "is of version 2"},
+		{"no first symbol", writeDir(t, noA), "", "no log of the symbol at index 0"},
+		{"a damaged record", writeDir(t, damaged), "", "no start is possible from the copy"},
+		{"no segment", writeDir(t, noSeg), "", "no segment"},
+	} {
+		parent := t.TempDir()
+		to := tc.to
+		if to == "" {
+			to = filepath.Join(parent, "copy")
+		}
+		var before map[string]string
+		if _, err := os.Stat(tc.dir); err == nil {
+			before = dirContents(t, tc.dir)
+		}
+		if _, err := Backup(tc.dir, to); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: Backup err = %v, want it to mention %q", tc.name, err, tc.want)
+		}
+		if left := dirContents(t, parent); len(left) > 0 {
+			t.Errorf("%s: left %v", tc.name, slices.Sorted(maps.Keys(left)))
+		}
+		if before != nil && !maps.Equal(before, dirContents(t, tc.dir)) {
+			t.Errorf("%s: the data directory changed", tc.name)
+		}
+	}
+	// A file listed and gone is an error, once a second list still has it.
+	root, err := os.OpenRoot(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }() // only read from
+	if _, err := openSymbol(root, "A", symbolFiles{segs: []uint64{1, 9}}); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a segment that is gone: %v, want ErrNotExist", err)
+	}
+}
