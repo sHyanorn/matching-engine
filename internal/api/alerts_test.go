@@ -40,7 +40,7 @@ func TestStateMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		info, err := e.Info()
+		info, err := os.Stat(filepath.Join(env.dir, e.Name()))
 		if err != nil {
 			t.Fatal(err)
 		}
