@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/matching-engine/internal/api"
+	"github.com/sHyanorn/matching-engine/internal/engine"
 	"github.com/sHyanorn/matching-engine/internal/oe"
 )
 
@@ -155,4 +157,45 @@ func TestOEPushAgainstEngine(t *testing.T) {
 		t.Errorf("%d trade_push samples, want one per order that traded, %d", n, rep.Outcomes["order_traded"])
 	}
 	wantMetrics(t, counts, map[string]int{`matching_engine_trades_total{symbol="BTC-USD"}`: tc.Replies})
+}
+
+// TestEngineThatStopsSelfTrades: every order of a run is one account's, so
+// against an engine without -allow-self-trade the run is invalid and says
+// what to do, over REST and over OE1.
+func TestEngineThatStopsSelfTrades(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a load in real time")
+	}
+	eng, err := engine.New(engine.Config{Symbols: []string{"BTC-USD"}, DataDir: t.TempDir(), SyncInterval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := api.New(eng, api.Options{Keys: testKeys})
+	hs := httptest.NewServer(counts.Handler())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := oe.NewServer(oe.ServerOptions{Engine: eng, Counts: counts, Symbols: eng.Symbols(), Keys: testKeys})
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() {
+		counts.CloseStreams()
+		hs.Close()
+		_ = srv.Close()
+		if err := eng.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	check := func(mode string, r report, err error) {
+		t.Helper()
+		if err != nil || r.Valid || !strings.Contains(strings.Join(r.Problems, "; "), "-allow-self-trade") {
+			t.Errorf("%s: valid %v, problems %q, %v; want the flag named", mode, r.Valid, r.Problems, err)
+		}
+	}
+	rest, err := measure(context.Background(), testConfig(strings.TrimPrefix(hs.URL, "http://")))
+	check("REST", rest, err)
+	cfg, _ := engineFlowConfig(ln.Addr().String(), "")
+	cfg.orders = true
+	oe1, err := measureOE(context.Background(), cfg)
+	check("OE1", oe1, err)
 }

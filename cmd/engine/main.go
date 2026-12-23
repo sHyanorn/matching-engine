@@ -177,6 +177,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		"0: for ever. A longer time set later does not bring back client_ids already dropped")
 	trades := fs.Int("trades", 0, "how many recent trades each symbol holds; the operator loses those it has not read by then. 0: 100000, or 6400000 divided among the symbols above 64")
 	operatorAddr := fs.String("operator-addr", "", "address to serve the operator's routes on (docs/API.md), apart from the API; needs a key of the operator's in -keys; off if empty")
+	allowSelfTrade := fs.Bool("allow-self-trade", false, "let an account's orders trade with each other, for a load test or a simulation with one key; otherwise a new order that reaches one of its own account is canceled")
 	shutdownTimeout := fs.Duration("shutdown-timeout", 10*time.Second, "how long to wait for in-flight requests on shutdown")
 	pprofAddr := fs.String("pprof", "", "address to serve net/http/pprof on, apart from the API; off if empty")
 	oeAddr := fs.String("oe-addr", "", "address to serve OE1 binary order entry on (docs/API.md); off if empty")
@@ -241,6 +242,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		ClientIDRetention: *retention,
 		Trades:            *trades,
 		Limits:            limits,
+		AllowSelfTrade:    *allowSelfTrade,
 		Logger:            logger,
 		OnSync:            fsyncTimes.Observe,
 		Spin:              spinPool,

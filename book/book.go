@@ -106,25 +106,34 @@ func (b *Book) newOrder(out []Event, cmd Command) []Event {
 		// SPEC §6.4 and D010: all or nothing, decided before any trade.
 		return b.reject(out, cmd, ReasonFOKUnfillable)
 	}
+	if cmd.TIF == FOK && cmd.Owner != 0 && b.meetsOwner(cmd) {
+		return b.reject(out, cmd, ReasonSelfTrade)
+	}
 	out = b.emit(out, cmd.Timestamp, Event{
 		Kind: EventAccepted, OrderID: cmd.OrderID, Side: cmd.Side, Price: cmd.Price, Qty: cmd.Qty,
 	})
 
-	out, remaining := b.match(out, cmd)
+	out, remaining, self := b.match(out, cmd)
 	switch {
 	case remaining == 0:
 		// Fully filled: the order's last event was its last Trade.
 		return out
+	case self:
+		return b.cancelRest(out, cmd, remaining, ReasonSelfTrade)
 	case cmd.Type == Limit && cmd.TIF == GTC:
 		return b.rest(out, cmd, remaining)
 	default:
 		// IOC, or a market order (which is always IOC or FOK): what did not
 		// trade at once is canceled and never rests.
-		return b.emit(out, cmd.Timestamp, Event{
-			Kind: EventCanceled, OrderID: cmd.OrderID, Side: cmd.Side, Price: cmd.Price,
-			Qty: remaining, Reason: ReasonIOCRemainder,
-		})
+		return b.cancelRest(out, cmd, remaining, ReasonIOCRemainder)
 	}
+}
+
+// cancelRest cancels what is left of an incoming order, which does not rest.
+func (b *Book) cancelRest(out []Event, cmd Command, remaining Qty, why Reason) []Event {
+	return b.emit(out, cmd.Timestamp, Event{
+		Kind: EventCanceled, OrderID: cmd.OrderID, Side: cmd.Side, Price: cmd.Price, Qty: remaining, Reason: why,
+	})
 }
 
 // crosses reports whether an incoming order cmd may trade at price p: a
@@ -134,12 +143,14 @@ func crosses(cmd Command, p Price) bool {
 }
 
 // match trades the incoming order cmd against the opposite side, best price
-// first and in time priority within a price, until it is filled or the best
-// opposite price no longer crosses. Every trade is at the resting (maker)
-// order's price (SPEC §6.1). It returns the quantity left untraded.
-func (b *Book) match(out []Event, cmd Command) ([]Event, Qty) {
+// first and in time priority within a price, until it is filled, the best
+// opposite price no longer crosses or the next order is one of its own
+// owner's. Every trade is at the resting (maker) order's price (SPEC §6.1).
+// It returns the quantity left untraded, and whether the owner's order
+// stopped it.
+func (b *Book) match(out []Event, cmd Command) (_ []Event, remaining Qty, self bool) {
 	opposite := b.side(cmd.Side.Opposite())
-	remaining := cmd.Qty
+	remaining = cmd.Qty
 	for remaining > 0 {
 		level := opposite.best
 		if level == nil || !crosses(cmd, level.price) {
@@ -147,6 +158,9 @@ func (b *Book) match(out []Event, cmd Command) ([]Event, Qty) {
 		}
 		for remaining > 0 && level.head != nil {
 			maker := level.head
+			if maker.Owner == cmd.Owner && cmd.Owner != 0 {
+				return out, remaining, true
+			}
 			q := min(remaining, maker.Remaining)
 			remaining -= q
 			maker.Filled += q
@@ -171,7 +185,7 @@ func (b *Book) match(out []Event, cmd Command) ([]Event, Qty) {
 			opposite.release(level) // after its last event, which read level
 		}
 	}
-	return out, remaining
+	return out, remaining, false
 }
 
 // available returns the quantity resting on the opposite side at prices cmd
@@ -189,6 +203,24 @@ func (b *Book) available(cmd Command) Qty {
 	return total
 }
 
+// meetsOwner reports whether cmd, which the levels it crosses can fill, would
+// reach a resting order of its own owner before it is filled. It walks the
+// orders a fill would consume, one by one.
+func (b *Book) meetsOwner(cmd Command) bool {
+	left := cmd.Qty
+	for level := b.side(cmd.Side.Opposite()).best; level != nil; level = level.next() {
+		for o := level.head; o != nil; o = o.next {
+			if o.Owner == cmd.Owner {
+				return true
+			}
+			if left -= o.Remaining; left <= 0 {
+				return false
+			}
+		}
+	}
+	return false
+}
+
 // rest puts the untraded remainder of a GTC limit order at the tail of its
 // price level, creating the level if the price is new. match stopped because
 // the opposite best no longer crosses, so the book stays uncrossed.
@@ -199,7 +231,7 @@ func (b *Book) rest(out []Event, cmd Command, remaining Qty) []Event {
 		level = own.insert(cmd.Price)
 	}
 	o := b.node(Order{
-		ID: cmd.OrderID, Side: cmd.Side, Type: cmd.Type, TIF: cmd.TIF, Price: cmd.Price,
+		ID: cmd.OrderID, Side: cmd.Side, Type: cmd.Type, TIF: cmd.TIF, Owner: cmd.Owner, Price: cmd.Price,
 		Qty: cmd.Qty, Filled: cmd.Qty - remaining, Remaining: remaining, Timestamp: cmd.Timestamp,
 	})
 	level.pushBack(o)

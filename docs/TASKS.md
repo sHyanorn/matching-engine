@@ -144,4 +144,4 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The operator cancels all open orders of an account, of a symbol, or of an account in one symbol (D092)
 - [x] A symbol can be halted, and a restart keeps it halted (D093)
 - [x] Limits per symbol on price and quantity (D094)
-- [ ] An account does not trade with itself
+- [ ] An account does not trade with itself, unless `-allow-self-trade` is set (D095)

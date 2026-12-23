@@ -142,7 +142,7 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 ## Limits
 
 - Limit and market orders only, with GTC, IOC and FOK. An order cannot be amended: cancel it and place another.
-- No self-trade prevention, balances, risk checks or settlement. An account is the owner of keys and orders.
+- No balances or settlement. An account is the owner of keys and orders. The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle it elsewhere.
 - One process on one machine. There is no replica to take over.
 - No TLS, so keys cross the network in clear. The engine reads its keys only when it starts.
 - Every trade on the public stream names both order IDs.

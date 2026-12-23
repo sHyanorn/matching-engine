@@ -55,7 +55,7 @@ func startEngine(t *testing.T, clock func() int64) string {
 		t.Skip("runs a load in real time")
 	}
 	eng, err := engine.New(engine.Config{
-		Symbols: []string{"BTC-USD"}, DataDir: t.TempDir(), Clock: clock, SyncInterval: time.Hour,
+		Symbols: []string{"BTC-USD"}, DataDir: t.TempDir(), Clock: clock, SyncInterval: time.Hour, AllowSelfTrade: true,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -93,6 +93,9 @@ func (r *oeRun) orderID(c command) book.OrderID {
 // answered with status ok and what the flow wants of it. It is called for
 // that command only.
 func (r *oeRun) found(c command, d oe.Done) string {
+	if d.Reason == book.ReasonSelfTrade {
+		return errSelfTrade.Error()
+	}
 	if d.Status != oe.StatusOK || (!r.cfg.ioc && !r.cfg.ackCancel) {
 		return ""
 	}

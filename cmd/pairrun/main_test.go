@@ -81,6 +81,7 @@ func fakeEngine(kind string) {
 	oeAddr := fs.String("oe-addr", "", "")
 	data := fs.String("data", "", "")
 	fs.String("keys", "", "")
+	fs.Bool("allow-self-trade", false, "")
 	fs.Bool("oe-spin", false, "")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)

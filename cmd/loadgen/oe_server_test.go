@@ -60,7 +60,7 @@ func TestOEAgainstServer(t *testing.T) {
 // and the server's address.
 func serveEngine(t *testing.T, opts oe.ServerOptions) (*engine.Engine, *api.Server, string) {
 	t.Helper()
-	eng, err := engine.New(engine.Config{Symbols: []string{"BTC-USD"}, DataDir: t.TempDir(), SyncInterval: time.Hour})
+	eng, err := engine.New(engine.Config{Symbols: []string{"BTC-USD"}, DataDir: t.TempDir(), SyncInterval: time.Hour, AllowSelfTrade: true})
 	if err != nil {
 		t.Fatal(err)
 	}

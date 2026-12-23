@@ -635,7 +635,7 @@ func doneOutcome(cancel bool, d oe.Done, traded bool) outcome {
 		return cancelFinished
 	case cancel && d.Status == oe.StatusUnknownOrder:
 		return cancelUnknown
-	case cancel || d.Status != oe.StatusOK || d.OrderID == 0:
+	case cancel || d.Status != oe.StatusOK || d.OrderID == 0 || d.Reason == book.ReasonSelfTrade:
 		return commandError
 	case traded:
 		return orderTraded

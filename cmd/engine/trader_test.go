@@ -32,6 +32,7 @@ type sentOrder struct {
 	answered bool   // the answer to its first request arrived, with its fills
 	thrown   uint64 // the order's ID in an answer the trader threw away
 	canceled bool
+	self     bool // canceled as it reached an order of its own account
 
 	filled int64 // in the trades so far, as maker or taker
 	taken  int64 // as taker
@@ -78,13 +79,20 @@ type trader struct {
 }
 
 func (w *trader) answer(o *sentOrder, r orderReply) {
-	o.id, o.answered = r.Order.OrderID, true
-	w.orders = append(w.orders, o)
+	o.answered = true
+	w.learn(o, r)
 	for _, e := range r.Events {
 		if e.Type == "trade" {
 			w.fills[o.symbol] = append(w.fills[o.symbol], fill{e.TradeID, e.Price, e.Qty, e.Side, e.OrderID, e.MakerID})
 		}
 	}
+}
+
+// learn notes the ID of o and whether it was canceled at once.
+func (w *trader) learn(o *sentOrder, r orderReply) {
+	o.id, o.self = r.Order.OrderID, r.Order.Reason == "self_trade"
+	o.canceled = o.self
+	w.orders = append(w.orders, o)
 }
 
 // run sends orders around one price, each named by a client_id, and cancels
@@ -154,8 +162,7 @@ func (w *trader) settle(t *testing.T, base string) {
 		case len(r.Events) > 0:
 			w.answer(o, r)
 		default:
-			o.id = r.Order.OrderID
-			w.orders = append(w.orders, o)
+			w.learn(o, r)
 		}
 	}
 	if o := w.cancel; o != nil {
@@ -293,7 +300,7 @@ func (f *floor) check(t *testing.T, p *process) {
 				want[i%2][o.id] = o
 			}
 			seq[o.symbol]++ // accepted
-			if o.taken < o.qty {
+			if o.taken < o.qty && !o.self {
 				seq[o.symbol]++ // rested
 			}
 			if o.canceled {
@@ -400,6 +407,9 @@ func (f *floor) checkOrder(t *testing.T, o *sentOrder, got orderStatus) {
 		want.RemainingQty = o.qty - o.filled
 	case "canceled":
 		want.Reason = "user_cancel"
+		if o.self {
+			want.Reason = "self_trade"
+		}
 	}
 	if got != want {
 		t.Errorf("order after the restart\n got %+v\nwant %+v", got, want)
