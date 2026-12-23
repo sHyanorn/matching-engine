@@ -118,7 +118,7 @@ func TestKillDuringSnapshot(t *testing.T) {
 	}
 	for k := 0; k < kills || (k < maxKills && (leftTmp == 0 || leftCovered == 0 || leftNext == 0)); k++ {
 		p := startProcess(t, bin, dir, flags...)
-		f.settle(t, p.base)
+		f.settle(t, p)
 		f.check(t, p)
 		if t.Failed() {
 			t.Fatalf("after %d kills", k)
@@ -158,7 +158,7 @@ func TestKillDuringSnapshot(t *testing.T) {
 
 	// Every acknowledged command survived.
 	p := startProcess(t, bin, dir, flags...)
-	f.settle(t, p.base)
+	f.settle(t, p)
 	f.check(t, p)
 	f.checkEveryOrder(t, p.base)
 	p.kill(t)
@@ -166,6 +166,10 @@ func TestKillDuringSnapshot(t *testing.T) {
 	if leftTmp == 0 || leftCovered == 0 || leftNext == 0 {
 		t.Fatalf("starts removed a snapshot's temporary file %d times, files a snapshot covers %d times and a next segment %d times, want each", leftTmp, leftCovered, leftNext)
 	}
+	if f.halted == 0 {
+		t.Error("no start found the symbol halted")
+	}
+	t.Logf("%d starts found the symbol halted", f.halted)
 	t.Logf("%d orders and %d trades checked; starts removed a snapshot's temporary file %d times, files a snapshot covers %d times and a next segment %d times, and named a next segment %d times", len(f.byID), len(f.tape[symbol]), leftTmp, leftCovered, leftNext, namedNext)
 
 	// The start from the snapshot equals the replay of every record.

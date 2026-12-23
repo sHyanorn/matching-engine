@@ -49,6 +49,8 @@ type serverMessage struct {
 	// LastTradeID is the symbol's last trade when the subscription started,
 	// 0 if none: on book_snapshot, and on subscribed for a trades channel.
 	LastTradeID *uint64 `json:"last_trade_id,omitempty"`
+	// Halted is set on subscribed while the symbol is halted.
+	Halted bool `json:"halted,omitempty"`
 	// trade
 	TradeID      uint64       `json:"trade_id,omitempty"`
 	Price        int64        `json:"price,omitempty"`
@@ -316,7 +318,7 @@ func (st *stream) subscribe(name string) {
 	}
 	ch := &channel{name: name, sub: sub, done: make(chan struct{})}
 	st.channels[name] = ch
-	ack := serverMessage{Type: "subscribed", Channel: name}
+	ack := serverMessage{Type: "subscribed", Channel: name, Halted: sub.Snapshot.Halted}
 	if kind == "trades" {
 		ack.LastTradeID = &sub.Snapshot.LastTrade
 	}
@@ -351,7 +353,20 @@ func (st *stream) pump(ch *channel, isBook bool) {
 			return
 		}
 	}
+	bookSeq := ch.sub.FromSeq
 	for u := range ch.sub.C {
+		if len(u.Events) == 0 { // halted or resumed: no data, so it takes no seq
+			at := bookSeq
+			msg := serverMessage{Type: "resumed", Channel: ch.name, BookSeq: &at}
+			if u.Halted {
+				msg.Type = "halted"
+			}
+			if !st.send(msg) {
+				return
+			}
+			continue
+		}
+		bookSeq = u.Events[len(u.Events)-1].Seq
 		if isBook {
 			if msg, ok := bookDelta(ch.name, u.Events); ok {
 				msg.Seq = next()

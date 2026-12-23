@@ -168,11 +168,7 @@ func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (ca
 			}
 		}
 	}
-	records, err := read(ctx, e, m, func() uint64 { return m.log.records })
-	if err == nil {
-		err = m.log.waitSynced(ctx, records)
-	}
-	return canceled, err
+	return canceled, e.waitSynced(ctx, m)
 }
 
 // cancelReplies takes the replies to the cancels of one CancelOpen, with
@@ -184,3 +180,48 @@ func (c cancelReplies) Reply(_ uint64, r Reply) { c <- r }
 
 // Flush implements Sink.
 func (c cancelReplies) Flush() {}
+
+// The commands that halt a symbol and let it trade again (D093). They are
+// logged like the book's, whose own kinds count from 1, and never reach it.
+const (
+	commandHalt   book.CommandKind = 64
+	commandResume book.CommandKind = 65
+)
+
+// changesTrading reports whether k is commandHalt or commandResume.
+func changesTrading(k book.CommandKind) bool { return k == commandHalt || k == commandResume }
+
+// Halt stops new orders on symbol, which then get ErrHalted, or with halt
+// false lets them through again. Cancels go through either way. It takes
+// its turn in the symbol's queue, even a full one, and returns once it is on
+// disk, so a restart leaves the symbol as Halt did. Halting a halted symbol
+// changes nothing.
+func (e *Engine) Halt(ctx context.Context, symbol string, halt bool) error {
+	m, ok := e.bySymbol[symbol]
+	if !ok {
+		return ErrUnknownSymbol
+	}
+	cmd := book.Command{Kind: commandResume}
+	if halt {
+		cmd.Kind = commandHalt
+	}
+	if _, err := e.send(ctx, m, request{kind: reqCommand, cmd: cmd}, orWait); err != nil {
+		return err
+	}
+	return e.waitSynced(ctx, m)
+}
+
+// Halted reports whether symbol is halted.
+func (e *Engine) Halted(symbol string) bool {
+	m, ok := e.bySymbol[symbol]
+	return ok && m.halted.Load()
+}
+
+// waitSynced returns once every record in m's log now is on disk.
+func (e *Engine) waitSynced(ctx context.Context, m *market) error {
+	records, err := read(ctx, e, m, func() uint64 { return m.log.records })
+	if err != nil {
+		return err
+	}
+	return m.log.waitSynced(ctx, records)
+}

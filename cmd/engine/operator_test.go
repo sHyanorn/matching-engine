@@ -31,7 +31,76 @@ type settled struct {
 type collector struct {
 	client *http.Client
 	trades [][]settled // by symbol
+	halts  []halts     // by symbol
 	failed atomic.Pointer[string]
+}
+
+// halts counts the operator's halts and resumptions of one symbol: 0 while it
+// is open, 1 while a halt is asked for and not answered, 2 while it is
+// halted, 3 while a resumption is on its way, 4 once it is open again, and
+// so on.
+type halts struct{ n atomic.Int64 }
+
+// judge says whether an order that was sent at count from and answered at
+// count to had to be refused, or must not have been; neither if a request of
+// the operator's was on its way meanwhile.
+func judge(from, to int64) (halted, open bool) {
+	return from == to && from%4 == 2, from == to && from%4 == 0
+}
+
+// haltOnAndOff halts and resumes symbols[i] until the engine is gone.
+func (c *collector) haltOnAndOff(ops string, symbols []string, i int) {
+	n := &c.halts[i].n
+	for {
+		for _, verb := range []string{"halt", "resume"} {
+			time.Sleep(time.Duration(1+n.Load()%5) * time.Millisecond)
+			n.Add(1)
+			res := postTo(c.client, ops+"/v1/operator/"+verb, fmt.Sprintf(`{"symbol":%q}`, symbols[i]))
+			if res.err != nil {
+				return
+			}
+			if res.status != http.StatusOK {
+				why := fmt.Sprintf("%s: %s: %d %s", symbols[i], verb, res.status, res.body)
+				c.failed.Store(&why)
+				return
+			}
+			n.Add(1)
+		}
+	}
+}
+
+// checkHalts requires each symbol to be halted or open as the operator's
+// last answered request left it, or either if one got no answer. In a halt
+// an order whose answer was thrown away is still found by its client_id.
+// Then it has every symbol trade again.
+func (f *floor) checkHalts(t *testing.T, p *process) {
+	t.Helper()
+	var health struct{ Halted []string }
+	decode(t, get(t, f.accounts[0], p.base+"/healthz"), &health)
+	for i, symbol := range f.symbols {
+		n := f.operator.halts[i].n.Load()
+		halted := slices.Contains(health.Halted, symbol)
+		if n%2 == 0 && halted != (n%4 == 2) {
+			t.Fatalf("%s: halted %v after the restart, and the operator's last request, answered, was number %d; an odd one halts", symbol, halted, n/2)
+		}
+		if halted {
+			f.halted++
+			for _, w := range f.traders {
+				for _, o := range w.unanswered {
+					if o.symbol != symbol || o.thrown == 0 {
+						continue
+					}
+					if r := place(t, w.client, p.base, o.body()); r.Order.OrderID != o.thrown || len(r.Events) != 0 {
+						t.Fatalf("%s, sent again in a halt, is order %d with %d events, want %d", o.name, r.Order.OrderID, len(r.Events), o.thrown)
+					}
+				}
+			}
+		}
+		if res := postTo(f.operator.client, p.ops+"/v1/operator/resume", fmt.Sprintf(`{"symbol":%q}`, symbol)); res.err != nil || res.status != http.StatusOK {
+			t.Fatalf("resume %s: %d %s %v", symbol, res.status, res.body, res.err)
+		}
+		f.operator.halts[i].n.Store((n + 3) / 4 * 4)
+	}
 }
 
 // next asks once for the trades of symbols[i] after those c has, waiting

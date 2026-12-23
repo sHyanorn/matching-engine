@@ -35,7 +35,7 @@ Every error has the same shape:
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `unknown_trade`, `not_found` | No such symbol, order, trade or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
-| 409 | `order_finished`, `client_id_reused` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied |
+| 409 | `order_finished`, `client_id_reused`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders; nothing was applied |
 | 410 | `trades_dropped`, with `oldest_trade_id` in the error | Some of the trades asked for are no longer held |
 | 413 | `body_too_large` | The request body is over 4 KB |
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
@@ -141,7 +141,7 @@ The events of one command, in order, as defined in `book/doc.go`:
   "asks": [ { "price": 6500100, "qty": 150, "orders": 1 } ] }
 ```
 
-`seq` is the book's last event sequence number reflected in the snapshot.
+`seq` is the book's last event sequence number reflected in the snapshot. While the symbol is halted the answer also has `"halted": true`.
 
 ### `GET /v1/trades/{symbol}?after=117`
 
@@ -168,12 +168,13 @@ Client messages:
 { "op": "unsubscribe", "channels": ["book:BTC-USD"] }
 ```
 
-Data messages (`book_snapshot`, `book_delta`, `trade`) carry the `channel`, a `seq` that counts the subscription's data messages from 1 with no gaps (subscribing again starts a new count), and `book_seq`, the book event sequence number they reflect. `subscribed`, `unsubscribed` and `error` carry no `seq`; a `subscribed` acknowledgement comes before the channel's first data message.
+Data messages (`book_snapshot`, `book_delta`, `trade`) carry the `channel`, a `seq` that counts the subscription's data messages from 1 with no gaps (subscribing again starts a new count), and `book_seq`, the book event sequence number they reflect. `subscribed`, `unsubscribed`, `halted`, `resumed` and `error` carry no `seq`; a `subscribed` acknowledgement comes before the channel's first data message.
 
 - `book_snapshot`: the first message of a `book:` channel, with every level in `bids` and `asks`, and the symbol's `last_trade_id`.
 - `book_delta`: the levels one command changed, each with its new total quantity and order count (0 removes the level): `"changes": [ { "side": "sell", "price": 6500100, "qty": 0, "orders": 0 } ]`.
 - `trade`: one execution, with `trade_id`, `price`, `qty`, `taker_side`, `taker_order_id`, `maker_order_id` and `ts`.
-- `subscribed` and `unsubscribed`: acknowledge a channel. For a `trades:` channel `subscribed` carries `last_trade_id`, the symbol's last trade at that moment, 0 if there is none. The channel's first trade is the one after it.
+- `subscribed` and `unsubscribed`: acknowledge a channel. For a `trades:` channel `subscribed` carries `last_trade_id`, the symbol's last trade at that moment, 0 if there is none. The channel's first trade is the one after it. While the symbol is halted `subscribed` also has `"halted": true`.
+- `halted` and `resumed`: the operator has halted the channel's symbol or let it trade again, after the event `book_seq`.
 - `error`: a bad message, with `code` and `message`; the connection stays open. A client message over 4 KB gets no `error`: the connection is closed with code 1009 and counted as `client` in `matching_engine_ws_disconnects_total`.
 
 A snapshot followed by its deltas reproduces the book's levels, order counts included. A client that falls behind (1024 updates behind on a channel, over 1 MB of unsent messages apart from the largest, or over 10 s spent writing one message) is disconnected with close code 1008 and reason `slow consumer`; it reconnects and subscribes again for a fresh snapshot. On shutdown connections are closed with code 1001.
@@ -244,12 +245,25 @@ Cancels open orders, whoever placed them ([D092](DECISIONS.md)):
 | `{ "account": 7 }` | of account 7, on every symbol |
 | `{ "symbol": "ACME" }` | on ACME, of every account |
 
-`200 OK` with `{ "canceled": 412 }`, once the cancels are on disk. Every order that was open when the request arrived has then left the book: canceled, or filled just before. An order placed later stays, so to clear an account for good take its key out of the keys file and restart first.
+`200 OK` with `{ "canceled": 412 }`, once the cancels are on disk. Every order that was open when the request arrived has then left the book: canceled, or filled just before. An order placed later stays. To clear an account for good take its key out of the keys file and restart first, and to clear a symbol [halt it](#post-v1operatorhalt-and-post-v1operatorresume) first.
 
 - Each order is canceled by a command of its own. Other clients' orders and cancels go on between them. Canceling 100,000 orders took 0.2 s.
 - The owner finds the order `canceled` with the reason `operator_cancel`. The stream shows the levels change as for any cancel.
 - After an error, which also says how many orders were `canceled`, or without an answer, send the request again. It cancels what is left.
 - These cancels are not in `matching_engine_cancels_total`, which counts what clients ask for.
+
+### `POST /v1/operator/halt` and `POST /v1/operator/resume`
+
+`{ "symbol": "ACME" }` halts one symbol, or lets it trade again ([D093](DECISIONS.md)). `200 OK` with `{ "symbol": "ACME", "halted": true }`, once it is on disk. Halting a halted symbol changes nothing.
+
+While a symbol is halted:
+
+- **New orders** of every type get `409 halted`. Nothing is applied, and their `client_id` stays free. A retry of an order placed before the halt still gets that order.
+- **Cancels** go through, the operator's too.
+- **`/healthz`** stays `ok` and names the symbol: `{"status":"ok","halted":["ACME"]}`. The book has `"halted": true`, and the stream says `halted` and later `resumed`.
+- **A restart** leaves it halted, and the start log names it.
+
+Orders sent before the halt can still trade until the answer arrives, as they stand before it in the queue. The book keeps its orders. To empty it too, [cancel them](#post-v1operatorcancel) once the symbol is halted.
 
 ## Binary order entry (OE1)
 
@@ -315,6 +329,7 @@ A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by inde
 | log_failed_applied 8 | 500 `log_failed` with events: applied, but its log record may not be durable |
 | busy 9 | 503 `busy`: the symbol's queue was full, and nothing was queued |
 | shutting_down 10 | 503 `shutting_down` |
+| halted 11 | 409 `halted` |
 
 `order_id` is the new order's ID, also when it failed validation (its ID was taken), or the ID the cancel named; 0 if the command got no ID. `order_state` is the order's status after the command, open 1, filled 2, canceled 3 or rejected 4, and 0 if the REST answer holds no order, as a 409 does. For any status but invalid, `reason` is the reason in that order status (`user_cancel`, `ioc_remainder`, `fok_unfillable`), or 0.
 
@@ -334,12 +349,12 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 
 - `GET /`: a page that follows the book and trades of the server's first symbol over the stream; `/?symbol=ETH-USD` picks another.
 
-- `GET /healthz`: `200 {"status":"ok"}`, or `503 {"status":"shutting_down"}` once shutdown has begun. From then on new orders, cancels and WebSocket connections get `503 shutting_down`. Once a symbol's command log has failed, the answer is `200 {"status":"degraded","log_failed":["BTC-USD"]}`: that symbol takes no more orders or cancels until a restart, and the others serve as before. While a symbol's last snapshot has failed, the answer is `200 {"status":"degraded","snapshot_failed":["BTC-USD"]}`: the symbol serves as before and keeps the log the snapshot would have replaced, its next sealed segment brings another try, and a snapshot that succeeds brings back `ok` ([D073](DECISIONS.md)). While files a durable snapshot of a symbol covers could not be removed, the answer is `200 {"status":"degraded","removal_failed":["BTC-USD"]}`: the symbol serves as before, its next snapshot tries again and brings back `ok` once none is left, and the next start removes any still there ([D074](DECISIONS.md)). While order IDs cannot be reserved (for example on a full disk), the answer is `200 {"status":"degraded","order_ids_failed":true}`: new orders get `500 internal` on every symbol, cancels and queries are served, and the first order whose reservation succeeds brings back `ok`.
+- `GET /healthz`: `200 {"status":"ok"}`, or `503 {"status":"shutting_down"}` once shutdown has begun. From then on new orders, cancels and WebSocket connections get `503 shutting_down`. Once a symbol's command log has failed, the answer is `200 {"status":"degraded","log_failed":["BTC-USD"]}`: that symbol takes no more orders or cancels until a restart, and the others serve as before. While a symbol's last snapshot has failed, the answer is `200 {"status":"degraded","snapshot_failed":["BTC-USD"]}`: the symbol serves as before and keeps the log the snapshot would have replaced, its next sealed segment brings another try, and a snapshot that succeeds brings back `ok` ([D073](DECISIONS.md)). While files a durable snapshot of a symbol covers could not be removed, the answer is `200 {"status":"degraded","removal_failed":["BTC-USD"]}`: the symbol serves as before, its next snapshot tries again and brings back `ok` once none is left, and the next start removes any still there ([D074](DECISIONS.md)). While order IDs cannot be reserved (for example on a full disk), the answer is `200 {"status":"degraded","order_ids_failed":true}`: new orders get `500 internal` on every symbol, cancels and queries are served, and the first order whose reservation succeeds brings back `ok`. Symbols the operator has halted are named in `halted`, whatever the status.
 - `GET /metrics`: Prometheus metrics. Four requests are answered at once; one more gets `503` with a line of plain text.
 
 | Metric | Type | Labels |
 |---|---|---|
-| `matching_engine_orders_total` | counter | `symbol`, `result`: `accepted`, `rejected`, `invalid`, `busy`, `retried`, `failed` |
+| `matching_engine_orders_total` | counter | `symbol`, `result`: `accepted`, `rejected`, `invalid`, `busy`, `halted`, `retried`, `failed` |
 | `matching_engine_cancels_total` | counter | `symbol`, `result`: `canceled`, `unknown`, `finished`, `busy`, `failed` |
 | `matching_engine_trades_total` | counter | `symbol` |
 | `matching_engine_queue_length` | gauge | `symbol` |

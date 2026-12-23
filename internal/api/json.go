@@ -118,6 +118,7 @@ type appliedFailure struct {
 type bookResponse struct {
 	Symbol string      `json:"symbol"`
 	Seq    uint64      `json:"seq"`
+	Halted bool        `json:"halted,omitempty"`
 	Bids   []levelJSON `json:"bids"`
 	Asks   []levelJSON `json:"asks"`
 }

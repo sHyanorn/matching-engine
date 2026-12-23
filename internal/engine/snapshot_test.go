@@ -46,7 +46,7 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 	var n *name
 	if rec.clientID != "" && c.Kind == book.CommandNewOrder {
 		var held bool
-		if n, held = m.names.table.claim(rec.account, rec.clientID, c); held {
+		if n, held = m.names.table.claim(rec.account, rec.clientID, c, true); held {
 			r := request{kind: reqRetry, name: n}
 			if !n.asks(m.layout, c) {
 				r.kind = reqReused
@@ -66,7 +66,7 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 // of every type from three accounts, some named by a client_id and some
 // sent again with the same name, with the same or other fields, and
 // cancels by the owner, by the operator, by another account and of unknown
-// orders.
+// orders, and halts and resumptions, which hold no logged order up.
 func marketStream(seed uint64, n int) []logRecord {
 	r := rand.New(rand.NewPCG(seed, 0x5a4))
 	var recs []logRecord
@@ -87,6 +87,12 @@ func marketStream(seed uint64, n int) []logRecord {
 				acct = p.account
 			}
 			recs = append(recs, logRecord{cmd: book.Command{Kind: kind, OrderID: p.cmd.OrderID, Timestamp: int64(len(recs))}, account: acct})
+		case k == 25:
+			kind := commandHalt
+			if r.IntN(2) == 0 {
+				kind = commandResume
+			}
+			recs = append(recs, logRecord{cmd: book.Command{Kind: kind, Timestamp: int64(len(recs))}})
 		case k < 28:
 			recs = append(recs, logRecord{cmd: book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(counter+5, 3), Timestamp: int64(len(recs))}, account: acct})
 		case k < 36 && len(placed) > 0:
