@@ -1,8 +1,8 @@
-"""Summarises a slot of D069 from the files run.sh wrote.
+"""Summarises the runs of D069 from the files run.sh wrote.
 
     python3 bench-results/symbols/summary.py DIR
 
-DIR is out/MODE of run.sh. For throughput it prints, per level,
+DIR is the out of run.sh. For throughput it prints, per level,
 distribution and symbol count, the median commands per second with the
 range of the runs, and, from DIR/benchstat.txt (benchstat.sh), the change
 from the next lower count with its p-value; a change is claimed only at

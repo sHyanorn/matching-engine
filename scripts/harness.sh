@@ -19,6 +19,8 @@
 #                by the benchmark's scripts with the g++ first on PATH
 #   JOBS         parallel builds and seed runs, default 2
 #   SAMPLE_SEED  the draw of `seeds N`, default 20261205 (D054)
+#   HARNESS_FLAGS  further flags of the harness for audit and perf, such as
+#                `--matcher-core 4 --drainer-core 5`, default 2 and 3
 #
 # setup clones the benchmark at a pinned commit and builds its harness and
 # generator, Liquibook (the state audit's baseline) and every engine in
@@ -106,6 +108,7 @@ cc=${CC:-clang}
 cxx=${CXX:-clang++}
 jobs=${JOBS:-2}
 sample_seed=${SAMPLE_SEED:-20261205}
+read -ra harness_flags <<< "${HARNESS_FLAGS:-}"
 
 usage() {
 	sed -n '4,11p' "$0" >&2
@@ -235,7 +238,7 @@ audit() {
 run_harness() {
 	local f=$1 rc=0 res
 	shift
-	./harness "$@" > "$f" || rc=$?
+	./harness "$@" "${harness_flags[@]}" > "$f" || rc=$?
 	printf '\nHarness exit code: %s\n' "$rc" >> "$f"
 	res=$(sed -n 's/^Result file: //p' "$f" | tail -1)
 	if [ -n "$res" ] && [ -f "$res" ]; then
