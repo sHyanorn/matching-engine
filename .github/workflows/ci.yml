@@ -166,6 +166,12 @@ jobs:
           order='{"symbol":"BTC-USD","side":"buy","type":"limit","price":10000,"qty":5}'
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/orders -d "$order")" = 401
           curl -fs localhost:8080/v1/orders -H "Authorization: Bearer $(cat client.key)" -d "$order"
+      - name: The image checks its health, and backs up a running engine
+        run: |
+          for _ in $(seq 50); do test "$(docker inspect -f '{{.State.Health.Status}}' matching-engine)" = healthy && break; sleep 0.2; done
+          test "$(docker inspect -f '{{.State.Health.Status}}' matching-engine)" = healthy
+          docker run --rm -v me-data:/data:ro -v me-backup:/backup --entrypoint /usr/local/bin/engine matching-engine:ci backup -data=/data /backup/monday | tee backup.txt
+          grep -F 'symbol_count 2, open_orders 1, commands_replayed 1' backup.txt
       - if: always()
         run: docker logs matching-engine || true
 
