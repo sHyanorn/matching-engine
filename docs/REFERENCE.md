@@ -56,6 +56,7 @@ flowchart LR
 | `-data` | `data` | The data directory |
 | `-symbols` | `BTC-USD,ETH-USD` | The symbols, separated by commas. Their order must not change between runs; add new ones at the end. Leaving out one that the data directory holds [stops the start](#leaving-out-a-symbol) |
 | `-symbols-file` | none | A file with one symbol on each line, in place of `-symbols` |
+| `-limits-file` | none | [Limits](#limits-on-price-and-quantity) on the price and quantity of new orders, for each symbol |
 | `-sync-interval` | `10ms` | How often the logs are fsynced. Negative: after every batch, before its answers |
 | `-segment-size` | 64 MiB, above 16 symbols 1 GiB divided among them | Size at which a log segment ends and a snapshot follows |
 | `-client-id-retention` | `24h` | How long after an order has ended its `client_id` still names it. 0: for ever. A longer time set later does not bring back names already dropped |
@@ -108,6 +109,22 @@ The engine refuses to start while the directory holds files of a symbol that is 
 - **Stop serving it for good.** Move its `.log`, `.seg`, `.snap` and `.next` files out of the directory, and leave `ids` where it is. Every other symbol keeps its index, so if the symbol was not the last, put a new one in its place. Order IDs are not given out again. The `client_id`s of its orders are free again.
 
 If a symbol was once started at the index of another, both cannot be served from one directory. Move the files of one of them out.
+
+## Limits on price and quantity
+
+Without limits the engine takes any price and quantity from 1 to 1,000,000,000, so a slip of a few zeros rests or trades. `-limits-file FILE` holds new orders to a range for each symbol ([D094](DECISIONS.md)):
+
+```text
+# symbol, then price in ticks and quantity in lots, both ends included
+ACME price=8000:12000 qty=1:5000
+ZETA qty=1:100
+```
+
+- An order outside gets `400 invalid_price` or `400 invalid_qty`, and the message gives the range. Nothing is applied.
+- A market order has no price, so only its quantity is limited. It trades at whatever prices rest in the book.
+- A range left out, and a symbol without a line, is as wide as the engine allows. The start log names the symbols without limits.
+- The engine does not start if a line names a symbol it does not serve, names one again, or has a range that is not two whole numbers with the lower first. The error gives the number of every such line.
+- The file is read at the start only, so a change takes a restart. **Orders already open stay, also outside the new limits, and can trade.** [Cancel them](API.md#post-v1operatorcancel) if they should not. A retry of an order that was taken still gets that order.
 
 ## Backup and restore
 
