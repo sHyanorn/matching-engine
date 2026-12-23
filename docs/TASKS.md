@@ -129,7 +129,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] README and reference for the published image: first start, another account, upgrade
 
 ## v0.3.0: operating a venue for a week
-- [x] A directory that lacks a symbol's segments is refused, and no crash leaves one (D081)
+- [x] A directory with files of a symbol and no segment of its log is refused, and no crash leaves one (D081)
 - [x] `engine backup` of a running engine, with the restore and its check in the reference (D082)
 - [x] The steps for a leaked key; keygen does not put one back (D083)
 - [x] A health check in the image, and `--restart` in the documented `docker run` (D084)

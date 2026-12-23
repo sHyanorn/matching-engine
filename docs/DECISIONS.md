@@ -569,6 +569,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - `ids`: The books are right without it, and a refusal would leave no way on, as nothing makes the file again. Order IDs go on after the highest in the logs
 - Alternatives: a list of the symbols and their newest segments in a file of its own (a second record to keep in step with the logs, on every seal)
 - Limits: A copy without the newest segment looks as the directory did before the seal, and one without any file of a symbol looks as before the symbol was added. Both start. v0.2.1 or earlier, killed while it made a new symbol, can have left a log without a segment. The error says what to do then. A new directory takes one more directory fsync
+- Update 2026-12-23: What is new here is the refusal of a symbol of which only `<symbol>.log` or a next segment is left. v0.2.1 already refused a snapshot without a segment, and a log with a gap where its snapshot is missing. A symbol with no file at all starts with an empty book and one warning, because a new symbol looks the same
 
 ## D082 `engine backup` copies the directory of a running engine
 - Date: 2026-12-23
