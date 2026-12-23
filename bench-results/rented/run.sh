@@ -256,7 +256,7 @@ part_core() {
 	return 0 # host.jsonl has the exit code of each
 }
 part_harness() {
-	local r d=$OUT/harness h=$R/scripts/harness.sh
+	local r e d=$OUT/harness h=$R/scripts/harness.sh
 	due harness setup || return
 	export CC=gcc CXX=g++ JOBS=4 ENGINES="matching-engine matching-engine-single cpptrader kautenja"
 	export BOOST_ROOT=$B/include/usr CPLUS_INCLUDE_PATH=$B/include/usr/include
@@ -275,6 +275,12 @@ part_harness() {
 		say "harness round $r of $harness_rounds"
 		[ ! -e "$d/runs.txt" ] || sed -i "\\|/$r |d" "$d/runs.txt" # of a round cut short
 		measure "harness $r" "$h" perf "$B/flash" "$d" $r $r >> "$OUT/harness.log" 2>&1
+	done
+	# An audit that the benchmark's limit of 120 s on Liquibook's run stopped
+	# says nothing of the engine: the engine's audits run once more.
+	for e in $(grep -l '^Harness exit code: 3$' "$d"/audits/*.txt | sed -E 's|.*/||; s/-(static|normal|swing-25|swing-40|flash-crash)\.txt$//' | sort -u); do
+		say "harness audits of $e again"
+		ENGINES=$e measure "harness audits of $e again" "$h" audit "$B/flash" "$d" >> "$d/audits.log" 2>&1
 	done
 	PERF_RUNS=$harness_rounds "$h" summary "$d" > "$d/summary.txt" 2>&1
 }

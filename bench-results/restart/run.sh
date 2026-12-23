@@ -213,7 +213,9 @@ for s in "${judged[@]}"; do names+=("${s%%:*}"); done
 	echo "$stats" | awk -v want=${#judged[@]} -v sets=" ${names[*]} " -v rounds=$rounds '
 		$1 == "restart" && index(sets, " " $2 " ") { m[$2] = $4; c[$2] = $3; k++ }
 		END {
-			if (k != want) { print "rule: not judged, " k + 0 " of " want " judged sets have starts"; exit }
+			least = rounds < 6 ? rounds : 6
+			for (s in c) if (c[s] < least) k--
+			if (k != want) { print "rule: not judged, " k + 0 " of " want " judged sets have " least " starts or more"; exit }
 			lo = -1
 			for (s in m) { if (lo < 0 || m[s] < lo) lo = m[s]; if (m[s] > hi) hi = m[s]; if (c[s] != rounds) short = short " " s }
 			printf "rule: largest median %.6f s, smallest %.6f s, ratio %.3f: %s\n", hi, lo, hi / lo, (hi < 2 * lo ? "pass" : "fail")
