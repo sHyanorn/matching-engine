@@ -56,6 +56,8 @@ func engineStatus(err error) (int, string) {
 		return http.StatusConflict, "order_finished"
 	case errors.Is(err, engine.ErrClientIDReused):
 		return http.StatusConflict, "client_id_reused"
+	case errors.Is(err, engine.ErrHalted):
+		return http.StatusConflict, "halted"
 	case errors.Is(err, engine.ErrBusy):
 		return http.StatusServiceUnavailable, "busy"
 	case errors.Is(err, engine.ErrClosed), errors.Is(err, context.Canceled):

@@ -453,7 +453,7 @@ func TestHeldNamesAgree(t *testing.T) {
 
 		// holder is the order a retry of name id at time at gets, 0 for none.
 		holder := func(e *Engine, id string, at time.Duration) book.OrderID {
-			n, held := e.names.claim(1, id, book.Command{Timestamp: int64(at)})
+			n, held := e.names.claim(1, id, book.Command{Timestamp: int64(at)}, true)
 			if !held {
 				e.names.drop(n)
 				return 0
@@ -541,7 +541,7 @@ func TestNameLoggedTwice(t *testing.T) {
 		ts   int64
 		want uint64
 	}{{103, 3}, {104, 2}, {10_000, 2}} {
-		n, held := m.names.table.claim(1, "c-1", order(9, tc.ts).cmd)
+		n, held := m.names.table.claim(1, "c-1", order(9, tc.ts).cmd, true)
 		if !held || n.order != makeOrderID(tc.want, 3) {
 			t.Errorf("at %d: held %v by order %d, want %d", tc.ts, held, n.order, makeOrderID(tc.want, 3))
 		}

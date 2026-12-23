@@ -67,9 +67,10 @@ func newClientIDs(retention int64) *clientIDs {
 }
 
 // claim gives client_id id of account to c, a new order that carries its
-// timestamp, and returns the name. If an order holds the name at that time
-// it returns that order's name instead, and true.
-func (t *clientIDs) claim(account Account, id string, c book.Command) (n *name, held bool) {
+// timestamp, and returns the name, unless c is refused (placed is false). If
+// an order holds the name at that time it returns that order's name instead,
+// and true.
+func (t *clientIDs) claim(account Account, id string, c book.Command, placed bool) (n *name, held bool) {
 	k := clientKey{account, id}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -83,6 +84,9 @@ func (t *clientIDs) claim(account Account, id string, c book.Command) (n *name, 
 	}
 	if n != nil {
 		return n, true
+	}
+	if !placed {
+		return nil, false
 	}
 	return t.add(k, c), false
 }

@@ -21,7 +21,7 @@ import (
 //	          ID symbol bits u8 | symbol length u8 | symbol |
 //	          records covered u64 | highest order-ID counter u64 |
 //	          history u32 | last Seq u64 | trades so far u64 |
-//	          the log's time i64
+//	          the log's time i64 | 1 if the symbol is halted, u8
 //	resting:  count u32, then each resting order in queue order
 //	          (book.Book.Orders): order | account u32 |
 //	          client_id length u8 | client_id
@@ -46,7 +46,8 @@ import (
 //
 // A resting order with a client_id holds its name, so no section lists it.
 //
-// Version 2, of v0.2.0 and v0.2.1, is read too. Its trades have no accounts:
+// Version 2, of v0.2.0 and v0.2.1, is read too. It does not say whether the
+// symbol is halted, as it never was. Its trades have no accounts:
 // they are those of the trades' orders, or 0 if one of the two is no longer
 // among the resting and finished orders (D091).
 //
@@ -91,6 +92,11 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	dst = le.AppendUint64(dst, m.book.LastSeq())
 	dst = le.AppendUint64(dst, m.tape.last)
 	dst = le.AppendUint64(dst, uint64(m.names.now))
+	halted := byte(0)
+	if m.halted.Load() {
+		halted = 1
+	}
+	dst = append(dst, halted)
 
 	if m.names.undated != nil {
 		return nil, fmt.Errorf("engine: snapshot of %s: no record yet dates the ends of %d client_ids", m.symbol, len(m.names.undated))
@@ -243,6 +249,12 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	if version > 1 {
 		lastTrade, now = r.u64(), int64(r.u64())
 	}
+	halted := byte(0)
+	if version > 2 {
+		if halted = r.u8(); halted > 1 {
+			return bad("halted is %d, want 0 or 1", halted)
+		}
+	}
 	ours := func(id book.OrderID) bool {
 		c := m.layout.counter(id)
 		return m.layout.symbol(id) == m.index && c > 0 && c <= counter
@@ -354,6 +366,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	}
 
 	m.book, m.counter = bk, counter
+	m.halted.Store(halted == 1)
 	t := m.orders
 	// They stand in queue order, and rest in the order they came to.
 	slices.SortFunc(open, func(a, b *openOrder) int { return cmp.Compare(a.RestedSeq, b.RestedSeq) })

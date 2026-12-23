@@ -39,7 +39,9 @@ import (
 // engine links a log of version 2 or 3 to the symbol's first segment, as it
 // is, or renames it there where the link fails, and writes a new
 // <symbol>.log in its place; a version 2 log's IDs hold the symbol in 8 bits
-// (D070). Version 5 added a kind of record, the operator's cancel. A start
+// (D070). Version 5 added three kinds of record: the operator's cancel, and
+// a halt and a resumption of the symbol, which hold a time and nothing else
+// and never reach the book (D093). A start
 // goes on in a new segment if an earlier version made the last one, and
 // changes neither that one nor a <symbol>.log of version 4 (D092). A log of
 // version 1 or of a later version is refused.

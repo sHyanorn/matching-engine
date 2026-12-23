@@ -116,6 +116,7 @@ const (
 	unknown                     // the engine does not know the order to cancel
 	invalid                     // the new order failed validation
 	busy                        // the symbol's queue was full
+	halted                      // the operator has halted the symbol of the new order
 	retried                     // the client_id names an earlier order, which answers the new one
 	failed                      // anything else: shutdown, a log failure, a bug
 )
@@ -123,7 +124,7 @@ const (
 // The result labels of matching_engine_orders_total and
 // matching_engine_cancels_total.
 var (
-	orderLabels  = map[outcome]string{applied: "accepted", rejected: "rejected", invalid: "invalid", busy: "busy", retried: "retried", failed: "failed"}
+	orderLabels  = map[outcome]string{applied: "accepted", rejected: "rejected", invalid: "invalid", busy: "busy", halted: "halted", retried: "retried", failed: "failed"}
 	cancelLabels = map[outcome]string{applied: "canceled", unknown: "unknown", finished: "finished", busy: "busy", failed: "failed"}
 )
 
@@ -143,6 +144,8 @@ func orderOutcome(res engine.Result, err error) outcome {
 		return busy
 	case errors.Is(err, engine.ErrClientIDReused):
 		return invalid
+	case errors.Is(err, engine.ErrHalted):
+		return halted
 	}
 	// engineStatus allocates, so it is asked only here: an order with
 	// events is counted on its symbol's goroutine (CountOrder).
@@ -336,7 +339,7 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 		s.writeEngineError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, bookResponse{Symbol: symbol, Seq: d.LastSeq, Bids: toLevelsJSON(d.Bids), Asks: toLevelsJSON(d.Asks)})
+	writeJSON(w, http.StatusOK, bookResponse{Symbol: symbol, Seq: d.LastSeq, Halted: d.Halted, Bids: toLevelsJSON(d.Bids), Asks: toLevelsJSON(d.Asks)})
 }
 
 // decodeBody decodes a body of at most maxBodyBytes holding one JSON

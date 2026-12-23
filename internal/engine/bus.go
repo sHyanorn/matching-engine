@@ -19,11 +19,13 @@ const defaultSubscriberBuffer = 1024
 // Update is the events one command produced on a symbol's book. Events is
 // shared with the command's Result and every other subscriber and must not
 // be modified. FirstTrade is the ID of the first trade among them, as in
-// Result.
+// Result. An update without events says that the symbol was halted or
+// resumed.
 type Update struct {
-	Symbol     string
-	Events     []book.Event
-	FirstTrade uint64
+	Symbol          string
+	Events          []book.Event
+	FirstTrade      uint64
+	Halted, Resumed bool
 }
 
 // Subscription delivers every Update of one symbol, in Seq order, starting
@@ -88,13 +90,12 @@ func (e *Engine) Subscribe(ctx context.Context, symbol string, buffer, depth int
 	return s, nil
 }
 
-// publish hands evs, whose first trade is firstTrade, to every subscriber
-// without waiting. A subscriber whose channel is full is dropped.
-func (m *market) publish(evs []book.Event, firstTrade uint64) {
+// publish hands u to every subscriber without waiting. A subscriber whose
+// channel is full is dropped.
+func (m *market) publish(u Update) {
 	if len(m.subs) == 0 {
 		return
 	}
-	u := Update{Symbol: m.symbol, Events: evs, FirstTrade: firstTrade}
 	kept := m.subs[:0]
 	for _, s := range m.subs {
 		select {

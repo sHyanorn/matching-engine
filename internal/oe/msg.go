@@ -37,6 +37,7 @@ const (
 	StatusLogFailedApplied Status = 8  // 500 log_failed with events: applied
 	StatusBusy             Status = 9  // 503 busy
 	StatusShuttingDown     Status = 10 // 503 shutting_down
+	StatusHalted           Status = 11 // 409 halted
 )
 
 var statusNames = [...]string{
@@ -50,6 +51,7 @@ var statusNames = [...]string{
 	StatusLogFailedApplied: "log_failed_applied",
 	StatusBusy:             "busy",
 	StatusShuttingDown:     "shutting_down",
+	StatusHalted:           "halted",
 }
 
 func (s Status) String() string { return name(statusNames[:], s, "Status") }

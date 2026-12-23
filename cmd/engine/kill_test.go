@@ -191,7 +191,7 @@ func TestKillUnderLoad(t *testing.T) {
 	}
 
 	second := startProcess(t, bin, dir, flags...)
-	f.settle(t, second.base)
+	f.settle(t, second)
 	f.check(t, second)
 	f.checkEveryOrder(t, second.base)
 	if len(f.tape["BTC-USD"]) < 500 || len(f.tape["ETH-USD"]) < 500 {

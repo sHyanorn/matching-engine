@@ -103,6 +103,8 @@ func TestShutdownEndsTheWaitForATrade(t *testing.T) {
 var operatorRoutes = []struct{ method, path, body string }{
 	{http.MethodGet, "/v1/operator/trades/" + btc + "?after=0", ""},
 	{http.MethodPost, "/v1/operator/cancel", `{"symbol":"BTC-USD"}`},
+	{http.MethodPost, "/v1/operator/halt", `{"symbol":"BTC-USD"}`},
+	{http.MethodPost, "/v1/operator/resume", `{"symbol":"BTC-USD"}`},
 }
 
 // TestTradingKeyIsNotTheOperators: the operator's routes answer 401 to a
@@ -228,4 +230,71 @@ func TestOperatorCancel(t *testing.T) {
 	if res := env.operator(t, http.MethodPost, "/v1/operator/cancel", `{"account":1}`); res.status != http.StatusServiceUnavailable {
 		t.Fatalf("cancel during a shutdown: %d %s", res.status, res.body)
 	}
+}
+
+// TestOperatorHalt: the operator halts a symbol. New orders on it get 409
+// halted and are counted so, cancels and the other symbol go on, and the
+// health check, the book and the stream say it until the operator resumes
+// the symbol. The stream's messages take no seq, so that the count of data
+// messages has no gap for a client that does not know them.
+func TestOperatorHalt(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	resting := env.place(t, limitOrder("sell", 100, 5)).Order.OrderID
+	ws := env.stream(t)
+	ws.send(t, `{"op":"subscribe","channels":["`+bookBTC+`","`+tradesBTC+`"]}`)
+	for _, ch := range []string{bookBTC, tradesBTC} {
+		if m := ws.control(t, "subscribed", ch); m.Halted {
+			t.Fatalf("subscribed before the halt: %+v", m)
+		}
+	}
+	seq := ws.data(t, bookBTC).Seq
+	set := func(verb, want string) {
+		t.Helper()
+		res := env.operator(t, http.MethodPost, "/v1/operator/"+verb, `{"symbol":"BTC-USD"}`)
+		if res.status != http.StatusOK || strings.TrimSpace(string(res.body)) != want {
+			t.Fatalf("%s: %d %s, want %s", verb, res.status, res.body, want)
+		}
+	}
+	set("halt", `{"symbol":"BTC-USD","halted":true}`)
+	for _, ch := range []string{bookBTC, tradesBTC} {
+		if m := ws.control(t, "halted", ch); m.Seq != 0 || m.BookSeq != 2 {
+			t.Fatalf("halted on %s: %+v, want no seq and book_seq 2", ch, m)
+		}
+	}
+	before := env.metrics(t)
+	expectError(t, env.do(t, http.MethodPost, "/v1/orders", limitOrder("buy", 100, 5).body()), http.StatusConflict, "halted")
+	env.metricsAfter(t, before, rise{"matching_engine_orders_total", []string{"symbol", btc, "result", "halted"}, 1})
+	if r := env.place(t, limitOrder("buy", 100, 5).with("symbol", eth)); r.Order.Status != "open" {
+		t.Fatalf("an order on the other symbol: %+v", r.Order)
+	}
+	if res := env.do(t, http.MethodGet, "/healthz", ""); res.status != http.StatusOK || strings.TrimSpace(string(res.body)) != `{"status":"ok","halted":["BTC-USD"]}` {
+		t.Fatalf("/healthz in the halt: %d %s", res.status, res.body)
+	}
+	if bk := env.book(t, btc, ""); !bk.Halted || bk.Seq != 2 || len(bk.Asks) != 1 {
+		t.Fatalf("the book in the halt: %+v", bk)
+	}
+	later := env.stream(t)
+	later.send(t, `{"op":"subscribe","channels":["`+bookBTC+`"]}`)
+	if m := later.control(t, "subscribed", bookBTC); !m.Halted {
+		t.Fatalf("subscribed in the halt: %+v, want it to say so", m)
+	}
+	if r := env.cancel(t, resting); r.Order.Status != "canceled" {
+		t.Fatalf("a cancel in the halt: %+v", r.Order)
+	}
+	if m := ws.data(t, bookBTC); m.Seq != seq+1 {
+		t.Fatalf("the cancel on the stream: %+v, want seq %d", m, seq+1)
+	}
+	set("resume", `{"symbol":"BTC-USD","halted":false}`)
+	for _, ch := range []string{bookBTC, tradesBTC} {
+		if m := ws.control(t, "resumed", ch); m.BookSeq != 3 {
+			t.Fatalf("resumed on %s: %+v, want book_seq 3", ch, m)
+		}
+	}
+	expectHealth(t, env.do(t, http.MethodGet, "/healthz", ""), http.StatusOK, "ok")
+	if bk := env.book(t, btc, ""); bk.Halted {
+		t.Fatalf("the book after the halt: %+v", bk)
+	}
+	env.tradeOnce(t, 1)
+	expectError(t, env.operator(t, http.MethodPost, "/v1/operator/halt", `{"symbol":"NONE"}`), http.StatusNotFound, "unknown_symbol")
+	expectError(t, env.operator(t, http.MethodPost, "/v1/operator/halt", `{}`), http.StatusNotFound, "unknown_symbol")
 }

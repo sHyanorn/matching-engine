@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -640,5 +642,227 @@ func TestCancelOpenFails(t *testing.T) {
 	}
 	if _, err := e.CancelOpen(ctx, 1, "A"); !errors.Is(err, ErrClosed) {
 		t.Fatalf("after Close: %v, want ErrClosed", err)
+	}
+}
+
+// TestHalt: a halted symbol refuses new orders of every kind and lets
+// cancels through, its own and the operator's, while other symbols trade. A
+// retry finds the order placed before the halt, and an order refused in a
+// halt has not used its client_id up. Refused orders leave no event and no
+// record, so the book's Seq does not move. Restarts, from the log and from
+// snapshots, keep the symbol halted until it is resumed. Subscribers are
+// told of each change once.
+func TestHalt(t *testing.T) {
+	ctx := context.Background()
+	var logs lockedBuffer
+	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := func(symbol, id string, qty book.Qty) NewOrder {
+		o := limitOrder(symbol, book.Buy, 100, qty)
+		o.Account, o.ClientID = 1, id
+		return o
+	}
+	place := func(o NewOrder) Result {
+		t.Helper()
+		r, err := e.PlaceOrder(ctx, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	first, second := place(order("A", "a-1", 5)), place(order("A", "a-2", 5))
+	sub, err := e.Subscribe(ctx, "A", 100, 10)
+	if err != nil || sub.Snapshot.Halted {
+		t.Fatalf("subscribe before the halt: halted %v, %v", sub.Snapshot.Halted, err)
+	}
+	halt := func(halt bool) {
+		t.Helper()
+		if err := e.Halt(ctx, "A", halt); err != nil || e.Halted("A") != halt || e.Halted("B") {
+			t.Fatalf("Halt(%v): %v; A halted %v, B halted %v", halt, err, e.Halted("A"), e.Halted("B"))
+		}
+	}
+	halt(true)
+	halt(true) // again, which changes nothing
+	refused := func(label string) {
+		t.Helper()
+		before, err := e.Depth(ctx, "A", 10)
+		if err != nil || !before.Halted || !e.Halted("A") {
+			t.Fatalf("%s: depth says halted %v, Halted %v, %v", label, before.Halted, e.Halted("A"), err)
+		}
+		for _, o := range []NewOrder{
+			order("A", "", 1), order("A", "a-3", 1),
+			{Account: 1, Symbol: "A", Side: book.Sell, Type: book.Market, TIF: book.IOC, Qty: 1},
+			{Account: 1, Symbol: "A", Side: book.Sell, Type: book.Limit, TIF: book.FOK, Price: 100, Qty: 1},
+		} {
+			if r, err := e.PlaceOrder(ctx, o); !errors.Is(err, ErrHalted) || len(r.Events) > 0 {
+				t.Fatalf("%s: order %+v: %+v, %v; want ErrHalted", label, o, r, err)
+			}
+		}
+		if r, err := e.PlaceOrder(ctx, order("A", "a-1", 5)); err != nil || r.OrderID != first.OrderID || len(r.Events) != 0 {
+			t.Fatalf("%s: the retry of a-1: %+v, %v; want order %d", label, r, err, first.OrderID)
+		}
+		if _, err := e.PlaceOrder(ctx, order("A", "a-1", 6)); !errors.Is(err, ErrClientIDReused) {
+			t.Fatalf("%s: a-1 with another quantity: %v, want ErrClientIDReused", label, err)
+		}
+		if after, err := e.Depth(ctx, "A", 10); err != nil || after.LastSeq != before.LastSeq {
+			t.Fatalf("%s: the refused orders moved Seq from %d to %d, %v", label, before.LastSeq, after.LastSeq, err)
+		}
+		place(order("B", "", 1))
+	}
+	refused("halted")
+	if r, err := e.CancelOrder(ctx, 1, second.OrderID); err != nil || r.Status.State != StateCanceled {
+		t.Fatalf("cancel in the halt: %+v, %v", r.Status, err)
+	}
+	sub.Close()
+	var told []string
+	for u := range sub.C {
+		told = append(told, fmt.Sprintf("%d events, halted %v, resumed %v", len(u.Events), u.Halted, u.Resumed))
+	}
+	if want := []string{"0 events, halted true, resumed false", "1 events, halted false, resumed false"}; !slices.Equal(told, want) {
+		t.Fatalf("the subscriber was told %q, want %q", told, want)
+	}
+	mustClose(t, e)
+
+	// Once from the log and, in segments of one or two records, from
+	// snapshots.
+	for start := range 4 {
+		if start == 1 {
+			cfg.SegmentSize = minSegmentSize(cfg.Symbols)
+			cfg.SyncInterval = -1
+		}
+		if e, err = New(cfg); err != nil {
+			t.Fatal(err)
+		}
+		refused(fmt.Sprintf("start %d", start))
+		// Each cancel is a record, though it finds no order.
+		for range 3 {
+			if _, err := e.CancelOrder(ctx, 9, first.OrderID); !errors.Is(err, ErrUnknownOrder) {
+				t.Fatal(err)
+			}
+		}
+		waitSnapshots(t, e)
+		if start < 3 {
+			mustClose(t, e)
+		}
+	}
+	if n := strings.Count(logs.String(), "symbols=[A]"); n != 4 {
+		t.Fatalf("%d of 4 starts logged that A is halted:\n%s", n, logs.String())
+	}
+	if files, err := scanDir(cfg.DataDir, cfg.Symbols); err != nil || len(files[0].snaps) != 1 {
+		t.Fatalf("snapshots %v, %v; want one", files[0].snaps, err)
+	}
+	if n, err := e.CancelOpen(ctx, 0, "A"); err != nil || n != 1 {
+		t.Fatalf("the operator's cancel in the halt: %d, %v", n, err)
+	}
+	halt(false)
+	if r := place(order("A", "a-3", 1)); len(r.Events) == 0 {
+		t.Fatal("a-3, refused in the halt, names an order")
+	}
+	mustClose(t, e)
+	if e, err = New(cfg); err != nil || e.Halted("A") {
+		t.Fatalf("a start after the resumption: halted %v, %v", err == nil && e.Halted("A"), err)
+	}
+	if err := e.Halt(ctx, "C", true); !errors.Is(err, ErrUnknownSymbol) {
+		t.Fatalf("Halt on an unknown symbol: %v", err)
+	}
+	mustClose(t, e)
+}
+
+// TestHaltWithinABatch: orders taken from the queue together with a halt or
+// a resumption are judged by their place in the queue.
+func TestHaltWithinABatch(t *testing.T) {
+	ctx := context.Background()
+	g := testclock.New(nil)
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), Clock: g.Now}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g.ReleaseAll)
+	stalled, release := g.Stall()
+	replies := make(cancelReplies, 10)
+	order := func() {
+		if _, err := e.SendOrder(replies, 0, limitOrder("A", book.Buy, 100, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	order()
+	<-stalled // the first order is a batch of its own
+	m := e.markets[0]
+	done := make(chan error, 2)
+	change := func(halt bool) {
+		n := len(m.in)
+		go func() { done <- e.Halt(ctx, "A", halt) }()
+		waitFor(t, "the halt to be queued", func() bool { return len(m.in) > n })
+	}
+	want := []error{nil, nil, ErrHalted, ErrHalted, nil}
+	for i := range 4 {
+		switch i {
+		case 1:
+			change(true)
+		case 3:
+			change(false)
+		}
+		order()
+	}
+	release()
+	for i, w := range want {
+		if r := <-replies; !errors.Is(r.Err, w) || (w == nil) != (len(r.Events) > 0) {
+			t.Errorf("order %d: %d events, %v; want %v", i, len(r.Events), r.Err, w)
+		}
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	mustClose(t, e)
+}
+
+// TestHaltWaitsForDisk: a halt is answered once it is on disk, so that a
+// crash of the machine cannot open the symbol again, and takes its turn in a
+// full queue, which refuses orders.
+func TestHaltWaitsForDisk(t *testing.T) {
+	ctx := context.Background()
+	g := testclock.New(nil)
+	e := newTestEngine(t, Config{Symbols: []string{"A"}, QueueSize: 1, Clock: g.Now})
+	held := &faultyLog{limit: -1, stall: make(chan struct{}), syncing: make(chan struct{})}
+	injectFault(e, held)
+	replies := make(cancelReplies, 2)
+	stalled, release := g.Stall()
+	defer release()
+	for i := range 2 { // one is being handled and one fills the queue
+		if _, err := e.SendOrder(replies, 0, limitOrder("A", book.Buy, 100, 1)); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			<-stalled
+		}
+	}
+	if _, err := e.SendOrder(replies, 0, limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrBusy) {
+		t.Fatalf("an order on the full queue: %v, want ErrBusy", err)
+	}
+	got := make(chan error, 1)
+	go func() { got <- e.Halt(ctx, "A", true) }()
+	select {
+	case err := <-got:
+		t.Fatalf("on the full queue: %v, want the halt to wait for room", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	release()
+	<-held.syncing
+	waitFor(t, "the halt", func() bool { return e.Halted("A") })
+	select {
+	case err := <-got:
+		close(held.stall)
+		t.Fatalf("answered before the fsync ended: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(held.stall)
+	if err := <-got; err != nil {
+		t.Fatal(err)
 	}
 }
