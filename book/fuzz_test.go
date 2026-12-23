@@ -26,7 +26,7 @@ const (
 //
 //	byte 0: bits 0-1 operation (cancel when 2, new order otherwise),
 //	        bits 2-4 order type and TIF, bit 5 side, bit 6 makes a cancel
-//	        the operator's, bit 7 unused
+//	        the operator's, bit 7 allows a new order to self-trade
 //	byte 1: order ID, 1 + b%16, and owner of a new order, b/16%4
 //	byte 2: b >= 0xF0: extreme price, 1 for even b, MaxPrice for odd;
 //	        otherwise 92 + b%16, moved 6 ticks away from the other side
@@ -85,7 +85,7 @@ func decodeCommands(data []byte) []Command {
 			default: // 0, 1, 2 and 7: a GTC limit order
 				c = limit(id, side, price, qty)
 			}
-			c.Owner = uint32(b[1] / 16 % 4)
+			c.Owner, c.AllowSelfTrade = uint32(b[1]/16%4), ctl&0x80 != 0
 		}
 
 		if b[4] >= 0xF0 {
@@ -125,10 +125,10 @@ func decodeCommands(data []byte) []Command {
 
 // FuzzBook applies the commands decoded from arbitrary input to a fresh
 // book and requires that nothing panics and that, after every command,
-// CheckInvariants passes, Seq is gap-free, the events match checkCommandEvents
-// fed with the resting book as the event stream alone describes it
-// (restingModel), the book's resting orders equal that model, and any order
-// whose ID is reused conserved its quantity. At the end it checks
+// CheckInvariants passes, Seq is gap-free, the events are those of a plainBook
+// and match checkCommandEvents fed with the resting book as the event stream
+// alone describes it (restingModel), the book's resting orders equal that
+// model, and any order whose ID is reused conserved its quantity. At the end it checks
 // conservation for every order and that replaying the commands gives the
 // identical event stream and book state.
 func FuzzBook(f *testing.F) {
@@ -169,12 +169,15 @@ func FuzzBook(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		cmds := decodeCommands(data)
-		b := New()
+		b, plain := New(), &plainBook{}
 		model := newRestingModel()
 		lg := ledger{}
 		var stream []Event
 		for i, c := range cmds {
 			evs := apply(t, b, c) // Seq, Timestamp and CheckInvariants
+			if want := plain.apply(c); !slices.Equal(evs, want) {
+				t.Fatalf("command %d %+v:%s\nin the plain book:%s", i, c, formatEvents(evs), formatEvents(want))
+			}
 			if err := checkCommandEvents(c, evs, model.orders); err != nil {
 				t.Fatalf("command %d %+v: %v\nevents:%s", i, c, err, formatEvents(evs))
 			}
@@ -192,6 +195,7 @@ func FuzzBook(f *testing.F) {
 		if err := lg.check(b); err != nil {
 			t.Fatal(err)
 		}
+		plain.check(t, b)
 		replay := New()
 		var again []Event
 		for _, c := range cmds {
@@ -225,7 +229,7 @@ func TestDecodeCommands(t *testing.T) {
 		{"limit, type 1, op 1", [5]byte{0x05, 0, 0x11, 1, 0}, limit(1, Buy, 93, 2)},
 		{"limit, type 2, op 3", [5]byte{0x0b, 0, 0x11, 1, 0}, limit(1, Buy, 93, 2)},
 		{"limit, type 7", [5]byte{0x1c, 0, 0x10, 0, 0}, base},
-		{"bits 6-7 ignored", [5]byte{0xc0, 0, 0x10, 0, 0}, base},
+		{"bit 6 ignored", [5]byte{0x40, 0, 0x10, 0, 0}, base},
 		{"IOC", [5]byte{0x0c, 0, 0x10, 0, 0}, ioc(1, Buy, 92, 1)},
 		{"FOK", [5]byte{0x10, 0, 0x10, 0, 0}, fok(1, Buy, 92, 1)},
 		{"market", [5]byte{0x14, 0, 0x10, 0, 0}, market(1, Buy, 1)},
@@ -239,6 +243,7 @@ func TestDecodeCommands(t *testing.T) {
 		{"extreme qty max-1", [5]byte{0x00, 0, 0x10, 0xf1, 0}, limit(1, Buy, 92, MaxQty-1)},
 		{"valid just below the invalid range", [5]byte{0x00, 0, 0x10, 0, 0xef}, base},
 		{"owner", [5]byte{0x00, 0x70, 0x10, 0, 0}, with(func(c *Command) { c.Owner = 3 })},
+		{"allowed to self-trade", [5]byte{0x80, 0, 0x10, 0, 0}, with(func(c *Command) { c.AllowSelfTrade = true })},
 		{"operator's cancel", [5]byte{0x42, 0, 0x10, 0, 0}, Command{Kind: CommandOperatorCancel, OrderID: 1}},
 		{"invalid 0: kind", [5]byte{0x00, 0, 0x10, 0, 0xf0}, with(func(c *Command) { c.Kind = 24 })},
 		{"invalid 1: order ID", [5]byte{0x00, 0, 0x10, 0, 0xf1}, with(func(c *Command) { c.OrderID = 0 })},

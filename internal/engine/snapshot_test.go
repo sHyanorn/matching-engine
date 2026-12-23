@@ -66,7 +66,8 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 // of every type from three accounts, some named by a client_id and some
 // sent again with the same name, with the same or other fields, and
 // cancels by the owner, by the operator, by another account and of unknown
-// orders, and halts and resumptions, which hold no logged order up.
+// orders, and halts and resumptions, which hold no logged order up. Every
+// other order may trade with those of its own account.
 func marketStream(seed uint64, n int) []logRecord {
 	r := rand.New(rand.NewPCG(seed, 0x5a4))
 	var recs []logRecord
@@ -110,7 +111,8 @@ func marketStream(seed uint64, n int) []logRecord {
 		default:
 			counter++
 			c := book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(counter, 3), Side: book.Side(1 + r.IntN(2)),
-				Type: book.Limit, TIF: book.GTC, Price: book.Price(995 + r.IntN(11)), Qty: book.Qty(1 + r.IntN(9)), Timestamp: int64(len(recs))}
+				Type: book.Limit, TIF: book.GTC, Price: book.Price(995 + r.IntN(11)), Qty: book.Qty(1 + r.IntN(9)), Timestamp: int64(len(recs)),
+				Owner: uint32(acct), AllowSelfTrade: counter%2 == 0}
 			switch r.IntN(10) {
 			case 0:
 				c.TIF = book.IOC

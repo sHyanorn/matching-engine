@@ -192,7 +192,8 @@ func counters(t *testing.T, h http.Handler) map[string]string {
 // event, that the two command logs are the same bytes, and that the orders,
 // cancels and trades counters of the two end the same. The commands are all
 // of one account: once with trades between its orders, and once with the
-// engine canceling those that would trade so.
+// engine canceling those that would trade so. Another account's orders, given
+// to both engines directly, trade with them either way.
 func TestMatchesREST(t *testing.T) {
 	for _, allow := range []bool{true, false} {
 		t.Run(fmt.Sprintf("AllowSelfTrade=%v", allow), func(t *testing.T) { matchesREST(t, allow) })
@@ -224,7 +225,16 @@ func matchesREST(t *testing.T, allow bool) {
 	c.login()
 
 	var ids []book.OrderID // the order each command made, 0 for none
+	stoppedAfterTrade := 0
 	for i, cmd := range parityCommands(n) {
+		if i > 50 && i%3 == 0 && !cmd.cancel {
+			o := engine.NewOrder{Account: 2, Symbol: cmd.symbol, Side: book.Side(cmd.sideN).Opposite(), Type: book.Limit, TIF: book.GTC, Price: book.Price(cmd.price), Qty: 2}
+			for _, e := range []*engine.Engine{a, b} {
+				if _, err := e.PlaceOrder(t.Context(), o); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		id := cmd.id
 		if cmd.target >= 0 {
 			id = ids[cmd.target]
@@ -262,6 +272,9 @@ func matchesREST(t *testing.T, allow bool) {
 			break
 		}
 		compareReplies(t, i, cmd, rest, evs, done)
+		if done.Reason == book.ReasonSelfTrade && len(evs) > 2 {
+			stoppedAfterTrade++
+		}
 		if !cmd.cancel {
 			ids = append(ids, done.OrderID)
 			if rest.code == http.StatusOK && done.OrderID != rest.order.ID {
@@ -270,6 +283,9 @@ func matchesREST(t *testing.T, allow bool) {
 		} else {
 			ids = append(ids, 0)
 		}
+	}
+	if (stoppedAfterTrade > 0) == allow {
+		t.Errorf("%d orders traded and then stopped at one of their account", stoppedAfterTrade)
 	}
 	rest, oe1 := counters(t, h), counters(t, counts.Handler())
 	if !maps.Equal(rest, oe1) {
@@ -284,7 +300,7 @@ func matchesREST(t *testing.T, allow bool) {
 		`matching_engine_cancels_total{result="unknown",symbol="ETH-USD"}`,
 		`matching_engine_trades_total{symbol="BTC-USD"}`,
 	} {
-		if v := rest[series]; (v == "" || v == "0") && (allow || !strings.Contains(series, "trades")) {
+		if v := rest[series]; v == "" || v == "0" {
 			t.Errorf("%s is %q over REST: the commands do not reach it", series, v)
 		}
 	}

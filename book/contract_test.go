@@ -68,7 +68,7 @@ func TestLayout(t *testing.T) {
 		name      string
 		got, want uintptr
 	}{
-		{"Command", unsafe.Sizeof(Command{}), 40},
+		{"Command", unsafe.Sizeof(Command{}), 48},
 		{"Event", unsafe.Sizeof(Event{}), 64},
 		{"Order", unsafe.Sizeof(Order{}), 64},
 		{"LevelUpdate", unsafe.Sizeof(LevelUpdate{}), 32},
@@ -81,8 +81,8 @@ func TestLayout(t *testing.T) {
 }
 
 // TestPlainData guards what the rest of the system relies on: these types
-// hold only fixed-size integers (no pointers, strings, slices, maps or
-// interfaces), so copying them never allocates, the GC never scans a buffer
+// hold only fixed-size integers and booleans (no pointers, strings, slices,
+// maps or interfaces), so copying them never allocates, the GC never scans a buffer
 // of them, a fuzzer can build them from raw values, and == compares them
 // completely (the replay test compares event slices).
 func TestPlainData(t *testing.T) {
@@ -107,9 +107,9 @@ func assertPlainData(t *testing.T, typ reflect.Type, path string) {
 			f := typ.Field(i)
 			assertPlainData(t, f.Type, path+"."+f.Name)
 		}
-	case reflect.Uint8, reflect.Uint32, reflect.Uint64, reflect.Int64:
+	case reflect.Bool, reflect.Uint8, reflect.Uint32, reflect.Uint64, reflect.Int64:
 	default:
-		t.Errorf("%s has kind %s; only fixed-size integers are allowed", path, typ.Kind())
+		t.Errorf("%s has kind %s; only fixed-size integers and booleans are allowed", path, typ.Kind())
 	}
 }
 

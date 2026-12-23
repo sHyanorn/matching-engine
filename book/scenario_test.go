@@ -162,6 +162,12 @@ func by(owner uint32, c Command) Command {
 	return c
 }
 
+// allowed returns c, which may trade with its owner's orders.
+func allowed(c Command) Command {
+	c.AllowSelfTrade = true
+	return c
+}
+
 // lvl is one expected depth level.
 func lvl(price Price, qty Qty, orders uint32) Level {
 	return Level{Price: price, Qty: qty, Orders: orders}
@@ -650,7 +656,7 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 	}
 	// The makers ahead of the first one of the order's own owner.
 	self := -1
-	if c.Owner != 0 {
+	if c.Owner != 0 && !c.AllowSelfTrade {
 		self = slices.IndexFunc(makers, func(m Order) bool { return m.Owner == c.Owner })
 	}
 	if self >= 0 {
@@ -1825,6 +1831,24 @@ var selfTradeScenarios = []scenario{
 		cmd:      by(2, fok(9, Buy, 101, 15)),
 		want:     []Event{evRejected(9, 9, ReasonFOKUnfillable)},
 		wantAsks: []Level{lvl(100, 9, 3), lvl(101, 5, 1)},
+	},
+	{
+		name:  "order allowed to trades with its owner's orders",
+		setup: asksOfTwoOwners,
+		cmd:   allowed(by(1, fok(9, Buy, 100, 4))),
+		want: []Event{
+			evAccepted(9, 9, Buy, 100, 4),
+			evTrade(10, 9, 1, Buy, 100, 2, 7, 2),
+			evTrade(11, 9, 2, Buy, 100, 2, 5, 2),
+		},
+		wantAsks: []Level{lvl(100, 5, 2), lvl(101, 5, 1)},
+	},
+	{
+		name:     "resting order that was allowed to stops its owner's next one, which is not",
+		setup:    []Command{allowed(by(1, limit(1, Sell, 100, 2)))},
+		cmd:      by(1, limit(9, Buy, 100, 2)),
+		want:     []Event{evAccepted(3, 9, Buy, 100, 2), evSelfTrade(4, 9, Buy, 100, 2)},
+		wantAsks: []Level{lvl(100, 2, 1)},
 	},
 	{
 		name:  "orders without an owner trade with each other and with anyone",

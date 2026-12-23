@@ -23,8 +23,8 @@ import (
 
 func sampleRecords() []logRecord {
 	return []logRecord{
-		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(1, 0), Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 5, Timestamp: 1}, account: 1, clientID: "c-1"},
-		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(2, 0), Side: book.Sell, Type: book.Market, TIF: book.FOK, Qty: book.MaxQty, Timestamp: math.MaxInt64}, account: math.MaxUint32},
+		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(1, 0), Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 5, Timestamp: 1, Owner: 1}, account: 1, clientID: "c-1"},
+		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(2, 0), Side: book.Sell, Type: book.Market, TIF: book.FOK, Qty: book.MaxQty, Timestamp: math.MaxInt64, Owner: math.MaxUint32, AllowSelfTrade: true}, account: math.MaxUint32},
 		{cmd: book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(1, 0), Timestamp: math.MinInt64}, account: 1, clientID: strings.Repeat("x", MaxClientIDLen)},
 		{cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(1<<45-1, 0), Side: book.Buy, Type: book.Limit, TIF: book.IOC, Price: book.MaxPrice, Qty: 1, Timestamp: -7}},
 	}
@@ -397,9 +397,10 @@ func mustClose(t *testing.T, e *Engine) {
 // logVersion.
 func TestLogFormatGolden(t *testing.T) {
 	recs := []logRecord{
-		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Sell, Type: book.Limit, TIF: book.IOC, OrderID: makeOrderID(7, 3), Price: 100, Qty: 5, Timestamp: -2}, account: 7, clientID: "c-1"},
-		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Buy, Type: book.Market, TIF: book.FOK, OrderID: makeOrderID(8, 3), Qty: 9, Timestamp: 1730000000000000000}, account: 0xfffffffe},
+		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Sell, Type: book.Limit, TIF: book.IOC, OrderID: makeOrderID(7, 3), Price: 100, Qty: 5, Timestamp: -2, Owner: 7, AllowSelfTrade: true}, account: 7, clientID: "c-1"},
+		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Buy, Type: book.Market, TIF: book.FOK, OrderID: makeOrderID(8, 3), Qty: 9, Timestamp: 1730000000000000000, Owner: 0xfffffffe, AllowSelfTrade: true}, account: 0xfffffffe},
 		{cmd: book.Command{Kind: book.CommandOperatorCancel, OrderID: makeOrderID(7, 3), Timestamp: 5}},
+		{cmd: book.Command{Kind: book.CommandNewOrder, Side: book.Sell, Type: book.Limit, TIF: book.GTC, OrderID: makeOrderID(9, 3), Price: 100, Qty: 4, Timestamp: 6, Owner: 7}, account: 7},
 	}
 	buf := appendSegHeader(nil, "A", 3, layout16, 9)
 	for _, r := range recs {
@@ -428,11 +429,12 @@ func TestLogFormatGolden(t *testing.T) {
 }
 
 // logV5 and segV5 are the log and segment of TestLogFormatGolden, and segV4
-// is the segment in version 4 without its last record, a kind version 4 does
-// not have.
+// is the segment in version 4 without its last two records, an operator's
+// cancel and an order that must not trade with its account's own, neither of
+// which version 4 has.
 const (
 	logV5 = "4d45434d444c4f4705000300100141"
-	segV5 = "4d45434d444c4f470500030010014109000000000000002c00000001020102030007000000000064000000000000000500000000000000feffffffffffffff0700000003632d3195a04fee290000000101020303000800000000000000000000000000090000000000000000006d85d5310218feffffff00d7032998290000000300000003000700000000000000000000000000000000000000000005000000000000000000000000702681e3"
+	segV5 = "4d45434d444c4f470500030010014109000000000000002c00000001020102030007000000000064000000000000000500000000000000feffffffffffffff0700000003632d3195a04fee290000000101020303000800000000000000000000000000090000000000000000006d85d5310218feffffff00d7032998290000000300000003000700000000000000000000000000000000000000000005000000000000000000000000702681e32900000081020101030009000000000064000000000000000400000000000000060000000000000007000000005d0ab9c9"
 	segV4 = "4d45434d444c4f470400030010014109000000000000002c00000001020102030007000000000064000000000000000500000000000000feffffffffffffff0700000003632d3195a04fee290000000101020303000800000000000000000000000000090000000000000000006d85d5310218feffffff00d7032998"
 )
 

@@ -21,8 +21,9 @@ func newRestingModel() *restingModel {
 }
 
 // record applies command c's events. A Rested order takes its owner from c,
-// its RestedSeq from the Rested event's own Seq and its Qty from the command's Accepted
-// event; trades reduce makers, and a fully filled or canceled order leaves.
+// its RestedSeq from the Rested event's own Seq and its Qty from the
+// command's Accepted event; trades reduce makers, and a fully filled or
+// canceled order leaves.
 func (m *restingModel) record(c Command, evs []Event) error {
 	var accepted Event
 	for _, e := range evs {

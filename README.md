@@ -43,7 +43,7 @@ bin/engine -keys keys/keys -symbols ACME,ZETA
 
 Either way this makes a key for account 1 and one for account 2, and serves two symbols of your own. http://localhost:8080 shows the book of the first. The order of the symbols must stay the same from one start to the next: add new ones at the end and leave none out.
 
-In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD and ETH-USD, and `docker compose cp keys:/keys/client.key client.key` copies out the key of account 1.
+In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD and ETH-USD, and `docker compose cp keys:/keys/client.key client.key` copies out the key of account 1, which can trade with itself there.
 
 ### Place an order
 
@@ -59,6 +59,8 @@ curl -s localhost:8080/v1/orders -H "$bob" \
 ```
 
 Prices and quantities are whole numbers from 1 to 1,000,000,000. You choose what one unit is worth.
+
+An account does not trade with itself: an order that meets one of its own account is `canceled` with the reason `self_trade` ([more](docs/API.md#orders-of-one-account)). To try the engine with one key only, start it with `-allow-self-trade`.
 
 If an answer does not arrive, send the same request again with the same `client_id`. The engine then answers with the order it already has. It does so until 24 hours after the order has ended. Later the same request places a new order.
 

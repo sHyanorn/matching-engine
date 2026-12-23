@@ -29,7 +29,7 @@ A high-performance limit order book matching engine written in Go. It matches or
 ### Optional
 
 - Order amendment (reducing quantity keeps priority; increasing quantity or changing price re-queues the order)
-- Self-trade prevention (buy and sell orders from the same account do not trade with each other).
+- Self-trade prevention (buy and sell orders from the same account do not trade with each other): built, on by default (D095)
 - A simple web order book display
 
 ### Out of scope
@@ -98,6 +98,7 @@ Complexity targets:
 3. A market order trades until the opposite side is exhausted or its quantity is used up; any remainder is canceled and never rests on the book
 4. The remainder of an IOC order is canceled; FOK checks the fillable quantity first and, if it is not enough, rejects the whole order without producing any trades
 5. Each fill produces one Trade event containing both order IDs, the price, the quantity, and a sequence number
+6. A new order that reaches a resting order of its own account trades no further: its remainder is canceled, whatever its type, and the resting order stays. A FOK order that would reach one before it is filled is rejected without producing any trades. The operator can turn this rule off (D095)
 
 ## 7. Invariants (for property tests)
 

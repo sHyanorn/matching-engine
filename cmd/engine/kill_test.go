@@ -153,8 +153,8 @@ func deleteOrder(c *http.Client, base string, id uint64) outcome {
 }
 
 // TestKillUnderLoad kills the engine process while orders that trade with
-// each other and cancels are in flight, on two symbols and from two
-// accounts, restarts it on the same data directory and checks that every
+// each other and cancels are in flight, on two symbols and from three
+// accounts whose orders stop at their own, restarts it on the same data directory and checks that every
 // acknowledged command survived (D017, D031): every trade, each account's
 // list of open orders, every order and the books, as floor.check says, and
 // every trade with both accounts for an operator who follows them. An
@@ -197,6 +197,9 @@ func TestKillUnderLoad(t *testing.T) {
 	if len(f.tape["BTC-USD"]) < 500 || len(f.tape["ETH-USD"]) < 500 {
 		t.Errorf("%d and %d trades, want the orders to trade", len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]))
 	}
-	t.Logf("%d orders acknowledged, %d of the answers thrown away, %d traders with a request to repeat, %d and %d trades",
-		acks.Load(), thrown, inFlight, len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]))
+	if f.partly < 50 || f.stopped < f.partly+50 {
+		t.Errorf("%d orders stopped at one of their account, %d of them after a trade; want many of both", f.stopped, f.partly)
+	}
+	t.Logf("%d orders acknowledged, %d of the answers thrown away, %d traders with a request to repeat, %d and %d trades, %d orders stopped at one of their account, %d of them after a trade",
+		acks.Load(), thrown, inFlight, len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]), f.stopped, f.partly)
 }

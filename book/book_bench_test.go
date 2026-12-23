@@ -1,6 +1,7 @@
 package book
 
 import (
+	"math/rand/v2"
 	"runtime"
 	"testing"
 
@@ -24,6 +25,16 @@ func orderFlow(seed uint64, n int, sd float64, base OrderID) []Command {
 			side = Buy
 		}
 		cmds[i] = limit(id, side, Price(op.Price), Qty(op.Qty))
+	}
+	return cmds
+}
+
+// owned gives each new order of cmds one of 1,000 owners in turn.
+func owned(cmds []Command) []Command {
+	for i := range cmds {
+		if cmds[i].Kind == CommandNewOrder {
+			cmds[i].Owner = 1 + uint32(cmds[i].OrderID%1_000)
+		}
 	}
 	return cmds
 }
@@ -87,6 +98,9 @@ func BenchmarkApply(b *testing.B) {
 		b.Run(tc.name, func(b *testing.B) {
 			applyFlow(b, orderFlow(1, 1<<16, tc.sd, 0), New)
 		})
+		b.Run(tc.name+"/owners", func(b *testing.B) {
+			applyFlow(b, owned(orderFlow(1, 1<<16, tc.sd, 0)), New)
+		})
 	}
 }
 
@@ -145,6 +159,29 @@ func BenchmarkApplyDeep(b *testing.B) {
 				cmds, start := deepFlow(depth.orders, tc.sd)
 				applyFlow(b, cmds, start)
 			})
+		}
+	}
+}
+
+// BenchmarkFOKStopsAtOwner applies a FOK order that 100,000 orders of other
+// owners would fill, but for the last lot, which is its own owner's. It is
+// the longest walk such an order makes before it is rejected (D095).
+func BenchmarkFOKStopsAtOwner(b *testing.B) {
+	const n = 100_000
+	bk, buf, r := New(), make([]Event, 0, 8), rand.New(rand.NewPCG(1, 1))
+	for i := range n {
+		c := limit(OrderID(1+i), Sell, Price(1_000+r.IntN(1_000)), 1)
+		c.Owner = 1
+		buf = bk.Apply(c, buf[:0])
+	}
+	own := limit(n+1, Sell, 2_000, 1)
+	own.Owner = 2
+	buf = bk.Apply(own, buf[:0])
+	c := fok(n+2, Buy, 2_000, n+1)
+	c.Owner = 2
+	for b.Loop() {
+		if buf = bk.Apply(c, buf[:0]); buf[0].Reason != ReasonSelfTrade {
+			b.Fatalf("events %v", buf)
 		}
 	}
 }

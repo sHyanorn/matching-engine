@@ -106,7 +106,7 @@ func (b *Book) newOrder(out []Event, cmd Command) []Event {
 		// SPEC §6.4 and D010: all or nothing, decided before any trade.
 		return b.reject(out, cmd, ReasonFOKUnfillable)
 	}
-	if cmd.TIF == FOK && cmd.Owner != 0 && b.meetsOwner(cmd) {
+	if cmd.TIF == FOK && cmd.Owner != 0 && !cmd.AllowSelfTrade && b.meetsOwner(cmd) {
 		return b.reject(out, cmd, ReasonSelfTrade)
 	}
 	out = b.emit(out, cmd.Timestamp, Event{
@@ -118,19 +118,16 @@ func (b *Book) newOrder(out []Event, cmd Command) []Event {
 	case remaining == 0:
 		// Fully filled: the order's last event was its last Trade.
 		return out
-	case self:
-		return b.cancelRest(out, cmd, remaining, ReasonSelfTrade)
-	case cmd.Type == Limit && cmd.TIF == GTC:
+	case cmd.Type == Limit && cmd.TIF == GTC && !self:
 		return b.rest(out, cmd, remaining)
-	default:
-		// IOC, or a market order (which is always IOC or FOK): what did not
-		// trade at once is canceled and never rests.
-		return b.cancelRest(out, cmd, remaining, ReasonIOCRemainder)
 	}
-}
-
-// cancelRest cancels what is left of an incoming order, which does not rest.
-func (b *Book) cancelRest(out []Event, cmd Command, remaining Qty, why Reason) []Event {
+	// An IOC, a market order (which is always IOC or FOK), or one that
+	// reached its owner's: what did not trade at once is canceled and never
+	// rests.
+	why := ReasonIOCRemainder
+	if self {
+		why = ReasonSelfTrade
+	}
 	return b.emit(out, cmd.Timestamp, Event{
 		Kind: EventCanceled, OrderID: cmd.OrderID, Side: cmd.Side, Price: cmd.Price, Qty: remaining, Reason: why,
 	})
@@ -144,10 +141,10 @@ func crosses(cmd Command, p Price) bool {
 
 // match trades the incoming order cmd against the opposite side, best price
 // first and in time priority within a price, until it is filled, the best
-// opposite price no longer crosses or the next order is one of its own
-// owner's. Every trade is at the resting (maker) order's price (SPEC §6.1).
-// It returns the quantity left untraded, and whether the owner's order
-// stopped it.
+// opposite price no longer crosses, or the next order is its own owner's and
+// it may not trade with that (D095). Every trade is at the resting (maker)
+// order's price (SPEC §6.1). It returns the quantity left untraded, and
+// whether the owner's order stopped it.
 func (b *Book) match(out []Event, cmd Command) (_ []Event, remaining Qty, self bool) {
 	opposite := b.side(cmd.Side.Opposite())
 	remaining = cmd.Qty
@@ -158,7 +155,7 @@ func (b *Book) match(out []Event, cmd Command) (_ []Event, remaining Qty, self b
 		}
 		for remaining > 0 && level.head != nil {
 			maker := level.head
-			if maker.Owner == cmd.Owner && cmd.Owner != 0 {
+			if maker.Owner == cmd.Owner && cmd.Owner != 0 && !cmd.AllowSelfTrade {
 				return out, remaining, true
 			}
 			q := min(remaining, maker.Remaining)

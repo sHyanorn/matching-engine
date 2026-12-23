@@ -76,6 +76,7 @@ func restartRecords(m *market, name string, symbols int) (func(ts int64) logReco
 		if name == "named" {
 			rec.account = Account(1 + m.index) // so that no two symbols share a name
 			if !op.Cancel {
+				rec.cmd.Owner, rec.cmd.AllowSelfTrade = uint32(rec.account), true
 				rec.clientID = "c" + strconv.Itoa(op.Order)
 			}
 		}
@@ -85,9 +86,10 @@ func restartRecords(m *market, name string, symbols int) (func(ts int64) logReco
 
 // TestWriteRestartSet writes a set of D075 to -restart-dir. With S symbols,
 // each symbol's log has k segments of 2^20/S records and a last one of
-// 2^17/S, or those of -restart-records and -restart-tail. full holds every segment; snap holds the snapshot of the first k
-// and the last. The records are those the engine logs for the flow, and
-// the snapshot is the one the snapshotter takes of them.
+// 2^17/S, or those of -restart-records and -restart-tail. full holds every
+// segment; snap holds the snapshot of the first k and the last. The records
+// are those the engine logs for the flow, and the snapshot is the one the
+// snapshotter takes of them.
 func TestWriteRestartSet(t *testing.T) {
 	if *restartDir == "" {
 		t.Skip("no -restart-dir")
