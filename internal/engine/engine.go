@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -397,6 +398,7 @@ func New(cfg Config) (*Engine, error) {
 	// attempt's index and reject the corrected configuration. It puts back
 	// the logs it upgraded, so that an older engine reads them as before.
 	var created, upgraded []string
+	var renewed []func() error // undo a segment each
 	fail := func(err error) (*Engine, error) {
 		for _, m := range e.markets {
 			_ = m.log.close() // err is the error to report
@@ -404,8 +406,11 @@ func New(cfg Config) (*Engine, error) {
 		for _, path := range created {
 			_ = os.Remove(path)
 		}
+		for _, undo := range renewed {
+			_ = undo()
+		}
 		_ = undoUpgrade(cfg.DataDir, upgraded) // err is the one to report
-		if len(created)+len(upgraded) > 0 {
+		if len(created)+len(renewed)+len(upgraded) > 0 {
 			_ = syncDir(cfg.DataDir)
 		}
 		_ = unlockDir(lock)
@@ -473,7 +478,17 @@ func New(cfg Config) (*Engine, error) {
 	if err := e.extendReservation(start); err != nil {
 		return fail(err)
 	}
-	if n := len(upgraded); n > 0 {
+	// Last, as it is what an earlier version refuses the directory for.
+	undos := make([]func() error, len(e.markets))
+	err = inParallel(len(e.markets), func(i int) (err error) {
+		undos[i], err = e.markets[i].log.renew()
+		return err
+	})
+	renewed = slices.DeleteFunc(undos, func(undo func() error) bool { return undo == nil })
+	if err != nil {
+		return fail(err)
+	}
+	if n := len(renewed); n > 0 {
 		cfg.Logger.Info("converted the data directory of an earlier version; an older engine can no longer open it", "symbol_count", n)
 	}
 	cfg.Logger.Info("recovered", "symbol_count", len(cfg.Symbols), "open_orders", open, "commands_replayed", replayed, "took", time.Since(began).String())
@@ -816,18 +831,9 @@ func (e *Engine) send(ctx context.Context, m *market, r request, full queueFull)
 		resp := <-r.reply
 		return resp, resp.err
 	}
-	e.mu.RLock()
-	if e.closed {
-		e.mu.RUnlock()
-		return response{}, ErrClosed
+	if err := e.enqueueWait(ctx, m, r); err != nil {
+		return response{}, err
 	}
-	select {
-	case m.in <- r:
-	case <-ctx.Done():
-		e.mu.RUnlock()
-		return response{}, ctx.Err()
-	}
-	e.mu.RUnlock()
 	select {
 	case resp := <-r.reply:
 		return resp, resp.err

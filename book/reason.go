@@ -42,6 +42,9 @@ const (
 	// without trading.
 	ReasonUserCancel   Reason = 13 // a CommandCancel removed a resting order
 	ReasonIOCRemainder Reason = 14 // the untraded part of an IOC or market order; it never rested
+
+	// ReasonOperatorCancel: a CommandOperatorCancel removed a resting order.
+	ReasonOperatorCancel Reason = 15
 )
 
 var reasonNames = [...]string{
@@ -60,6 +63,7 @@ var reasonNames = [...]string{
 	ReasonFOKUnfillable:    "fok_unfillable",
 	ReasonUserCancel:       "user_cancel",
 	ReasonIOCRemainder:     "ioc_remainder",
+	ReasonOperatorCancel:   "operator_cancel",
 }
 
 // String returns the snake_case code, such as "invalid_price", or "Reason(n)"

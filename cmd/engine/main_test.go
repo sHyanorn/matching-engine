@@ -225,7 +225,11 @@ type outcome struct {
 
 // post never touches t, so any goroutine may call it.
 func post(c *http.Client, base, body string) outcome {
-	resp, err := c.Post(base+"/v1/orders", "application/json", strings.NewReader(body))
+	return postTo(c, base+"/v1/orders", body)
+}
+
+func postTo(c *http.Client, url, body string) outcome {
+	resp, err := c.Post(url, "application/json", strings.NewReader(body))
 	if err != nil {
 		return outcome{err: err}
 	}

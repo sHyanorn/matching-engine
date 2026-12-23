@@ -53,7 +53,7 @@ func (b *Book) Apply(cmd Command, out []Event) []Event {
 	switch cmd.Kind {
 	case CommandNewOrder:
 		return b.newOrder(out, cmd)
-	case CommandCancel:
+	case CommandCancel, CommandOperatorCancel:
 		return b.cancel(out, cmd)
 	}
 	panic(fmt.Sprintf("book: Validate accepted command kind %d, which Apply does not handle", cmd.Kind)) // see D014
@@ -219,6 +219,10 @@ func (b *Book) cancel(out []Event, cmd Command) []Event {
 	if o == nil {
 		return b.reject(out, cmd, ReasonUnknownOrder)
 	}
+	reason := ReasonUserCancel
+	if cmd.Kind == CommandOperatorCancel {
+		reason = ReasonOperatorCancel
+	}
 	level := o.level
 	level.unlinkOrder(o)
 	b.orders.del(o.ID)
@@ -228,7 +232,7 @@ func (b *Book) cancel(out []Event, cmd Command) []Event {
 	}
 	out = b.emit(out, cmd.Timestamp, Event{
 		Kind: EventCanceled, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Remaining,
-		Reason: ReasonUserCancel, LevelSide: o.Side, LevelQty: level.totalQty, LevelOrders: level.count,
+		Reason: reason, LevelSide: o.Side, LevelQty: level.totalQty, LevelOrders: level.count,
 	})
 	if emptied {
 		b.side(o.Side).release(level) // after its last event, which read level

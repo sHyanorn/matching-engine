@@ -149,7 +149,7 @@ docker run -d --name matching-engine -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro 
 
 To go back, start the old image in the same way with `-v me-data-old:/data`. What happened after the copy is not in it.
 
-- **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. Those versions refuse the directory once this one has written a snapshot in it, so make the copy first.
+- **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)).
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.
 - **There is no way back to v0.1.0** except with a copy made before: it refuses a directory that a later engine has started on. A start that fails leaves it as it was.

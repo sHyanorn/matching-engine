@@ -131,7 +131,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 ## v0.3.0: what the operator of a venue needs
 - [x] The operator has keys and a port of its own (D090)
 - [x] Each trade with both accounts, on disk before it is told, live and after a break (D091)
-- [ ] The operator cancels all open orders of an account, of a symbol, or of an account in one symbol
+- [x] The operator cancels all open orders of an account, of a symbol, or of an account in one symbol (D092)
 - [ ] A symbol can be halted, and a restart keeps it halted
 - [ ] Limits per symbol on price and quantity
 - [ ] An account does not trade with itself

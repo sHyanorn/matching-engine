@@ -18,6 +18,7 @@ func TestWireValuesArePinned(t *testing.T) {
 	}{
 		{"CommandNewOrder", uint8(CommandNewOrder), 1},
 		{"CommandCancel", uint8(CommandCancel), 2},
+		{"CommandOperatorCancel", uint8(CommandOperatorCancel), 3},
 		{"Buy", uint8(Buy), 1},
 		{"Sell", uint8(Sell), 2},
 		{"Limit", uint8(Limit), 1},
@@ -45,6 +46,7 @@ func TestWireValuesArePinned(t *testing.T) {
 		{"ReasonFOKUnfillable", uint8(ReasonFOKUnfillable), 12},
 		{"ReasonUserCancel", uint8(ReasonUserCancel), 13},
 		{"ReasonIOCRemainder", uint8(ReasonIOCRemainder), 14},
+		{"ReasonOperatorCancel", uint8(ReasonOperatorCancel), 15},
 	}
 	for _, p := range pins {
 		if p.got != p.want {

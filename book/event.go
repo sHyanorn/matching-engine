@@ -52,8 +52,8 @@ func (k EventKind) String() string { return enumString(eventKindNames[:], k, "Ev
 //
 // Seq and Timestamp are set on every event. A Rejected event echoes the
 // command's OrderID, which may be 0 and says nothing about any resting order
-// with that ID. A Canceled event's Reason is [ReasonUserCancel] for a resting
-// order and [ReasonIOCRemainder] for an IOC or market remainder, which never
+// with that ID. A Canceled event's Reason is [ReasonUserCancel] or
+// [ReasonOperatorCancel] for a resting order and [ReasonIOCRemainder] for an IOC or market remainder, which never
 // rested.
 //
 // LevelSide, LevelQty and LevelOrders put L2 changes into the stream. An

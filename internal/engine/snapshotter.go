@@ -267,14 +267,14 @@ func (s *snapshotter) replaySealed(m *market, path string, i int, first uint64) 
 	if err != nil {
 		return 0, err
 	}
-	start, layout, err := readSegHeader(f, s.symbols[i], i, first)
+	h, err := readSegHeader(f, s.symbols[i], i, first)
 	if err != nil {
 		return 0, err
 	}
-	if layout != s.layout {
-		return 0, fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", layout, s.layout)
+	if h.layout != s.layout {
+		return 0, fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", h.layout, s.layout)
 	}
-	good, torn, err := readRecords(f, start, info.Size(), func(rec logRecord) error {
+	good, torn, err := readRecords(f, h.size, info.Size(), func(rec logRecord) error {
 		if s.abort.Load() {
 			return errAborted
 		}
