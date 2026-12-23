@@ -46,6 +46,7 @@ flowchart LR
 | `engine -keys FILE [flags]` | Serves |
 | `engine keygen -keys FILE ACCOUNT KEYFILE` | Writes a new key for ACCOUNT to KEYFILE and its hash to FILE |
 | `engine healthcheck [-addr ADDR]` | Asks a running engine for `/healthz`, for container health checks |
+| `engine -version` | Prints the version, which also stands in the start log and in `matching_engine_build_info` of `/metrics` |
 
 | Flag of `engine` | Default | Meaning |
 |---|---|---|

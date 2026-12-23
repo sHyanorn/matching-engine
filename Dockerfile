@@ -4,12 +4,15 @@
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 ARG TARGETOS TARGETARCH
+# What engine -version prints: the tag in a release. The build sees no git
+# history to take it from.
+ARG VERSION=
 WORKDIR /src
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=bind,target=. \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/engine ./cmd/loadgen
+    go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /out/ ./cmd/engine ./cmd/loadgen
 # The licence and notice files of the code in the binaries, which the image
 # hands on with them (D062).
 RUN --mount=type=cache,target=/go/pkg/mod \

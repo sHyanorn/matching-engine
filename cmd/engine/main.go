@@ -3,6 +3,7 @@
 //	engine -keys FILE [flags]               serve
 //	engine keygen [-keys FILE] ACCOUNT KEYFILE   make a key for ACCOUNT
 //	engine healthcheck [-addr ADDR]         ask a running engine for /healthz
+//	engine -version                         print the version
 package main
 
 import (
@@ -18,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -30,6 +32,20 @@ import (
 )
 
 const defaultAddr = ":8080"
+
+// version is set by the Dockerfile's build, which has no git history to
+// take it from. It is empty in every other build.
+var version string
+
+// engineVersion returns version or, without it, what the go command
+// recorded: the release that go install fetched, or for a build in a
+// checkout its tag or a version made of the commit.
+func engineVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok && version == "" {
+		return info.Main.Version
+	}
+	return version
+}
 
 func main() {
 	var err error
@@ -127,7 +143,8 @@ func listSymbols(symbols []string) string {
 // "listening on HOST:PORT", to stdout, and with -oe-addr a second one,
 // "oe listening on HOST:PORT". Its listeners together hold no more
 // connections than the limit on open files leaves room for, and close
-// the others at once.
+// the others at once. With -version it prints the version and serves
+// nothing.
 func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	fs := flag.NewFlagSet("engine", flag.ContinueOnError)
 	addr := fs.String("addr", defaultAddr, "listen address")
@@ -147,11 +164,16 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		"runs locked to an OS thread pinned to a CPU of its own, one per physical core, and polls instead of blocking. "+
 		"Cores go to the symbols in order at start, then to each session's reader and writer as it logs in, at most GOMAXPROCS-1 of them; "+
 		"a goroutine that finds none free runs as usual, and a session's cores are freed when its connection ends")
+	showVersion := fs.Bool("version", false, "print the engine's version and exit")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("engine: unexpected argument %q, want flags only (healthcheck and keygen only as the first argument)", fs.Arg(0))
+	}
+	if *showVersion {
+		_, err := fmt.Fprintln(stdout, engineVersion())
+		return err
 	}
 	if *oeSpin && *oeAddr == "" {
 		return errors.New("engine: -oe-spin needs -oe-addr: it spins the OE1 path, which is off without it")
@@ -203,7 +225,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	if n := eng.MaxConns(); n > 0 {
 		conns = &connLimit{max: int64(n), logger: logger}
 	}
-	srv := api.New(eng, api.Options{Keys: keys, Logger: logger, FsyncTimes: fsyncTimes})
+	srv := api.New(eng, api.Options{Keys: keys, Logger: logger, FsyncTimes: fsyncTimes, Version: engineVersion()})
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
@@ -255,7 +277,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		}
 		logger.Info("serving oe", "addr", oeLn.Addr().String())
 	}
-	logger.Info("listening", "addr", ln.Addr().String(), "symbols", listSymbols(symbolList), "data", *data)
+	logger.Info("listening", "version", engineVersion(), "addr", ln.Addr().String(), "symbols", listSymbols(symbolList), "data", *data)
 
 	served := make(chan error, 1)
 	go func() { served <- hs.Serve(conns.listen(ln)) }()

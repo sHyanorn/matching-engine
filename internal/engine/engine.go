@@ -134,7 +134,8 @@ type Config struct {
 	ClientIDRetention time.Duration
 
 	// Logger receives the engine's logs: at startup a command log that
-	// was not found or lost a torn tail and the files a crash left, a
+	// was not found or lost a torn tail, the files a crash left, a
+	// directory converted from an earlier version and what was recovered, a
 	// symbol's log failure, once, a failed snapshot, and a failed order-ID
 	// reservation and its recovery (default: discarded).
 	Logger *slog.Logger
@@ -367,6 +368,7 @@ type Engine struct {
 // another engine has the directory, New returns ErrDataDirInUse having
 // read or written nothing in it.
 func New(cfg Config) (*Engine, error) {
+	began := time.Now()
 	if err := cfg.normalize(); err != nil {
 		return nil, err
 	}
@@ -438,7 +440,8 @@ func New(cfg Config) (*Engine, error) {
 	}
 	places := make(chan struct{}, maxSyncs)
 	e.snaps = newSnapshotter(cfg.DataDir, e.layout, cfg.Symbols, cfg, places)
-	var maxCounter uint64
+	var maxCounter, replayed uint64
+	var open int
 	for i, s := range cfg.Symbols {
 		m, covered, segs, err := openMarket(cfg.DataDir, s, i, e.layout, files[i], cfg, places, e.names)
 		if err != nil {
@@ -448,13 +451,16 @@ func New(cfg Config) (*Engine, error) {
 		e.snaps.opened(i, covered, segs)
 		path := segPath(cfg.DataDir, s, 1)
 		if isNew := isNew[path]; isNew && hasState {
-			cfg.Logger.Warn("command log missing from a data directory with earlier state, possibly a wrong volume or a deleted log; starting with an empty book", "symbol", s, "path", path)
+			cfg.Logger.Warn("the data directory was used before and has no log of this symbol, which starts with an empty book: expected if you have just added it; "+
+				"otherwise its log was deleted or this is the wrong directory", "symbol", s, "path", path)
 		} else if isNew {
 			cfg.Logger.Info("command log not found; starting with an empty book", "symbol", s, "path", path)
 		}
 		e.markets = append(e.markets, m)
 		e.bySymbol[s] = m
 		maxCounter = max(maxCounter, m.counter)
+		replayed += m.log.records - covered
+		open += len(m.orders.open)
 	}
 	start, err := e.ids.load()
 	if err != nil {
@@ -466,6 +472,10 @@ func New(cfg Config) (*Engine, error) {
 	if err := e.extendReservation(start); err != nil {
 		return fail(err)
 	}
+	if n := len(upgraded); n > 0 {
+		cfg.Logger.Info("converted the data directory of an earlier version; an older engine can no longer open it", "symbol_count", n)
+	}
+	cfg.Logger.Info("recovered", "symbol_count", len(cfg.Symbols), "open_orders", open, "commands_replayed", replayed, "took", time.Since(began).String())
 	for _, m := range e.markets {
 		core := reserveCore(cfg.Spin, m.symbol) // here, so that the symbols take cores in order
 		e.wg.Add(1)

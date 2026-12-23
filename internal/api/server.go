@@ -36,6 +36,8 @@ type Options struct {
 	Logger *slog.Logger
 	// FsyncTimes, if set, is served on /metrics; the engine feeds it.
 	FsyncTimes *FsyncTimes
+	// Version is the engine's, for /metrics.
+	Version string
 }
 
 // Server holds the HTTP handlers. Its methods are safe for concurrent use.
@@ -71,7 +73,7 @@ func New(eng *engine.Engine, opts Options) *Server {
 		eng:     eng,
 		opts:    opts,
 		mux:     http.NewServeMux(),
-		metrics: newMetrics(eng, opts.FsyncTimes),
+		metrics: newMetrics(eng, opts.FsyncTimes, opts.Version),
 		streams: make(map[*stream]struct{}),
 	}
 	s.handle("POST /v1/orders", s.authorized(s.placeOrder))

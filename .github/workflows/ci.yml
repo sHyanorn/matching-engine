@@ -144,6 +144,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-args: VERSION=v0.0.0-ci
           load: true
           tags: matching-engine:ci
       - name: The image holds the licences scripts/licenses.sh collects
@@ -153,6 +154,7 @@ jobs:
           docker cp licences:/usr/share/licenses/matching-engine got
           diff -r want got
           find got -type f | sort
+      - run: test "$(docker run --rm matching-engine:ci -version)" = v0.0.0-ci
       - name: Run as the release notes do
         run: |
           image=matching-engine:ci

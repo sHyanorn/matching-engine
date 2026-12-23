@@ -31,7 +31,7 @@ type symbolCounters struct {
 // about 1.6s.
 var durationBuckets = prometheus.ExponentialBuckets(0.00005, 2, 16)
 
-func newMetrics(eng *engine.Engine, fsync *FsyncTimes) *metrics {
+func newMetrics(eng *engine.Engine, fsync *FsyncTimes, version string) *metrics {
 	orders := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "matching_engine_orders_total", Help: "New orders by outcome.",
 	}, []string{"symbol", "result"})
@@ -65,6 +65,10 @@ func newMetrics(eng *engine.Engine, fsync *FsyncTimes) *metrics {
 		}
 		return 0
 	}))
+	m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "matching_engine_build_info", Help: "1, labeled with the engine's version.",
+		ConstLabels: prometheus.Labels{"version": version},
+	}, func() float64 { return 1 }))
 	for _, c := range closeCauses {
 		m.wsClosed.WithLabelValues(c.label)
 	}

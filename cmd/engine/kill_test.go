@@ -15,8 +15,9 @@ import (
 	"time"
 )
 
-// buildEngine compiles this command into a temporary directory.
-func buildEngine(t *testing.T) string {
+// buildEngine compiles this command, with any extra flags of go build, into
+// a temporary directory.
+func buildEngine(t *testing.T, flags ...string) string {
 	t.Helper()
 	gotool, err := exec.LookPath("go")
 	if err != nil {
@@ -26,7 +27,8 @@ func buildEngine(t *testing.T) string {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	if out, err := exec.Command(gotool, "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	args := append([]string{"build", "-o", bin}, flags...)
+	if out, err := exec.Command(gotool, append(args, ".")...).CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	return bin
