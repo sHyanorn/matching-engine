@@ -54,10 +54,9 @@ var (
 // MaxClientIDLen is the longest client_id the engine accepts.
 const MaxClientIDLen = 64
 
-// InvalidError reports a command that failed [book.Command.Validate], or a new
-// order outside its symbol's limits. The
-// engine answers it without logging or applying the command (D009), so it
-// consumes no Seq.
+// InvalidError reports a command that failed [book.Command.Validate], or a
+// new order outside its symbol's limits. The engine answers it without
+// logging or applying the command (D009), so it consumes no Seq.
 type InvalidError struct {
 	Reason book.Reason
 	Limits Limits // of the symbol of a new order
@@ -131,7 +130,8 @@ type Config struct {
 
 	// Trades is how many recent trades each symbol holds for Trades and
 	// SettledTrades. The default is 100,000 up to 64 symbols, and above that
-	// 6,400,000 divided among the symbols (D091). The memory for them is taken as they come.
+	// 6,400,000 divided among the symbols (D091). The memory for them is
+	// taken as they come.
 	Trades int
 
 	// Limits bounds the new orders of the symbols it names. A symbol

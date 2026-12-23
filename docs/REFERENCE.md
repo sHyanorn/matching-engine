@@ -213,7 +213,7 @@ Count about 1.5 s for each million `client_id`s held and 2.5 to 3.5 s for each f
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 3 /keys/carol.key
+  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys 3 /keys/carol.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
@@ -224,7 +224,7 @@ docker cp matching-engine:/keys/carol.key keys/carol.key
 docker stop -t 35 matching-engine && docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA,NEW
+  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW
 ```
 
 - **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only:
@@ -248,7 +248,7 @@ The old key works until the engine is restarted. For account 2:
 ```bash
 docker run --rm --user 65532 -v me-keys:/keys alpine sh -c "sed -i '/^2 /d' /keys/keys && rm /keys/bob.key"
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys 2 /keys/bob.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/bob.key keys/bob.key
 ```
@@ -271,12 +271,12 @@ docker run --rm -v me-data:/from:ro -v me-data-old:/to alpine cp -a /from/. /to
 docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
+  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
 To go back, start the old image in the same way with `-v me-data-old:/data`. What happened after the copy is not in it.
 
-- **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)).
+- **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.
 - **There is no way back to v0.1.0** except with a copy made before: it refuses a directory that a later engine has started on. A start that fails leaves it as it was.

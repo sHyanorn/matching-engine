@@ -294,11 +294,12 @@ func TestUpgradeFromLogV2AndM10(t *testing.T) {
 	}
 }
 
-// TestUpgradeOrder: an upgrade links each log of version 2 or 3 to its
-// first segment and fsyncs the directory before a new log takes an
-// old log's name, and fsyncs the directory once they have, so that a crash
-// at any step leaves each symbol its old log or a new one beside its
-// first segment. The first segment is on disk before the next is made. TestCrashPoints starts from each of those states.
+// TestUpgradeOrder: an upgrade links each log of version 2 or 3 to its first
+// segment and fsyncs the directory before a new log takes an old log's name,
+// and fsyncs the directory once they have, so that a crash at any step leaves
+// each symbol its old log or a new one beside its first segment. The first
+// segment is on disk before the next is made. TestCrashPoints starts from
+// each of those states.
 func TestUpgradeOrder(t *testing.T) {
 	var st steps
 	dir := copyDir(t, filepath.Join("testdata", "logv2"))

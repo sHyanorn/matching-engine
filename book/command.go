@@ -42,10 +42,10 @@ func (k CommandKind) String() string {
 //
 // CommandOperatorCancel uses the fields of CommandCancel. Only a new order
 // has an Owner and AllowSelfTrade, and may leave them 0. Every kind uses
-// Timestamp. Every field a Kind does not use must be zero, so
-// each valid command has exactly one representation, and a later feature
-// (amend reusing Price and Qty, say) can give such a field a meaning without
-// changing how old logs replay.
+// Timestamp. Every field a Kind does not use must be zero, so each valid
+// command has exactly one representation, and a later feature (amend reusing
+// Price and Qty, say) can give such a field a meaning without changing how
+// old logs replay.
 //
 // Symbol and client_id are deliberately absent: routing (the symbol) belongs
 // to the engine, which records it alongside the Command, and client data to
@@ -86,12 +86,11 @@ type Command struct {
 //
 // Validate knows nothing about book state: a valid new order can still be
 // rejected with [ReasonDuplicateOrderID], [ReasonFOKUnfillable] or
-// [ReasonSelfTrade], and a valid cancel with [ReasonUnknownOrder]. The
-// engine calls Validate after it has assigned the OrderID (see [OrderID])
-// and neither logs nor applies a command that fails, which the API answers
-// with 400. The book calls it
-// again for every command, so the outcome never depends on who called it
-// and arbitrary (fuzz) input is safe.
+// [ReasonSelfTrade], and a valid cancel with [ReasonUnknownOrder]. The engine
+// calls Validate after it has assigned the OrderID (see [OrderID]) and
+// neither logs nor applies a command that fails, which the API answers with
+// 400. The book calls it again for every command, so the outcome never
+// depends on who called it and arbitrary (fuzz) input is safe.
 func (c Command) Validate() Reason {
 	switch c.Kind {
 	case CommandNewOrder:

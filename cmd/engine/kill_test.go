@@ -154,13 +154,13 @@ func deleteOrder(c *http.Client, base string, id uint64) outcome {
 
 // TestKillUnderLoad kills the engine process while orders that trade with
 // each other and cancels are in flight, on two symbols and from three
-// accounts whose orders stop at their own, restarts it on the same data directory and checks that every
-// acknowledged command survived (D017, D031): every trade, each account's
-// list of open orders, every order and the books, as floor.check says, and
-// every trade with both accounts for an operator who follows them. An
-// order whose answer was lost is sent again and must not be placed twice.
-// It does not cover a machine crash, which can lose the last unsynced
-// interval.
+// accounts whose orders stop at their own, restarts it on the same data
+// directory and checks that every acknowledged command survived (D017, D031):
+// every trade, each account's list of open orders, every order and the books,
+// as floor.check says, and every trade with both accounts for an operator who
+// follows them. An order whose answer was lost is sent again and must not be
+// placed twice. It does not cover a machine crash, which can lose the last
+// unsynced interval.
 func TestKillUnderLoad(t *testing.T) {
 	const ackTarget = 4000 // acknowledged orders before the kill
 	bin := buildEngine(t)

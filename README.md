@@ -19,11 +19,11 @@ With Docker, from the published image:
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 1 /keys/alice.key
+  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys 1 /keys/alice.key
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys 2 /keys/bob.key
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
+  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
 until curl -sf localhost:8080/healthz > /dev/null; do sleep 1; done
 mkdir -p keys
 docker cp matching-engine:/keys/alice.key keys/alice.key
@@ -119,7 +119,7 @@ seq 4 trade order 2 maker 1: 2 @ 101
 ask 101: 3 in 1 order(s)
 ```
 
-This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book and rebuild it. They need v0.2.0 or later, or the main branch: `go get github.com/sHyanorn/matching-engine/book@main`. While the major version is 0, a minor version may change the package. [`book/doc.go`](book/doc.go) explains the events.
+This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book and rebuild it. They need v0.2.0 or later. `Command.Owner`, which keeps the orders of one owner from trading with each other, needs v0.3.0. While the major version is 0, a minor version may change the package. [`book/doc.go`](book/doc.go) explains the events.
 
 ## When something goes wrong
 

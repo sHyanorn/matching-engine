@@ -115,13 +115,13 @@ func TestTradesNumberedAcrossRestarts(t *testing.T) {
 	}
 }
 
-// snapshot1Dir is a copy of testdata/snapshot1. The engine before snapshot version 2 made it, with a clock that
-// stamped hours. On BTC-USD account 1 rested 65536, a sell of 5 at 100
-// named open-1, in hour 1, and 131072, a sell of 3 at 101 named gone-1, in
-// hour 2; account 2's buy of 2 at 100 named fill-1 filled against the first
-// in hour 3, and account 1 canceled gone-1 in hour 30. The snapshot covers
-// these four commands. After it, in hour 31, account 2's buy of 1 at 100
-// named fill-2 filled.
+// snapshot1Dir is a copy of testdata/snapshot1. The engine before snapshot
+// version 2 made it, with a clock that stamped hours. On BTC-USD account 1
+// rested 65536, a sell of 5 at 100 named open-1, in hour 1, and 131072, a
+// sell of 3 at 101 named gone-1, in hour 2; account 2's buy of 2 at 100 named
+// fill-1 filled against the first in hour 3, and account 1 canceled gone-1 in
+// hour 30. The snapshot covers these four commands. After it, in hour 31,
+// account 2's buy of 1 at 100 named fill-2 filled.
 func snapshot1Dir(t *testing.T) string {
 	t.Helper()
 	return copyDir(t, filepath.Join("testdata", "snapshot1"))

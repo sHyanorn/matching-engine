@@ -385,8 +385,8 @@ func notTaken(err error) bool {
 }
 
 // refusalDone is the Done for a command that failed before it was queued, or
-// that the symbol did not take, with err from the engine. id is the order the command is about, 0 if it
-// has none yet.
+// that the symbol did not take, with err from the engine. id is the order the
+// command is about, 0 if it has none yet.
 func refusalDone(kind book.CommandKind, id book.OrderID, err error) Done {
 	d := Done{OrderID: id}
 	var inv *engine.InvalidError
