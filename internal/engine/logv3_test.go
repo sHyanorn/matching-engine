@@ -57,6 +57,7 @@ func TestEngineOpensLogV2DataDir(t *testing.T) {
 	dir := logV2Dir(t)
 	before := dirContents(t, dir)
 	cfg := Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir}
+	keepSegments(&cfg) // the first start seals segment 1, and a snapshot follows
 	e, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)

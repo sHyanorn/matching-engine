@@ -23,10 +23,13 @@ func TestIncompleteCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newTraffic("ZETA", 1, layout16, 9).send(e, 300); err != nil {
-		t.Fatal(err)
+	g := newTraffic("ZETA", 1, layout16, 9)
+	for range 60 {
+		if _, err := g.send(e, 5); err != nil {
+			t.Fatal(err)
+		}
+		waitSnapshots(t, e) // so that each sealed segment gets a snapshot of its own
 	}
-	waitSnapshots(t, e)
 	mustClose(t, e)
 	all := dirContents(t, twin)
 	maps.Copy(all, dirContents(t, cfg.DataDir))
