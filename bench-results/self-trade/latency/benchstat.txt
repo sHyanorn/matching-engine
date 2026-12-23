@@ -1,0 +1,92 @@
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+                             │ before.txt  │             after.txt              │
+                             │   sec/op    │   sec/op     vs base               │
+ApplyLatency/sd=5              207.2n ± 3%   211.3n ± 2%       ~ (p=0.194 n=20)
+ApplyLatency/sd=50             205.4n ± 2%   204.0n ± 2%       ~ (p=0.644 n=20)
+ApplyLatency/resting=1M/sd=5   294.9n ± 7%   289.4n ± 5%       ~ (p=0.218 n=20)
+ApplyLatency/empty-to-1M       515.5n ± 1%   506.9n ± 2%       ~ (p=0.119 n=20)
+geomean                        283.6n        282.0n       -0.58%
+
+                             │  before.txt   │              after.txt               │
+                             │ clock-p50-sec │ clock-p50-sec  vs base               │
+ApplyLatency/sd=5                30.00n ± 0%     30.00n ± 0%       ~ (p=1.000 n=20)
+ApplyLatency/sd=50               30.00n ± 0%     30.00n ± 0%       ~ (p=1.000 n=20)
+ApplyLatency/resting=1M/sd=5     30.00n ± 0%     30.00n ± 0%       ~ (p=0.487 n=20)
+ApplyLatency/empty-to-1M         30.00n ± 0%     30.00n ± 0%       ~ (p=0.283 n=20)
+geomean                          30.00n          30.00n       +0.00%
+
+                             │  before.txt   │               after.txt               │
+                             │ clock-p99-sec │ clock-p99-sec  vs base                │
+ApplyLatency/sd=5                32.00n ± 0%    32.00n ±  6%        ~ (p=0.928 n=20)
+ApplyLatency/sd=50               32.00n ± 9%    32.00n ±  3%        ~ (p=0.900 n=20)
+ApplyLatency/resting=1M/sd=5     32.00n ± 3%    32.00n ±  3%        ~ (p=0.870 n=20)
+ApplyLatency/empty-to-1M         32.00n ± 0%    36.00n ± 11%  +12.50% (p=0.031 n=20)
+geomean                          32.00n         32.96n         +2.99%
+
+                             │  before.txt  │               after.txt               │
+                             │   max-sec    │    max-sec     vs base                │
+ApplyLatency/sd=5              824.6µ ± 25%    808.8µ ± 27%        ~ (p=0.253 n=20)
+ApplyLatency/sd=50             719.2µ ± 15%    424.1µ ± 23%  -41.03% (p=0.000 n=20)
+ApplyLatency/resting=1M/sd=5   235.6µ ± 93%    177.3µ ± 60%        ~ (p=0.201 n=20)
+ApplyLatency/empty-to-1M       8.096m ± 10%   14.958m ±  3%  +84.76% (p=0.000 n=20)
+geomean                        1.031m          976.7µ         -5.30%
+
+                             │  before.txt  │              after.txt              │
+                             │   p50-sec    │   p50-sec     vs base               │
+ApplyLatency/sd=5              112.0n ±  2%   114.0n ±  2%  +1.79% (p=0.003 n=20)
+ApplyLatency/sd=50             121.0n ±  1%   122.0n ±  2%  +0.83% (p=0.001 n=20)
+ApplyLatency/resting=1M/sd=5   217.0n ± 11%   207.0n ± 11%       ~ (p=0.147 n=20)
+ApplyLatency/empty-to-1M       277.5n ±  2%   271.0n ±  3%  -2.34% (p=0.006 n=20)
+geomean                        169.0n         167.1n        -1.12%
+
+                             │ before.txt  │             after.txt              │
+                             │   p90-sec   │   p90-sec    vs base               │
+ApplyLatency/sd=5              223.0n ± 6%   224.0n ± 5%       ~ (p=0.984 n=20)
+ApplyLatency/sd=50             216.0n ± 2%   214.5n ± 3%       ~ (p=0.424 n=20)
+ApplyLatency/resting=1M/sd=5   346.5n ± 9%   344.5n ± 8%       ~ (p=0.337 n=20)
+ApplyLatency/empty-to-1M       495.0n ± 1%   472.0n ± 3%  -4.65% (p=0.000 n=20)
+geomean                        301.5n        297.3n       -1.39%
+
+                             │  before.txt  │             after.txt              │
+                             │   p99-sec    │   p99-sec    vs base               │
+ApplyLatency/sd=5              502.0n ±  3%   509.5n ± 6%       ~ (p=0.410 n=20)
+ApplyLatency/sd=50             407.5n ±  6%   395.5n ± 7%       ~ (p=0.101 n=20)
+ApplyLatency/resting=1M/sd=5   544.0n ±  7%   543.5n ± 4%       ~ (p=0.465 n=20)
+ApplyLatency/empty-to-1M       2.675µ ± 13%   3.041µ ± 3%       ~ (p=0.056 n=20)
+geomean                        738.6n         759.6n       +2.85%
+
+                             │  before.txt   │              after.txt               │
+                             │   p99.9-sec   │  p99.9-sec    vs base                │
+ApplyLatency/sd=5               2.453µ ± 12%   3.216µ ± 29%        ~ (p=0.063 n=20)
+ApplyLatency/sd=50              2.386µ ±  9%   3.241µ ± 24%  +35.86% (p=0.021 n=20)
+ApplyLatency/resting=1M/sd=5    872.5n ± 15%   875.0n ± 10%        ~ (p=0.774 n=20)
+ApplyLatency/empty-to-1M       12.059µ ± 24%   7.643µ ± 12%  -36.62% (p=0.000 n=20)
+geomean                         2.801µ         2.889µ         +3.15%
+
+                             │  before.txt   │              after.txt               │
+                             │  p99.99-sec   │  p99.99-sec   vs base                │
+ApplyLatency/sd=5               20.53µ ± 16%   20.40µ ± 22%        ~ (p=0.615 n=20)
+ApplyLatency/sd=50              16.83µ ± 15%   16.60µ ± 11%        ~ (p=0.507 n=20)
+ApplyLatency/resting=1M/sd=5    18.64µ ± 11%   18.21µ ±  6%        ~ (p=0.703 n=20)
+ApplyLatency/empty-to-1M       180.83µ ±  5%   32.55µ ± 15%  -82.00% (p=0.000 n=20)
+geomean                         32.85µ         21.17µ        -35.56%
+
+                             │  before.txt  │               after.txt                │
+                             │     B/op     │     B/op       vs base                 │
+ApplyLatency/sd=5              2.378Mi ± 0%   2.378Mi ±  0%       ~ (p=1.000 n=20) ¹
+ApplyLatency/sd=50             1.215Mi ± 0%   1.215Mi ±  0%       ~ (p=1.000 n=20) ¹
+ApplyLatency/resting=1M/sd=5   83.16Ki ± 6%   78.27Ki ± 13%       ~ (p=0.407 n=20)
+ApplyLatency/empty-to-1M       155.7Mi ± 0%   155.7Mi ±  0%       ~ (p=1.000 n=20) ¹
+geomean                        2.459Mi        2.422Mi        -1.50%
+¹ all samples are equal
+
+                             │ before.txt  │               after.txt               │
+                             │  allocs/op  │  allocs/op    vs base                 │
+ApplyLatency/sd=5              15.04k ± 0%   15.04k ±  0%       ~ (p=1.000 n=20) ¹
+ApplyLatency/sd=50             7.847k ± 0%   7.847k ±  0%       ~ (p=1.000 n=20) ¹
+ApplyLatency/resting=1M/sd=5    887.0 ± 6%    835.0 ± 12%       ~ (p=0.407 n=20)
+ApplyLatency/empty-to-1M       1.002M ± 0%   1.002M ±  0%       ~ (p=1.000 n=20) ¹
+geomean                        18.00k        17.73k        -1.50%
+¹ all samples are equal

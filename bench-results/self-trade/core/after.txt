@@ -1,0 +1,240 @@
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2809191	       137.4 ns/op	         0.2296 allocs/cmd	   7280574 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2547806	       138.2 ns/op	         0.2296 allocs/cmd	   7235845 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2807421	       132.2 ns/op	         0.1197 allocs/cmd	   7563981 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2760561	       134.1 ns/op	         0.1199 allocs/cmd	   7459721 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3659775	        96.92 ns/op	         0.004109 allocs/cmd	  10317531 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3260694	       104.4 ns/op	         0.002404 allocs/cmd	   9575949 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 3126607	       114.1 ns/op	         0.004809 allocs/cmd	   8761030 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2884171	       147.5 ns/op	         0.002718 allocs/cmd	   6779764 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 439558847 ns/op	       129.7 B/order	       123.7 MiB	       439.6 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2658028	       133.3 ns/op	         0.2296 allocs/cmd	   7502943 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2624994	       138.6 ns/op	         0.2296 allocs/cmd	   7216439 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2847586	       131.6 ns/op	         0.1198 allocs/cmd	   7597985 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2391286	       170.3 ns/op	         0.1199 allocs/cmd	   5870285 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3235808	       113.8 ns/op	         0.004647 allocs/cmd	   8790893 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3294307	       114.6 ns/op	         0.002380 allocs/cmd	   8723881 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2677094	       116.7 ns/op	         0.005617 allocs/cmd	   8566582 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2833083	       125.3 ns/op	         0.002767 allocs/cmd	   7980302 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 421707954 ns/op	       129.7 B/order	       123.7 MiB	       421.7 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 1970424	       172.0 ns/op	         0.2296 allocs/cmd	   5813483 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2284676	       148.1 ns/op	         0.2296 allocs/cmd	   6753695 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2794165	       142.8 ns/op	         0.1198 allocs/cmd	   7002140 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2627142	       148.5 ns/op	         0.1199 allocs/cmd	   6734144 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3867007	        95.09 ns/op	         0.003889 allocs/cmd	  10516159 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3318319	       112.2 ns/op	         0.002363 allocs/cmd	   8916168 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2750829	       186.6 ns/op	         0.005466 allocs/cmd	   5358943 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2284052	       131.3 ns/op	         0.003432 allocs/cmd	   7613363 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 403408172 ns/op	       129.7 B/order	       123.7 MiB	       403.4 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2571477	       153.2 ns/op	         0.2296 allocs/cmd	   6528034 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 1987752	       197.7 ns/op	         0.2296 allocs/cmd	   5058433 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2010343	       188.6 ns/op	         0.1198 allocs/cmd	   5300973 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 1825057	       187.4 ns/op	         0.1198 allocs/cmd	   5334805 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 2860976	       158.1 ns/op	         0.005256 allocs/cmd	   6323732 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 2704606	       111.4 ns/op	         0.002899 allocs/cmd	   8973097 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 3027734	       120.4 ns/op	         0.004966 allocs/cmd	   8304681 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2669858	       140.5 ns/op	         0.002936 allocs/cmd	   7118980 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 534345233 ns/op	       129.7 B/order	       123.7 MiB	       534.3 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 1733997	       273.4 ns/op	         0.2297 allocs/cmd	   3657277 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 1313832	       273.9 ns/op	         0.2297 allocs/cmd	   3650510 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 1460998	       243.5 ns/op	         0.1200 allocs/cmd	   4107336 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 1563328	       229.8 ns/op	         0.1198 allocs/cmd	   4352074 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3773328	       132.7 ns/op	         0.003985 allocs/cmd	   7535923 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3329462	       102.9 ns/op	         0.002355 allocs/cmd	   9721561 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 1756009	       211.4 ns/op	         0.008563 allocs/cmd	   4729939 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2487294	       130.2 ns/op	         0.003152 allocs/cmd	   7678950 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 463908965 ns/op	       129.7 B/order	       123.7 MiB	       463.9 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2525668	       136.9 ns/op	         0.2296 allocs/cmd	   7302779 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2596160	       138.2 ns/op	         0.2297 allocs/cmd	   7234306 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2359908	       137.8 ns/op	         0.1198 allocs/cmd	   7256606 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2790100	       135.9 ns/op	         0.1199 allocs/cmd	   7356408 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3519525	       106.0 ns/op	         0.004272 allocs/cmd	   9434672 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3386293	       107.9 ns/op	         0.002315 allocs/cmd	   9264893 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2802568	       112.0 ns/op	         0.005365 allocs/cmd	   8927155 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2831382	       120.0 ns/op	         0.002769 allocs/cmd	   8335754 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 434434781 ns/op	       129.7 B/order	       123.7 MiB	       434.4 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2608990	       139.1 ns/op	         0.2296 allocs/cmd	   7187527 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2468029	       139.7 ns/op	         0.2296 allocs/cmd	   7158267 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2820742	       131.5 ns/op	         0.1198 allocs/cmd	   7605125 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2818088	       124.5 ns/op	         0.1198 allocs/cmd	   8032531 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3610246	        95.11 ns/op	         0.004165 allocs/cmd	  10514584 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3343352	       102.4 ns/op	         0.002345 allocs/cmd	   9762714 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 3163108	       114.4 ns/op	         0.004754 allocs/cmd	   8742982 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2777539	       118.4 ns/op	         0.002822 allocs/cmd	   8444604 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 462151725 ns/op	       129.7 B/order	       123.7 MiB	       462.1 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2551939	       141.4 ns/op	         0.2296 allocs/cmd	   7074390 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2601252	       137.5 ns/op	         0.2296 allocs/cmd	   7274758 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2769692	       136.3 ns/op	         0.1199 allocs/cmd	   7337359 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2363112	       137.8 ns/op	         0.1199 allocs/cmd	   7254864 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3843624	        92.71 ns/op	         0.003912 allocs/cmd	  10786323 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3300169	       102.8 ns/op	         0.002376 allocs/cmd	   9731334 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 3014824	       111.9 ns/op	         0.004987 allocs/cmd	   8940045 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2669080	       125.0 ns/op	         0.002937 allocs/cmd	   8001095 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 440243004 ns/op	       129.7 B/order	       123.7 MiB	       440.2 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2614795	       133.4 ns/op	         0.2295 allocs/cmd	   7494791 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2557776	       140.0 ns/op	         0.2296 allocs/cmd	   7141138 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2424139	       132.1 ns/op	         0.1197 allocs/cmd	   7572863 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2787990	       139.2 ns/op	         0.1199 allocs/cmd	   7184855 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3440494	       101.6 ns/op	         0.004371 allocs/cmd	   9839734 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3339213	       104.5 ns/op	         0.002348 allocs/cmd	   9567760 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2904142	       121.3 ns/op	         0.005177 allocs/cmd	   8246206 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2939595	       124.1 ns/op	         0.002667 allocs/cmd	   8060217 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 422002759 ns/op	       129.7 B/order	       123.7 MiB	       422.0 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2677168	       128.1 ns/op	         0.2295 allocs/cmd	   7804471 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2555526	       136.4 ns/op	         0.2296 allocs/cmd	   7333018 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2808562	       128.9 ns/op	         0.1197 allocs/cmd	   7756500 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2796150	       150.2 ns/op	         0.1199 allocs/cmd	   6656389 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3690997	        95.24 ns/op	         0.004074 allocs/cmd	  10500160 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3324992	       105.1 ns/op	         0.002358 allocs/cmd	   9515710 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2979294	       121.9 ns/op	         0.005047 allocs/cmd	   8200358 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2913291	       111.6 ns/op	         0.002691 allocs/cmd	   8960430 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 458827039 ns/op	       129.7 B/order	       123.7 MiB	       458.8 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2471047	       133.6 ns/op	         0.2296 allocs/cmd	   7482983 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2601294	       136.8 ns/op	         0.2296 allocs/cmd	   7308689 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2770182	       122.8 ns/op	         0.1199 allocs/cmd	   8140124 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2784618	       121.7 ns/op	         0.1199 allocs/cmd	   8218556 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3961285	        91.38 ns/op	         0.003796 allocs/cmd	  10943157 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3341929	       103.6 ns/op	         0.002346 allocs/cmd	   9652356 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2944065	       117.8 ns/op	         0.005107 allocs/cmd	   8487217 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 3072207	       126.7 ns/op	         0.002552 allocs/cmd	   7891188 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 435579689 ns/op	       129.7 B/order	       123.7 MiB	       435.6 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2597444	       136.3 ns/op	         0.2296 allocs/cmd	   7335404 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2595196	       134.2 ns/op	         0.2296 allocs/cmd	   7452464 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2875416	       127.7 ns/op	         0.1197 allocs/cmd	   7833097 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2692892	       123.6 ns/op	         0.1199 allocs/cmd	   8092442 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3674708	       104.1 ns/op	         0.004092 allocs/cmd	   9609157 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3322173	       102.0 ns/op	         0.002360 allocs/cmd	   9799973 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 3291680	       116.5 ns/op	         0.004568 allocs/cmd	   8582572 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 3022118	       110.1 ns/op	         0.002594 allocs/cmd	   9084324 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 404149518 ns/op	       129.7 B/order	       123.7 MiB	       404.1 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2652463	       135.4 ns/op	         0.2296 allocs/cmd	   7385325 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2490282	       137.2 ns/op	         0.2296 allocs/cmd	   7290673 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2686270	       134.2 ns/op	         0.1197 allocs/cmd	   7451233 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2714582	       135.8 ns/op	         0.1199 allocs/cmd	   7362228 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3656608	        94.06 ns/op	         0.004112 allocs/cmd	  10631007 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3397629	       105.4 ns/op	         0.002307 allocs/cmd	   9486341 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 3109730	       131.4 ns/op	         0.004835 allocs/cmd	   7608379 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2364370	       136.8 ns/op	         0.003315 allocs/cmd	   7307782 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 427237471 ns/op	       129.7 B/order	       123.7 MiB	       427.2 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2557575	       136.7 ns/op	         0.2296 allocs/cmd	   7317115 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2589969	       135.7 ns/op	         0.2296 allocs/cmd	   7371122 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2779984	       126.3 ns/op	         0.1198 allocs/cmd	   7915632 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2756889	       128.2 ns/op	         0.1199 allocs/cmd	   7798534 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3718987	        94.04 ns/op	         0.004043 allocs/cmd	  10634173 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3403447	       102.5 ns/op	         0.002304 allocs/cmd	   9755597 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2867167	       139.6 ns/op	         0.005244 allocs/cmd	   7161291 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2589175	       126.0 ns/op	         0.003028 allocs/cmd	   7936656 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 451070667 ns/op	       129.7 B/order	       123.7 MiB	       451.1 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2676861	       141.4 ns/op	         0.2295 allocs/cmd	   7072741 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2604432	       144.4 ns/op	         0.2296 allocs/cmd	   6922926 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2554064	       129.9 ns/op	         0.1197 allocs/cmd	   7700751 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2621139	       131.2 ns/op	         0.1198 allocs/cmd	   7619382 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3490082	        90.63 ns/op	         0.004308 allocs/cmd	  11034332 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3469118	       105.5 ns/op	         0.002260 allocs/cmd	   9475000 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2608766	       120.7 ns/op	         0.005764 allocs/cmd	   8284068 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2843017	       130.8 ns/op	         0.002757 allocs/cmd	   7645197 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 492651257 ns/op	       129.7 B/order	       123.7 MiB	       492.6 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2509810	       135.0 ns/op	         0.2296 allocs/cmd	   7408897 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2826252	       134.7 ns/op	         0.2296 allocs/cmd	   7425218 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2796106	       129.6 ns/op	         0.1198 allocs/cmd	   7717433 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2888618	       125.1 ns/op	         0.1198 allocs/cmd	   7995061 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3630189	        95.84 ns/op	         0.004142 allocs/cmd	  10434345 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3470614	       101.0 ns/op	         0.002259 allocs/cmd	   9898149 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2728884	       122.0 ns/op	         0.005510 allocs/cmd	   8193797 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 3167740	       151.2 ns/op	         0.002475 allocs/cmd	   6615116 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 490599029 ns/op	       129.7 B/order	       123.7 MiB	       490.6 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2586645	       147.7 ns/op	         0.2296 allocs/cmd	   6770840 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2287764	       171.0 ns/op	         0.2296 allocs/cmd	   5849522 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2404622	       149.2 ns/op	         0.1198 allocs/cmd	   6704010 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2569172	       139.1 ns/op	         0.1199 allocs/cmd	   7189211 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3556784	        96.49 ns/op	         0.004228 allocs/cmd	  10364286 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3331472	       105.1 ns/op	         0.002353 allocs/cmd	   9510651 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2720281	       119.9 ns/op	         0.005527 allocs/cmd	   8338446 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2565447	       143.7 ns/op	         0.003056 allocs/cmd	   6960699 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 436355421 ns/op	       129.7 B/order	       123.7 MiB	       436.4 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2312926	       143.3 ns/op	         0.2296 allocs/cmd	   6977360 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2524064	       148.6 ns/op	         0.2297 allocs/cmd	   6730135 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2818806	       137.8 ns/op	         0.1198 allocs/cmd	   7256424 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2462298	       127.7 ns/op	         0.1199 allocs/cmd	   7831521 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3470878	       122.4 ns/op	         0.004332 allocs/cmd	   8170184 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3062143	       108.2 ns/op	         0.002560 allocs/cmd	   9243315 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2648134	       133.7 ns/op	         0.005678 allocs/cmd	   7478650 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2554291	       155.4 ns/op	         0.003069 allocs/cmd	   6434881 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 463757111 ns/op	       129.7 B/order	       123.7 MiB	       463.8 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2656572	       135.5 ns/op	         0.2296 allocs/cmd	   7380278 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2622493	       139.2 ns/op	         0.2296 allocs/cmd	   7184910 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2756426	       132.7 ns/op	         0.1198 allocs/cmd	   7534484 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2874013	       134.4 ns/op	         0.1198 allocs/cmd	   7438963 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3644655	        96.23 ns/op	         0.004126 allocs/cmd	  10392137 cmds/s	         0.3680 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3418311	       101.1 ns/op	         0.002294 allocs/cmd	   9893322 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 2888264	       122.0 ns/op	         0.005206 allocs/cmd	   8194925 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2684584	       128.4 ns/op	         0.002920 allocs/cmd	   7786742 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 424218569 ns/op	       129.7 B/order	       123.7 MiB	       424.2 ns/order	163272320 B/op	 1002016 allocs/op
+goos: linux
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkApply/sd=5    	 2749104	       131.4 ns/op	         0.2296 allocs/cmd	   7610210 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners         	 2655086	       132.8 ns/op	         0.2297 allocs/cmd	   7531559 cmds/s	         0.3680 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50               	 2796478	       121.4 ns/op	         0.1198 allocs/cmd	   8236364 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners        	 2894409	       119.9 ns/op	         0.1199 allocs/cmd	   8343020 cmds/s	         0.5280 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5         	 3977995	        89.29 ns/op	         0.003780 allocs/cmd	  11199417 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50        	 3339769	       103.3 ns/op	         0.002347 allocs/cmd	   9678252 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5          	 3004116	       113.3 ns/op	         0.005005 allocs/cmd	   8826498 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50         	 2800856	       120.4 ns/op	         0.002799 allocs/cmd	   8304720 cmds/s	         0.5281 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders                      	       1	 470454397 ns/op	       129.7 B/order	       123.7 MiB	       470.5 ns/order	163272320 B/op	 1002016 allocs/op
