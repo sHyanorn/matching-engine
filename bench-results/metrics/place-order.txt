@@ -1,0 +1,35 @@
+# The count of open orders kept for /metrics (D085): BenchmarkPlaceOrder and
+# BenchmarkRestAndCancel/open=0 of ./internal/engine at the commit before the
+# metrics and at the commit with them, six runs of 400,000 each, in turns
+# (-test.benchtime 400000x). Intel Xeon 2.80 GHz (KVM), 4 vCPUs, Go 1.27.5,
+# 2026-12-23, a shared cloud VM.
+#
+# Median ns/op, before and after: PlaceOrder 12,857 and 12,329,
+# RestAndCancel 17,648 and 17,095. The runs of one side differ by more.
+
+# before
+BenchmarkPlaceOrder-4      	  400000	     12177 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     17911 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     13013 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     16830 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     13432 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     17551 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     13844 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     17441 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     12498 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     17744 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     12700 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     18174 ns/op	     779 B/op	       6 allocs/op
+# after
+BenchmarkPlaceOrder-4      	  400000	     13729 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     19271 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     11981 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     17936 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     12444 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     18205 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     11510 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     15372 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     12214 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     16254 ns/op	     779 B/op	       6 allocs/op
+BenchmarkPlaceOrder-4      	  400000	     12914 ns/op	     512 B/op	       3 allocs/op
+BenchmarkRestAndCancel/open=0-4         	  400000	     15593 ns/op	     779 B/op	       6 allocs/op

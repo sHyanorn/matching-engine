@@ -559,3 +559,52 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Moving the files out is safe while the `ids` file stays: it holds the highest order ID reserved for all symbols, so no ID is given out twice, and a request for an old order gets `404 unknown_order`. The new symbol numbers its trades from 1. The `client_id`s of the old symbol's orders are free again. TestSymbolReplaced follows these steps in a new directory and in one of v0.1.0, and puts the files back. The symbols after the one removed keep their index, so a symbol that is not the last needs another in its place
 - Alternatives: a warning (the orders are still gone, and a start log is seldom read); serving the symbol without being asked to (a mistyped name would then add a symbol, and OE1 names each by its index)
 - Limits: an OE1 client that keeps a symbol's index instead of reading it from the `Symbol` frames after its login would send orders to the symbol that took its place
+
+## D081 A symbol whose segments are gone stops the start
+- Date: 2026-12-23
+- Decision: A start refuses a directory that holds a version 4 `<symbol>.log`, a snapshot or a next segment of a symbol and no segment of it, and changes nothing. The error names the symbol, says to put the files back or restore a backup, and to remove the symbol's files only if it never took an order. A new symbol's first segment is made and the directory fsynced before any `<symbol>.log` is made, and a start that fails removes the logs and fsyncs the directory before it removes a segment. A missing `ids` file beside logs with orders is logged as a warning
+- Rationale: A copy that had only `ZETA.log` started with an empty book at seq 0, said `ok` and logged one warning. Before, both files of a new symbol were made at once, so a kill could leave the same state and it could not be refused. Now no crash leaves it: TestKillWhileSymbolsAreMade kills the engine while it makes 300 symbols, and TestNewSymbolOrder checks the order of the steps. TestIncompleteCopies starts on each incomplete copy the reference lists
+- `ids`: The books are right without it, and a refusal would leave no way on, as nothing makes the file again. Order IDs go on after the highest in the logs
+- Alternatives: a list of the symbols and their newest segments in a file of its own (a second record to keep in step with the logs, on every seal)
+- Limits: A copy without the newest segment looks as the directory did before the seal, and one without any file of a symbol looks as before the symbol was added. Both start. v0.2.1 or earlier, killed while it made a new symbol, can have left a log without a segment. The error says what to do then. A new directory takes one more directory fsync
+
+## D082 `engine backup` copies the directory of a running engine
+- Date: 2026-12-23
+- Decision: `engine backup -data DIR TO` lists DIR, opens for each symbol the files a start would read, and lists DIR again. If the symbol's segments and snapshots are the same in both lists, it copies from the open files, each up to its size when it was opened. Otherwise it tries the symbol again. It then opens each symbol's copy as a start does, one symbol at a time, and copies `ids` last. The directory is named TO only when all is checked and durable. It takes no lock and only reads in DIR. A directory with logs of an earlier version is refused
+- Rationale: A segment is removed only after a newer snapshot has its name, and a next segment holds commands under a name that a later one takes again. So two equal lists mean that no file between them was renamed or removed, and the open files hold every command answered before the first. An open file stays readable after its name has gone, so the time of the copying does not matter. TestBackupUnderLoad takes 60 backups while three symbols seal segments of 1 KiB, and compares each with a replay of as many commands
+- Alternatives: `cp` until it ends without an error (it can copy an empty next segment in place of the one just renamed, and then lacks answered commands without an error); hard links first (not across file systems, and the same race between the list and the links); an endpoint of the engine that holds removals back (work for the engine, and a disk that fills up if the caller goes away)
+- Limits: One machine only, as the copy reads what the engine has written and not yet fsynced. The symbols are not saved at one moment. Order IDs, trade numbers and client_ids given out after the backup are free again after a restore. The check costs about one snapshot of every symbol
+
+## D083 keygen does not list a key it finds
+- Date: 2026-12-23
+- Decision: `keygen -keys FILE ACCOUNT KEYFILE` adds a line to FILE only for a key it has just made. If KEYFILE exists and FILE does not list its key, it changes nothing, ends with 1 and says why. If FILE lists it, it changes nothing and ends with 0, as before
+- Rationale: A key taken out of the keys file because it had leaked was put back without a word by the command that had made it. A line of output can be overlooked, above all in a script. A person who wants an existing key listed can add the line that `keygen` prints without `-keys`
+- Alternatives: a clear line and exit code 0; a flag to list an existing key (the printed line does the same)
+- Limits: a keygen killed between its two files leaves a key file that the next run refuses. Deleting that file is enough
+
+## D084 The image checks its own health
+- Date: 2026-12-23
+- Decision: The Dockerfile has a HEALTHCHECK that runs `engine healthcheck` without a shell, every 10 s, with a start period of 5 minutes. compose.yaml no longer has one of its own. `degraded` stays 200 and healthy (D029). The documented `docker run` has `--restart unless-stopped`. The image also has `/backup`, owned by its user, so that a named volume mounted there can be written
+- Rationale: `docker run --health-cmd` runs its text in a shell, which the image does not have, so it reported every engine as unhealthy. Failed checks in the start period do not count and the first success ends it, so a long one costs nothing (D087 has the times)
+- Limits: the check asks port 8080
+
+## D085 Metrics of what grows, and alert rules
+- Date: 2026-12-23
+- Decision: `matching_engine_data_dir_bytes`, `matching_engine_open_orders{symbol}` and `matching_engine_client_ids`, and `docs/prometheus/alerts.yml` with eight rules. promtool runs their tests in CI, and TestAlertsNameMetricsServed checks that every metric and label they name is served
+- Cost: A scrape lists the data directory and takes the lock of the client_id table once. The number of open orders is one atomic store on the symbol's goroutine after a batch has been answered. BenchmarkPlaceOrder shows no difference (`bench-results/metrics/place-order.txt`)
+- Alternatives: asking each symbol's goroutine for its open orders (a scrape would wait behind a full queue, just when it matters); the free space of the disk (node_exporter has it, for every platform)
+- Limits: the latency is the time an order spends in the engine. It rises with a slow disk or a full queue, and not when the whole process gets no processor time, as requests then wait in the operating system
+
+## D086 A clock that jumps is logged and counted
+- Date: 2026-12-23
+- Decision: Once a second a goroutine compares how far the system clock and the monotonic clock have moved. A difference of more than 2 s, ahead or back, is logged at error level and counted in `matching_engine_clock_steps_total`. Commands are taken as before
+- Rationale: A clock set 25 hours ahead ends every client_id at once (D079), and nothing said so. A clock brought right bit by bit moves by less than 0.1 s in a second and a leap second by 1 s. Reading the clocks apart from the commands costs an order nothing
+- Alternatives: refusing orders after a step ahead (a machine that slept or was paused can show the same step, and its clock is right); stamping commands with the monotonic clock since the start (it drifts by seconds a day)
+- Limits: a clock that is wrong already at the start is not noticed. Commands taken in the second before the report have the new time
+
+## D087 Start times with the default settings
+- Date: 2026-12-23
+- Decision: `bench-results/restart-default/run.sh` writes data directories with a `client_id` on every order and 200,000 resting orders, for 1 and 10 symbols, and times the engine from its start to the first answer of `/healthz`. The reference gives the medians, a rule for other sizes, and `-segment-size` as the setting that bounds the replay. The default of 64 MiB stays
+- Rationale: The documents gave a replay rate of commands without `client_id`s, on another machine, and no time for a start from a snapshot. A venue of 10 symbols was down for 14 s where that rate gives 6. Here a full segment for each of 10 symbols took 26 s, and segments of a quarter of the size 6 s
+- Alternatives: a smaller default (each snapshot restores and writes the whole state of its symbol, so four times as many cost processor time at all hours to save seconds at a restart); replaying symbols at the same time (a start uses little more than one processor now, so this would shorten it most with many symbols; it is not built)
+- Limits: a shared VM, and one flow. The slot of D075, which asks whether the time grows with the history, is still to run

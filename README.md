@@ -22,7 +22,7 @@ docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
   ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 1 /keys/alice.key
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
   ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 2 /keys/bob.key
-docker run -d --name matching-engine -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
+docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
   ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
 until curl -sf localhost:8080/healthz > /dev/null; do sleep 1; done
 mkdir -p keys
@@ -124,9 +124,9 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 - **The engine crashes.** No answered order, cancel or trade is lost. A test kills the engine again and again while orders trade, and compares every trade, order and level after each restart.
 - **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With `-sync-interval=-1ms` the engine writes to disk before every answer, which is slower.
 - **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. An order answered this way without events was not placed. The book can still be read, and other symbols go on while they can write. `/healthz` says `degraded` and names the symbol. Free some space first, then restart.
-- **A restart** loads each symbol's last snapshot and replays the log written after it, usually 64 MiB or less for each symbol. Replaying a log without a snapshot ran at 1.87 million commands a second. A start from a snapshot is not timed yet.
+- **A restart** loads each symbol's last snapshot and replays the log written after it, usually 64 MiB or less for each symbol. That took 9 to 34 seconds in [our runs](docs/REFERENCE.md#how-long-a-restart-takes). A smaller `-segment-size` shortens it.
 
-[The reference](docs/REFERENCE.md) covers flags, files, containers, upgrades and the limits on memory and open files.
+[The reference](docs/REFERENCE.md) covers flags, files, [backups](docs/REFERENCE.md#backup-and-restore), [leaked keys](docs/REFERENCE.md#a-leaked-key), [alerts](docs/prometheus/alerts.yml), upgrades and memory.
 
 ## Results
 
@@ -148,7 +148,7 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 - Every trade on the public stream names both order IDs.
 - A symbol holds its last 25,000 trades and the status of its last 100,000 finished orders. Above 256 symbols they hold fewer.
 - Remembered `client_id`s take 145 to 179 bytes each: 1.3 to 1.5 GB for a day of 100 orders a second. `-client-id-retention` shortens the 24 hours.
-- A server clock that jumps ahead ends the time for a safe retry early.
+- A server clock that [jumps ahead](docs/REFERENCE.md#if-the-clock-jumps) ends the time for a safe retry early.
 - The engine serves up to 65,536 symbols. Its speed with more than one is not measured yet.
 
 ## More
