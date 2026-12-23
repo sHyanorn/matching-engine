@@ -279,12 +279,16 @@ In a container: stop the engine, copy its volume, and start the new image with t
 
 ```bash
 docker stop -t 35 matching-engine
-docker run --rm -v me-data:/from:ro -v me-data-old:/to alpine cp -a /from/. /to
-docker rm matching-engine
-docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
+docker run --rm -v me-data:/from:ro -v me-data-old:/to alpine \
+  sh -c 'test -z "$(ls -A /to)" && cp -a /from/. /to || { echo "not copied"; exit 1; }' && {
+  docker rm matching-engine
+  docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
+    -v me-keys:/keys:ro -v me-data:/data \
+    ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
+}
 ```
+
+If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-old` holds files already, as after an earlier upgrade, take a new name for the volume.
 
 To go back, start the old image in the same way with `-v me-data-old:/data`. What happened after the copy is not in it. If you have made a key for the operator, take its line out of the keys file first. v0.2.1 and earlier do not start with it (`account "operator": want a number`):
 
