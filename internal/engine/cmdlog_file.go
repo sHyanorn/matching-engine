@@ -321,11 +321,12 @@ func readFile(path string, read func(io.Reader) (logHeader, error)) (logHeader, 
 }
 
 // prepareLogs readies the logs of symbols in dir, which holds files, and
-// updates files to match. It checks every log's header first, and changes
-// nothing in dir if one is refused. Then it removes the temporary files a
-// crash left, upgrades each log of version 2 or 3 (D072), and creates the
-// logs and first segments missing, maxSyncs at a time, with one more
-// fsync of dir. An upgrade links the log to its symbol's first segment, or
+// updates files to match. It checks every log's header first, and that no
+// symbol has lost its segments (D081), and changes nothing in dir if one is
+// refused. Then it removes the temporary files a crash left, upgrades each
+// log of version 2 or 3 (D072), and creates the first segments missing and
+// then the logs missing, maxSyncs at a time, each kind with one more fsync
+// of dir. An upgrade links the log to its symbol's first segment, or
 // renames it there where the link fails, as on a file system that makes no
 // hard link, fsyncs dir, and then writes the version 4 log in the old
 // one's place, so that until then an older engine reads the old log as
@@ -336,20 +337,20 @@ func readFile(path string, read func(io.Reader) (logHeader, error)) (logHeader, 
 func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFiles, logger *slog.Logger, trace tracer) (created, upgraded []string, err error) {
 	var old []int
 	for i, s := range symbols {
-		if f := files[i]; len(f.snaps) > 0 && len(f.segs) == 0 {
-			return nil, nil, fmt.Errorf("%s: %w: a snapshot with no segment", snapPath(dir, s, f.snaps[len(f.snaps)-1]), ErrCorruptLog)
+		f, path := files[i], logPath(dir, s)
+		var h logHeader
+		if f.log {
+			if h, err = readHeaderFile(path, s, i); err != nil {
+				return nil, nil, err
+			}
 		}
-		if !files[i].log {
-			continue
-		}
-		path := logPath(dir, s)
-		h, err := readHeaderFile(path, s, i)
 		switch {
-		case err != nil:
-			return nil, nil, err
+		case len(f.segs) == 0 && (len(f.snaps) > 0 || f.next || h.version == logVersion):
+			return nil, nil, noSegment(dir, s)
+		case !f.log:
 		case h.layout != layout:
 			return nil, nil, fmt.Errorf("%s: engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", path, h.layout, layout)
-		case h.version < logVersion && len(files[i].segs)+len(files[i].snaps) > 0 && !linked(dir, s, files[i]):
+		case h.version < logVersion && len(f.segs)+len(f.snaps) > 0 && !linked(dir, s, f):
 			return nil, nil, fmt.Errorf("%s: %w: a log of version %d beside segments", path, ErrCorruptLog, h.version)
 		case h.version < logVersion:
 			old = append(old, i)
@@ -386,21 +387,35 @@ func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFi
 			return nil, upgraded, err
 		}
 	}
-	var missing []string
-	var headers [][]byte
+	var segs, logs []string
+	var segHeaders, logHeaders [][]byte
 	for i, s := range symbols {
 		f := &files[i]
 		if len(f.segs) == 0 {
-			missing, headers = append(missing, segPath(dir, s, 1)), append(headers, appendSegHeader(nil, s, i, layout, 1))
+			segs, segHeaders = append(segs, segPath(dir, s, 1)), append(segHeaders, appendSegHeader(nil, s, i, layout, 1))
 			f.segs = []uint64{1}
 		}
 		if !f.log {
-			missing, headers = append(missing, logPath(dir, s)), append(headers, appendHeader(nil, s, i, layout))
+			logs, logHeaders = append(logs, logPath(dir, s)), append(logHeaders, appendHeader(nil, s, i, layout))
 			f.log = true
 		}
 	}
-	created, err = createLogs(dir, missing, headers, trace)
+	// Every first segment is durable before a log is made, so that no crash
+	// leaves a log without a segment, which is refused above (D081).
+	if created, err = createLogs(dir, segs, segHeaders, trace); err == nil {
+		var made []string
+		made, err = createLogs(dir, logs, logHeaders, trace)
+		created = append(created, made...)
+	}
 	return slices.DeleteFunc(created, func(path string) bool { return replaced[path] }), upgraded, err
+}
+
+// noSegment is the refusal of dir, which holds files of symbol and no
+// segment: no crash leaves it so, and its book would start empty (D081).
+func noSegment(dir, symbol string) error {
+	return fmt.Errorf("%w: %s holds files of %s and no segment of its log, as an incomplete copy does: "+
+		"put the missing %s.*.seg and %s.*.snap files back, or restore a backup. "+
+		"Only if the symbol never took an order, remove its files, and it starts with an empty book", ErrCorruptLog, dir, symbol, symbol, symbol)
 }
 
 // link makes a hard link; tests make it fail, as a file system with no
@@ -474,7 +489,7 @@ func createLogs(dir string, paths []string, headers [][]byte, trace tracer) ([]s
 	if len(created) == 0 {
 		return nil, nil
 	}
-	// One directory fsync makes every new entry durable. A crash before it
+	// One directory fsync makes these entries durable. A crash before it
 	// can lose only files that hold a header, which the next start creates
 	// again, and version 4 logs, whose upgrade then goes on.
 	return created, trace.step("syncdir", dir, syncDir(dir))

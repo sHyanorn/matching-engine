@@ -156,7 +156,7 @@ func TestEngineRefusesMixedIDLayouts(t *testing.T) {
 	}
 	data[len(logMagic)+4] = 8 // the header's ID symbol bits
 	dir := t.TempDir()
-	for name, b := range map[string][]byte{"X.log": appendHeader(nil, "X", 0, layout16), "A.log": data, "LOCK": nil} {
+	for name, b := range map[string][]byte{"X.log": appendHeader(nil, "X", 0, layout16), segPath("", "X", 1): appendSegHeader(nil, "X", 0, layout16, 1), "A.log": data, "LOCK": nil} {
 		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
 			t.Fatal(err)
 		}
