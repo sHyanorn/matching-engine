@@ -51,6 +51,7 @@ func genCommands(seed uint64, n int) []Command {
 			// A sweep: a market order that clears the whole opposite side,
 			// extreme prices included, so empty sides and market remainders
 			// recur throughout the run, not only while the book is filling.
+			// It has no owner, so nothing stops it.
 			cmds = append(cmds, at(ts, market(id, side, MaxQty)))
 			continue
 		}
@@ -65,6 +66,7 @@ func genCommands(seed uint64, n int) []Command {
 		if r.IntN(20) == 0 {
 			qty = Qty(1 + r.IntN(1_000))
 		}
+		owner := uint32(r.IntN(8)) // 0 is nobody
 		var c Command
 		switch {
 		case roll < 70:
@@ -100,6 +102,9 @@ func genCommands(seed uint64, n int) []Command {
 			case 8:
 				c.TIF = 0
 			}
+		}
+		if c.Kind == CommandNewOrder {
+			c.Owner = owner
 		}
 		cmds = append(cmds, at(ts, c))
 	}
@@ -141,6 +146,7 @@ func TestPropertyRandomCommands(t *testing.T) {
 	// sweep and empty-side ones must also be reached in the second half, so
 	// a long run cannot cover them only near its start.
 	var marketRemainder, marketFOKRejected, fokExact int
+	var selfFOK, selfAfterTrade, selfAtOnce int
 	var sideEmptied, intoEmptySide [2]int // [first half, second half]
 	// The order index grows when half full (D038); a cancel of an order
 	// still in its old table looks in both tables and leaves a tombstone.
@@ -164,7 +170,7 @@ func TestPropertyRandomCommands(t *testing.T) {
 		if err := checkCommandEvents(c, evs, model.orders); err != nil {
 			t.Fatalf("command %d %+v: %v\nevents:%s", i, c, err, formatEvents(evs))
 		}
-		if err := model.record(evs); err != nil {
+		if err := model.record(c, evs); err != nil {
 			t.Fatalf("command %d %+v: %v", i, c, err)
 		}
 		if err := model.check(b); err != nil {
@@ -180,6 +186,16 @@ func TestPropertyRandomCommands(t *testing.T) {
 			reasons[e.Reason]++
 			if e.Reason == ReasonIOCRemainder && c.Type == Market {
 				marketRemainder++
+			}
+		}
+		if last := evs[len(evs)-1]; last.Reason == ReasonSelfTrade {
+			switch {
+			case last.Kind == EventRejected:
+				selfFOK++
+			case len(evs) > 2:
+				selfAfterTrade++
+			case c.TIF == GTC:
+				selfAtOnce++
 			}
 		}
 		if c.Type == Market && c.TIF == FOK && evs[0].Reason == ReasonFOKUnfillable {
@@ -220,7 +236,7 @@ func TestPropertyRandomCommands(t *testing.T) {
 			t.Errorf("no %v events in %d commands", k, n)
 		}
 	}
-	for r := ReasonInvalidCommand; r <= ReasonOperatorCancel; r++ { // every reason
+	for r := ReasonInvalidCommand; r <= ReasonSelfTrade; r++ { // every reason
 		if reasons[r] == 0 {
 			t.Errorf("no %v in %d commands", r, n)
 		}
@@ -243,6 +259,9 @@ func TestPropertyRandomCommands(t *testing.T) {
 	for name, got := range map[string]int{
 		"market order remainder canceled":    marketRemainder,
 		"market FOK rejected":                marketFOKRejected,
+		"FOK that meets its owner's order":   selfFOK,
+		"trades, then its owner's order":     selfAfterTrade,
+		"GTC stopped before it trades":       selfAtOnce,
 		"FOK exactly fillable":               fokExact,
 		"side emptied (first half)":          sideEmptied[0],
 		"side emptied (second half)":         sideEmptied[1],

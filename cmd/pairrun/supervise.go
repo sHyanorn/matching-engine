@@ -515,7 +515,8 @@ func (s *supervisor) startEngine(name string, cfg engineConfig, prefix []string)
 	if err != nil {
 		return errors.Join(err, os.RemoveAll(dir))
 	}
-	argv := append(slices.Clone(prefix), s.engineBin, "-addr", s.httpAddr, "-oe-addr", s.oeAddr, "-data", dir, "-keys", s.keys)
+	argv := append(slices.Clone(prefix), s.engineBin, "-addr", s.httpAddr, "-oe-addr", s.oeAddr, "-data", dir, "-keys", s.keys,
+		"-allow-self-trade") // loadgen has one key
 	argv = append(argv, cfg.args...)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	// An empty environment, not this process's: the engine gets what its

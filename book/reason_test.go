@@ -26,6 +26,7 @@ func TestReasonString(t *testing.T) {
 		ReasonUserCancel:       "user_cancel",
 		ReasonIOCRemainder:     "ioc_remainder",
 		ReasonOperatorCancel:   "operator_cancel",
+		ReasonSelfTrade:        "self_trade",
 	}
 	snakeCase := regexp.MustCompile(`^[a-z]+(_[a-z]+)*$`)
 	seen := map[string]Reason{}

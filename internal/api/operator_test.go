@@ -298,3 +298,25 @@ func TestOperatorHalt(t *testing.T) {
 	expectError(t, env.operator(t, http.MethodPost, "/v1/operator/halt", `{"symbol":"NONE"}`), http.StatusNotFound, "unknown_symbol")
 	expectError(t, env.operator(t, http.MethodPost, "/v1/operator/halt", `{}`), http.StatusNotFound, "unknown_symbol")
 }
+
+// TestSelfTradeOverREST: an order that reaches one of its own account is
+// canceled with the reason self_trade, after its trades with others, and the
+// order it reached stays. A FOK order is rejected and trades nothing.
+func TestSelfTradeOverREST(t *testing.T) {
+	env := newEnv(t, envConfig{noSelfTrade: true})
+	if res, err := env.sendAs("Bearer "+env.other.String(), http.MethodPost, "/v1/orders", limitOrder("sell", 100, 2).body()); err != nil || res.status != http.StatusOK {
+		t.Fatalf("the other account's order: %d %s, %v", res.status, res.body, err)
+	}
+	mine := env.place(t, limitOrder("sell", 100, 3)).Order.OrderID
+	fok := env.place(t, limitOrder("buy", 100, 4).with("tif", "fok"))
+	if o := fok.Order; o.Status != "rejected" || o.Reason != "self_trade" || o.FilledQty != 0 || len(fok.Events) != 1 {
+		t.Fatalf("the FOK order: %+v", fok)
+	}
+	r := env.place(t, limitOrder("buy", 100, 5))
+	if o := r.Order; o.Status != "canceled" || o.Reason != "self_trade" || o.FilledQty != 2 || o.RemainingQty != 0 || len(tradeEvents(r)) != 1 {
+		t.Fatalf("the order: %+v, want 2 filled and the rest canceled", r)
+	}
+	if st := env.getOrder(t, mine); st.Status != "open" || st.RemainingQty != 3 {
+		t.Fatalf("the order it reached: %+v, want it open", st)
+	}
+}

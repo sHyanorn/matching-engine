@@ -191,11 +191,12 @@ type Order struct {
 	Side      Side
 	Type      OrderType
 	TIF       TIF
-	Price     Price // limit price in ticks; 0 for a market order
-	Qty       Qty   // quantity originally submitted (Accepted.Qty)
-	Filled    Qty   // cumulative traded quantity
-	Remaining Qty   // quantity still open; > 0 while the order rests
-	Timestamp int64 // Command.Timestamp of the order's new-order command
+	Owner     uint32 // Command.Owner of the order's new-order command
+	Price     Price  // limit price in ticks; 0 for a market order
+	Qty       Qty    // quantity originally submitted (Accepted.Qty)
+	Filled    Qty    // cumulative traded quantity
+	Remaining Qty    // quantity still open; > 0 while the order rests
+	Timestamp int64  // Command.Timestamp of the order's new-order command
 
 	// RestedSeq is the Seq of the EventRested that gave the order its current
 	// queue position, or 0 if it has not rested. It strictly increases from

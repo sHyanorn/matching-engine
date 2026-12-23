@@ -147,6 +147,21 @@ func evIOCRemainder(seq uint64, id OrderID, side Side, price Price, qty Qty) Eve
 	}
 }
 
+// evSelfTrade: the untraded qty of an incoming order that reached an order of
+// its own owner is canceled. It never rested, so no level changes.
+func evSelfTrade(seq uint64, id OrderID, side Side, price Price, qty Qty) Event {
+	return Event{
+		Seq: seq, Timestamp: cmdTS, Kind: EventCanceled, OrderID: id, Side: side, Price: price,
+		Qty: qty, Reason: ReasonSelfTrade,
+	}
+}
+
+// by returns c with owner.
+func by(owner uint32, c Command) Command {
+	c.Owner = owner
+	return c
+}
+
 // lvl is one expected depth level.
 func lvl(price Price, qty Qty, orders uint32) Level {
 	return Level{Price: price, Qty: qty, Orders: orders}
@@ -155,6 +170,8 @@ func lvl(price Price, qty Qty, orders uint32) Level {
 func TestM1Scenarios(t *testing.T) { runScenarios(t, m1Scenarios) }
 
 func TestM2Scenarios(t *testing.T) { runScenarios(t, m2Scenarios) }
+
+func TestSelfTradeScenarios(t *testing.T) { runScenarios(t, selfTradeScenarios) }
 
 // TestScenarioTables checks the tables themselves, without a book: the M1
 // table needs nothing but limit GTC orders and cancels (commands that fail
@@ -168,6 +185,7 @@ func TestScenarioTables(t *testing.T) {
 	}{
 		{"m1", m1Scenarios, 24, true},
 		{"m2", m2Scenarios, 12, false},
+		{"self trade", selfTradeScenarios, 10, false},
 	}
 	for _, tt := range tables {
 		if len(tt.table) < tt.min {
@@ -385,7 +403,7 @@ func (r *scenarioRun) record(c Command, evs []Event) {
 		case EventAccepted:
 			// A new life for the ID: a reused ID's old order has left the book.
 			r.ledger[e.OrderID] = &ledgerEntry{order: Order{
-				ID: e.OrderID, Side: e.Side, Type: c.Type, TIF: c.TIF,
+				ID: e.OrderID, Side: e.Side, Type: c.Type, TIF: c.TIF, Owner: c.Owner,
 				Price: e.Price, Qty: e.Qty, Timestamp: e.Timestamp,
 			}}
 		case EventTrade:
@@ -630,6 +648,23 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 	if c.TIF == FOK && crossable < c.Qty {
 		return only(rejected(ReasonFOKUnfillable))
 	}
+	// The makers ahead of the first one of the order's own owner.
+	self := -1
+	if c.Owner != 0 {
+		self = slices.IndexFunc(makers, func(m Order) bool { return m.Owner == c.Owner })
+	}
+	if self >= 0 {
+		makers = makers[:self]
+	}
+	if c.TIF == FOK && self >= 0 {
+		var ahead Qty
+		for _, m := range makers {
+			ahead += m.Remaining
+		}
+		if ahead < c.Qty {
+			return only(rejected(ReasonSelfTrade))
+		}
+	}
 	if evs[0].Kind == EventRejected {
 		return fmt.Errorf("valid order rejected with %v (crossable qty %d)", evs[0].Reason, crossable)
 	}
@@ -667,11 +702,14 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 		return nil // a fully filled order ends with its last trade
 	}
 
-	// What is left rests (GTC) or is canceled (IOC, limit or market). A FOK
+	// What is left rests (GTC) or is canceled (IOC, limit or market), or, if an
+	// order of the same owner is next, is canceled whatever its type. A FOK
 	// order never gets here: it passed the crossable check above, so the
 	// makers covered its whole quantity and it returned as filled.
 	want := Event{Kind: EventCanceled, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: left, Reason: ReasonIOCRemainder}
-	if c.TIF == GTC {
+	if self >= 0 {
+		want.Reason = ReasonSelfTrade
+	} else if c.TIF == GTC {
 		k := l2Key{c.Side, c.Price}
 		want = Event{
 			Kind: EventRested, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: left,
@@ -1681,6 +1719,130 @@ var m2Scenarios = []scenario{
 			4: {Accepted: 3, Traded: 1, Canceled: 2},
 			5: {Accepted: 1, Traded: 1},
 			6: {Accepted: 12, Traded: 8, Canceled: 4},
+		},
+	},
+}
+
+// asksOfTwoOwners rests, in priority order, 2 at 100 of owner 1, 3 at 100 of
+// owner 2, 4 at 100 of owner 1 and 5 at 101 of owner 2 (Seq 1-8).
+var asksOfTwoOwners = []Command{by(1, limit(1, Sell, 100, 2)), by(2, limit(2, Sell, 100, 3)), by(1, limit(3, Sell, 100, 4)), by(2, limit(4, Sell, 101, 5))}
+
+var selfTradeScenarios = []scenario{
+	{
+		name:     "GTC order whose owner is first in the queue is canceled whole and does not rest",
+		setup:    asksOfTwoOwners,
+		cmd:      by(1, limit(9, Buy, 101, 5)),
+		want:     []Event{evAccepted(9, 9, Buy, 101, 5), evSelfTrade(10, 9, Buy, 101, 5)},
+		wantAsks: []Level{lvl(100, 9, 3), lvl(101, 5, 1)},
+		wantGone: []OrderID{9},
+		wantOrders: map[OrderID]Order{
+			1: {ID: 1, Side: Sell, Type: Limit, TIF: GTC, Owner: 1, Price: 100, Qty: 2, Remaining: 2, Timestamp: setupTS(0), RestedSeq: 2},
+		},
+	},
+	{
+		name:  "trades ahead of the owner's order in the same level stand",
+		setup: asksOfTwoOwners,
+		cmd:   by(2, limit(9, Buy, 101, 5)),
+		want: []Event{
+			evAccepted(9, 9, Buy, 101, 5),
+			evTrade(10, 9, 1, Buy, 100, 2, 7, 2),
+			evSelfTrade(11, 9, Buy, 101, 3),
+		},
+		wantAsks: []Level{lvl(100, 7, 2), lvl(101, 5, 1)},
+		wantGone: []OrderID{1, 9},
+		wantQty:  map[OrderID]orderQty{9: {Accepted: 5, Traded: 2, Canceled: 3}},
+	},
+	{
+		name:  "IOC order stops at its owner's order in the next level",
+		setup: []Command{by(1, limit(1, Sell, 100, 2)), by(2, limit(2, Sell, 101, 3)), by(1, limit(3, Sell, 102, 4))},
+		cmd:   by(2, ioc(9, Buy, 102, 9)),
+		want: []Event{
+			evAccepted(7, 9, Buy, 102, 9),
+			evTrade(8, 9, 1, Buy, 100, 2, 0, 0),
+			evSelfTrade(9, 9, Buy, 102, 7),
+		},
+		wantAsks: []Level{lvl(101, 3, 1), lvl(102, 4, 1)},
+	},
+	{
+		name:  "market sell stops at its owner's bid",
+		setup: []Command{by(1, limit(1, Buy, 100, 2)), by(2, limit(2, Buy, 99, 3))},
+		cmd:   by(2, market(9, Sell, 4)),
+		want: []Event{
+			evAccepted(5, 9, Sell, 0, 4),
+			evTrade(6, 9, 1, Sell, 100, 2, 0, 0),
+			evSelfTrade(7, 9, Sell, 0, 2),
+		},
+		wantBids: []Level{lvl(99, 3, 1)},
+	},
+	{
+		name:  "order filled before it reaches its owner's order trades in full",
+		setup: asksOfTwoOwners,
+		cmd:   by(2, limit(9, Buy, 101, 2)),
+		want: []Event{
+			evAccepted(9, 9, Buy, 101, 2),
+			evTrade(10, 9, 1, Buy, 100, 2, 7, 2),
+		},
+		wantAsks: []Level{lvl(100, 7, 2), lvl(101, 5, 1)},
+	},
+	{
+		name:     "order that does not cross its owner's order rests",
+		setup:    asksOfTwoOwners,
+		cmd:      by(1, limit(9, Buy, 99, 5)),
+		want:     []Event{evAccepted(9, 9, Buy, 99, 5), evRested(10, 9, Buy, 99, 5, 5, 1)},
+		wantAsks: []Level{lvl(100, 9, 3), lvl(101, 5, 1)},
+		wantBids: []Level{lvl(99, 5, 1)},
+		wantOrders: map[OrderID]Order{
+			9: {ID: 9, Side: Buy, Type: Limit, TIF: GTC, Owner: 1, Price: 99, Qty: 5, Remaining: 5, Timestamp: cmdTS, RestedSeq: 10},
+		},
+	},
+	{
+		name:     "FOK order that would reach its owner's order is rejected and trades nothing",
+		setup:    asksOfTwoOwners,
+		cmd:      by(2, fok(9, Buy, 101, 3)),
+		want:     []Event{evRejected(9, 9, ReasonSelfTrade)},
+		wantAsks: []Level{lvl(100, 9, 3), lvl(101, 5, 1)},
+	},
+	{
+		name:     "market FOK order that would reach its owner's order in a later level is rejected",
+		setup:    []Command{by(1, limit(1, Sell, 100, 2)), by(2, limit(2, Sell, 101, 3))},
+		cmd:      by(2, marketFOK(9, Buy, 5)),
+		want:     []Event{evRejected(5, 9, ReasonSelfTrade)},
+		wantAsks: []Level{lvl(100, 2, 1), lvl(101, 3, 1)},
+	},
+	{
+		name:  "FOK order filled exactly ahead of its owner's order trades",
+		setup: asksOfTwoOwners,
+		cmd:   by(2, fok(9, Buy, 101, 2)),
+		want: []Event{
+			evAccepted(9, 9, Buy, 101, 2),
+			evTrade(10, 9, 1, Buy, 100, 2, 7, 2),
+		},
+		wantAsks: []Level{lvl(100, 7, 2), lvl(101, 5, 1)},
+	},
+	{
+		name:     "FOK order that could not fill in any case is fok_unfillable",
+		setup:    asksOfTwoOwners,
+		cmd:      by(2, fok(9, Buy, 101, 15)),
+		want:     []Event{evRejected(9, 9, ReasonFOKUnfillable)},
+		wantAsks: []Level{lvl(100, 9, 3), lvl(101, 5, 1)},
+	},
+	{
+		name:  "orders without an owner trade with each other and with anyone",
+		setup: []Command{limit(1, Sell, 100, 2), by(2, limit(2, Sell, 100, 3))},
+		cmd:   limit(9, Buy, 100, 5),
+		want: []Event{
+			evAccepted(5, 9, Buy, 100, 5),
+			evTrade(6, 9, 1, Buy, 100, 2, 3, 1),
+			evTrade(7, 9, 2, Buy, 100, 3, 0, 0),
+		},
+	},
+	{
+		name:  "an owner trades with an order that has none",
+		setup: []Command{limit(1, Sell, 100, 2)},
+		cmd:   by(1, limit(9, Buy, 100, 2)),
+		want: []Event{
+			evAccepted(3, 9, Buy, 100, 2),
+			evTrade(4, 9, 1, Buy, 100, 2, 0, 0),
 		},
 	},
 }

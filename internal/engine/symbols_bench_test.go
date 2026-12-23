@@ -238,7 +238,7 @@ func runSenders(e *engine.Engine, send func(j int, s *windowSender) error) (busy
 func symbolsEngine(b *testing.B, names []string, dir string, syncs *atomic.Int64, seals *sealTimes) *engine.Engine {
 	b.Helper()
 	cfg := engine.Config{
-		Symbols: names, DataDir: dir, SegmentSize: *segmentSize,
+		Symbols: names, DataDir: dir, SegmentSize: *segmentSize, AllowSelfTrade: true, // each sender has one account
 		OnSync: func(string, time.Duration) { syncs.Add(1) },
 	}
 	if seals != nil {

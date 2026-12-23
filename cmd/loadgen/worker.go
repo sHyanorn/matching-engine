@@ -56,6 +56,11 @@ func (l *loader) newWorker(ctx context.Context) (*worker, error) {
 	return w, err
 }
 
+// errSelfTrade explains an order that the engine canceled as it reached
+// another of the run's own. Every order of a run is one account's, so the
+// flow cannot trade.
+var errSelfTrade = errors.New("the orders of one key do not trade with each other: start the engine with -allow-self-trade")
+
 // handle sends one request of the flow and records its outcome.
 func (w *worker) handle(ctx context.Context, j job) {
 	method, path, body := http.MethodPost, "/v1/orders", w.orderBody(j)
@@ -82,6 +87,9 @@ func (w *worker) handle(ctx context.Context, j job) {
 	}
 	failed := outcome == "busy" || outcome == "error"
 	if failed && w.firstErr == "" {
+		if bytes.Contains(data, selfTrade) {
+			err = errSelfTrade
+		}
 		w.firstErr = fmt.Sprintf("%s %s: %d %s %v", method, path, status, bytes.TrimSpace(data), err)
 	}
 	if !j.measured {
@@ -140,6 +148,9 @@ func classify(j job, status int, data []byte, err error, trades *tradeSum) (outc
 	if !scanTrades(rest[end:], trades) {
 		return "error", 0, false
 	}
+	if bytes.Contains(rest[end:], selfTrade) {
+		return "error", id, trades.n > n
+	}
 	if trades.n > n {
 		return "order_traded", id, true
 	}
@@ -148,6 +159,7 @@ func classify(j job, status int, data []byte, err error, trades *tradeSum) (outc
 
 var (
 	replyPrefix = []byte(`{"order":{"order_id":`)
+	selfTrade   = []byte(`"reason":"self_trade"`)
 	tradeEvent  = []byte(`"type":"trade"`)
 )
 

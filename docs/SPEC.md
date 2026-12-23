@@ -29,13 +29,14 @@ A high-performance limit order book matching engine written in Go. It matches or
 ### Optional
 
 - Order amendment (reducing quantity keeps priority; increasing quantity or changing price re-queues the order)
-- Self-trade prevention (buy and sell orders from the same account do not trade with each other)
+- Self-trade prevention (buy and sell orders from the same account do not trade with each other).
 - A simple web order book display
 
 ### Out of scope
 
 - User accounts, settlement, risk management
 - 2026-12-13: keys name the account that sends each order and cancel, and only that account can cancel or look up its orders (D060, D061). Accounts hold no balances or limits; settlement and risk stay out of scope.
+- 2026-12-23: the operator reads each trade with both accounts, cancels orders, halts a symbol and limits prices and quantities per symbol (D090 to D094). Settlement itself stays out of scope.
 - Distributed deployment
 
 ## 4. Architecture

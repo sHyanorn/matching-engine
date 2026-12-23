@@ -29,7 +29,7 @@ async function main() {
     execFileSync("go", ["build", "-o", tmp, "./cmd/engine", "./cmd/loadgen"], { stdio: "inherit" });
     const keys = path.join(tmp, "keys"), key = path.join(tmp, "key");
     execFileSync(exe("engine"), ["keygen", "-keys", keys, "1", key], { stdio: "inherit" });
-    engine = spawn(exe("engine"), ["-addr", "127.0.0.1:0", "-data", path.join(tmp, "data"), "-symbols", "BTC-USD", "-keys", keys],
+    engine = spawn(exe("engine"), ["-addr", "127.0.0.1:0", "-data", path.join(tmp, "data"), "-symbols", "BTC-USD", "-keys", keys, "-allow-self-trade"],
       { stdio: ["ignore", "pipe", "ignore"] });
     const addr = await listening(engine);
     browser = await chromium.launch();

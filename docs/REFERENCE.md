@@ -61,6 +61,7 @@ flowchart LR
 | `-segment-size` | 64 MiB, above 16 symbols 1 GiB divided among them | Size at which a log segment ends and a snapshot follows |
 | `-client-id-retention` | `24h` | How long after an order has ended its `client_id` still names it. 0: for ever. A longer time set later does not bring back names already dropped |
 | `-queue-size` | 4,096, above 256 symbols 1,048,576 divided among them | Requests that can wait for one symbol |
+| `-allow-self-trade` | off | Lets an account's orders trade with each other, for a load test or a simulation with one key. Without it a new order [stops at one of its own account](API.md#orders-of-one-account) |
 | `-trades` | 100,000, above 64 symbols 6,400,000 divided among them | How many trades each symbol holds, for clients and for the operator after a break ([how many you need](API.md#the-operator)) |
 | `-operator-addr` | off | Address of [the operator's routes](API.md#the-operator). Needs a key of the operator's in `-keys` |
 | `-shutdown-timeout` | `10s` | How long a shutdown waits for requests in flight |
@@ -68,7 +69,7 @@ flowchart LR
 | `-oe-spin` | off | Gives the binary path CPUs of its own that poll, on Linux |
 | `-pprof` | off | Address of Go's profiler |
 
-`make help` lists the test, benchmark, fuzz and load-test targets. `go run ./cmd/loadgen -key-file keys/client.key -rate 2000 -warmup 0s -duration 60s` sends order flow to an engine started with `make run`, and with Docker `docker compose run --rm loadgen -rate 2000 -warmup 0s -duration 60s` does.
+`make help` lists the test, benchmark, fuzz and load-test targets. `go run ./cmd/loadgen -key-file keys/client.key -rate 2000 -warmup 0s -duration 60s` sends order flow to an engine started with `make run`, which has `-allow-self-trade`, as all of the flow is one account's, and with Docker `docker compose run --rm loadgen -rate 2000 -warmup 0s -duration 60s` does.
 
 ## The data directory
 

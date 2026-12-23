@@ -20,10 +20,10 @@ func newRestingModel() *restingModel {
 	return &restingModel{orders: make(map[OrderID]Order)}
 }
 
-// record applies one command's events. A Rested order takes its RestedSeq
-// from the Rested event's own Seq and its Qty from the command's Accepted
+// record applies command c's events. A Rested order takes its owner from c,
+// its RestedSeq from the Rested event's own Seq and its Qty from the command's Accepted
 // event; trades reduce makers, and a fully filled or canceled order leaves.
-func (m *restingModel) record(evs []Event) error {
+func (m *restingModel) record(c Command, evs []Event) error {
 	var accepted Event
 	for _, e := range evs {
 		switch e.Kind {
@@ -34,7 +34,7 @@ func (m *restingModel) record(evs []Event) error {
 				return fmt.Errorf("order %d rested without being accepted", e.OrderID)
 			}
 			m.orders[e.OrderID] = Order{
-				ID: e.OrderID, Side: e.Side, Type: Limit, TIF: GTC, Price: e.Price,
+				ID: e.OrderID, Side: e.Side, Type: Limit, TIF: GTC, Owner: c.Owner, Price: e.Price,
 				Qty: accepted.Qty, Filled: accepted.Qty - e.Qty, Remaining: e.Qty,
 				Timestamp: e.Timestamp, RestedSeq: e.Seq,
 			}

@@ -26,7 +26,7 @@ import (
 func fixedClockEngine(t testing.TB, symbols []string, pool *spin.Pool) *engine.Engine {
 	t.Helper()
 	var now atomic.Int64
-	e, err := engine.New(engine.Config{Symbols: symbols, DataDir: t.TempDir(), Clock: func() int64 { return now.Add(1) }, Spin: pool})
+	e, err := engine.New(engine.Config{Symbols: symbols, DataDir: t.TempDir(), Clock: func() int64 { return now.Add(1) }, Spin: pool, AllowSelfTrade: true})
 	if err != nil {
 		t.Fatal(err)
 	}

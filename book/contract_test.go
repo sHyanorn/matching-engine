@@ -47,6 +47,7 @@ func TestWireValuesArePinned(t *testing.T) {
 		{"ReasonUserCancel", uint8(ReasonUserCancel), 13},
 		{"ReasonIOCRemainder", uint8(ReasonIOCRemainder), 14},
 		{"ReasonOperatorCancel", uint8(ReasonOperatorCancel), 15},
+		{"ReasonSelfTrade", uint8(ReasonSelfTrade), 16},
 	}
 	for _, p := range pins {
 		if p.got != p.want {
