@@ -44,7 +44,8 @@ flowchart LR
 | Command | What it does |
 |---|---|
 | `engine -keys FILE [flags]` | Serves |
-| `engine keygen -keys FILE ACCOUNT KEYFILE` | Writes a new key for ACCOUNT to KEYFILE and its hash to FILE |
+| `engine keygen -keys FILE ACCOUNT KEYFILE` | Writes a new key for ACCOUNT to KEYFILE and its hash to FILE. A KEYFILE that is there already stays as it is, and one whose key FILE does not list is [refused](#a-leaked-key) |
+| `engine backup -data DIR TO` | Copies the data directory of a running engine to the new directory TO ([how](#backup-and-restore)) |
 | `engine healthcheck [-addr ADDR]` | Asks a running engine for `/healthz`, for container health checks. Exits with 0 also when the answer is `degraded` ([why](#on-a-full-disk)) |
 | `engine -version` | Prints the version, which also stands in the start log and in `matching_engine_build_info` of `/metrics` |
 
@@ -82,6 +83,21 @@ One engine at a time can use a data directory ([D028](DECISIONS.md)). It holds:
 - Building a snapshot applies the commands of the segment a second time. At full load that takes processor time from the engine, and requests wait longer while it runs ([figures](BENCHMARKS.md#with-segments-and-snapshots)).
 - A damaged snapshot or segment stops the engine at the start. The segments a snapshot covered are gone, so starting from less would lose orders ([D074](DECISIONS.md)).
 
+### An incomplete copy
+
+A copy made with `cp` while the engine runs can lack files, as the engine renames and removes some. [`engine backup`](#backup-and-restore) makes one that is always whole. What a start does with a copy that lacks files of a symbol ([D081](DECISIONS.md)):
+
+| What is missing | What the start does |
+|---|---|
+| Every segment, with or without the snapshot | Refuses: `holds files of ZETA and no segment of its log` |
+| The snapshot, or a segment that others follow | Refuses, and names the records between which some are missing |
+| `SYMBOL.log` | Starts with the right books and writes the file again |
+| `ids` | Starts with the right books and warns. An order ID given out after the copy can be given out again |
+| The newest segment, or its last records | **Starts without the commands in it.** This is how the directory looked a while before, or after a power failure |
+| Every file of the symbol | **Starts with an empty book for it** and one warning, as for a symbol you have just added |
+
+No start can tell the last two from a right directory. Compare the `recovered` line of the log, the open orders and the last trades with what you expect before you let clients in.
+
 ### Leaving out a symbol
 
 The engine refuses to start while the directory holds files of a symbol that is not configured. It names the symbol and its index, counted from 0, and changes nothing ([D080](DECISIONS.md)). There are two ways on:
@@ -90,6 +106,40 @@ The engine refuses to start while the directory holds files of a symbol that is 
 - **Stop serving it for good.** Move its `.log`, `.seg`, `.snap` and `.next` files out of the directory, and leave `ids` where it is. Every other symbol keeps its index, so if the symbol was not the last, put a new one in its place. Order IDs are not given out again. The `client_id`s of its orders are free again.
 
 If a symbol was once started at the index of another, both cannot be served from one directory. Move the files of one of them out.
+
+## Backup and restore
+
+`engine backup` copies the directory while the engine runs. It needs version 0.3.0 or later:
+
+```bash
+docker run --rm -v me-data:/data:ro -v me-backup:/backup --entrypoint /usr/local/bin/engine \
+  ghcr.io/shyanorn/matching-engine:0.3.0 backup -data=/data /backup/monday
+```
+
+It prints what the copy holds:
+
+```text
+backup in /backup/monday: symbol_count 2, open_orders 14, commands_replayed 5120
+```
+
+- **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. Each symbol is saved at a moment of its own.
+- **It is checked.** The command reads every record of the copy and builds the books from it, as a start does. Until that is done the directory is named `monday.partial`. If the command was killed, delete that directory.
+- **What it costs.** About the work of one snapshot of every symbol, the memory of the largest symbol's state, and the disk space of the data directory.
+- **Where it runs.** On the machine of the engine. Afterwards copy the finished directory elsewhere with any tool.
+
+To restore, put the copy into a new volume and start the engine on it with the same `-symbols`:
+
+```bash
+docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine cp -a /from/monday/. /to
+docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
+  -v me-keys:/keys:ro -v me-data-2:/data \
+  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
+docker logs matching-engine 2>&1 | grep recovered
+```
+
+The `recovered` line must show the three numbers that the backup printed. To try a backup beside the running engine, give this one another name, port and volume.
+
+What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so have clients read their open orders and the last trades again before they send.
 
 ## After a crash
 
@@ -113,25 +163,66 @@ If an answer did not arrive, send the order again with its `client_id` ([how](AP
 `/healthz` says `degraded` in each case and names the symbols, and `/metrics` has a gauge for each ([operations](API.md#operations)).
 
 - **Free the space before you restart.** A start writes to the data directory too. On a full disk it fails, and then the books cannot be read either.
-- **Alert on `matching_engine_log_failed`** and `matching_engine_order_ids_failed`: at 1, orders are being refused. `engine healthcheck` still exits with 0, so that an orchestrator does not restart an engine whose books can be read.
+- **Alert before it is full.** [`alerts.yml`](prometheus/alerts.yml) holds rules for Prometheus: refused orders, a restart, a large data directory, a log that is no longer cut, slow orders and a clock that jumped. Set the size to about half of your disk. The latency is the time an order spends in the engine, not on the network or waiting for a processor.
+- **`degraded` counts as healthy.** `engine healthcheck` still exits with 0, so that an orchestrator does not restart an engine whose books can be read.
 
 An order that got `log_failed` with `events` in the answer took effect but may not last. Without `events` it was not placed.
 
 ## How long a restart takes
 
-A start restores each symbol's snapshot and replays the log after it. The time grows with the open orders and the `client_id`s still held, plus at most a few segments of log. A replay without a snapshot ran at 1.87M commands/s ([startup and replay](BENCHMARKS.md#startup-and-replay)). A start from a snapshot has a fixed way to be timed and no figure yet ([D075](DECISIONS.md)).
+A start restores each symbol's snapshot and replays the log after it, one symbol after the other, and answers nothing until it is done. With the default settings, 200,000 open orders and a `client_id` on every order, on a cloud VM with 4 vCPUs ([runs](../bench-results/restart-default/results.txt)):
+
+| The data directory holds | 1 symbol | 10 symbols |
+|---|---|---|
+| Snapshots just taken, with 5.8 million `client_id`s | 9 s | 8 s |
+| The same and a full segment after each, 1 million commands for each symbol | 12 s | 34 s |
+| A full segment for each symbol, no snapshot yet | 3 s | 26 s |
+
+Count about 1.5 s for each million `client_id`s held and 2.5 to 3.5 s for each full segment. The `recovered` line of the log says how long a start took, and `matching_engine_client_ids` how many are held. Two settings shorten it:
+
+- **`-segment-size`** bounds the log that is replayed. A quarter of the default, `16777216`, took the last row for 10 symbols from 26 s to 6 s. Snapshots are then taken four times as often, and each takes processor time from the engine.
+- **`-client-id-retention`** bounds the `client_id`s, and with them how long a request can be sent again.
 
 ## In a container
 
-- **A directory of the host** mounted at `/data` or `/keys` must belong to user 65532, as whom the image runs: `sudo chown 65532:65532 data`. A named volume does from the start.
+- **A directory of the host** mounted at `/data`, `/keys` or `/backup` must belong to user 65532, as whom the image runs: `sudo chown 65532:65532 data`. A named volume does from the start.
+- **Health.** The image checks `/healthz` every 10 seconds, and a start that is still replaying shows as `starting` for up to 5 minutes. `--health-cmd` runs a shell, which the image does not have. Leave the engine on port 8080 inside the container, which the check asks.
+- **`--restart unless-stopped`** brings the engine back after a crash and after the machine starts. It also repeats a start that is refused: `docker logs matching-engine` says why.
 - **Another account** needs a key and a restart, as the engine reads the keys file only when it starts. With the names of the [README](../README.md#run-it):
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
   ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 3 /keys/carol.key
-docker restart matching-engine
+docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
+
+- **Another symbol** goes at the end of `-symbols`, in a new container on the same volumes. The log warns once that the symbol has no files yet.
+
+```bash
+docker stop -t 35 matching-engine && docker rm matching-engine
+docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
+  -v me-keys:/keys:ro -v me-data:/data \
+  ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA,NEW
+```
+
+### A leaked key
+
+The old key works until the engine is restarted. For account 2:
+
+```bash
+docker run --rm --user 65532 -v me-keys:/keys alpine sh -c "sed -i '/^2 /d' /keys/keys && rm /keys/bob.key"
+docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
+  ghcr.io/shyanorn/matching-engine:0.2.1 keygen -keys=/keys/keys 2 /keys/bob.key
+docker restart -t 35 matching-engine
+docker cp matching-engine:/keys/bob.key keys/bob.key
+```
+
+1. The first command takes every key of account 2 out of the keys file and deletes the old key file. If the account has other keys that are safe, take out only the line that `engine keygen 2 KEYFILE` prints for the leaked one.
+2. The second makes a new key, and the restart puts both into effect. A request with the old key now gets `401`.
+3. Orders placed with the old key are still open. List them with the new key, `GET /v1/orders`, and cancel those the account does not know.
+
+A key file left behind cannot bring the key back: from version 0.3.0 `keygen` refuses one whose key the keys file does not list ([D083](DECISIONS.md)).
 
 ## Upgrading
 
@@ -141,7 +232,8 @@ In a container: stop the engine, copy its volume, and start the new image with t
 docker stop -t 35 matching-engine
 docker run --rm -v me-data:/from:ro -v me-data-old:/to alpine cp -a /from/. /to
 docker rm matching-engine
-docker run -d --name matching-engine -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
+docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
+  -v me-keys:/keys:ro -v me-data:/data \
   ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
@@ -153,12 +245,22 @@ To go back, start the old image in the same way with `-v me-data-old:/data`. Wha
 - **There is no way back to v0.1.0** except with a copy made before: it refuses a directory that a later engine has started on. A start that fails leaves it as it was.
 - **A crash during the first start** leaves a directory that an older engine reads as before or refuses. On a file system without hard links, such as FAT, it can leave a symbol without its log, and an older engine then starts that symbol with an empty book. Copy the directory first ([D072](DECISIONS.md)).
 
+## If the clock jumps
+
+The system clock stamps every command, and a `client_id` is held for 24 hours of those stamps. If the clock is set ahead by a day, an order that had ended can be placed a second time when its request is sent again. The engine logs `the system clock moved ahead of the time that passed` with the `step`, and counts it in `matching_engine_clock_steps_total`, for each move of more than two seconds in either direction ([D086](DECISIONS.md)). Then:
+
+1. **Set the clock right.** The engine uses it at once and needs no restart.
+2. **After a step ahead,** tell clients to read their open orders and the trades before they send an older order again, and to cancel what was placed twice.
+3. Commands taken meanwhile keep their wrong times, and the `client_id`s of orders that ended meanwhile are held longer by the step.
+
+A machine that slept or a virtual machine that was paused can log the same line. Its clock is right then, and nothing is to be done. A clock that is already wrong at the start is not noticed, so keep it synchronised.
+
 ## Memory and open files
 
 | What is held | Size |
 |---|---|
 | Finished orders | The last 100,000 of each symbol, 141 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
 | Trades | The last 25,000 of each symbol, 64 bytes each. Above 256 symbols 6,400,000 divided among them ([D078](DECISIONS.md)) |
-| `client_id`s | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
+| `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
 
 Each symbol holds up to two files open. 10,000 symbols need 20,056 open files with the process's own, and the engine leaves room for at least 32 network connections, 20,088 in all. Where the system limits open files, the engine refuses to start below that: raise the limit with `ulimit -n` or `LimitNOFILE`. The engine closes any connection beyond the room the limit leaves, so that none takes a file a symbol's log needs ([D072](DECISIONS.md)).

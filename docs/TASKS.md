@@ -127,3 +127,13 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] A start that leaves out a symbol the data directory holds is refused (D080)
 - [x] `engine -version`; the start log says the version, what was recovered and when a directory was converted
 - [x] README and reference for the published image: first start, another account, upgrade
+
+## Operating a venue for a week
+- [x] A directory that lacks a symbol's segments is refused, and no crash leaves one (D081)
+- [x] `engine backup` of a running engine, with the restore and its check in the reference (D082)
+- [x] The steps for a leaked key; keygen does not put one back (D083)
+- [x] A health check in the image, and `--restart` in the documented `docker run` (D084)
+- [x] Start times with the default settings, with and without a snapshot (D087)
+- [x] Metrics of the data directory, the open orders and the `client_id`s, and alert rules (D085)
+- [x] A clock that jumps is logged and counted (D086)
+- [x] A refused directory names the user it must belong to; another symbol in a container

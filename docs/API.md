@@ -18,7 +18,7 @@ The engine assigns order IDs, and each is unique across symbols. The low 16 bits
 
 `POST /v1/orders`, `GET /v1/orders`, `DELETE /v1/orders/{id}` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The book, the trades, the stream, the page, `/healthz` and `/metrics` need no key.
 
-The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing. loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
+The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing, and it does not put back a key whose line was taken out of FILE ([a leaked key](REFERENCE.md#a-leaked-key)). loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
 
 ## Errors
 
@@ -287,6 +287,10 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 | `matching_engine_cancels_total` | counter | `symbol`, `result`: `canceled`, `unknown`, `finished`, `busy`, `failed` |
 | `matching_engine_trades_total` | counter | `symbol` |
 | `matching_engine_queue_length` | gauge | `symbol` |
+| `matching_engine_open_orders` | gauge | `symbol` |
+| `matching_engine_client_ids` | gauge | `client_id`s that name an order, of all symbols |
+| `matching_engine_data_dir_bytes` | gauge | Size of the files in the data directory |
+| `matching_engine_clock_steps_total` | counter | Times the system clock [jumped](REFERENCE.md#if-the-clock-jumps) |
 | `matching_engine_log_failed` | gauge | `symbol`; 1 once its command log has failed |
 | `matching_engine_snapshot_failed` | gauge | `symbol`; 1 while its last snapshot has failed |
 | `matching_engine_removal_failed` | gauge | `symbol`; 1 while the files its last snapshot covers could not be removed |
