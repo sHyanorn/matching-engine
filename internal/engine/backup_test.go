@@ -144,11 +144,11 @@ func eachRecord(path, symbol string, index int, first uint64, fn func(logRecord)
 		return err
 	}
 	r := bytes.NewReader(b)
-	start, _, err := readSegHeader(r, symbol, index, first)
+	h, err := readSegHeader(r, symbol, index, first)
 	if err != nil {
 		return err
 	}
-	_, _, err = readRecords(r, start, int64(len(b)), fn)
+	_, _, err = readRecords(r, h.size, int64(len(b)), fn)
 	return err
 }
 

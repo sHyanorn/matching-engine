@@ -1,18 +1,24 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/crc32"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/testclock"
 )
 
 // TestSettledTradesHaveBothAccounts: random traffic of three accounts, with
@@ -85,53 +91,157 @@ func v021Dir(t *testing.T) (dir string, said v021) {
 	if err := json.Unmarshal(b, &said); err != nil {
 		t.Fatal(err)
 	}
-	return testDir(t, "v021"), said
+	return copyDir(t, filepath.Join("testdata", "v021")), said
 }
 
-// TestOpensV021 opens a data directory of v0.2.1, twice, and compares the
-// books, each account's open orders and every trade with what v0.2.1 said.
-// The operator gets the trades with both accounts, those of the snapshot
-// too, which holds none.
-func TestOpensV021(t *testing.T) {
+// v021Symbols are the symbols of testdata/v021.
+var v021Symbols = []string{"BTC-USD", "ETH-USD", "SOL-USD"}
+
+// checkV021 compares the books, each account's open orders and every trade
+// with its accounts with what v0.2.1 said.
+func checkV021(t *testing.T, label string, e *Engine, said v021) {
+	t.Helper()
 	ctx := context.Background()
+	for _, s := range v021Symbols {
+		var got [][7]uint64
+		page, err := e.SettledTrades(ctx, s, 0, 1000, 0)
+		for _, tr := range page.Trades {
+			got = append(got, [7]uint64{tr.ID, uint64(tr.Price), uint64(tr.Qty), uint64(tr.Taker), uint64(tr.Maker), uint64(tr.TakerAccount), uint64(tr.MakerAccount)})
+		}
+		if err != nil || !slices.Equal(got, said.Trades[s]) {
+			t.Errorf("%s: %s has trades %v, %v; v0.2.1 made %v", label, s, got, err, said.Trades[s])
+		}
+		d, err := e.Depth(ctx, s, 1000)
+		levels := func(ls []book.Level) (l [][3]uint64) {
+			for _, v := range ls {
+				l = append(l, [3]uint64{uint64(v.Price), uint64(v.Qty), uint64(v.Orders)})
+			}
+			return l
+		}
+		if want := said.Books[s]; err != nil || d.LastSeq != want.Seq || !slices.Equal(levels(d.Bids), want.Bids) || !slices.Equal(levels(d.Asks), want.Asks) {
+			t.Errorf("%s: %s has the book %+v, %v; v0.2.1 had %+v", label, s, d, err, want)
+		}
+	}
+	for a, want := range said.Open {
+		open, _, err := e.OpenOrders(ctx, a, "", "", 0, 1000)
+		var got [][4]any
+		for _, o := range open {
+			got = append(got, [4]any{float64(o.ID), float64(o.Filled), float64(o.Remaining), o.ClientID})
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: account %d has the open orders %v, %v; v0.2.1 had %v", label, a, got, err, want)
+		}
+	}
+}
+
+// TestOpensV021 opens a data directory of v0.2.1, twice, and finds in it what
+// v0.2.1 said. The operator gets the trades with both accounts, those of
+// the snapshot too, which holds none. The first start changes no file that
+// holds an order: each symbol goes on in a segment of this version, whose
+// header v0.2.1 refuses, and only SOL-USD's, which holds no record, is
+// replaced by one of the same name.
+func TestOpensV021(t *testing.T) {
 	dir, said := v021Dir(t)
-	cfg := Config{Symbols: []string{"BTC-USD", "ETH-USD", "SOL-USD"}, DataDir: dir}
+	before := dirContents(t, dir)
+	cfg := Config{Symbols: v021Symbols, DataDir: dir}
+	keepSegments(&cfg)
 	for start := range 2 {
 		e, err := New(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, s := range cfg.Symbols {
-			var got [][7]uint64
-			page, err := e.SettledTrades(ctx, s, 0, 1000, 0)
-			for _, tr := range page.Trades {
-				got = append(got, [7]uint64{tr.ID, uint64(tr.Price), uint64(tr.Qty), uint64(tr.Taker), uint64(tr.Maker), uint64(tr.TakerAccount), uint64(tr.MakerAccount)})
-			}
-			if err != nil || !slices.Equal(got, said.Trades[s]) {
-				t.Errorf("start %d: %s has trades %v, %v; v0.2.1 made %v", start, s, got, err, said.Trades[s])
-			}
-			d, err := e.Depth(ctx, s, 1000)
-			levels := func(ls []book.Level) (l [][3]uint64) {
-				for _, v := range ls {
-					l = append(l, [3]uint64{uint64(v.Price), uint64(v.Qty), uint64(v.Orders)})
-				}
-				return l
-			}
-			if want := said.Books[s]; err != nil || d.LastSeq != want.Seq || !slices.Equal(levels(d.Bids), want.Bids) || !slices.Equal(levels(d.Asks), want.Asks) {
-				t.Errorf("start %d: %s has the book %+v, %v; v0.2.1 had %+v", start, s, d, err, want)
-			}
-		}
-		for a, want := range said.Open {
-			open, _, err := e.OpenOrders(ctx, a, "", "", 0, 1000)
-			var got [][4]any
-			for _, o := range open {
-				got = append(got, [4]any{float64(o.ID), float64(o.Filled), float64(o.Remaining), o.ClientID})
-			}
-			if err != nil || !slices.Equal(got, want) {
-				t.Errorf("start %d: account %d has the open orders %v, %v; v0.2.1 had %v", start, a, got, err, want)
-			}
-		}
+		checkV021(t, fmt.Sprintf("start %d", start), e, said)
 		mustClose(t, e)
+	}
+	after := dirContents(t, dir)
+	empty := filepath.Base(segPath("", "SOL-USD", 1))
+	for name, b := range before {
+		if name != "ids" && name != empty && after[name] != b {
+			t.Errorf("%s changed", name)
+		}
+	}
+	files, err := scanDir(dir, v021Symbols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range v021Symbols {
+		segs := files[i].segs
+		last := segs[len(segs)-1]
+		if got := after[filepath.Base(segPath("", s, last))]; got != string(appendSegHeader(nil, s, i, layout16, last)) {
+			t.Errorf("%s: the last segment is %x, want one of version %d with no record", s, got, logVersion)
+		}
+	}
+}
+
+// TestCrashWhileUpgradingV021: the state a crash leaves after each step of
+// the first start on a data directory of v0.2.1 opens with what v0.2.1 said.
+func TestCrashWhileUpgradingV021(t *testing.T) {
+	dir, said := v021Dir(t)
+	var mu sync.Mutex
+	states := map[string]string{}
+	e, err := New(Config{Symbols: v021Symbols, DataDir: dir, trace: func(op, name string) {
+		mu.Lock()
+		defer mu.Unlock()
+		state := t.TempDir()
+		states[fmt.Sprintf("%d %s %s", len(states), op, name)] = state
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Error(err)
+		}
+		for _, f := range entries {
+			b, err := os.ReadFile(filepath.Join(dir, f.Name()))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // another symbol has renamed or removed it since
+			}
+			if err = errors.Join(err, os.WriteFile(filepath.Join(state, f.Name()), b, 0o644)); err != nil {
+				t.Error(err)
+			}
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitSnapshots(t, e)
+	mustClose(t, e)
+	for step, state := range states {
+		e, err := New(Config{Symbols: v021Symbols, DataDir: state})
+		if err != nil {
+			t.Errorf("after %s: %v", step, err)
+			continue
+		}
+		checkV021(t, "after "+step, e, said)
+		mustClose(t, e)
+	}
+	if len(states) < 3*3 {
+		t.Errorf("%d steps, want an fsync, a new segment and a directory fsync for each symbol", len(states))
+	}
+}
+
+// TestFailedStartLeavesV021: a start that fails while it begins the new
+// segments takes them back, so that v0.2.1 can open the directory as before.
+func TestFailedStartLeavesV021(t *testing.T) {
+	dir, _ := v021Dir(t)
+	before := dirContents(t, dir)
+	last := filepath.Base(segPath("", "ETH-USD", 0x2e))
+	_, err := New(Config{Symbols: v021Symbols, DataDir: dir, trace: func(op, name string) {
+		if op == "fsync" && name == last {
+			// The new segment's temporary file cannot be written.
+			records := segmentRecords(t, filepath.Join(dir, last), "ETH-USD", 1, 0x2e)
+			if err := os.Mkdir(segPath(dir, "ETH-USD", 0x2e+records)+".tmp", 0o755); err != nil {
+				t.Error(err)
+			}
+		}
+	}})
+	if !errors.Is(err, ErrLogFailed) {
+		t.Fatalf("New: %v, want a failure to begin a segment", err)
+	}
+	after := dirContents(t, dir)
+	// The reservation of order IDs only grows.
+	delete(before, "ids")
+	delete(after, "ids")
+	delete(after, "LOCK")
+	if !maps.Equal(after, before) {
+		t.Fatalf("the failed start left %v, want %v as they were", slices.Sorted(maps.Keys(after)), slices.Sorted(maps.Keys(before)))
 	}
 }
 
@@ -345,5 +455,190 @@ func TestSyncAfterAFailedOne(t *testing.T) {
 	}
 	if l.synced.n != 0 {
 		t.Fatalf("%d records count as on disk", l.synced.n)
+	}
+}
+
+// TestCancelOpen: random traffic of three accounts on two symbols, then the
+// operator's cancels of an account on a symbol, of a symbol and of an
+// account. Each cancels exactly the orders named that are open, with reason
+// operator_cancel and what they had filled, and leaves every other as it
+// was. A restart, from snapshots and from every record, has the same state.
+func TestCancelOpen(t *testing.T) {
+	ctx := context.Background()
+	symbols := []string{"A", "B"}
+	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 16 << 10}
+	keepSegments(&cfg)
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gens := []*traffic{newTraffic("A", 0, layout16, 21), newTraffic("B", 1, layout16, 22)}
+	openNow := func() (open []OrderStatus) {
+		for a := Account(1); a <= 3; a++ {
+			page, _, err := e.OpenOrders(ctx, a, "", "", 0, 100_000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			open = append(open, page...)
+		}
+		return open
+	}
+	for _, c := range []struct {
+		account Account
+		symbol  string
+	}{{2, "A"}, {0, "B"}, {1, ""}, {9, "A"}, {3, "A"}} {
+		for i, g := range gens {
+			if _, err := g.send(e, 1000); err != nil {
+				t.Fatal(err)
+			}
+			for n := range 3 * (cancelPage + 50) { // far from the others, more than a page for each account
+				o := limitOrder(symbols[i], book.Buy, 1, 1)
+				o.Account = Account(1 + n%3)
+				if _, err := e.PlaceOrder(ctx, o); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		before := openNow()
+		n, err := e.CancelOpen(ctx, c.account, c.symbol)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kept []OrderStatus
+		for _, o := range before {
+			if (c.account != 0 && o.Account != c.account) || (c.symbol != "" && o.Symbol != c.symbol) {
+				kept = append(kept, o)
+				continue
+			}
+			n--
+			want := o
+			want.State, want.Reason, want.Remaining = StateCanceled, book.ReasonOperatorCancel, 0
+			if got, ok, err := e.Order(ctx, o.ID); err != nil || !ok || got != want {
+				t.Fatalf("cancel of account %d on %q: order %+v, %v, %v; want %+v", c.account, c.symbol, got, ok, err, want)
+			}
+		}
+		if after := openNow(); !slices.Equal(after, kept) || n != 0 {
+			t.Fatalf("cancel of account %d on %q: %d orders open, want the %d others of %d; its count is off by %d", c.account, c.symbol, len(after), len(kept), len(before), n)
+		}
+		if c.account != 9 && len(before)-len(kept) <= cancelPage {
+			t.Fatalf("cancel of account %d on %q: only %d of %d orders", c.account, c.symbol, len(before)-len(kept), len(before))
+		}
+	}
+	if _, err := e.CancelOpen(ctx, 1, "C"); !errors.Is(err, ErrUnknownSymbol) {
+		t.Fatalf("cancel on an unknown symbol: %v", err)
+	}
+	waitSnapshots(t, e)
+	st := closeAndDump(t, e, cfg.DataDir, make([][]book.Event, 2))
+	if diff := differing(symbols, scaleState{dumps: st.dumps, events: st.events, logs: st.logs}, scaleState{dumps: replayScale(t, cfg).dumps, events: st.events, logs: st.logs}); len(diff) > 0 {
+		t.Errorf("a restart from snapshots differs on %v", diff)
+	}
+	removeSnapshots(t, cfg.DataDir)
+	for i, d := range replayScale(t, cfg).dumps {
+		if !bytes.Equal(d, st.dumps[i]) {
+			t.Errorf("a replay of every record differs on %s", symbols[i])
+		}
+	}
+}
+
+// TestCancelOpenLeavesLaterOrders: an order placed after the operator's
+// cancel was called stays, though some of the cancels follow it. Otherwise
+// an account that goes on placing orders could hold the cancel up.
+func TestCancelOpenLeavesLaterOrders(t *testing.T) {
+	ctx := context.Background()
+	const early = cancelPage + 10
+	g := testclock.New(nil)
+	e := newTestEngine(t, Config{Symbols: []string{"A"}, Clock: g.Now})
+	o := limitOrder("A", book.Buy, 100, 1)
+	o.Account = 1
+	for range early {
+		if _, err := e.PlaceOrder(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stalled, release := g.Stall()
+	type answer struct {
+		n   int
+		err error
+	}
+	got := make(chan answer, 1)
+	go func() {
+		n, err := e.CancelOpen(ctx, 1, "A")
+		got <- answer{n, err}
+	}()
+	<-stalled // on the first cancel
+	replies := make(cancelReplies, 1)
+	late, err := e.SendOrder(replies, 0, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if a := <-got; a.err != nil || a.n != early {
+		t.Fatalf("%d canceled, %v; want the %d open before", a.n, a.err, early)
+	}
+	open, _, err := e.OpenOrders(ctx, 1, "A", "", 0, 10)
+	if err != nil || len(open) != 1 || open[0].ID != late {
+		t.Fatalf("open orders %+v, %v; want the later one, %d", open, err, late)
+	}
+}
+
+// TestCancelOpenWaitsForDisk: the operator is answered once the cancels are
+// on disk, though the queue holds one request and refuses other commands.
+func TestCancelOpenWaitsForDisk(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEngine(t, Config{Symbols: []string{"A"}, QueueSize: 1, SyncInterval: 50 * time.Millisecond})
+	held := &faultyLog{limit: -1, stall: make(chan struct{}), syncing: make(chan struct{})}
+	injectFault(e, held)
+	o := limitOrder("A", book.Buy, 100, 1)
+	o.Account = 1
+	for range 100 {
+		if _, err := e.PlaceOrder(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := make(chan error, 1)
+	go func() {
+		n, err := e.CancelOpen(ctx, 1, "A")
+		if n != 100 {
+			err = fmt.Errorf("%d canceled, want 100: %w", n, err)
+		}
+		got <- err
+	}()
+	<-held.syncing
+	select {
+	case err := <-got:
+		close(held.stall)
+		t.Fatalf("answered before the fsync ended: %v", err)
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(held.stall)
+	if err := <-got; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCancelOpenFails: a failed log ends the operator's cancel with an error
+// and the number canceled.
+func TestCancelOpenFails(t *testing.T) {
+	ctx := context.Background()
+	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	injectFault(e, &faultyLog{limit: 500*recordSize + 100*recordSize + 7})
+	for range 500 {
+		o := limitOrder("A", book.Buy, 100, 1)
+		o.Account = 1
+		if _, err := e.PlaceOrder(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := e.CancelOpen(ctx, 1, ""); !errors.Is(err, ErrLogFailed) || n != 100 {
+		t.Fatalf("%d canceled, %v; want the 100 whose records fit and the log's failure", n, err)
+	}
+	if err := e.Close(); !errors.Is(err, ErrLogFailed) {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := e.CancelOpen(ctx, 1, "A"); !errors.Is(err, ErrClosed) {
+		t.Fatalf("after Close: %v, want ErrClosed", err)
 	}
 }

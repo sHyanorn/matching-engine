@@ -25,7 +25,8 @@ const (
 // requires that its run does.
 //
 //	byte 0: bits 0-1 operation (cancel when 2, new order otherwise),
-//	        bits 2-4 order type and TIF, bit 5 side, bits 6-7 unused
+//	        bits 2-4 order type and TIF, bit 5 side, bit 6 makes a cancel
+//	        the operator's, bit 7 unused
 //	byte 1: order ID, 1 + b%16
 //	byte 2: b >= 0xF0: extreme price, 1 for even b, MaxPrice for odd;
 //	        otherwise 92 + b%16, moved 6 ticks away from the other side
@@ -68,6 +69,9 @@ func decodeCommands(data []byte) []Command {
 		var c Command
 		if ctl&0x03 == 2 {
 			c = cancel(id)
+			if ctl&0x40 != 0 {
+				c.Kind = CommandOperatorCancel
+			}
 		} else {
 			switch (ctl >> 2) & 0x07 {
 			case 3:
@@ -86,7 +90,7 @@ func decodeCommands(data []byte) []Command {
 		if b[4] >= 0xF0 {
 			switch b[4] % 12 {
 			case 0:
-				c.Kind = CommandKind(3 + b[4]/12)
+				c.Kind = CommandKind(4 + b[4]/12)
 			case 1:
 				c.OrderID = 0
 			case 2:
@@ -233,7 +237,8 @@ func TestDecodeCommands(t *testing.T) {
 		{"extreme qty max", [5]byte{0x00, 0, 0x10, 0xf0, 0}, limit(1, Buy, 92, MaxQty)},
 		{"extreme qty max-1", [5]byte{0x00, 0, 0x10, 0xf1, 0}, limit(1, Buy, 92, MaxQty-1)},
 		{"valid just below the invalid range", [5]byte{0x00, 0, 0x10, 0, 0xef}, base},
-		{"invalid 0: kind", [5]byte{0x00, 0, 0x10, 0, 0xf0}, with(func(c *Command) { c.Kind = 23 })},
+		{"operator's cancel", [5]byte{0x42, 0, 0x10, 0, 0}, Command{Kind: CommandOperatorCancel, OrderID: 1}},
+		{"invalid 0: kind", [5]byte{0x00, 0, 0x10, 0, 0xf0}, with(func(c *Command) { c.Kind = 24 })},
 		{"invalid 1: order ID", [5]byte{0x00, 0, 0x10, 0, 0xf1}, with(func(c *Command) { c.OrderID = 0 })},
 		{"invalid 2: side", [5]byte{0x00, 0, 0x10, 0, 0xf2}, with(func(c *Command) { c.Side = 23 })},
 		{"invalid 3: type", [5]byte{0x00, 0, 0x10, 0, 0xf3}, with(func(c *Command) { c.Type = 23 })},

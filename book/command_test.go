@@ -12,8 +12,9 @@ func TestCommandKindString(t *testing.T) {
 	}{
 		{CommandNewOrder, "new_order"},
 		{CommandCancel, "cancel"},
+		{CommandOperatorCancel, "operator_cancel"},
 		{0, "CommandKind(0)"},
-		{3, "CommandKind(3)"},
+		{4, "CommandKind(4)"},
 		{255, "CommandKind(255)"},
 	}
 	for _, tt := range tests {
@@ -53,7 +54,7 @@ func TestCommandValidate(t *testing.T) {
 		{"cancel with zero timestamp", with(cancel, func(c *Command) { c.Timestamp = 0 }), ReasonNone},
 
 		{"zero command", Command{}, ReasonInvalidCommand},
-		{"unknown kind", with(limit, func(c *Command) { c.Kind = 3 }), ReasonInvalidCommand},
+		{"unknown kind", with(limit, func(c *Command) { c.Kind = 4 }), ReasonInvalidCommand},
 		{"largest kind", with(limit, func(c *Command) { c.Kind = 255 }), ReasonInvalidCommand},
 
 		{"order id zero", with(limit, func(c *Command) { c.OrderID = 0 }), ReasonInvalidOrderID},

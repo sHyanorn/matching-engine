@@ -11,12 +11,16 @@ const (
 	CommandNewOrder CommandKind = 1
 	// CommandCancel removes a resting order and its remaining quantity.
 	CommandCancel CommandKind = 2
+	// CommandOperatorCancel is CommandCancel, asked for by the operator of
+	// the venue and not by the order's owner. Only the reason of its event
+	// differs.
+	CommandOperatorCancel CommandKind = 3
 )
 
-var commandKindNames = [...]string{CommandNewOrder: "new_order", CommandCancel: "cancel"}
+var commandKindNames = [...]string{CommandNewOrder: "new_order", CommandCancel: "cancel", CommandOperatorCancel: "operator_cancel"}
 
-// String returns "new_order" or "cancel", or "CommandKind(n)" for an invalid
-// value.
+// String returns "new_order", "cancel" or "operator_cancel", or
+// "CommandKind(n)" for an invalid value.
 func (k CommandKind) String() string {
 	return enumString(commandKindNames[:], k, "CommandKind")
 }
@@ -36,7 +40,8 @@ func (k CommandKind) String() string {
 //	                                      market: IOC or FOK  market: 0
 //	CommandCancel    target   0     0     0                   0                           0
 //
-// Both kinds use Timestamp. Every field a Kind does not use must be zero, so
+// CommandOperatorCancel uses the fields of CommandCancel. Every kind uses
+// Timestamp. Every field a Kind does not use must be zero, so
 // each valid command has exactly one representation, and a later feature
 // (amend reusing Price and Qty, say) can give such a field a meaning without
 // changing how old logs replay.
@@ -79,7 +84,7 @@ func (c Command) Validate() Reason {
 	switch c.Kind {
 	case CommandNewOrder:
 		return c.validateNewOrder()
-	case CommandCancel:
+	case CommandCancel, CommandOperatorCancel:
 		return c.validateCancel()
 	default:
 		return ReasonInvalidCommand

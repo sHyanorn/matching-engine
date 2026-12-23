@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -119,4 +122,152 @@ func TestOperatorAddr(t *testing.T) {
 	if res := <-answer; res.err != nil || errorCode(res.body) != "shutting_down" {
 		t.Fatalf("the waiting operator got %d %s %v", res.status, res.body, res.err)
 	}
+}
+
+// TestKillDuringOperatorCancel kills the engine three times while it cancels
+// the 6,000 open orders of an account for the operator, each time once some
+// of them have left the books, and asks again after the restart. No order
+// canceled before a kill is open after it, the last request cancels all that
+// are left and says how many, and the orders of the other account stay as
+// they are.
+func TestKillDuringOperatorCancel(t *testing.T) {
+	const each = 3000 // orders of an account on a symbol
+	bin := buildEngine(t)
+	dir := t.TempDir()
+	f, flags := newFloor(t, 0, "BTC-USD", "ETH-USD")
+	p := startProcess(t, bin, dir, flags...)
+	var wg sync.WaitGroup
+	for a, c := range f.accounts {
+		for _, symbol := range f.symbols {
+			wg.Go(func() {
+				for n := range each {
+					body := fmt.Sprintf(`{"symbol":%q,"side":"buy","type":"limit","price":%d,"qty":%d}`, symbol, 1+n%50, a+1)
+					if res := post(c, p.base, body); res.err != nil || res.status != http.StatusOK {
+						t.Errorf("POST %s: %d %s %v", body, res.status, res.body, res.err)
+						return
+					}
+				}
+			})
+		}
+	}
+	wg.Wait()
+	if t.Failed() {
+		return
+	}
+	// resting counts the orders in both books, or returns -1 if the engine
+	// is gone.
+	resting := func() (n int) {
+		for _, symbol := range f.symbols {
+			var bk bookReply
+			if res := fetch(f.accounts[0], p.base+"/v1/books/"+symbol+"?depth=1000"); res.err != nil || json.Unmarshal(res.body, &bk) != nil {
+				return -1
+			}
+			for _, l := range bk.Bids {
+				n += l.Orders
+			}
+		}
+		return n
+	}
+	ask := func() outcome { return postTo(f.operator.client, p.ops+"/v1/operator/cancel", `{"account":1}`) }
+	others := listOrders(t, f.accounts[1], p.base)
+	open := 2 * each
+	for kill := range 3 {
+		answer := make(chan outcome, 1)
+		go func() { answer <- ask() }()
+		for resting() == open+2*each && len(answer) == 0 {
+		}
+		p.kill(t)
+		if res := <-answer; res.err == nil {
+			t.Fatalf("kill %d came after the answer %s", kill, res.body)
+		}
+		p = startProcess(t, bin, dir, flags...)
+		left := len(listOrders(t, f.accounts[0], p.base))
+		if left >= open || left == 0 {
+			t.Fatalf("kill %d: %d orders open, %d were before it; want some of them canceled", kill, left, open)
+		}
+		open = left
+	}
+	if res, want := ask(), fmt.Sprintf(`{"canceled":%d}`, open); res.err != nil || strings.TrimSpace(string(res.body)) != want {
+		t.Fatalf("after the kills: %d %s %v, want %s", res.status, res.body, res.err, want)
+	}
+	if left := listOrders(t, f.accounts[0], p.base); len(left) != 0 {
+		t.Fatalf("%d orders open after the answer", len(left))
+	}
+	if now := listOrders(t, f.accounts[1], p.base); !slices.Equal(now, others) {
+		t.Fatalf("the other account has %d orders open, it had %d, or they changed", len(now), len(others))
+	}
+	t.Logf("the last request canceled %d of %d", open, 2*each)
+}
+
+// TestKillDuringUpgrade kills the engine during its first start on a data
+// directory of v0.2.1, at each of its first milliseconds and as soon as a
+// file of the new version appears, and starts it again. Every order and
+// trade must be there, as the sample's file says.
+func TestKillDuringUpgrade(t *testing.T) {
+	sample := filepath.Join("..", "..", "internal", "engine", "testdata", "v021")
+	var said struct {
+		Trades map[string][][7]uint64
+		Open   map[string][][4]any
+	}
+	b, err := os.ReadFile(sample + ".json")
+	if err == nil {
+		err = json.Unmarshal(b, &said)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := buildEngine(t)
+	f, flags := newFloor(t, 0, "BTC-USD", "ETH-USD", "SOL-USD")
+	begun := 0
+	for n := range 40 {
+		dir := t.TempDir()
+		if err := os.CopyFS(dir, os.DirFS(sample)); err != nil {
+			t.Fatal(err)
+		}
+		args := append([]string{"-addr", "127.0.0.1:0", "-data", dir}, flags...)
+		first := &process{cmd: exec.Command(bin, args...)}
+		if err := first.cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		isNew := func() bool { // a segment of this version, or its temporary file
+			names, err := filepath.Glob(filepath.Join(dir, "*.seg*"))
+			return err != nil || slices.ContainsFunc(names, func(name string) bool {
+				_, err := os.Stat(filepath.Join(sample, filepath.Base(name)))
+				return err != nil
+			})
+		}
+		if n%2 == 0 {
+			time.Sleep(time.Duration(n/2) * time.Millisecond)
+		} else {
+			for began := time.Now(); !isNew() && time.Since(began) < waitFor; {
+			}
+		}
+		first.kill(t)
+		if isNew() {
+			begun++
+		}
+		p := startProcess(t, bin, dir, flags...)
+		f.operator.trades = make([][]settled, len(f.symbols))
+		for i, s := range f.symbols {
+			f.operator.next(p.ops, f.symbols, i, 0)
+			var got [][7]uint64
+			for _, tr := range f.operator.trades[i] {
+				got = append(got, [7]uint64{tr.TradeID, uint64(tr.Price), uint64(tr.Qty), tr.Taker, tr.Maker, uint64(tr.TakerAccount), uint64(tr.MakerAccount)})
+			}
+			if want := said.Trades[s]; !slices.Equal(got, want) {
+				t.Fatalf("kill %d: %s has trades %v, want %v", n, s, got, want)
+			}
+		}
+		for a, c := range f.accounts {
+			var got [][4]any
+			for _, o := range listOrders(t, c, p.base) {
+				got = append(got, [4]any{float64(o.OrderID), float64(o.FilledQty), float64(o.RemainingQty), o.ClientID})
+			}
+			if want := said.Open[fmt.Sprint(a+1)]; !slices.Equal(got, want) {
+				t.Fatalf("kill %d: account %d has open orders %v, want %v", n, a+1, got, want)
+			}
+		}
+		p.kill(t)
+	}
+	t.Logf("%d of 40 kills came after the first file of this version", begun)
 }

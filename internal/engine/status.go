@@ -101,16 +101,17 @@ func (t *orderTracker) lookup(id book.OrderID) (OrderStatus, bool) {
 	return OrderStatus{}, false
 }
 
-// cancelable reports whether a cancel of order id by account may reach the
-// book: only if the order rests and account placed it (D061). Otherwise it
+// cancelable reports whether cancel c by account may reach the book: only if
+// the order rests and account placed it (D061) or the operator asks (D092).
+// Otherwise it
 // returns the error the cancel gets: ErrOrderFinished, with the status, for
 // account's own finished order that is still in the history, and
 // ErrUnknownOrder for any other, whoever placed it.
-func (t *orderTracker) cancelable(id book.OrderID, account Account) (OrderStatus, error) {
-	if s, ok := t.open[id]; ok && s.Account == account {
+func (t *orderTracker) cancelable(c book.Command, account Account) (OrderStatus, error) {
+	if s, ok := t.open[c.OrderID]; ok && (s.Account == account || c.Kind == book.CommandOperatorCancel) {
 		return OrderStatus{}, nil
 	}
-	if i, ok := t.index[id]; ok && t.ring[i].Account == account {
+	if i, ok := t.index[c.OrderID]; ok && t.ring[i].Account == account {
 		return t.ring[i], ErrOrderFinished
 	}
 	return OrderStatus{}, ErrUnknownOrder
@@ -157,7 +158,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			t.rest(taker)
 		case book.EventCanceled:
 			s := taker
-			if c.Kind == book.CommandCancel {
+			if c.Kind != book.CommandNewOrder {
 				s = t.open[e.OrderID]
 			}
 			if s != nil {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -21,6 +22,7 @@ const maxWait = 60
 func (s *Server) OperatorHandler() http.Handler {
 	mux := http.NewServeMux()
 	s.handle(mux, "GET /v1/operator/trades/{symbol}", s.operator(s.settledTrades))
+	s.handle(mux, "POST /v1/operator/cancel", s.operator(s.cancelOpen))
 	return withJSONErrors(mux)
 }
 
@@ -72,6 +74,63 @@ func (s *Server) settledTrades(w http.ResponseWriter, r *http.Request) {
 		res.Trades[i] = settledJSON{tradeJSON: toTradeJSON(t), TakerAccount: t.TakerAccount, MakerAccount: t.MakerAccount}
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// cancelRequest names the orders to cancel. The fields are raw, so that one
+// given as null is told from one left out: a program that has lost its
+// account number must not cancel everyone's orders.
+type cancelRequest struct {
+	Account json.RawMessage `json:"account"`
+	Symbol  json.RawMessage `json:"symbol"`
+}
+
+var cancelFields = jsonNames(cancelRequest{})
+
+// cancelOpen cancels every order that is open on arrival, of an account, on
+// a symbol, or of an account on a symbol (D092).
+func (s *Server) cancelOpen(w http.ResponseWriter, r *http.Request) {
+	var req cancelRequest
+	if !decodeBody(w, r, &req, cancelFields) {
+		return
+	}
+	var account engine.Account
+	if req.Account != nil && (json.Unmarshal(req.Account, &account) != nil || account == 0) {
+		writeError(w, http.StatusBadRequest, "invalid_account", "account must be a number from 1 to 4294967295, or left out for every account on symbol")
+		return
+	}
+	var symbol string
+	if req.Symbol != nil && (json.Unmarshal(req.Symbol, &symbol) != nil || symbol == "") {
+		writeError(w, http.StatusBadRequest, "bad_request", "symbol must be a symbol, or left out for every symbol of account")
+		return
+	}
+	if account == 0 && symbol == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "name an account, a symbol or both")
+		return
+	}
+	n, err := 0, engine.ErrClosed
+	if !s.stopping.Load() { // see BeginShutdown
+		n, err = s.eng.CancelOpen(r.Context(), account, symbol)
+		extendWriteDeadline(w, r)
+	}
+	s.opts.Logger.Info("the operator canceled open orders", "account", account, "symbol", symbol, "canceled", n, "err", err)
+	if err != nil {
+		status, code := engineStatus(err)
+		b := cancelFailure{Canceled: n}
+		b.Error.Code, b.Error.Message = code, err.Error()
+		writeJSON(w, status, b)
+		return
+	}
+	writeJSON(w, http.StatusOK, cancelResponse{Canceled: n})
+}
+
+type cancelResponse struct {
+	Canceled int `json:"canceled"`
+}
+
+// cancelFailure is an error after some of the orders may have been canceled.
+type cancelFailure struct {
+	errorBody
+	Canceled int `json:"canceled"`
 }
 
 type settledResponse struct {

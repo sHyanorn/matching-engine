@@ -156,7 +156,7 @@ func loggedSymbols(dir string) ([]string, idLayout, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		if h.version != logVersion {
+		if h.version < segVersion {
 			return nil, 0, fmt.Errorf("engine: %s is of version %d, which an earlier engine writes: stop that engine and copy the directory", path, h.version)
 		}
 		logs = append(logs, h)
