@@ -704,8 +704,8 @@ func (l *cmdLog) takeNext(apply func(logRecord) error) (bool, error) {
 }
 
 // replaySegment reads segment f from its header to its end and returns its
-// size and version, leaving it positioned for appending. A torn tail is truncated if
-// the segment is the last.
+// size and version, leaving it positioned for appending. A torn tail is
+// truncated if the segment is the last.
 func replaySegment(f *os.File, symbol string, index int, layout idLayout, first uint64, last bool, logger *slog.Logger, apply func(logRecord) error) (size int64, version uint16, err error) {
 	info, err := f.Stat()
 	if err != nil {

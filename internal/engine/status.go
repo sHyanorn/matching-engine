@@ -103,9 +103,8 @@ func (t *orderTracker) lookup(id book.OrderID) (OrderStatus, bool) {
 
 // cancelable reports whether cancel c by account may reach the book: only if
 // the order rests and account placed it (D061) or the operator asks (D092).
-// Otherwise it
-// returns the error the cancel gets: ErrOrderFinished, with the status, for
-// account's own finished order that is still in the history, and
+// Otherwise it returns the error the cancel gets: ErrOrderFinished, with the
+// status, for account's own finished order that is still in the history, and
 // ErrUnknownOrder for any other, whoever placed it.
 func (t *orderTracker) cancelable(c book.Command, account Account) (OrderStatus, error) {
 	if s, ok := t.open[c.OrderID]; ok && (s.Account == account || c.Kind == book.CommandOperatorCancel) {

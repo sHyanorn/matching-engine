@@ -128,7 +128,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] `engine -version`; the start log says the version, what was recovered and when a directory was converted
 - [x] README and reference for the published image: first start, another account, upgrade
 
-## Operating a venue for a week
+## v0.3.0: operating a venue for a week
 - [x] A directory that lacks a symbol's segments is refused, and no crash leaves one (D081)
 - [x] `engine backup` of a running engine, with the restore and its check in the reference (D082)
 - [x] The steps for a leaked key; keygen does not put one back (D083)
@@ -144,4 +144,5 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The operator cancels all open orders of an account, of a symbol, or of an account in one symbol (D092)
 - [x] A symbol can be halted, and a restart keeps it halted (D093)
 - [x] Limits per symbol on price and quantity (D094)
-- [ ] An account does not trade with itself, unless `-allow-self-trade` is set (D095)
+- [x] An account does not trade with itself, unless `-allow-self-trade` is set (D095)
+- [x] Backups, refusals and halts together with the upgrade from v0.2.1; release notes of v0.3.0

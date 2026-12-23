@@ -60,8 +60,8 @@ const defaultWriteTimeout = 10 * time.Second
 
 // maxScrapes is how many /metrics requests are answered at once; more get
 // 503. Each opens a file under /proc, one at a time, and lists the data
-// directory, so that these stay within the files the engine counts to spare beside those of the symbols
-// and the connections (D072).
+// directory, so that these stay within the files the engine counts to spare
+// beside those of the symbols and the connections (D072).
 const maxScrapes = 4
 
 // New returns a Server for eng.
@@ -122,10 +122,11 @@ func (e *muxError) WriteHeader(code int) {
 func (e *muxError) Write(p []byte) (int, error) { return len(p), nil } // drops the plain-text body
 
 // BeginShutdown makes /healthz answer 503, and new orders, cancels and
-// WebSocket connections 503 shutting_down, so a load balancer stops
-// sending traffic and nothing is applied whose reply could be lost. It ends
-// the requests that wait for a trade. Call it before http.Server.Shutdown: a request on a connection that Shutdown
-// closes as idle is then refused rather than applied.
+// WebSocket connections 503 shutting_down, so a load balancer stops sending
+// traffic and nothing is applied whose reply could be lost. It ends the
+// requests that wait for a trade. Call it before http.Server.Shutdown: a
+// request on a connection that Shutdown closes as idle is then refused rather
+// than applied.
 func (s *Server) BeginShutdown() {
 	s.stopping.Store(true)
 	s.endStop()

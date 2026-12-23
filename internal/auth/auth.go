@@ -100,12 +100,11 @@ type entry struct {
 }
 
 // Parse reads a keys file. Each line is "ACCOUNT SHA256": an account from 1
-// to 4294967295 or the word operator, then the SHA-256 of a key's 32 bytes
-// in 64 hex digits.
-// Blank lines and lines that start with # are skipped. An account may have
-// several keys, so that a new key can be added before an old one is
-// removed. A malformed line, a hash listed twice and a file with no key are
-// errors.
+// to 4294967295 or the word operator, then the SHA-256 of a key's 32 bytes in
+// 64 hex digits. Blank lines and lines that start with # are skipped. An
+// account may have several keys, so that a new key can be added before an old
+// one is removed. A malformed line, a hash listed twice and a file with no
+// key are errors.
 func Parse(r io.Reader) (*Keys, error) {
 	k := &Keys{}
 	seen := make(map[[sha256.Size]byte]int)

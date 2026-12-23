@@ -278,14 +278,13 @@ func (m *market) drain() bool {
 	return true
 }
 
-// process handles one batch. The batch's commands are stamped and written
-// to the log with one write before any of them is applied (write-ahead);
-// then every request is handled in arrival order, so a query sees the book
-// as the commands before it left it. A new order whose client_id another
-// order of the account holds at that time is not logged (D063, D079), nor is
-// any other while the symbol is halted (D093) or outside its limits (D094).
-// Once every reply
-// is out, a full segment is sealed (D072); the snapshotter is told once
+// process handles one batch. The batch's commands are stamped and written to
+// the log with one write before any of them is applied (write-ahead); then
+// every request is handled in arrival order, so a query sees the book as the
+// commands before it left it. A new order whose client_id another order of
+// the account holds at that time is not logged (D063, D079), nor is any other
+// while the symbol is halted (D093) or outside its limits (D094). Once every
+// reply is out, a full segment is sealed (D072); the snapshotter is told once
 // the seal is durable.
 //
 // Only commands whose records are wholly in the log reach the book, and
@@ -425,11 +424,11 @@ func (m *market) depth(n int) Depth {
 // apply applies one logged command, sent by account, to the book, the order
 // statuses, the trades and the names; n is the name of a new order with a
 // client_id. It leaves the events in m.out and returns the status of the
-// order the command concerns. A cancel reaches the book only if its order rests
-// and account placed it or the operator asks; any other cancel changes nothing, leaves m.out empty
-// and returns the error from orderTracker.cancelable (D061). Commands are
-// applied here both live and on replay, so replay makes the same decisions
-// from the logged accounts.
+// order the command concerns. A cancel reaches the book only if its order
+// rests and account placed it or the operator asks; any other cancel changes
+// nothing, leaves m.out empty and returns the error from
+// orderTracker.cancelable (D061). Commands are applied here both live and on
+// replay, so replay makes the same decisions from the logged accounts.
 func (m *market) apply(c book.Command, account Account, clientID string, n *name) (OrderStatus, bool, error) {
 	m.out, m.firstTrade = m.out[:0], 0
 	m.names.advance(c.Timestamp)

@@ -123,14 +123,14 @@ func decodeCommands(data []byte) []Command {
 	return cmds
 }
 
-// FuzzBook applies the commands decoded from arbitrary input to a fresh
-// book and requires that nothing panics and that, after every command,
-// CheckInvariants passes, Seq is gap-free, the events are those of a plainBook
-// and match checkCommandEvents fed with the resting book as the event stream
-// alone describes it (restingModel), the book's resting orders equal that
-// model, and any order whose ID is reused conserved its quantity. At the end it checks
-// conservation for every order and that replaying the commands gives the
-// identical event stream and book state.
+// FuzzBook applies the commands decoded from arbitrary input to a fresh book
+// and requires that nothing panics and that, after every command,
+// CheckInvariants passes, Seq is gap-free, the events are those of a
+// plainBook and match checkCommandEvents fed with the resting book as the
+// event stream alone describes it (restingModel), the book's resting orders
+// equal that model, and any order whose ID is reused conserved its quantity.
+// At the end it checks conservation for every order and that replaying the
+// commands gives the identical event stream and book state.
 func FuzzBook(f *testing.F) {
 	// Seeds: an empty input; a deep session with several orders on each of
 	// three levels per side, then a FOK that fills across levels, a FOK

@@ -151,17 +151,16 @@ func listSymbols(symbols []string) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(symbols[:shown], ","), len(symbols)-shown)
 }
 
-// run starts the engine and the HTTP server and serves until ctx ends,
-// then shuts down gracefully: /healthz answers 503, the server stops
-// accepting and finishes in-flight requests (up to -shutdown-timeout),
-// WebSocket connections and OE1 sessions are closed, and the engine drains
-// its queues, syncs and closes its logs. Before serving it writes one line,
-// "listening on HOST:PORT", to stdout, then with -oe-addr
-// "oe listening on HOST:PORT" and with -operator-addr
-// "operator listening on HOST:PORT". Its listeners together hold no more
-// connections than the limit on open files leaves room for, and close
-// the others at once. With -version it prints the version and serves
-// nothing.
+// run starts the engine and the HTTP server and serves until ctx ends, then
+// shuts down gracefully: /healthz answers 503, the server stops accepting and
+// finishes in-flight requests (up to -shutdown-timeout), WebSocket
+// connections and OE1 sessions are closed, and the engine drains its queues,
+// syncs and closes its logs. Before serving it writes one line, "listening on
+// HOST:PORT", to stdout, then with -oe-addr "oe listening on HOST:PORT" and
+// with -operator-addr "operator listening on HOST:PORT". Its listeners
+// together hold no more connections than the limit on open files leaves room
+// for, and close the others at once. With -version it prints the version and
+// serves nothing.
 func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	fs := flag.NewFlagSet("engine", flag.ContinueOnError)
 	addr := fs.String("addr", defaultAddr, "listen address")

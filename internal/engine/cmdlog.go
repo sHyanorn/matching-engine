@@ -170,8 +170,8 @@ func parseHeader(r io.Reader) (logHeader, error) {
 }
 
 // readSegHeader reads and checks the header of symbol's segment that starts
-// at record first. Segment 1 may have the header of a log of version 2 or 3, which the
-// engine linked or renamed to it.
+// at record first. Segment 1 may have the header of a log of version 2 or 3,
+// which the engine linked or renamed to it.
 func readSegHeader(r io.Reader, symbol string, index int, first uint64) (logHeader, error) {
 	h, err := readHeader(r, symbol, index)
 	if err != nil {
