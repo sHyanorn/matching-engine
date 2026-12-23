@@ -70,7 +70,13 @@ func newMetrics(eng *engine.Engine, fsync *FsyncTimes, version string) *metrics 
 		Name: "matching_engine_build_info", Help: "1, labeled with the engine's version.",
 		ConstLabels: prometheus.Labels{"version": version},
 	}, func() float64 { return 1 }))
-	m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+	// Read once: process_start_time_seconds moves with each change of the
+	// system clock, and would look like a restart (D085).
+	started := prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "matching_engine_start_time_seconds", Help: "Unix time at which the engine started, as its clock was then.",
+	})
+	started.Set(float64(time.Now().UnixMilli()) / 1000)
+	m.reg.MustRegister(started, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "matching_engine_data_dir_bytes", Help: "Size of the files in the data directory.",
 	}, func() float64 {
 		n, err := eng.DataBytes()

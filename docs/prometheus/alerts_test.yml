@@ -9,8 +9,9 @@ tests:
       - {series: 'up{job="matching-engine", instance="a"}', values: '1x60'}
       - {series: 'matching_engine_log_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '0x60'}
       - {series: 'matching_engine_order_ids_failed{job="matching-engine", instance="a"}', values: '0x60'}
-      - {series: 'process_start_time_seconds{job="matching-engine", instance="a"}', values: '1000x60'}
-      - {series: 'process_start_time_seconds{job="other", instance="b"}', values: '1000 2000x59'}
+      - {series: 'matching_engine_start_time_seconds{job="matching-engine", instance="a"}', values: '1000x60'}
+      # The clock is set by 3 s after ten minutes, and the engine runs on.
+      - {series: 'process_start_time_seconds{job="matching-engine", instance="a"}', values: '1000x10 1003x49'}
       - {series: 'matching_engine_snapshot_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '0x60'}
       - {series: 'matching_engine_removal_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '0x60'}
       - {series: 'matching_engine_data_dir_bytes{job="matching-engine", instance="a"}', values: '1e9x60'}
@@ -26,7 +27,7 @@ tests:
       - {alertname: MatchingEngineDown, eval_time: 30m}
       - {alertname: MatchingEngineLogFailed, eval_time: 30m}
       - {alertname: MatchingEngineOrderIDsFailed, eval_time: 30m}
-      - {alertname: MatchingEngineRestarted, eval_time: 3m}
+      - {alertname: MatchingEngineRestarted, eval_time: 12m}
       - {alertname: MatchingEngineLogNotCut, eval_time: 30m}
       - {alertname: MatchingEngineDataDirLarge, eval_time: 30m}
       - {alertname: MatchingEngineSlow, eval_time: 30m}
@@ -37,7 +38,7 @@ tests:
       - {series: 'up{job="matching-engine", instance="a"}', values: '0x60'}
       - {series: 'matching_engine_log_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '1x60'}
       - {series: 'matching_engine_order_ids_failed{job="matching-engine", instance="a"}', values: '1x60'}
-      - {series: 'process_start_time_seconds{job="matching-engine", instance="a"}', values: '1000 2000x59'}
+      - {series: 'matching_engine_start_time_seconds{job="matching-engine", instance="a"}', values: '1000 2000x59'}
       - {series: 'matching_engine_removal_failed{job="matching-engine", instance="a", symbol="ACME"}', values: '1x60'}
       - {series: 'matching_engine_data_dir_bytes{job="matching-engine", instance="a"}', values: '3e10x60'}
       - {series: 'matching_engine_clock_steps_total{job="matching-engine", instance="a"}', values: '0x20 1x39'}
@@ -71,3 +72,22 @@ tests:
       - alertname: MatchingEngineClockStep
         eval_time: 25m
         exp_alerts: [{exp_labels: {severity: critical, job: matching-engine, instance: a}, exp_annotations: {summary: "The clock of a jumped: an order sent again may be placed twice"}}]
+  - name: clock steps
+    interval: 1m
+    input_series:
+      # Ahead by a day: the first sample by the new time has the count already.
+      - {series: 'matching_engine_clock_steps_total{job="matching-engine", instance="a"}', values: '_x20 1x39'}
+      # Ahead by 12 minutes.
+      - {series: 'matching_engine_clock_steps_total{job="matching-engine", instance="b"}', values: '0x10 _x11 1x38'}
+      # A step soon after a restart, which had set an old count to 0.
+      - {series: 'matching_engine_clock_steps_total{job="matching-engine", instance="c"}', values: '1x20 0 1x38'}
+      # An old count that no longer grows.
+      - {series: 'matching_engine_clock_steps_total{job="matching-engine", instance="d"}', values: '1x60'}
+    alert_rule_test:
+      - alertname: MatchingEngineClockStep
+        eval_time: 23m
+        exp_alerts:
+          - {exp_labels: {severity: critical, job: matching-engine, instance: a}, exp_annotations: {summary: "The clock of a jumped: an order sent again may be placed twice"}}
+          - {exp_labels: {severity: critical, job: matching-engine, instance: b}, exp_annotations: {summary: "The clock of b jumped: an order sent again may be placed twice"}}
+          - {exp_labels: {severity: critical, job: matching-engine, instance: c}, exp_annotations: {summary: "The clock of c jumped: an order sent again may be placed twice"}}
+      - {alertname: MatchingEngineClockStep, eval_time: 50m}
