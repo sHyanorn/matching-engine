@@ -16,10 +16,11 @@ import (
 )
 
 // TestBackupUnderLoad takes backups one after the other of an engine whose
-// symbols seal a segment of 1 KiB and take a snapshot all the time. A start
-// from each must hold every command answered before the backup began, and
-// each symbol's state must be exactly the one that its first records, as many
-// as the backup holds, lead to (D082).
+// symbols seal a segment of 1 KiB and take a snapshot all the time, and that
+// its operator halts and resumes. A start from each must hold every command
+// answered before the backup began, and each symbol's state must be exactly
+// the one that its first records, as many as the backup holds, lead to, the
+// halt and the accounts of the trades among it (D082, D093).
 func TestBackupUnderLoad(t *testing.T) {
 	const backups = 60
 	twin := t.TempDir()
@@ -38,9 +39,15 @@ func TestBackupUnderLoad(t *testing.T) {
 	for i, s := range symbols {
 		g := newTraffic(s, i, layout16, uint64(i))
 		wg.Go(func() {
-			for !stop.Load() {
+			for n := 1; !stop.Load(); n++ {
+				if halt := n%100 == 0; halt || n%100 == 20 {
+					if err := e.Halt(t.Context(), s, halt); err != nil {
+						t.Error(err)
+						return
+					}
+				}
 				res, err := g.send(e, 1)
-				if err != nil {
+				if err != nil && !errors.Is(err, ErrHalted) {
 					t.Error(err)
 					return
 				}
@@ -58,6 +65,7 @@ func TestBackupUnderLoad(t *testing.T) {
 		dump    []byte
 	}
 	copied := make([][]state, len(symbols))
+	halted := 0
 	parent := t.TempDir()
 	for k := range backups {
 		var before []uint64
@@ -81,6 +89,9 @@ func TestBackupUnderLoad(t *testing.T) {
 			}
 			copied[i] = append(copied[i], state{m.log.records, dumpMarket(m)})
 			open += len(m.orders.open)
+			if m.halted.Load() {
+				halted++
+			}
 		}
 		if info.Symbols != len(symbols) || info.OpenOrders != open {
 			t.Fatalf("backup %d says %+v; the start from it has %d symbols and %d open orders", k, info, len(symbols), open)
@@ -95,6 +106,9 @@ func TestBackupUnderLoad(t *testing.T) {
 	mustClose(t, e)
 	if n := snapshots.Load(); n < backups {
 		t.Errorf("%d snapshots during %d backups, want more", n, backups)
+	}
+	if halted == 0 || halted == backups*len(symbols) {
+		t.Errorf("%d of %d copied symbols are halted, want some of them", halted, backups*len(symbols))
 	}
 	if left := dirContents(t, parent); len(left) > 0 {
 		t.Errorf("left beside the backups: %v", slices.Sorted(maps.Keys(left)))
@@ -172,6 +186,55 @@ func TestBackupOfALargeDirectory(t *testing.T) {
 	if !maps.Equal(dirContents(t, dir), dirContents(t, to)) {
 		t.Error("the backup differs from the directory")
 	}
+}
+
+// TestBackupDuringUpgrade takes backups while an engine starts for the first
+// time on a data directory of v0.2.1, until it serves. A start from each has
+// what v0.2.1 said.
+func TestBackupDuringUpgrade(t *testing.T) {
+	for range 10 {
+		dir, said := v021Dir(t)
+		serves := make(chan *Engine)
+		go func() {
+			e, err := New(Config{Symbols: v021Symbols, DataDir: dir})
+			if err != nil {
+				t.Error(err)
+			}
+			serves <- e
+		}()
+		var e *Engine
+		for n := 0; e == nil && !t.Failed(); n++ {
+			select {
+			case e = <-serves: // and one more backup
+			default:
+			}
+			checkBackupV021(t, fmt.Sprintf("backup %d", n), dir, said)
+		}
+		if e == nil {
+			e = <-serves
+		}
+		if e != nil {
+			mustClose(t, e)
+		}
+	}
+}
+
+// checkBackupV021 backs up dir, in which v0.2.1 worked, and checks that a
+// start from the copy has what v0.2.1 said.
+func checkBackupV021(t *testing.T, label, dir string, said v021) {
+	t.Helper()
+	to := filepath.Join(t.TempDir(), "copy")
+	if _, err := Backup(dir, to); err != nil {
+		t.Errorf("%s: %v", label, err)
+		return
+	}
+	e, err := New(Config{Symbols: v021Symbols, DataDir: to})
+	if err != nil {
+		t.Errorf("%s: a start from it: %v", label, err)
+		return
+	}
+	checkV021(t, label, e, said)
+	mustClose(t, e)
 }
 
 // TestBackupRefusals: a backup that cannot be made says why, leaves the data

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/internal/auth"
+	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
 func readFile(t *testing.T, path string) string {
@@ -83,12 +84,19 @@ func TestKeygenMakesAKeyAndItsLine(t *testing.T) {
 }
 
 // TestKeygenKeepsARevokedKeyOut: a key whose line was taken out of the keys
-// file is not put back by a keygen that finds its key file (D083). With the
-// key file gone the same command makes another key.
+// file is not put back by a keygen that finds its key file (D083), whether
+// it is an account's or the operator's. With the key file gone the same
+// command makes another key.
 func TestKeygenKeepsARevokedKeyOut(t *testing.T) {
+	for _, holder := range []engine.Account{2, auth.Operator} {
+		t.Run(auth.HolderName(holder), func(t *testing.T) { keepsARevokedKeyOut(t, holder) })
+	}
+}
+
+func keepsARevokedKeyOut(t *testing.T, holder engine.Account) {
 	dir := t.TempDir()
 	keyFile, keysFile := filepath.Join(dir, "a.key"), filepath.Join(dir, "keys")
-	args := []string{"-keys", keysFile, "2", keyFile}
+	args := []string{"-keys", keysFile, auth.HolderName(holder), keyFile}
 	if err := errors.Join(keygen([]string{"-keys", keysFile, "1", filepath.Join(dir, "b.key")}, nil), keygen(args, nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +105,7 @@ func TestKeygenKeepsARevokedKeyOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := readFile(t, keysFile)
-	for _, without := range []string{strings.Replace(all, auth.Line(2, old)+"\n", "", 1), ""} {
+	for _, without := range []string{strings.Replace(all, auth.Line(holder, old)+"\n", "", 1), ""} {
 		if err := os.WriteFile(keysFile, []byte(without), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -122,10 +130,10 @@ func TestKeygenKeepsARevokedKeyOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, ok := keys.Account(made); !ok || a != 2 {
-		t.Errorf("the new key is of account %d, %v; want 2", a, ok)
+	if a, ok := keys.Holder(made); !ok || a != holder {
+		t.Errorf("the new key is of account %d, %v; want %d", a, ok, holder)
 	}
-	if _, ok := keys.Account(old); ok || made == old {
+	if _, ok := keys.Holder(old); ok || made == old {
 		t.Error("the old key is listed again")
 	}
 }

@@ -176,9 +176,13 @@ func TestOpensV021(t *testing.T) {
 }
 
 // TestCrashWhileUpgradingV021: the state a crash leaves after each step of
-// the first start on a data directory of v0.2.1 opens with what v0.2.1 said.
+// the first start on a data directory of v0.2.1 opens with what v0.2.1 said,
+// and so does a backup of it. A copy of it that lacks a segment is refused
+// (D081), unless the segment is the new one after the last, which is empty.
+// The states of the snapshots that follow are only opened.
 func TestCrashWhileUpgradingV021(t *testing.T) {
 	dir, said := v021Dir(t)
+	before := dirContents(t, dir)
 	var mu sync.Mutex
 	states := map[string]string{}
 	e, err := New(Config{Symbols: v021Symbols, DataDir: dir, trace: func(op, name string) {
@@ -208,7 +212,31 @@ func TestCrashWhileUpgradingV021(t *testing.T) {
 	}
 	waitSnapshots(t, e)
 	mustClose(t, e)
+	refused := 0
 	for step, state := range states {
+		checkBackupV021(t, "backup after "+step, state, said)
+		files := dirContents(t, state)
+		snapshots := false
+		for name := range files {
+			snapshots = snapshots || strings.Contains(name, ".snap") && before[name] == ""
+		}
+		for name := range files {
+			if filepath.Ext(name) != ".seg" || snapshots {
+				continue
+			}
+			without := maps.Clone(files)
+			delete(without, name)
+			e, err := New(Config{Symbols: v021Symbols, DataDir: writeDir(t, without)})
+			if isOld := before[name] != ""; isOld != errors.Is(err, ErrCorruptLog) {
+				t.Errorf("after %s, without %s: %v", step, name, err)
+			} else if isOld {
+				refused++
+			}
+			if err == nil {
+				checkV021(t, "after "+step+", without "+name, e, said)
+				mustClose(t, e)
+			}
+		}
 		e, err := New(Config{Symbols: v021Symbols, DataDir: state})
 		if err != nil {
 			t.Errorf("after %s: %v", step, err)
@@ -217,8 +245,9 @@ func TestCrashWhileUpgradingV021(t *testing.T) {
 		checkV021(t, "after "+step, e, said)
 		mustClose(t, e)
 	}
-	if len(states) < 3*3 {
-		t.Errorf("%d steps, want an fsync, a new segment and a directory fsync for each symbol", len(states))
+	// SOL-USD has no record to fsync.
+	if refused != (3+3+2)*3 {
+		t.Errorf("%d steps, %d copies refused; want three after each fsync, new segment and directory fsync", len(states), refused)
 	}
 }
 
