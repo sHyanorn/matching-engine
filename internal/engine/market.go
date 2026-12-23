@@ -69,6 +69,7 @@ type market struct {
 	subs       []*Subscription
 	orders     *orderTracker
 	tape       tradeTape
+	traded     chan struct{} // closed at the next trade, nil while nobody waits for one
 	names      symbolNames
 	counter    uint64       // highest order-ID counter of a new order replayed on startup
 	snaps      *snapshotter // told of every sealed segment
@@ -318,6 +319,10 @@ func (m *market) process(batch []request) {
 				break // a cancel that did not reach the book
 			}
 			resp.firstTrade = m.firstTrade
+			if m.firstTrade != 0 && m.traded != nil {
+				close(m.traded)
+				m.traded = nil
+			}
 			resp.events = m.out
 			if r.sink == nil || len(m.subs) > 0 {
 				// One copy, since m.out is overwritten by the next Apply,
@@ -398,8 +403,8 @@ func (m *market) apply(c book.Command, account Account, clientID string, n *name
 		}
 	}
 	m.out = m.book.Apply(c, m.out)
-	m.firstTrade = m.tape.record(m.out)
 	st, found := m.orders.track(c, account, clientID, n, m.out)
+	m.firstTrade = m.tape.record(m.out, account, m.orders.makers)
 	if len(m.orders.ended) > 0 {
 		m.names.end(m.orders.ended)
 		clear(m.orders.ended)

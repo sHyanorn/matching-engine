@@ -267,8 +267,8 @@ func TestSnapshotRefusals(t *testing.T) {
 		snap []byte
 		want string
 	}{
-		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 2"},
-		{"version 3", testMarket(100), version(3), "snapshot version 3, this engine reads 1 to 2"},
+		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 3"},
+		{"version 4", testMarket(100), version(4), "snapshot version 4, this engine reads 1 to 3"},
 		{"other symbol", newMarket("B", 3, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `for symbol "A" at index 3`},
 		{"other index", newMarket("A", 4, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `configured "A" at index 4`},
 		{"other ID layout", newMarket("A", 3, layout8, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, "in 16 bits of an order ID"},
@@ -294,11 +294,13 @@ func FuzzSnapshotFile(f *testing.F) {
 		}
 		f.Add(snapshotOf(f, m, uint64(n)))
 	}
-	v1, err := os.ReadFile(filepath.Join("testdata", "snapshot1", "BTC-USD.0000000000000004.snap"))
-	if err != nil {
-		f.Fatal(err)
+	for _, path := range []string{"snapshot1/BTC-USD.0000000000000004.snap", "v021/BTC-USD.000000000000008b.snap"} {
+		b, err := os.ReadFile(filepath.Join("testdata", path))
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(b)
 	}
-	f.Add(v1)
 	f.Fuzz(func(t *testing.T, b []byte) {
 		if len(b) >= 4 {
 			binary.LittleEndian.PutUint32(b[len(b)-4:], crc32.Checksum(b[:len(b)-4], castagnoli))

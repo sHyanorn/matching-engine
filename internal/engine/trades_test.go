@@ -12,7 +12,7 @@ import (
 )
 
 // tradesOf returns the trades in results, numbered as their answers number
-// them.
+// them, without the accounts, which no answer to an order gives.
 func tradesOf(results []Result) []Trade {
 	var trades []Trade
 	for _, r := range results {
@@ -23,6 +23,15 @@ func tradesOf(results []Result) []Trade {
 				id++
 			}
 		}
+	}
+	return trades
+}
+
+// withoutAccounts returns trades as tradesOf does.
+func withoutAccounts(trades []Trade) []Trade {
+	trades = slices.Clone(trades)
+	for i := range trades {
+		trades[i].TakerAccount, trades[i].MakerAccount = 0, 0
 	}
 	return trades
 }
@@ -53,7 +62,7 @@ func TestTradesNumberedAcrossRestarts(t *testing.T) {
 				t.Fatalf("%s: a new subscriber is told of %d trades, want %d", s, got, len(all[i]))
 			}
 			before, last, err := e.LastTrades(ctx, s, 10_000)
-			if err != nil || last != uint64(len(all[i])) || !slices.Equal(before, all[i][len(all[i])-len(before):]) || (len(all[i]) > 0 && len(before) < 300) {
+			if err != nil || last != uint64(len(all[i])) || !slices.Equal(withoutAccounts(before), all[i][len(all[i])-len(before):]) || (len(all[i]) > 0 && len(before) < 300) {
 				t.Fatalf("%s: %d trades up to %d after the start, %v; want the newest of %d", s, len(before), last, err, len(all[i]))
 			}
 			results, err := gens[i].send(e, 4000)
@@ -78,11 +87,11 @@ func TestTradesNumberedAcrossRestarts(t *testing.T) {
 
 			n := len(all[i])
 			held, last, err := e.LastTrades(ctx, s, 10_000)
-			if err != nil || last != uint64(n) || !slices.Equal(held, all[i][n-len(held):]) || len(held) > limit || len(held) < min(limit, len(made)) {
+			if err != nil || last != uint64(n) || !slices.Equal(withoutAccounts(held), all[i][n-len(held):]) || len(held) > limit || len(held) < min(limit, len(made)) {
 				t.Fatalf("%s: %d trades held up to %d, %v; want up to %d of %d", s, len(held), last, err, limit, n)
 			}
 			oldest := uint64(n - len(held)) // the trade before the oldest held
-			if got, _, err := e.Trades(ctx, s, oldest, 10); err != nil || !slices.Equal(got, all[i][oldest:oldest+10]) {
+			if got, _, err := e.Trades(ctx, s, oldest, 10); err != nil || !slices.Equal(withoutAccounts(got), all[i][oldest:oldest+10]) {
 				t.Fatalf("%s: 10 trades after %d: %+v, %v", s, oldest, got, err)
 			}
 			var dropped *TradesDroppedError
@@ -107,8 +116,19 @@ func TestTradesNumberedAcrossRestarts(t *testing.T) {
 	}
 }
 
-// snapshot1Dir copies testdata/snapshot1 into a new directory and returns
-// it. The engine before snapshot version 2 made it, with a clock that
+// testDir copies testdata/name into a new directory and returns it.
+func testDir(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, b := range dirContents(t, filepath.Join("testdata", name)) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// snapshot1Dir is a copy of testdata/snapshot1. The engine before snapshot version 2 made it, with a clock that
 // stamped hours. On BTC-USD account 1 rested 65536, a sell of 5 at 100
 // named open-1, in hour 1, and 131072, a sell of 3 at 101 named gone-1, in
 // hour 2; account 2's buy of 2 at 100 named fill-1 filled against the first
@@ -117,13 +137,7 @@ func TestTradesNumberedAcrossRestarts(t *testing.T) {
 // named fill-2 filled.
 func snapshot1Dir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	for name, b := range dirContents(t, filepath.Join("testdata", "snapshot1")) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return dir
+	return testDir(t, "snapshot1")
 }
 
 // TestSnapshotVersion1Opens: a data directory with a snapshot of version 1
@@ -146,12 +160,12 @@ func TestSnapshotVersion1Opens(t *testing.T) {
 			t.Fatal(err)
 		}
 		if start == 0 {
-			want = got
+			want = withoutAccounts(got)
 			if last != 1 || len(got) != 1 || got[0].ID != 1 || got[0].Taker != 262144 || got[0].Maker != 65536 {
 				t.Fatalf("trades %+v up to %d, want the one after the snapshot as number 1", got, last)
 			}
 		}
-		if !slices.Equal(got, want) {
+		if !slices.Equal(withoutAccounts(got), want) {
 			t.Fatalf("start %d: trades %+v, want %+v", start, got, want)
 		}
 		if start < 2 {

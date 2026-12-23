@@ -2,6 +2,7 @@ package engine
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -83,6 +84,9 @@ type cmdLog struct {
 	asked uint64        // fsyncs handed to the helper
 	done  atomic.Uint64 // fsyncs the helper finished
 
+	mark   atomic.Uint64 // records in the log when an fsync was last asked for
+	synced syncedRecords
+
 	// The helper: wake has it fsync hfile, the segment it knows, or finish
 	// the seal in pending first; it reports a failure in helperErr, which
 	// the log takes up, and closes stopped when it ends. Only the helper
@@ -98,6 +102,54 @@ type cmdLog struct {
 	// and left it open in nextFile.
 	next     atomic.Int32
 	nextFile logFile
+}
+
+// syncedRecords is how many records of a log are on disk: those that were
+// in it when the last fsync that succeeded began, or more.
+type syncedRecords struct {
+	mu     sync.Mutex
+	n      uint64
+	change chan struct{} // closed at the next change or failure, nil while nobody waits
+}
+
+// set records that the first n records are on disk and has every waiter look
+// again. A failure sets 0, which changes no number.
+func (s *syncedRecords) set(n uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.n = max(s.n, n)
+	if s.change != nil {
+		close(s.change)
+		s.change = nil
+	}
+}
+
+// waitSynced returns once the first n records are on disk. If the log has
+// failed before, they may never be, and it returns the failure. It is safe
+// to call from any goroutine.
+func (l *cmdLog) waitSynced(ctx context.Context, n uint64) error {
+	s := &l.synced
+	for {
+		s.mu.Lock()
+		if s.n >= n {
+			s.mu.Unlock()
+			return nil
+		}
+		if s.change == nil {
+			s.change = make(chan struct{})
+		}
+		change := s.change
+		s.mu.Unlock()
+		// A failure is stored before it wakes the waiters.
+		if err := l.err(); err != nil {
+			return err
+		}
+		select {
+		case <-change:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // The states of cmdLog.next.
@@ -570,6 +622,10 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
 		}
 	}
 	l.hfile = l.file
+	// A process that crashed may have left records only in the system's
+	// cache.
+	l.synced.n = covered
+	l.dirty = l.records > covered
 	return l, segs, nil
 }
 
@@ -595,11 +651,15 @@ func (l *cmdLog) takeNext(apply func(logRecord) error) (bool, error) {
 		l.logger.Info("removed a next segment a crash left", "symbol", l.symbol, "path", path)
 		return false, nil
 	}
-	final := segPath(l.dir, l.symbol, first)
-	if err := os.Rename(path, final); err != nil {
+	// The records before it are on disk before its name is, as in finishSeal.
+	if err := l.trace.step("fsync", segPath(l.dir, l.symbol, l.first), l.file.Sync()); err != nil {
 		return false, err
 	}
-	if err := syncDir(l.dir); err != nil {
+	final := segPath(l.dir, l.symbol, first)
+	if err := l.trace.step("rename", final, os.Rename(path, final)); err != nil {
+		return false, err
+	}
+	if err := l.trace.step("syncdir", l.dir, syncDir(l.dir)); err != nil {
 		return false, err
 	}
 	f, err = os.OpenFile(final, os.O_RDWR, 0)
@@ -655,15 +715,17 @@ func replaySegment(f *os.File, symbol string, index int, layout idLayout, first 
 	return good, err
 }
 
-// start begins the interval fsyncs. If every batch is fsynced it starts
-// nothing.
+// start begins the interval fsyncs, unless every batch is fsynced, and has
+// the records replayed fsynced.
 func (l *cmdLog) start() {
-	if l.everyBatch {
-		return
+	if !l.everyBatch {
+		l.timer = time.NewTimer(l.interval)
+		l.timer.Stop()
+		l.startHelper()
 	}
-	l.timer = time.NewTimer(l.interval)
-	l.timer.Stop()
-	l.startHelper()
+	if l.dirty {
+		l.sync()
+	}
 }
 
 func (l *cmdLog) startHelper() {
@@ -911,6 +973,7 @@ func (l *cmdLog) arm(d time.Duration) {
 func (l *cmdLog) sync() {
 	l.dirty = false
 	l.lastSync = time.Now()
+	l.mark.Store(l.records)
 	if l.wake != nil {
 		select {
 		case l.wake <- struct{}{}:
@@ -922,6 +985,10 @@ func (l *cmdLog) sync() {
 	}
 	if err := l.fsync(l.file); err != nil {
 		l.fail("fsync", err)
+		return
+	}
+	if l.failed == nil {
+		l.synced.set(l.records)
 	}
 }
 
@@ -931,12 +998,19 @@ func (l *cmdLog) sync() {
 func (l *cmdLog) syncLoop(wake <-chan struct{}) {
 	defer close(l.stopped)
 	for range wake {
+		// mark is read before pending: a seal stored after mark was read
+		// leaves records in another file than the one fsynced here.
+		mark := l.mark.Load()
 		op, err := "fsync", error(nil)
 		if job := l.pending.Load(); job != nil {
 			op, err = "seal", l.finishSeal(job)
 			l.pending.Store(nil)
 		} else {
 			err = l.fsync(l.hfile)
+		}
+		// An fsync after a failed one can succeed without the lost writes.
+		if err == nil && l.helperErr.Load() == nil {
+			l.synced.set(mark)
 		}
 		// The segment of a seal not yet finished is still named
 		// <symbol>.next, so the next one waits: the seal was stored before
@@ -992,6 +1066,7 @@ func (l *cmdLog) fail(op string, err error) {
 	l.failed = fmt.Errorf("%w: %s: %s: %w", ErrLogFailed, l.symbol, op, err)
 	failed := l.failed
 	l.failure.Store(&failed)
+	l.synced.set(0)
 	l.logger.Error("command log failed; the symbol accepts no more commands", "symbol", l.symbol, "err", err)
 }
 

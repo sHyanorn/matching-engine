@@ -35,7 +35,8 @@ import (
 //	trades:   count u32, then the most recent trades, oldest first, the last
 //	          of them numbered as many as the trades so far: Seq u64 |
 //	          timestamp i64 | taker's side u8 | taker's order ID u64 |
-//	          maker's order ID u64 | price i64 | qty i64
+//	          maker's order ID u64 | price i64 | qty i64 |
+//	          taker's account u32 | maker's account u32
 //	order:    side u8 | type u8 | tif u8 | order ID u64 | price i64 |
 //	          qty i64 | filled i64 | timestamp i64 | rested Seq u64
 //	CRC-32C of everything before it, u32
@@ -45,6 +46,10 @@ import (
 //
 // A resting order with a client_id holds its name, so no section lists it.
 //
+// Version 2, of v0.2.0 and v0.2.1, is read too. Its trades have no accounts:
+// they are those of the trades' orders, or 0 if one of the two is no longer
+// among the resting and finished orders (D091).
+//
 // Version 1, which no release wrote, is read too. It has no trades, neither
 // their number so far nor the section, and the trades after it are numbered
 // from 1 (D078). It has no time, and its names are those of open and
@@ -53,11 +58,11 @@ import (
 
 const (
 	snapMagic   = "MESNAPSH"
-	snapVersion = 2
+	snapVersion = 3
 
 	snapOrderSize = 3 + 6*8
 	snapNameMin   = 4 + 1 + 1 + 8 + 3 + 8 + 8 // of version 1, with a client_id of one byte
-	snapTradeSize = 6*8 + 1
+	snapTradeSize = 6*8 + 1                   // of version 2, without the accounts
 )
 
 // appendSnapshot appends to dst the snapshot of m after the first covered
@@ -128,6 +133,8 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 		for _, v := range [...]uint64{uint64(tr.Taker), uint64(tr.Maker), uint64(tr.Price), uint64(tr.Qty)} {
 			dst = le.AppendUint64(dst, v)
 		}
+		dst = le.AppendUint32(dst, uint32(tr.TakerAccount))
+		dst = le.AppendUint32(dst, uint32(tr.MakerAccount))
 	}
 	return le.AppendUint32(dst, crc32.Checksum(dst[start:], castagnoli)), nil
 }
@@ -326,6 +333,9 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			tr := &trades[i]
 			*tr = Trade{ID: lastTrade - uint64(n-1-i), Seq: r.u64(), Timestamp: int64(r.u64()), TakerSide: book.Side(r.u8()),
 				Taker: book.OrderID(r.u64()), Maker: book.OrderID(r.u64()), Price: book.Price(r.u64()), Qty: book.Qty(r.u64())}
+			if version > 2 {
+				tr.TakerAccount, tr.MakerAccount = Account(r.u32()), Account(r.u32())
+			}
 			if tr.Seq > lastSeq || (i > 0 && tr.Seq <= trades[i-1].Seq) || !tr.TakerSide.Valid() || !ours(tr.Taker) || !ours(tr.Maker) {
 				return bad("trade %d at Seq %d between orders %d and %d: out of order, without a side or not this symbol's", tr.ID, tr.Seq, tr.Taker, tr.Maker)
 			}
@@ -378,6 +388,21 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		}
 		n.open, n.ended = false, nm.ended
 		m.names.append(n)
+	}
+	if version == 2 {
+		for i := range trades {
+			tr := &trades[i]
+			taker, known := t.lookup(tr.Taker)
+			maker, both := t.lookup(tr.Maker)
+			if known && both {
+				tr.TakerAccount, tr.MakerAccount = taker.Account, maker.Account
+			}
+		}
+	}
+	for _, tr := range trades {
+		if tr.TakerAccount == 0 || tr.MakerAccount == 0 {
+			m.tape.bare = tr.ID
+		}
 	}
 	m.tape.last = lastTrade
 	trades = trades[len(trades)-min(len(trades), m.tape.limit):]

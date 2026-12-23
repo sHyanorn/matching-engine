@@ -13,7 +13,8 @@ import (
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
-// keygen makes sure the file KEYFILE holds a key for ACCOUNT, and that the
+// keygen makes sure the file KEYFILE holds a key for ACCOUNT, a number or
+// the word operator, and that the
 // keys file given with -keys lists it. A missing KEYFILE gets a new key
 // from crypto/rand, readable by its owner only; an existing one is kept, so
 // running keygen again changes nothing. Without -keys the key's line for a
@@ -31,7 +32,7 @@ func keygen(args []string, stdout io.Writer) error {
 	if flags.NArg() != 2 {
 		return errors.New("keygen: want ACCOUNT KEYFILE")
 	}
-	account, err := auth.ParseAccount(flags.Arg(0))
+	account, err := auth.ParseHolder(flags.Arg(0))
 	if err != nil {
 		return fmt.Errorf("keygen: %w", err)
 	}
@@ -86,9 +87,9 @@ func addLine(path string, account engine.Account, key auth.Key, line string) err
 	case err != nil:
 		return fmt.Errorf("%s: %w", path, err)
 	default:
-		if a, ok := keys.Account(key); ok {
+		if a, ok := keys.Holder(key); ok {
 			if a != account {
-				return fmt.Errorf("%s lists this key for account %d, not %d", path, a, account)
+				return fmt.Errorf("%s lists this key for account %s, not %s", path, auth.HolderName(a), auth.HolderName(account))
 			}
 			return nil
 		}

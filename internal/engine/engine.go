@@ -122,9 +122,9 @@ type Config struct {
 	// taken as orders finish. Open orders are always known (D022).
 	History int
 
-	// Trades is how many recent trades each symbol holds for Trades. The
-	// default is 25,000 up to 256 symbols, and above that 6,400,000 divided
-	// among the symbols (D078). The memory for them is taken as they come.
+	// Trades is how many recent trades each symbol holds for Trades and
+	// SettledTrades. The default is 100,000 up to 64 symbols, and above that
+	// 6,400,000 divided among the symbols (D091). The memory for them is taken as they come.
 	Trades int
 
 	// ClientIDRetention is how long after an order has ended its client_id
@@ -196,15 +196,16 @@ func (t tracer) step(op, path string, err error) error {
 // DefaultSyncInterval is the default of Config.SyncInterval.
 const DefaultSyncInterval = 10 * time.Millisecond
 
-// The defaults of QueueSize, History and Trades keep the engine-wide totals
-// of 256 symbols when there are more (D067, D078).
+// The defaults of QueueSize and History keep the engine-wide totals of 256
+// symbols when there are more, and that of Trades the total of 64 (D067,
+// D091).
 const (
 	maxDefaultQueueSize = 4096
 	maxDefaultHistory   = 100_000
-	maxDefaultTrades    = 25_000
+	maxDefaultTrades    = 100_000
 	totalQueued         = 256 * maxDefaultQueueSize
 	totalHistory        = 256 * maxDefaultHistory
-	totalTrades         = 256 * maxDefaultTrades
+	totalTrades         = 64 * maxDefaultTrades
 )
 
 // defaultQueueSize is the queue capacity of each of n symbols by default.
@@ -305,7 +306,7 @@ func (c *Config) normalize() error {
 // (D072), one for each fsync place, which opens the directory to fsync it,
 // and 24 of the engine's own and of the process: the lock, the
 // snapshotter's file, the order ID reservation's, the standard streams,
-// the network poller's, the runtime's, up to three listeners and a
+// the network poller's, the runtime's, up to four listeners and a
 // connection each is refusing, one for each of the four /metrics requests
 // the API answers at once, and a few to spare.
 func openFiles(n int) uint64 { return 2*uint64(n) + maxSyncs + 24 }

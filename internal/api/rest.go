@@ -282,25 +282,27 @@ func (s *Server) getTrades(w http.ResponseWriter, r *http.Request) {
 		}
 		trades, last, err = s.eng.Trades(r.Context(), symbol, after, limit)
 	}
-	var dropped *engine.TradesDroppedError
-	switch {
-	case errors.As(err, &dropped):
-		var b tradesDropped
-		b.Error.Code, b.Error.Message, b.Error.OldestTradeID = "trades_dropped", err.Error(), dropped.Oldest
-		writeJSON(w, http.StatusGone, b)
-		return
-	case err != nil:
-		s.writeEngineError(w, err)
+	if err != nil {
+		s.writeTradesError(w, err)
 		return
 	}
 	res := tradesResponse{Symbol: symbol, Trades: make([]tradeJSON, len(trades)), LastTradeID: last}
 	for i, t := range trades {
-		res.Trades[i] = tradeJSON{
-			TradeID: t.ID, BookSeq: t.Seq, Price: int64(t.Price), Qty: int64(t.Qty),
-			TakerSide: t.TakerSide.String(), TakerOrderID: t.Taker, MakerOrderID: t.Maker, TS: t.Timestamp,
-		}
+		res.Trades[i] = toTradeJSON(t)
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// writeTradesError answers a request for trades that failed with err.
+func (s *Server) writeTradesError(w http.ResponseWriter, err error) {
+	var dropped *engine.TradesDroppedError
+	if !errors.As(err, &dropped) {
+		s.writeEngineError(w, err)
+		return
+	}
+	var b tradesDropped
+	b.Error.Code, b.Error.Message, b.Error.OldestTradeID = "trades_dropped", err.Error(), dropped.Oldest
+	writeJSON(w, http.StatusGone, b)
 }
 
 // pageLimit parses the limit query parameter, and writes the error if it is
