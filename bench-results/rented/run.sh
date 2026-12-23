@@ -180,7 +180,7 @@ setup() {
 env_txt() {
 	echo "call at $(t); head $(git -C "$R" rev-parse HEAD); $new is $new_commit, $old is $old_commit, $core is $core_commit"
 	echo "go: $(go version), GOTOOLCHAIN=$GOTOOLCHAIN; g++: $(g++ --version | head -1)"
-	echo "CPUs: $cpus; engine $engine, loadgen $loadgen; harness: matcher $matcher, drainer $drainer; other threads of their cores: ${outside:-none}"
+	echo "CPUs: $cpus; engine $engine, loadgen $loadgen; harness: matcher $matcher, drainer $drainer, in $caches L3 cache(s); other threads of their cores: ${outside:-none}"
 	echo "CPU, L3 cache and core: $place"
 	echo "os: $(uname -srm), $(nproc) CPUs allowed, clock source $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource)"
 	echo "kernel boot id: $(cat /proc/sys/kernel/random/boot_id); data centre: ${RUNPOD_DC_ID:-unknown}"
