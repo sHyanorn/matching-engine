@@ -119,11 +119,13 @@ func TestAnyFileOfASymbolLeftOutIsRefused(t *testing.T) {
 }
 
 // Files under names the engine gives no symbol's file, and a temporary file
-// that a crash left of a log that was never made, do not stop a start.
+// that a crash left of a log that was never made, do not stop a start. No
+// name differs from a file of A in case alone, as Windows takes the two for
+// one file.
 func TestOtherFilesInTheDirectory(t *testing.T) {
 	dir, _ := makeDataDir(t, "A")
 	for _, name := range []string{
-		"notes.txt", "engine.log", "a.log", "B.log.bak", "B.log~", "B.log.tmp", "B.0000000000000001.seg.tmp", ".log", "-B.log", "B C.log",
+		"notes.txt", "engine.log", "b.log", "B.log.bak", "B.log~", "B.log.tmp", "B.0000000000000001.seg.tmp", ".log", "-B.log", "B C.log",
 		"B.1.seg", "B.seg", "B.000000000000000A.seg", "B.0000000000000001.seg.old", "B.0000000000000001.snapshot", "ids.bak",
 		strings.Repeat("B", 33) + ".log",
 	} {

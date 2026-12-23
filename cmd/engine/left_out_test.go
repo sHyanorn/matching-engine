@@ -6,7 +6,27 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+// refusedStart runs the engine binary on dir, with any extra flags, and
+// returns it once it has exited without serving. Like startProcess it tries
+// again while a killed engine's lock is still held.
+func refusedStart(t *testing.T, bin, dir string, flags ...string) *process {
+	t.Helper()
+	for deadline := time.Now().Add(waitFor); ; time.Sleep(50 * time.Millisecond) {
+		p, line := tryStart(t, bin, dir, flags...)
+		if line != "" {
+			t.Fatalf("engine %q: stdout %q, want it to refuse to start", flags, line)
+		}
+		if !p.exited() {
+			t.Fatalf("engine %q neither served nor exited", flags)
+		}
+		if !strings.Contains(p.stderr.String(), "in use by another engine") || time.Now().After(deadline) {
+			return p
+		}
+	}
+}
 
 // TestSymbolLeftOutThroughTheProgram: with orders resting in its last symbol
 // the engine is started without that symbol. It says which one is missing
@@ -22,11 +42,10 @@ func TestSymbolLeftOutThroughTheProgram(t *testing.T) {
 	p.kill(t)
 
 	for _, symbols := range []string{"ACME,ZETA", "ACME,ZETA,ETH-USDT"} {
-		p, line := tryStart(t, bin, dir, "-symbols", symbols)
-		p.kill(t) // it has exited, or serves
+		p := refusedStart(t, bin, dir, "-symbols", symbols)
 		want := `not configured: "ETH-USD" at index 2 `
-		if got := p.stderr.String(); line != "" || p.cmd.ProcessState.ExitCode() != 1 || !strings.Contains(got, want) {
-			t.Fatalf("-symbols %s: stdout %q, exit code %d, stderr %s\nwant exit code 1 and %s", symbols, line, p.cmd.ProcessState.ExitCode(), got, want)
+		if code, got := p.cmd.ProcessState.ExitCode(), p.stderr.String(); code != 1 || !strings.Contains(got, want) {
+			t.Fatalf("-symbols %s: exit code %d, stderr %s\nwant exit code 1 and %s", symbols, code, got, want)
 		}
 	}
 

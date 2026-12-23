@@ -54,7 +54,7 @@ func startProcess(t *testing.T, bin, dir string, flags ...string) *process {
 			p.base = "http://" + addr
 			return p
 		}
-		p.kill(t) // it has exited, or it hangs before listening
+		p.exited() // or it hangs before listening
 		if !strings.Contains(p.stderr.String(), "in use by another engine") || time.Now().After(deadline) {
 			t.Fatalf("stdout %q, want \"listening on HOST:PORT\"", line)
 		}
@@ -108,6 +108,25 @@ func (p *process) kill(t *testing.T) {
 		t.Errorf("kill: %v", err)
 	}
 	_ = p.cmd.Wait() // reports the kill
+}
+
+// exited waits, for waitFor at most, until the process ends by itself, kills
+// it if it does not, and reports which. On Windows kill fails on a process
+// that has ended and that nothing has waited for.
+func (p *process) exited() bool {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = p.cmd.Wait() // the caller reads ProcessState
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(waitFor):
+		_ = p.cmd.Process.Kill()
+		<-done
+		return false
+	}
 }
 
 func deleteOrder(c *http.Client, base string, id uint64) outcome {
