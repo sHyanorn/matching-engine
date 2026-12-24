@@ -223,9 +223,10 @@ These machines and versions have other figures. Their full tables are in [this d
 
 ## Measuring again
 
-What v0.4.0 can change, beside v0.3.0, in one command on a rented Ubuntu 24.04 machine, in about 3.4 hours ([D124](DECISIONS.md)):
+What v0.4.0 can change, beside v0.3.0, in one command on a rented Ubuntu 24.04 machine, in about 3.4 hours ([D124](DECISIONS.md)). It runs from a commit whose code is that of D124:
 
 ```bash
+git checkout 0d69aca
 bash bench-results/rented/run.sh
 ```
 
