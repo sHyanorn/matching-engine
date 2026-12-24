@@ -360,7 +360,7 @@ func replyDone(r engine.Reply) (Done, bool) {
 	case len(r.Events) == 0 && r.Err == nil: // the engine always answers with events
 		d.Status = StatusInternal
 		return d, false
-	case len(r.Events) == 0 && errors.Is(r.Err, engine.ErrLogFailed):
+	case len(r.Events) == 0 && r.Status.ID == 0 && errors.Is(r.Err, engine.ErrLogFailed):
 		d.Status = StatusLogFailed
 		return d, false
 	case r.Err != nil && !errors.Is(r.Err, engine.ErrLogFailed):

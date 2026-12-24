@@ -719,3 +719,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Checked: TestShortWriteAppliesOnlyLoggedCommands has a write fail that says nothing of what it put in the file, TestUnreadableLogAfterAFailedWrite one that cannot be read back. `scripts/disk-error.sh` compares what a start finds with what was answered
 - Alternatives: cutting the file back (the file system takes no change any more); saying so in the documents only, as v0.3.1 does
 - Limits: A client that gets no answer at all knows as little as before, and sends the order again with its `client_id`
+
+## D123 After a log failure an order sent again is told what became of it
+- Date: 2026-12-24
+- Decision: Once a symbol's log has failed, a new order whose `client_id` names an order that was placed is answered `log_failed` with that order's status and no events: `order` over REST, status 8 on OE1. If it was placed and is no longer in the history it gets `409 order_finished`, and if it asks for something else `409 client_id_reused`, as while the log works. An order the log does not hold gives its `client_id` back, and is answered `log_failed` alone
+- Rationale: Such a retry was answered `log_failed` and nothing else, which the documents call not placed, also for an order that had traded. A client who believed it could place the order elsewhere a second time. `order` in the answer now says in every case that the order was placed. v0.3.1 and earlier have the fault
+- The `client_id` given back: An order left out by a failed write held its name until the restart. Sent again with another price, or on another symbol, it was refused as naming an order that did not exist
+- A halt whose fsync fails is in effect, and the answer says only `log_failed`. This stays, as the symbol takes no orders either way, and the API says to look at `halted`. The operator's cancel answers with the number canceled, also with an error
+- Checked: TestRetryAfterAFailedLog, TestRetryInAFailedBatch, TestAppliedOrderReportedWhenSyncFails, TestDoneMapping, TestHaltOnAFailedLog
+- Alternatives: `200` with the status (hides that the order may not last); leaving it to the documents (the client asks with the same request it would send anyway)
+- Limits: A cancel sent again after the failure gets `log_failed` without `order`, also if the first one took effect. `GET /v1/orders/{id}` says which

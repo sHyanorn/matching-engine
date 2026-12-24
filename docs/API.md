@@ -43,9 +43,9 @@ Every error has the same shape:
 
 Where the system limits open files, the engine holds only as many network connections, over REST, the operator's port, WebSocket, OE1 and pprof together, as its symbols leave room for, and at least 32 ([D072](DECISIONS.md)). It closes any more as it accepts them, before it reads or writes a byte. The client's connect succeeds, and then its request ends in a connection reset or an end of stream, with no status, no WebSocket handshake and no `LoginRejected`. Nothing was applied, and a new connection is served once another has closed.
 
-A `log_failed` reply to `POST` or `DELETE` that also holds `order` (when there is one) and `events` means the command took effect, but its log record may not be durable.
+A `log_failed` reply to `POST` or `DELETE` that also holds `order` means the command took effect, but its log record may not be durable. `events` says what it did. With an empty `events` the order was placed before, when you sent it with the same `client_id`, and `order` is its status now ([D123](DECISIONS.md)).
 
-Without `events` it has not taken effect. Linux can fail a write and keep it all the same, so the engine reads its log back to see ([D122](DECISIONS.md)). If that fails too, the log can hold the command, and it takes effect with the restart. So send an order again with its `client_id`, and it is placed only once; without a `client_id` there can be two. A cancel does no harm when it is sent again: it gets `409 order_finished` if the order is canceled already.
+Without `order` it has not taken effect. Linux can fail a write and keep it all the same, so the engine reads its log back to see ([D122](DECISIONS.md)). If that fails too, the log can hold the command, and it takes effect with the restart. So send an order again with its `client_id`, and it is placed only once; without a `client_id` there can be two. A cancel does no harm when it is sent again: it gets `409 order_finished` if the order is canceled already.
 
 ## Orders
 
@@ -78,6 +78,7 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 - It gets `200` with the order's current status and no events.
 - It gets `409 order_finished` if the order has finished and its status has been forgotten (see [`GET /v1/orders/{id}`](#get-v1ordersid)). The error names the order's ID.
 - It gets `409 client_id_reused` if the symbol, side, type, tif, price or qty differs.
+- It gets `500 log_failed` with the order's current status and no events if the symbol's log has failed since.
 
 **A retry after that time places a new order.** `-client-id-retention` sets another time, and 0 keeps every `client_id` for ever. The time is that of the engine's command log, so a server clock that jumps ahead ends it early.
 
@@ -271,7 +272,7 @@ Cancels open orders, whoever placed them ([D092](DECISIONS.md)):
 
 ### `POST /v1/operator/halt` and `POST /v1/operator/resume`
 
-`{ "symbol": "ACME" }` halts one symbol, or lets it trade again ([D093](DECISIONS.md)). `200 OK` with `{ "symbol": "ACME", "halted": true }`, once it is on disk. Halting a halted symbol changes nothing.
+`{ "symbol": "ACME" }` halts one symbol, or lets it trade again ([D093](DECISIONS.md)). `200 OK` with `{ "symbol": "ACME", "halted": true }`, once it is on disk. Halting a halted symbol changes nothing. After `log_failed` a halt can be in effect all the same, also after the restart, and so can its end: look at `halted` in the [book](#get-v1bookssymboldepth20).
 
 While a symbol is halted:
 
@@ -342,8 +343,8 @@ A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by inde
 | unknown_order 4 | 404 `unknown_order` |
 | order_finished 5 | 409 `order_finished` |
 | internal 6 | 500 `internal` |
-| log_failed 7 | 500 `log_failed` without events: not applied, but if the log could not be read back either it can take effect with the restart, so look at `GET /v1/orders` before you send an order again |
-| log_failed_applied 8 | 500 `log_failed` with events: applied, but its log record may not be durable |
+| log_failed 7 | 500 `log_failed` without `order`: not applied, but if the log could not be read back either it can take effect with the restart, so look at `GET /v1/orders` before you send an order again |
+| log_failed_applied 8 | 500 `log_failed` with `order`: applied, but its log record may not be durable |
 | busy 9 | 503 `busy`: the symbol's queue was full, and nothing was queued |
 | shutting_down 10 | 503 `shutting_down` |
 | halted 11 | 409 `halted` |

@@ -44,7 +44,9 @@ var (
 	// answered with it and no events was not applied, but if the log could
 	// not be read back either it can hold the command, and the next start
 	// applies it (D122). One answered with it and its events was applied, but
-	// whether it is durable is unknown (see Config.SyncInterval).
+	// whether it is durable is unknown (see Config.SyncInterval). So is an
+	// order placed before and sent again with its client_id, which is
+	// answered with it and its status (D123).
 	ErrLogFailed = errors.New("engine: command log failed")
 	// ErrDataDirInUse is returned by New when another engine, in this
 	// process or another, has the data directory open (D028). Platforms
@@ -669,7 +671,8 @@ type Result struct {
 // again: PlaceOrder returns that order's ID and status and no events, or
 // ErrOrderFinished with its ID if the history no longer holds it. If the
 // two differ in symbol, side, type, tif, price or quantity, it returns
-// ErrClientIDReused instead.
+// ErrClientIDReused instead. If the log has failed since the order was
+// placed, its status comes with ErrLogFailed (D123).
 func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 	m, cmd, err := e.prepareOrder(ctx, o)
 	if err != nil {

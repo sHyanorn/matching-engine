@@ -320,6 +320,9 @@ func (m *market) process(batch []request) {
 			cmd++
 			if cmd > logged {
 				resp.err = m.log.err()
+				if r.name != nil { // it was not placed, so its client_id stays free
+					m.names.table.release(r.name)
+				}
 				break
 			}
 			was := m.halted.Load()
@@ -377,20 +380,21 @@ func (m *market) process(batch []request) {
 
 // retry answers r, a new order whose client_id the order of r.name holds,
 // without logging it: with that order's status if r asks for the same, and
-// an error otherwise. After a log failure it gets that
-// failure, as every command does.
+// an error otherwise. The status comes with the log's failure, if any, as the
+// order may not last (D123).
 func (m *market) retry(r *request) response {
+	id := r.name.order
+	st, found := m.orders.lookup(id)
 	switch {
-	case m.log.err() != nil:
+	case !found && m.layout.symbol(id) == m.index && r.name.open:
+		// It came before r in the batch, and the write that failed left it out.
 		return response{err: m.log.err()}
 	case r.kind == reqReused:
-		return response{err: fmt.Errorf("%w: order %d", ErrClientIDReused, r.name.order)}
+		return response{err: fmt.Errorf("%w: order %d", ErrClientIDReused, id)}
+	case !found: // finished, and no longer in the history
+		return response{id: id, err: fmt.Errorf("%w: order %d", ErrOrderFinished, id)}
 	}
-	st, found := m.orders.lookup(r.name.order)
-	if !found { // finished, and no longer in the history
-		return response{id: r.name.order, err: fmt.Errorf("%w: order %d", ErrOrderFinished, r.name.order)}
-	}
-	return response{id: r.name.order, status: st}
+	return response{id: id, status: st, err: m.log.err()}
 }
 
 // depth returns up to n levels of each side, none if n is 0, with the last

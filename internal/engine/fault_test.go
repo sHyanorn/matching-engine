@@ -26,6 +26,7 @@ type faultyLog struct {
 	limit   int  // bytes still accepted; negative means no limit
 	taken   int  // bytes a write puts in the file and says nothing of when it fails
 	unread  bool // the file cannot be read back
+	zeros   bool // and what the write put there reads as zeros
 	syncErr error
 	// failOnce fails the next Sync only.
 	failOnce atomic.Bool
@@ -44,7 +45,11 @@ func (l *faultyLog) Write(p []byte) (int, error) {
 	l.limit -= n
 	if err == nil && n < len(p) {
 		err = errInjected
-		_, _ = l.f.Write(p[n:min(len(p), n+l.taken)])
+		rest := slices.Clone(p[n:min(len(p), n+l.taken)])
+		if l.zeros {
+			clear(rest)
+		}
+		_, _ = l.f.Write(rest)
 	}
 	return n, err
 }
@@ -201,6 +206,147 @@ func TestUnreadableLogAfterAFailedWrite(t *testing.T) {
 		t.Errorf("%d orders after the restart, want the one in the log", n)
 	}
 	mustClose(t, e)
+}
+
+// TestFailedWriteThatLeavesZeros: a write that fails can make the file longer
+// and leave no data there. The command counts as not applied, and a restart
+// drops the zeros.
+func TestFailedWriteThatLeavesZeros(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	injectFault(e, &faultyLog{taken: recordSize, zeros: true})
+	if r, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrLogFailed) || len(r.Events) != 0 {
+		t.Errorf("got %v, %d events; want ErrLogFailed and none", err, len(r.Events))
+	}
+	live, err := e.Depth(context.Background(), "A", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = e.Close() // the log's failure
+	sameDepth(t, cfg, live)
+}
+
+// TestFailedWriteIsFsynced: what a write that failed has put in the log goes
+// to the disk like any other, without waiting for the close. The log then
+// creates no next segment (D120, D122).
+func TestFailedWriteIsFsynced(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: 5 * time.Millisecond}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	injectFault(e, &faultyLog{taken: recordSize})
+	if r, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrLogFailed) || len(r.Events) == 0 {
+		t.Errorf("got %v, %d events; want ErrLogFailed with the events", err, len(r.Events))
+	}
+	l := e.markets[0].log
+	waitFor(t, "the fsync of the record", func() bool { return l.synced.has(1) })
+	l.next.Store(nextWanted)
+	l.turn()
+	if _, err := os.Stat(nextPath(cfg.DataDir, "A")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a next segment after the failed write: %v", err)
+	}
+	_ = e.Close() // the log's failure
+}
+
+// TestRetryAfterAFailedLog: once the log has failed, an order sent again with
+// its client_id is still told what became of it: its status with
+// ErrLogFailed if it was placed, ErrOrderFinished if that is forgotten, and
+// neither if the log does not hold it. Then its client_id is free too (D123).
+func TestRetryAfterAFailedLog(t *testing.T) {
+	ctx := context.Background()
+	e, err := New(Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), History: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(symbol, clientID string, side book.Side, qty book.Qty) (Result, error) {
+		o := limitOrder(symbol, side, 100, qty)
+		o.ClientID = clientID
+		return e.PlaceOrder(ctx, o)
+	}
+	ids := map[string]book.OrderID{}
+	place := func(clientID string, side book.Side, qty book.Qty) {
+		t.Helper()
+		r, err := send("A", clientID, side, qty)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[clientID] = r.OrderID
+	}
+	place("forgotten", book.Buy, 1)
+	place("filled", book.Sell, 1) // and with it the first, whose status the history then drops
+	place("part", book.Buy, 5)
+	injectFault(e, &faultyLog{limit: 0, taken: 1 << 20})
+	r, err := send("A", "last", book.Sell, 2)
+	if !errors.Is(err, ErrLogFailed) || len(r.Events) == 0 {
+		t.Fatalf("the order of the failed write: %v, %d events; want it applied", err, len(r.Events))
+	}
+	ids["last"] = r.OrderID
+	for range 2 { // and sent again
+		if r, err := send("A", "never", book.Buy, 1); !errors.Is(err, ErrLogFailed) || r.Status.ID != 0 || len(r.Events) != 0 {
+			t.Errorf("an order the log does not hold: %v, status %+v, %d events; want ErrLogFailed alone", err, r.Status, len(r.Events))
+		}
+	}
+	if r, err := send("A", "never", book.Buy, 2); !errors.Is(err, ErrLogFailed) || errors.Is(err, ErrClientIDReused) || r.Status.ID != 0 {
+		t.Errorf("another order under the client_id of one the log does not hold: %v; want ErrLogFailed alone", err)
+	}
+	for _, tc := range []struct {
+		clientID string
+		side     book.Side
+		qty      book.Qty
+		filled   book.Qty
+		state    OrderState
+	}{{"part", book.Buy, 5, 2, StateOpen}, {"last", book.Sell, 2, 2, StateFilled}} {
+		r, err := send("A", tc.clientID, tc.side, tc.qty)
+		if !errors.Is(err, ErrLogFailed) || r.OrderID != ids[tc.clientID] || r.Status.ID != ids[tc.clientID] || r.Status.Filled != tc.filled || r.Status.State != tc.state || len(r.Events) != 0 {
+			t.Errorf("%s sent again: order %d, %v, status %+v, %d events; want ErrLogFailed with the status of order %d", tc.clientID, r.OrderID, err, r.Status, len(r.Events), ids[tc.clientID])
+		}
+	}
+	if r, err := send("A", "forgotten", book.Buy, 1); !errors.Is(err, ErrOrderFinished) || r.OrderID != ids["forgotten"] {
+		t.Errorf("a finished order that the history has dropped, sent again: order %d, %v; want ErrOrderFinished of order %d", r.OrderID, err, ids["forgotten"])
+	}
+	if _, err := send("A", "part", book.Buy, 6); !errors.Is(err, ErrClientIDReused) {
+		t.Errorf("another order under the client_id of a placed one: %v, want ErrClientIDReused", err)
+	}
+	if r, err := send("B", "never", book.Buy, 1); err != nil || len(r.Events) == 0 {
+		t.Errorf("a client_id that no log holds, on another symbol: %v, want the order placed", err)
+	}
+	if err := e.Close(); !errors.Is(err, ErrLogFailed) {
+		t.Errorf("Close = %v, want ErrLogFailed", err)
+	}
+}
+
+// TestRetryInAFailedBatch: a batch holds an order, the same again and
+// another under its client_id, and the write that fails leaves out all
+// three. None is answered as if the first had been placed.
+func TestRetryInAFailedBatch(t *testing.T) {
+	ctx := context.Background()
+	g := testclock.New(nil)
+	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), Clock: g.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	injectFault(e, &faultyLog{limit: recordSize}) // the first batch
+	stalled, release := g.Stall()
+	var wg sync.WaitGroup
+	wg.Go(func() { _, _ = e.PlaceOrder(ctx, limitOrder("A", book.Buy, 1, 1)) })
+	<-stalled
+	for i, qty := range []book.Qty{1, 1, 2} {
+		wg.Go(func() {
+			o := limitOrder("A", book.Buy, 100, qty)
+			o.ClientID = "c"
+			if r, err := e.PlaceOrder(ctx, o); !errors.Is(err, ErrLogFailed) || r.Status.ID != 0 || len(r.Events) != 0 {
+				t.Errorf("order %d of the batch: %v, status %+v; want ErrLogFailed alone", i, err, r.Status)
+			}
+		})
+		waitFor(t, "the order to be queued", func() bool { return len(e.markets[0].in) == i+1 })
+	}
+	release()
+	wg.Wait()
+	_ = e.Close() // the log's failure
 }
 
 func TestFailedWriteRefusesCommands(t *testing.T) {

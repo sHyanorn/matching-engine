@@ -52,7 +52,7 @@ func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, account engi
 		})
 		extendWriteDeadline(w, r)
 	}
-	s.CountOrder(req.Symbol, res.Events, err)
+	s.countOrder(req.Symbol, res, err)
 	s.writeResult(w, res, err)
 }
 
@@ -92,10 +92,11 @@ func extendWriteDeadline(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeResult answers a command: with its order and events, with the
-// engine's error, or with both if it took effect and its log then failed.
+// engine's error, or with both if it took effect, now or when it was sent
+// before (D123), and its log has failed.
 func (s *Server) writeResult(w http.ResponseWriter, res engine.Result, err error) {
 	switch {
-	case err != nil && len(res.Events) > 0:
+	case err != nil && (len(res.Events) > 0 || res.Status.ID != 0):
 		s.writeAppliedFailure(w, err, res)
 	case err != nil:
 		s.writeEngineError(w, err)
@@ -138,7 +139,7 @@ func orderOutcome(res engine.Result, err error) outcome {
 		return rejected
 	case len(res.Events) > 0:
 		return applied
-	case err == nil, errors.Is(err, engine.ErrOrderFinished):
+	case err == nil, errors.Is(err, engine.ErrOrderFinished), res.Status.ID != 0:
 		return retried
 	case errors.Is(err, engine.ErrBusy):
 		return busy
@@ -179,13 +180,17 @@ func cancelOutcome(res engine.Result, err error) outcome {
 // symbol that is not configured is not counted. CountOrder does not block,
 // and allocates nothing for an order with events.
 func (s *Server) CountOrder(symbol string, events []book.Event, err error) {
+	s.countOrder(symbol, engine.Result{Events: events}, err)
+}
+
+func (s *Server) countOrder(symbol string, res engine.Result, err error) {
 	c := s.metrics.symbols[symbol]
 	if c == nil {
 		return
 	}
-	c.orders[orderOutcome(engine.Result{Events: events}, err)].Inc()
+	c.orders[orderOutcome(res, err)].Inc()
 	trades := 0
-	for _, e := range events {
+	for _, e := range res.Events {
 		if e.Kind == book.EventTrade {
 			trades++
 		}
