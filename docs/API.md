@@ -45,6 +45,8 @@ Where the system limits open files, the engine holds only as many network connec
 
 A `log_failed` reply to `POST` or `DELETE` that also holds `order` (when there is one) and `events` means the command took effect, but its log record may not be durable.
 
+Without `events` it has not taken effect. If the disk failed at that very moment, the log can hold the command all the same, and it takes effect with the restart. So send an order again with its `client_id`, and it is placed only once; without a `client_id` there can be two. A cancel does no harm when it is sent again: it gets `409 order_finished` if the order is canceled already.
+
 ## Orders
 
 ### `POST /v1/orders`
@@ -340,7 +342,7 @@ A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by inde
 | unknown_order 4 | 404 `unknown_order` |
 | order_finished 5 | 409 `order_finished` |
 | internal 6 | 500 `internal` |
-| log_failed 7 | 500 `log_failed` without events: not applied |
+| log_failed 7 | 500 `log_failed` without events: not applied, but if the disk failed at that very moment it can take effect with the restart, so look at `GET /v1/orders` before you send an order again |
 | log_failed_applied 8 | 500 `log_failed` with events: applied, but its log record may not be durable |
 | busy 9 | 503 `busy`: the symbol's queue was full, and nothing was queued |
 | shutting_down 10 | 503 `shutting_down` |

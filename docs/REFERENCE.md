@@ -216,7 +216,7 @@ If an answer did not arrive, send the order again with its `client_id` ([how](AP
 - **Alert before it is full.** [`alerts.yml`](prometheus/alerts.yml) holds rules for Prometheus: refused orders, a restart, a large data directory, a log that is no longer cut, slow orders and a clock that jumped. Set the size to about half of your disk. The latency is the time an order spends in the engine, not on the network or waiting for a processor.
 - **`degraded` counts as healthy.** `engine healthcheck` still exits with 0, so that an orchestrator does not restart an engine whose books can be read.
 
-An order that got `log_failed` with `events` in the answer took effect but may not last. Without `events` it was not placed.
+An order that got `log_failed` with `events` in the answer took effect but may not last. Without `events` it is not in the book. If the disk failed at that very moment, the log can hold it all the same and the restart brings it: sent again with its `client_id`, it is placed only once, and without one there can be two.
 
 ### After a failed disk
 
