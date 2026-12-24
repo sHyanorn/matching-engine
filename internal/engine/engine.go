@@ -103,11 +103,11 @@ type Config struct {
 	// run beside the symbol's goroutine, which goes on with later commands
 	// meanwhile, so a machine crash may lose up to SyncInterval of
 	// commands plus those taken during an fsync in progress (D031). With
-	// more than maxSyncs symbols a log also waits for one of that many
-	// places (D068): at 1,000 symbols 1% of the commands reached the disk
-	// after 349 ms or more, at 9,950 after 3.6 s
-	// (bench-results/many-symbols). A negative value fsyncs after every
-	// batch, before its replies (D017).
+	// many symbols it is more, since each has a log of its own to fsync
+	// and at most maxSyncs fsync at once (D068): 1% of the commands
+	// reached the disk after 349 ms or more at 1,000 symbols, and after
+	// 3.6 s or more at 9,950 (bench-results/many-symbols). A negative
+	// value fsyncs after every batch, before its replies (D017).
 	SyncInterval time.Duration
 
 	// QueueSize is the capacity of each symbol's request queue. The

@@ -110,7 +110,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: A process crash loses no acknowledged command (`TestKillUnderLoad` in cmd/engine kills the engine under load and checks this); a machine crash loses at most the last interval, which no test covers. An fsync per batch costs milliseconds on cloud disks and would endanger the 5 ms p99 target
 - Alternatives: fsync every batch (slow); no fsync (unbounded loss on power failure)
 - Update 2026-12-13: a cancel that D061 refuses is written in full and never applied. The book applies the commands whose records were written in full except those cancels, and live processing and replay pick them out the same way
-- Update 2026-12-24: "at most the last interval" holds for up to 32 symbols, with the fsync in progress that D031 adds. With more, a log waits for one of the 32 places of D068: the update of D031 of today has the times
+- Update 2026-12-24: "at most the last interval" holds for few symbols, with the fsync in progress that D031 adds. With many it is more: the update of D031 of today has the times
 
 ## D018 Slow subscribers are disconnected
 - Date: 2026-11-05
@@ -202,7 +202,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: With `SyncInterval` above 0, each symbol's fsyncs run on a helper goroutine woken through a one-slot channel, so the symbol's goroutine goes on with later batches meanwhile; it takes up a failed fsync before its next batch and then accepts no more commands, as in D017. Close waits for the helper. With a negative interval every batch is still fsynced before its replies. This amends D017's bound: a machine crash may lose up to one interval of commands plus those taken while an fsync was in progress
 - Rationale: An inline fsync held up every command of the symbol for its whole duration: here about 0.8 ms every 10 ms, and tens of milliseconds at times. Redis (`appendfsync everysec`), Kafka (its log flusher) and PostgreSQL (its WAL writer) also flush on a background thread. Results in docs/BENCHMARKS.md
 - Alternatives: fsync inline (D017); wait for an fsync still running at the next interval, as Redis does for up to 2 s (bounds the window, brings the stall back)
-- Update 2026-12-24: the bound "up to one interval of commands plus those taken while an fsync was in progress" holds for up to 32 symbols. With more, the wait for one of the 32 places of D068 comes on top. At full load on ext4, on a VM with 4 vCPUs, 1% of the commands reached the disk 36 ms or more after their write at 100 symbols, 349 ms at 1,000 and 3.6 s at 9,950, against 12 ms at 1. The slowest took 133 ms, 574 ms and 6.3 s (`bench-results/many-symbols`)
+- Update 2026-12-24: the bound "up to one interval of commands plus those taken while an fsync was in progress" holds for few symbols. With many it is more, since each has a log of its own to fsync, all on one disk, and at most 32 fsync at once (D068). At full load on ext4, on a VM with 4 vCPUs, 1% of the commands reached the disk 36 ms or more after their write at 100 symbols, 349 ms at 1,000 and 3.6 s at 9,950, against 12 ms at 1. The 32 places are not the only cause: with 256, it was 136 and 295 ms in two runs at 1,000 symbols. A single fsync can stall as well: the slowest command of 68 runs at 1 symbol waited 263 ms (`bench-results/many-symbols`)
 
 ## D032 A distroless image with a built-in health check
 - Date: 2026-11-05

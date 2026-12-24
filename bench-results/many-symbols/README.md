@@ -1,9 +1,9 @@
 # Speed with many symbols, and what holds it back
 
-What v0.3.0 (1397d8c) does with 1 to 9,950 symbols, and how fast other ways to write its log are. The figures are for choosing between them. They are not published results: a shared VM, and 1 to 6 runs of a case.
+What v0.3.0 (1397d8c) does with 1 to 9,950 symbols, and how fast other ways to write its log are. The figures are for choosing between them. They come from a shared VM, with 1 to 6 runs of a case, and 20 to 64 of those that send one command at a time.
 
 - **The disk holds it back.** 1,000 symbols take 42,000 commands/s on ext4 and 580,000 in memory. The engine then uses 0.7 of 4 CPUs. Each symbol fsyncs a file of its own, 6 commands at a time, and the `write` of every other symbol waits for the file system's journal, 0.16 ms on average (`do_get_write_access` and `wait_transaction_locked` in the stacks of the waiting threads).
-- **Answered commands stay off the disk for seconds.** At 9,950 symbols 1% of them reach it after 3.6 s or more, where the documents say about 10 ms: the symbols wait for the 32 fsync places of D068.
+- **Answered commands stay off the disk for seconds.** At 9,950 symbols 1% of them reach it after 3.6 s or more, where the documents said about 10 ms: each symbol has a log of its own to fsync, and at most 32 fsync at once (D068).
 - **One log for all symbols removes both.** With 16 goroutines writing it, 1,000 symbols take 631,000 commands/s and 9,950 take 523,000, about as many as in memory.
 - **One symbol is as fast as before.** One command at a time, 24 pairs of runs: the median answer takes 1.005 times as long on ext4 and 1.014 in memory, the p99 0.99 and 1.005.
 
