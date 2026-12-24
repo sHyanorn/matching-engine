@@ -511,18 +511,81 @@ func TestFailedSealClosesSegment(t *testing.T) {
 }
 
 // heldSyncs is a segment whose fsyncs wait, while hold is set, until
-// release is closed.
+// release is closed. With failOnce the first to end fails and those after it
+// succeed, as Linux has them do.
 type heldSyncs struct {
 	*os.File
-	hold    atomic.Bool
-	release chan struct{}
+	hold     atomic.Bool
+	waiting  atomic.Bool
+	release  chan struct{}
+	failOnce atomic.Bool
 }
 
 func (h *heldSyncs) Sync() error {
 	if h.hold.Load() {
+		h.waiting.Store(true)
 		<-h.release
+		if h.failOnce.Swap(false) {
+			return errInjected
+		}
 	}
 	return h.File.Sync()
+}
+
+// TestFailedSyncKeepsNextSegment: an fsync of a full segment takes long and
+// then fails. Meanwhile the symbol seals that segment and fills more than
+// half of the next one, which is still named <symbol>.next. No later step may
+// empty that file, nor give it its name, as records may be missing on disk
+// before it: a restart finds every order answered (D120). The fsync that
+// fails is that of the seal, or one before the seal.
+func TestFailedSyncKeepsNextSegment(t *testing.T) {
+	for name, interval := range map[string]time.Duration{"of the seal": time.Hour, "before the seal": time.Millisecond} {
+		t.Run(name, func(t *testing.T) { failedSyncKeepsNext(t, interval) })
+	}
+}
+
+func failedSyncKeepsNext(t *testing.T, interval time.Duration) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, SyncInterval: interval}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := e.markets[0].log
+	h := &heldSyncs{File: l.file.(*os.File), release: make(chan struct{})}
+	h.failOnce.Store(true)
+	l.file, l.hfile = h, h
+	place := func(n int) {
+		t.Helper()
+		for range n {
+			if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	full := int(cfg.SegmentSize/recordSize) + 1
+	place(full * 3 / 4)
+	waitFor(t, "the next segment", func() bool { return l.next.Load() == nextReady })
+	h.hold.Store(true)
+	if interval < time.Hour {
+		place(1)
+		waitFor(t, "an fsync before the seal", h.waiting.Load)
+	}
+	place(full)
+	close(h.release)
+	if interval < time.Hour {
+		waitFor(t, "the failed fsync to be taken up", func() bool { return e.LogErr("A") != nil })
+	}
+	live, err := e.Depth(context.Background(), "A", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Close(); !errors.Is(err, errInjected) {
+		t.Fatalf("Close = %v, want the failed fsync", err)
+	}
+	if _, err := os.Stat(nextPath(cfg.DataDir, "A")); err != nil {
+		t.Errorf("the segment after the failed fsync did not keep its name: %v", err)
+	}
+	sameDepth(t, cfg, live)
 }
 
 // TestSealWaitsForNoFsync: with interval fsyncs a symbol's goroutine waits
