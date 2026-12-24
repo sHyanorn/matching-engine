@@ -151,7 +151,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] After a failed fsync no file with answered commands is emptied or named (D120)
 - [x] A start puts on disk what it reads, and says what the disk lacked (D121)
 
-## After v0.3.0: many symbols
+## v0.4.0: many symbols
 - [x] The documents say what a power loss takes with many symbols, and how fast the engine is with them
 - [x] The logs of more than 100 symbols are fsynced in shared rounds (D110)
 - [x] A power cut and a failing disk under a running engine, each by one command (`scripts/power-cut.sh`, `scripts/disk-error.sh`)

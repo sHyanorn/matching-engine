@@ -19,11 +19,11 @@ With Docker, from the published image:
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys 1 /keys/alice.key
+  ghcr.io/shyanorn/matching-engine:0.4.0 keygen -keys=/keys/keys 1 /keys/alice.key
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.4.0 keygen -keys=/keys/keys 2 /keys/bob.key
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA
+  ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA
 until curl -sf localhost:8080/healthz > /dev/null; do sleep 1; done
 mkdir -p keys
 docker cp matching-engine:/keys/alice.key keys/alice.key
