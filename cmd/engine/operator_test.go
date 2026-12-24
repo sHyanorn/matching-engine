@@ -204,11 +204,13 @@ func TestOperatorAddr(t *testing.T) {
 // stay as they are. With few orders left a kill can come after the last
 // cancel or after the answer, and then none may be open. The first one must
 // find orders left.
-func TestKillDuringOperatorCancel(t *testing.T) {
+func TestKillDuringOperatorCancel(t *testing.T) { eachWay(t, killDuringOperatorCancel) }
+
+func killDuringOperatorCancel(t *testing.T, idle []string) {
 	const each = 3000 // orders of an account on a symbol
 	bin := buildEngine(t)
 	dir := t.TempDir()
-	f, flags := newFloor(t, 0, "BTC-USD", "ETH-USD")
+	f, flags := newFloor(t, 0, idle, "BTC-USD", "ETH-USD")
 	p := startProcess(t, bin, dir, flags...)
 	var wg sync.WaitGroup
 	for a, c := range f.accounts[:2] {
@@ -292,7 +294,7 @@ func TestKillDuringUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := buildEngine(t)
-	f, flags := newFloor(t, 0, "BTC-USD", "ETH-USD", "SOL-USD")
+	f, flags := newFloor(t, 0, nil, "BTC-USD", "ETH-USD", "SOL-USD")
 	begun := 0
 	for n := range 40 {
 		dir := t.TempDir()

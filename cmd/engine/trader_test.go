@@ -197,7 +197,7 @@ type floor struct {
 
 // newFloor returns n traders, by turns of account 1 to 3, with an operator
 // that collects their trades, and the flags that have an engine serve them.
-func newFloor(t *testing.T, n int, symbols ...string) (f *floor, flags []string) {
+func newFloor(t *testing.T, n int, idle []string, symbols ...string) (f *floor, flags []string) {
 	t.Helper()
 	accounts, ops := []auth.Key{testKey, auth.NewKey(), auth.NewKey()}, auth.NewKey()
 	lines := auth.Line(auth.Operator, ops) + "\n"
@@ -228,7 +228,20 @@ func newFloor(t *testing.T, n int, symbols ...string) (f *floor, flags []string)
 			rng:   rand.New(rand.NewPCG(uint64(i), 0x7ade)), fills: map[string][]fill{},
 		})
 	}
-	return f, []string{"-symbols", strings.Join(symbols, ","), "-keys", keys, "-operator-addr", "127.0.0.1:0"}
+	return f, []string{"-symbols", strings.Join(slices.Concat(symbols, idle), ","), "-keys", keys, "-operator-addr", "127.0.0.1:0"}
+}
+
+// eachWay runs test for each way the engine fsyncs its logs (D110): with few
+// symbols and with 100 idle ones more, which come after the test's own.
+func eachWay(t *testing.T, test func(t *testing.T, idle []string)) {
+	t.Run("few symbols", func(t *testing.T) { test(t, nil) })
+	t.Run("many symbols", func(t *testing.T) {
+		var idle []string
+		for i := range 100 {
+			idle = append(idle, fmt.Sprintf("IDLE-%d", i))
+		}
+		test(t, idle)
+	})
 }
 
 // run has every trader send, and the operator collect the trades and halt and

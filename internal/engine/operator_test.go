@@ -378,8 +378,8 @@ func TestSettledTradesWaitForDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.synced.n != 0 || !l.dirty {
-		t.Fatalf("%d of %d records replayed count as on disk before an fsync, and one is due: %v", l.synced.n, l.records, l.dirty)
+	if l.synced.n != 0 || !l.unsynced.Load() {
+		t.Fatalf("%d of %d records replayed count as on disk before an fsync, and one is due: %v", l.synced.n, l.records, l.unsynced.Load())
 	}
 	if err := l.close(); err != nil || l.synced.n != 2 {
 		t.Fatalf("%d records on disk after close, %v; want 2", l.synced.n, err)
@@ -476,12 +476,10 @@ func TestSyncAfterAFailedOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := e.markets[0].log
-	l.mark.Store(1)
-	for n := range uint64(2) {
-		l.wake <- struct{}{}
-		waitFor(t, "the fsync", func() bool { return l.done.Load() > n })
+	for range 2 {
+		l.turn()
 	}
-	if l.helperErr.Load() == nil {
+	if l.err() == nil {
 		t.Fatal("no fsync failed")
 	}
 	if err := e.Close(); !errors.Is(err, ErrLogFailed) {

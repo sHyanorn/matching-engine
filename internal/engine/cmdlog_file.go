@@ -33,17 +33,17 @@ type logFile interface {
 //   - every batch (Config.SyncInterval < 0): write fsyncs before it
 //     returns and reports a failed write or fsync, since the durability
 //     promised for the batch is then unknown (D017, D025);
-//   - at intervals (SyncInterval > 0): a helper goroutine runs the fsyncs,
-//     one at most an interval after a write, and write never waits for
-//     them (D031).
+//   - at intervals (SyncInterval > 0): the log's rounds fsync it beside the
+//     market's goroutine, and write never waits for them (D031, D110).
 //
 // Once a batch leaves the segment at the segment size or over, the segment
 // is sealed and writes go on in the next one (D072). With interval fsyncs
-// the helper creates the next segment ahead, as <symbol>.next, and names it
-// after the seal, so the seal waits for no fsync. The first failed write,
-// fsync or rotation stops the log: nothing is written after it, since its
-// durability could not be promised (D017). Except for err, the methods are
-// for the market's goroutine only.
+// another goroutine creates the next segment ahead, as <symbol>.next, and
+// names it after the seal, so the seal waits for no fsync. The first failed
+// write, fsync or rotation stops the log: nothing is written after it,
+// since its durability could not be promised (D017). Except for turn,
+// writeAhead, waitSynced and err, the methods are for the market's
+// goroutine only.
 type cmdLog struct {
 	dir        string
 	symbol     string
@@ -68,39 +68,36 @@ type cmdLog struct {
 	// durable under their names.
 	notify func(first, next uint64)
 
-	dirty    bool                  // written since the last fsync was started or asked for
-	lastSync time.Time             // when it was
-	failed   error                 // the first failure (wraps ErrLogFailed)
-	failure  atomic.Pointer[error] // failed, for other goroutines
+	failure atomic.Pointer[error] // the first failure (wraps ErrLogFailed)
 
 	// places holds one token per fsync in progress in the engine: an fsync
 	// takes a place first, so at most cap(places) run at once (D068).
 	places chan struct{}
 
-	// timer fires when unsynced writes are due an fsync, or when the
-	// helper's fsyncs are to be checked; armed says it is set, so an idle
-	// log has none running (D068).
-	timer *time.Timer
-	armed bool
-	asked uint64        // fsyncs handed to the helper
-	done  atomic.Uint64 // fsyncs the helper finished
+	// rounds has the log fsynced at intervals: rounds that many logs share,
+	// or else some of its own, which close stops. It is nil if every batch
+	// is fsynced.
+	rounds *rounds
+	own    bool
 
-	mark   atomic.Uint64 // records in the log when an fsync was last asked for
-	synced syncedRecords
+	mark     atomic.Uint64 // records in the log after the last write
+	unsynced atomic.Bool   // written to since the last fsync was about to begin
+	synced   syncedRecords
 
-	// The helper: wake has it fsync hfile, the segment it knows, or finish
-	// the seal in pending first; it reports a failure in helperErr, which
-	// the log takes up, and closes stopped when it ends. Only the helper
-	// changes hfile while it runs.
-	wake      chan struct{}
-	stopped   chan struct{}
-	helperErr atomic.Pointer[helperFailure]
-	hfile     logFile
-	pending   atomic.Pointer[sealJob]
+	// turning is held for a turn at the log. It guards hfile, the segment
+	// the turns fsync, which follows file once a seal is finished; lost,
+	// that an fsync has failed; and closed.
+	turning sync.Mutex
+	hfile   logFile
+	lost    bool
+	closed  bool
+
+	// pending is a seal that the next turn finishes.
+	pending atomic.Pointer[sealJob]
 
 	// next is the state of <symbol>.next: nextNone, nextWanted once the
-	// segment is half full, and nextReady once the helper has created it
-	// and left it open in nextFile.
+	// segment is half full, and nextReady once a turn has created it and
+	// left it open in nextFile.
 	next     atomic.Int32
 	nextFile logFile
 }
@@ -123,6 +120,13 @@ func (s *syncedRecords) set(n uint64) {
 		close(s.change)
 		s.change = nil
 	}
+}
+
+// has reports whether the first n records are on disk.
+func (s *syncedRecords) has(n uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.n >= n
 }
 
 // waitSynced returns once the first n records are on disk. If the log has
@@ -160,13 +164,7 @@ const (
 	nextReady
 )
 
-// helperFailure is the helper's first failure and the step that failed.
-type helperFailure struct {
-	op  string
-	err error
-}
-
-// sealJob is a seal the helper finishes: the sealed segment, its first
+// sealJob is a seal that a turn finishes: the sealed segment, its first
 // record, and the next segment, open as <symbol>.next, and its first.
 type sealJob struct {
 	old       logFile
@@ -608,7 +606,6 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
 		sealAtSize: cfg.sealAtSize,
 		trace:      cfg.trace,
 		places:     places,
-		lastSync:   time.Now(),
 		records:    covered,
 	}
 	count := func(rec logRecord) error {
@@ -649,7 +646,8 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
 	// A process that crashed may have left records only in the system's
 	// cache.
 	l.synced.n = covered
-	l.dirty = l.records > covered
+	l.mark.Store(l.records)
+	l.unsynced.Store(l.records > covered)
 	return l, segs, nil
 }
 
@@ -739,45 +737,27 @@ func replaySegment(f *os.File, symbol string, index int, layout idLayout, first 
 	return good, h.version, err
 }
 
-// start begins the interval fsyncs, unless every batch is fsynced, and has
-// the records replayed fsynced.
+// start begins the fsyncs at intervals, in rounds of the log's own if it
+// shares none, and has the records of a replay that are not known to be on
+// disk fsynced. The market's goroutine calls it before its first request.
 func (l *cmdLog) start() {
-	if !l.everyBatch {
-		l.timer = time.NewTimer(l.interval)
-		l.timer.Stop()
-		l.startHelper()
+	if l.rounds == nil && !l.everyBatch {
+		l.rounds, l.own = newRounds(l.interval), true
 	}
-	if l.dirty {
+	if l.unsynced.Load() {
 		l.sync()
 	}
 }
 
-func (l *cmdLog) startHelper() {
-	l.wake, l.stopped = make(chan struct{}, 1), make(chan struct{})
-	go l.syncLoop(l.wake)
-}
-
-// stopHelper stops the helper once its fsyncs are done, and takes up their
-// failure.
-func (l *cmdLog) stopHelper() {
-	if l.wake == nil {
-		return
+// sync has what was written fsynced: by the next round, or at once if every
+// batch is.
+func (l *cmdLog) sync() {
+	if l.everyBatch {
+		l.unsynced.Store(false)
+		l.turn()
+	} else {
+		l.rounds.add(l)
 	}
-	l.timer.Stop()
-	l.armed = false
-	close(l.wake)
-	<-l.stopped
-	l.wake = nil
-	l.takeHelperErr()
-}
-
-// due returns the channel that says when unsynced writes are due an fsync,
-// on which the owner calls tick, or nil while there are none.
-func (l *cmdLog) due() <-chan time.Time {
-	if !l.armed {
-		return nil
-	}
-	return l.timer.C
 }
 
 // write appends one batch's records: buf holds them back to back and
@@ -786,8 +766,7 @@ func (l *cmdLog) due() <-chan time.Time {
 // every batch is fsynced it also returns the failure, of the write or of
 // the fsync, that leaves the durability of those records unknown.
 func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
-	l.takeHelperErr()
-	if len(buf) == 0 || l.failed != nil {
+	if len(buf) == 0 || l.err() != nil {
 		return 0, nil
 	}
 	n, err := l.file.Write(buf)
@@ -796,56 +775,51 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 	}
 	l.size += int64(n)
 	l.records += uint64(logged)
-	if n > 0 {
-		l.dirty = true
+	if err != nil {
+		l.fail("write", err)
 	}
-	if l.wake != nil && l.size >= l.segSize/2 && l.next.CompareAndSwap(nextNone, nextWanted) {
-		// The helper creates the next segment once woken.
-		select {
-		case l.wake <- struct{}{}:
-			l.asked++
-			l.arm(l.interval)
-		default: // the helper is woken already
+	if n > 0 {
+		l.mark.Store(l.records) // before unsynced is read, as a round clears it before it reads mark
+		if !l.unsynced.Load() {
+			l.unsynced.Store(true)
+			if !l.everyBatch || err == nil {
+				l.sync()
+			}
 		}
 	}
-	switch {
-	case err != nil:
-		l.fail("write", err)
-	case l.everyBatch || time.Since(l.lastSync) >= l.interval:
-		l.sync()
-	case l.dirty:
-		l.arm(l.interval - time.Since(l.lastSync))
-	}
 	if l.everyBatch {
-		return logged, l.failed
+		return logged, l.err()
+	}
+	if l.size >= l.segSize/2 && l.next.CompareAndSwap(nextNone, nextWanted) {
+		go l.turn()
 	}
 	return logged, nil
 }
 
 // rotate seals the segment once it has reached the segment size and holds
 // a record: the next segment begins at the record after the last, so an
-// empty one would take its own name. With the helper running it writes the
-// next segment's header to <symbol>.next, which the helper created ahead,
-// goes on in it and leaves the rest of the seal to the helper (finishSeal);
-// with no next segment ready yet it seals after a later batch, or with
-// sealAtSize waits for it. Without the helper it does every step itself
-// (D072). A failure stops the log.
+// empty one would take its own name. With interval fsyncs it writes the next
+// segment's header to <symbol>.next, which a turn created ahead, goes on in
+// it and leaves the rest of the seal to another turn (finishSeal); with no
+// next segment ready yet it seals after a later batch, or with sealAtSize
+// waits for it. If every batch is fsynced it does every step itself (D072).
+// A failure stops the log.
 func (l *cmdLog) rotate() {
-	if l.size < l.segSize || l.records < l.first || l.failed != nil {
+	if l.size < l.segSize || l.records < l.first || l.err() != nil {
 		return
 	}
 	start := time.Now()
-	if l.wake == nil {
+	if l.everyBatch {
 		l.rotateNow()
 	} else {
 		if l.next.Load() != nextReady {
 			if !l.sealAtSize {
 				return
 			}
-			for l.next.Load() != nextReady && l.helperErr.Load() == nil {
+			for l.next.Load() != nextReady && l.err() == nil {
 				time.Sleep(10 * time.Microsecond)
 			}
-			if l.takeHelperErr(); l.failed != nil {
+			if l.err() != nil {
 				return
 			}
 		}
@@ -862,9 +836,9 @@ func (l *cmdLog) rotate() {
 		}
 		l.pending.Store(&sealJob{old: l.file, first: l.first, file: f, nextFirst: first})
 		l.file, l.first, l.size = f, first, int64(len(header))
-		l.sync()
+		go l.turn() // the name waits for no round
 	}
-	if l.failed == nil && l.onSeal != nil {
+	if l.err() == nil && l.onSeal != nil {
 		l.onSeal(l.symbol, time.Since(start))
 	}
 }
@@ -885,7 +859,7 @@ func (l *cmdLog) rotateNow() {
 		l.fail("rotate", err)
 		return
 	}
-	l.dirty, l.lastSync = false, time.Now()
+	l.unsynced.Store(false)
 	l.synced.set(l.records)
 	if l.notify != nil {
 		l.notify(sealed, l.first)
@@ -930,7 +904,7 @@ func (l *cmdLog) renew() (undo func() error, err error) {
 	path := segPath(l.dir, l.symbol, l.records+1)
 	if l.records >= l.first {
 		l.rotateNow()
-		return func() error { return os.Remove(path) }, l.failed
+		return func() error { return os.Remove(path) }, l.err()
 	}
 	old, err := os.ReadFile(path)
 	if err != nil {
@@ -943,7 +917,7 @@ func (l *cmdLog) renew() (undo func() error, err error) {
 	return func() error { return createLog(path, old) }, err
 }
 
-// finishSeal is the helper's part of a seal: it fsyncs the sealed segment
+// finishSeal is a turn's part of a seal: it fsyncs the sealed segment
 // and closes it, fsyncs the next one, names it and fsyncs the directory,
 // so that the name is durable only after every record before it. The
 // steps share one place, as each holds a thread while it runs (D068).
@@ -999,97 +973,59 @@ func (l *cmdLog) createNext() error {
 	})
 }
 
-// tick has pending writes fsynced; the owner calls it when due fires. It
-// sets the timer again while the helper has fsyncs to finish, so their
-// failure is taken up without waiting for another write.
-func (l *cmdLog) tick() {
-	l.armed = false
-	// done is read before the error is taken up. The helper stores its
-	// error before it counts the fsync done, so an fsync counted here has
-	// its error taken up below, and one not yet counted keeps the timer
-	// set. In the other order an fsync could fail and be counted between
-	// the two reads, and its error would wait for the next write.
-	pending := l.done.Load() < l.asked
-	l.takeHelperErr()
-	if l.dirty {
-		l.sync()
-	} else if pending {
-		l.arm(l.interval)
-	}
-}
-
-// arm sets the timer to fire in d, unless it is set already.
-func (l *cmdLog) arm(d time.Duration) {
-	if !l.armed {
-		l.timer.Reset(d)
-		l.armed = true
-	}
-}
-
-// sync has the log flushed to stable storage: by the helper if it runs,
-// at once otherwise. A failure is kept in failed.
-func (l *cmdLog) sync() {
-	l.dirty = false
-	l.lastSync = time.Now()
-	l.mark.Store(l.records)
-	if l.wake != nil {
-		select {
-		case l.wake <- struct{}{}:
-			l.asked++
-		default: // an fsync is already due to start, and covers these writes
-		}
-		l.arm(l.interval)
+// turn puts on disk what was written: it finishes a pending seal or fsyncs
+// the segment, and then creates the next segment if it is wanted. The
+// rounds take turns at a log, and so does a goroutine of its own after a
+// seal and once the next segment is wanted. A failure stops the log, also
+// while its market is idle.
+func (l *cmdLog) turn() {
+	l.turning.Lock()
+	defer l.turning.Unlock()
+	if l.closed {
 		return
 	}
-	if err := l.fsync(l.file); err != nil {
+	// mark is read before pending: a seal stored after mark was read leaves
+	// records in another file than the one fsynced here.
+	mark := l.mark.Load()
+	op, err := "fsync", error(nil)
+	if job := l.pending.Load(); job != nil {
+		op, err = "seal", l.finishSeal(job)
+		l.pending.Store(nil)
+	} else {
+		err = l.fsync(l.hfile)
+	}
+	if err != nil {
+		l.lost = true
+	}
+	// An fsync after a failed one can succeed without the lost writes.
+	if !l.lost {
+		l.synced.set(mark)
+	}
+	// The segment of a seal not yet finished is still named <symbol>.next,
+	// so the next one waits for the turn that finishes it.
+	if err == nil && l.next.Load() == nextWanted && l.pending.Load() == nil {
+		if op, err = "create the next segment", l.createNext(); err == nil {
+			l.next.Store(nextReady)
+		}
+	}
+	if err != nil {
+		l.fail(op, err)
+	}
+}
+
+// writeAhead has the system start to write the segment, so that the fsyncs
+// of a round of many logs have less to wait for. The system may tell a
+// failure to find room for the data here and not again at the fsync, so it
+// counts as one of the fsync.
+func (l *cmdLog) writeAhead() {
+	l.turning.Lock()
+	defer l.turning.Unlock()
+	if l.closed {
+		return
+	}
+	if err := startWrites(l.hfile); err != nil {
+		l.lost = true
 		l.fail("fsync", err)
-		return
-	}
-	if l.failed == nil {
-		l.synced.set(l.records)
-	}
-}
-
-// syncLoop is the helper: for each wake, until wake is closed, it
-// finishes a pending seal or fsyncs its segment, and then creates the next
-// segment if it is wanted.
-func (l *cmdLog) syncLoop(wake <-chan struct{}) {
-	defer close(l.stopped)
-	for range wake {
-		// mark is read before pending: a seal stored after mark was read
-		// leaves records in another file than the one fsynced here.
-		mark := l.mark.Load()
-		op, err := "fsync", error(nil)
-		if job := l.pending.Load(); job != nil {
-			op, err = "seal", l.finishSeal(job)
-			l.pending.Store(nil)
-		} else {
-			err = l.fsync(l.hfile)
-		}
-		// An fsync after a failed one can succeed without the lost writes.
-		if err == nil && l.helperErr.Load() == nil {
-			l.synced.set(mark)
-		}
-		// The segment of a seal not yet finished is still named
-		// <symbol>.next, so the next one waits: the seal was stored before
-		// the next segment was wanted, and the wake it sent finishes it
-		// first.
-		if err == nil && l.next.Load() == nextWanted && l.pending.Load() == nil {
-			if op, err = "create the next segment", l.createNext(); err == nil {
-				l.next.Store(nextReady)
-			}
-		}
-		if err != nil {
-			l.helperErr.CompareAndSwap(nil, &helperFailure{op, err})
-		}
-		l.done.Add(1)
-	}
-}
-
-// takeHelperErr takes up a failure of the helper.
-func (l *cmdLog) takeHelperErr() {
-	if f := l.helperErr.Load(); f != nil {
-		l.fail(f.op, f.err)
 	}
 }
 
@@ -1116,14 +1052,13 @@ func (l *cmdLog) withPlace(f func() error) error {
 	return f()
 }
 
-// fail records the first failed write or fsync.
+// fail records the first failed write or fsync. It is safe to call from any
+// goroutine.
 func (l *cmdLog) fail(op string, err error) {
-	if l.failed != nil {
+	failed := fmt.Errorf("%w: %s: %s: %w", ErrLogFailed, l.symbol, op, err)
+	if !l.failure.CompareAndSwap(nil, &failed) {
 		return
 	}
-	l.failed = fmt.Errorf("%w: %s: %s: %w", ErrLogFailed, l.symbol, op, err)
-	failed := l.failed
-	l.failure.Store(&failed)
 	l.synced.set(0)
 	l.logger.Error("command log failed; the symbol accepts no more commands", "symbol", l.symbol, "err", err)
 }
@@ -1137,14 +1072,19 @@ func (l *cmdLog) err() error {
 	return nil
 }
 
-// close stops the helper once its fsyncs and seals are done, flushes what
-// was written since and closes the file, and removes a next segment
-// created ahead. It returns the log's failure, if any, with that of the
-// close.
+// close ends the turns at the log, flushes what they left without waiting
+// for a round, closes the file, and removes a next segment created ahead. It
+// returns the log's failure, if any, with that of the close.
 func (l *cmdLog) close() error {
-	l.stopHelper()
-	if l.dirty {
-		l.sync()
+	// Not unsynced: a round may have cleared it and not have begun its turn.
+	if !l.synced.has(l.records) || l.pending.Load() != nil {
+		l.turn()
+	}
+	l.turning.Lock() // waits for a turn under way
+	l.closed = true
+	l.turning.Unlock()
+	if l.own {
+		l.rounds.stop()
 	}
 	err := l.file.Close()
 	if l.next.Load() == nextReady {
@@ -1152,5 +1092,5 @@ func (l *cmdLog) close() error {
 			return errors.Join(l.nextFile.Close(), os.Remove(nextPath(l.dir, l.symbol)))
 		}))
 	}
-	return errors.Join(l.failed, err)
+	return errors.Join(l.err(), err)
 }

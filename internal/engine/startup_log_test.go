@@ -50,8 +50,8 @@ func logRecords(t *testing.T, logs string, level slog.Level) []map[string]any {
 func TestFreshStartLogsEmptyBook(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
 	infos := startupLogs(t, cfg, slog.LevelInfo)
-	if len(infos) != 2 || infos[0]["symbol"] != "A" || !strings.Contains(infos[0]["msg"].(string), "empty book") {
-		t.Fatalf("info logs = %v, want one naming symbol A and the empty book, then what was recovered", infos)
+	if len(infos) != 3 || infos[0]["symbol"] != "A" || !strings.Contains(infos[0]["msg"].(string), "empty book") {
+		t.Fatalf("info logs = %v, want one naming symbol A and the empty book, then what was recovered and how the logs are fsynced", infos)
 	}
 	if warns := startupLogs(t, cfg, slog.LevelWarn); len(warns) != 0 {
 		t.Fatalf("restart with the log in place warned: %v", warns)
