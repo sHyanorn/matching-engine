@@ -48,9 +48,40 @@ The 9% less at one symbol is to be looked at: the stand-in hands each fsync to a
 
 [`summary.md`](summary.md) has every case and column, [`runs.jsonl`](runs.jsonl) every run, and [`repository-benchmark.txt`](repository-benchmark.txt) one run each of the unchanged `BenchmarkEngineSymbols`: 790,000, 35,000 and 18,000 commands/s at 1, 1,000 and 3,000 symbols.
 
+## All logs in rounds
+
+Every 10 ms, once the round before is done, a few goroutines fsync each log written to since, and what is written meanwhile waits for the next round ([`rounds.diff`](rounds.diff)). Logs, format and recovery stay as they are. "Written ahead" has the system start to write all files of a round (`sync_file_range`) before the first fsync.
+
+Medians on ext4, 2026-12-24, in turns with v0.3.0. 5 rounds chose the number of fsyncs at once ([`rounds-choose.jsonl`](rounds-choose.jsonl)) and 5 more gave these figures, 10 with one symbol ([`rounds-judge.jsonl`](rounds-judge.jsonl), [`rounds.md`](rounds.md)):
+
+| Symbols, load | | v0.3.0 | 4 at once | 4, written ahead | 32, written ahead |
+|---|---|---|---|---|---|
+| 1, full | commands/s | 863,000 | | | 860,000 |
+| 1, 20,000/s | answer p50 / p99, ms | 0.46 / 1.15 | | | 0.45 / 1.15 |
+| 100, full | commands/s | 310,000 | 651,000 | 654,000 | 570,000 |
+| | off disk p99, ms | 32 | 128 | 112 | 42 |
+| 100, 20,000/s | answer p50 / p99, ms | 0.21 / 2.2 | 0.88 / 6.1 | 0.59 / 3.0 | 0.62 / 3.2 |
+| | off disk p99, ms | 11.1 | 11.4 | 11.9 | 11.7 |
+| 1,000, full | commands/s | 90,000 | 475,000 | 466,000 | 353,000 |
+| | off disk p99, ms | 268 | 1,660 | 1,740 | 320 |
+| 1,000, 20,000/s | answer p50 / p99, ms | 86 / 227 | 0.41 / 4.6 | 0.79 / 3.9 | 0.86 / 4.1 |
+| | off disk p99, ms | 96 | 19 | 14 | 14 |
+| 1,000, 20,000/s by Zipf | answer p50 / p99, ms | 0.90 / 15 | 0.92 / 6.1 | 0.58 / 2.8 | 0.62 / 3.1 |
+| 9,950, full | commands/s | 10,000 | 201,000 | 202,000 | 165,000 |
+| | off disk p99, ms | 433 | 1,440 | 1,450 | 1,560 |
+| 9,950, 20,000/s | commands/s | 11,000 | 20,000 | 20,000 | 20,000 |
+| | answer p50 / p99, ms | 2,461 / 3,898 | 0.48 / 6.2 | 0.93 / 7.2 | 0.99 / 8.1 |
+| | off disk p99, ms | 414 | 147 | 47 | 29 |
+
+- With 1,000 symbols and more it takes 4 to 19 times as many commands. At 20,000/s, symbols drawn uniformly, the median answer takes 1 ms or less where it took 86 ms and more.
+- At full load a command stays off the disk no shorter than before.
+- With 100 symbols at 20,000/s an answer takes longer, 0.62 ms in the median against 0.21.
+
+With one symbol every variant is the same, as one log is fsynced by one goroutine.
+
 ## What the figures leave out
 
-- Everything but v0.3.0 is a stand-in that times the writes. It cannot be recovered from: snapshots, replay and the change of format are not in it.
+- Everything but v0.3.0 is a stand-in that times the writes. It cannot be recovered from: snapshots, replay and the change of format are not in it. The stand-in for rounds can be recovered from, but a symbol takes up a failed fsync only with its next command.
 - No run is long enough to fill a segment, so no snapshot is in any figure.
 - The disk is a loop device on a VM. No figure comes from a disk of a venue's machine.
 
@@ -85,3 +116,7 @@ EXT4=... NOJOURNAL=... TMPFS=... bash cases.sh saturated > cases.txt
 bash run.sh "$BINDIR" runs.jsonl cases.txt 3
 python3 summary.py runs.jsonl
 ```
+
+[`rounds.py`](rounds.py) runs the cases of the rounds, with the test binaries `probe` and `round` in `$BIN` and a directory on the ext4 in `$DIR`. At 9,950 symbols and full load they send 262,144 commands.
+
+[`syncfs.md`](syncfs.md) says why one `syncfs` for all logs was turned down.

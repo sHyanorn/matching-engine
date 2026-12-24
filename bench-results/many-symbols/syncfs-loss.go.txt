@@ -1,0 +1,41 @@
+// syncfs-loss DIR DEVICE appends 100 KB to DIR/log and prints, after the
+// write, two syncfs of DIR and two fsyncs of the log, what they returned, how
+// much of it can be read back, and the error count ext4 keeps for DEVICE.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+func main() {
+	dir, device := os.Args[1], os.Args[2]
+	d, err := os.Open(dir)
+	if err != nil {
+		panic(err)
+	}
+	f, err := os.OpenFile(dir+"/log", os.O_RDWR|os.O_APPEND, 0)
+	if err != nil {
+		panic(err)
+	}
+	show := func(step string, err error) {
+		r, _ := os.Open(dir + "/log")
+		defer r.Close()
+		b, _ := io.ReadAll(r)
+		n, _ := os.ReadFile("/sys/fs/ext4/" + device + "/errors_count")
+		fmt.Printf("%-9s returned %v; %d of 102400 bytes can be read back; errors_count %s\n",
+			step, err, strings.Count(string(b), "x"), strings.TrimSpace(string(n)))
+	}
+	_, err = f.WriteString(strings.Repeat("x", 100<<10))
+	show("write", err)
+	for range 2 {
+		show("syncfs", unix.Syncfs(int(d.Fd())))
+	}
+	for range 2 {
+		show("fsync", f.Sync())
+	}
+}

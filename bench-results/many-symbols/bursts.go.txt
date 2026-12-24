@@ -1,0 +1,121 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func all(fs []*os.File, do func(*os.File) error) {
+	var wg sync.WaitGroup
+	ch := make(chan *os.File, len(fs))
+	for _, f := range fs {
+		ch <- f
+	}
+	close(ch)
+	for range min(32, len(fs)) {
+		wg.Go(func() {
+			for f := range ch {
+				must(do(f))
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func cpu() time.Duration {
+	var r syscall.Rusage
+	syscall.Getrusage(0, &r)
+	return time.Duration(r.Utime.Nano() + r.Stime.Nano())
+}
+
+func main() {
+	dir := os.Args[1]
+	per, _ := time.ParseDuration(os.Args[2])
+	modes := strings.Split(os.Args[3], ",")
+	d, err := os.Open(dir)
+	must(err)
+	clean, err := os.Create(dir + "/LOCK")
+	must(err)
+	buf := make([]byte, 200)
+	fsync := func(f *os.File) error { return f.Sync() }
+	sfr := func(f *os.File) error {
+		return unix.SyncFileRange(int(f.Fd()), 0, 0, unix.SYNC_FILE_RANGE_WRITE)
+	}
+	syncfs := func() { must(unix.Syncfs(int(d.Fd()))); must(clean.Sync()) }
+	var out chan struct{} // the hedge's syncfs under way
+	for _, a := range os.Args[4:] {
+		k, _ := strconv.Atoi(a)
+		fs := make([]*os.File, k)
+		for i := range fs {
+			fs[i], err = os.Create(fmt.Sprintf("%s/f%d", dir, i))
+			must(err)
+		}
+		took := map[string][]time.Duration{}
+		used := map[string]time.Duration{}
+		for start := time.Now(); time.Since(start) < per; {
+			for _, m := range modes {
+				for _, f := range fs {
+					_, err := f.Write(buf)
+					must(err)
+				}
+				t, c := time.Now(), cpu()
+				switch m {
+				case "fsync":
+					all(fs, fsync)
+				case "syncfs+1":
+					syncfs()
+				case "sfr+syncfs+1":
+					all(fs, sfr)
+					syncfs()
+				case "hedge":
+					if out != nil {
+						select {
+						case <-out:
+							out = nil
+						default:
+						}
+					}
+					if out == nil {
+						c := make(chan struct{})
+						out = c
+						go func() { syncfs(); close(c) }()
+						select {
+						case <-c:
+							out = nil
+						case <-time.After(20 * time.Millisecond):
+							all(fs, fsync)
+						}
+					} else {
+						all(fs, fsync)
+					}
+				}
+				took[m] = append(took[m], time.Since(t))
+				used[m] += cpu() - c
+				time.Sleep(2 * time.Millisecond)
+			}
+		}
+		for _, m := range modes {
+			s := took[m]
+			slices.Sort(s)
+			fmt.Printf("%5d %-13s p50 %.2f p90 %.2f p99 %.2f max %.2f ms, CPU %.2f ms (%d)\n", k, m, float64(s[len(s)/2])/1e6, float64(s[len(s)*9/10])/1e6, float64(s[len(s)*99/100])/1e6, float64(s[len(s)-1])/1e6, float64(used[m])/1e6/float64(len(s)), len(s))
+		}
+		for i, f := range fs {
+			f.Close()
+			os.Remove(fmt.Sprintf("%s/f%d", dir, i))
+		}
+	}
+}
