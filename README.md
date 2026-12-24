@@ -81,7 +81,7 @@ If no answer arrives, send the same request with the same `client_id`. You get t
 
 **A crash of the engine loses no answered order, cancel or trade.** A test kills the engine again and again while orders trade, and compares every trade, order and level after each restart. Other failures can cost more:
 
-- **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With many symbols it is more: at full load 1% of the commands reached the disk after 0.35 s or more with 1,000 symbols, and after 3.6 s or more with 9,950 ([measured](docs/REFERENCE.md#after-a-crash) on a 4 vCPU cloud VM). With `-sync-interval=-1ms` the engine writes to disk before every answer: it is slower, and nothing answered is lost.
+- **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With many symbols it is more: at full load the slowest 1% of the commands took at least 0.35 s to reach the disk with 1,000 symbols, and 3.6 s with 9,950 ([measured](docs/REFERENCE.md#after-a-crash) on a 4 vCPU cloud VM). With `-sync-interval=-1ms` the engine writes to disk before every answer: it is slower, and nothing answered is lost.
 - **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. `/healthz` names it, its book can still be read, and other symbols go on while they can write. Free some space, then restart the engine and not the machine. Then send each order that got this answer again with its `client_id`, and it is placed only once. Without one there can be two.
 - **The disk itself fails.** The answer is the same, but the last commands answered may be in memory only. A reboot or a new mount loses them. Run `engine backup` to another disk first, then follow [the steps](docs/REFERENCE.md#after-a-failed-disk).
 
@@ -102,7 +102,7 @@ One symbol carries 50,000 requests a second. Thousands of symbols are slower, as
 | Matching core, one symbol | [13.2M to 18.4M commands/s](docs/BENCHMARKS.md#matching-core) |
 | Its memory with 1M resting orders | [124 MiB](docs/BENCHMARKS.md#matching-core) |
 | Restart, 200,000 resting orders, 131,072 commands after the snapshot, no `client_id`s | [0.17 s after 1M commands and after 105M](docs/BENCHMARKS.md#restart) |
-| Other engines, slowest scenario | [13.7M messages/s in batches, 5.9M one by one; CppTrader 13.0M, Kautenja 9.1M](docs/BENCHMARKS.md#against-other-engines) |
+| Other engines, slowest scenario | [this book 13.7M messages/s in batches and 5.9M one by one; CppTrader 13.0M, Kautenja 9.1M](docs/BENCHMARKS.md#against-other-engines) |
 
 Of the 0.58 ms, 0.47 is the load generator's own timer: at the median the reply comes 0.09 ms after the request was sent.
 
