@@ -36,6 +36,13 @@ func onDisk(f *os.File) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = disk.Close() }() // only read from
+	// ext4 with data=journal opens the file and answers from memory. Linux
+	// 6.1 and later tell.
+	var info unix.Statx_t
+	err = unix.Statx(int(disk.Fd()), "", unix.AT_EMPTY_PATH, unix.STATX_DIOALIGN, &info)
+	if err == nil && info.Mask&unix.STATX_DIOALIGN != 0 && info.Dio_offset_align == 0 {
+		return false, errors.ErrUnsupported
+	}
 	buf := diskBuffers.Get().(*[]byte)
 	defer diskBuffers.Put(buf)
 	want, got := (*buf)[:diskChunk], (*buf)[diskChunk:]

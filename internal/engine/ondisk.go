@@ -74,7 +74,7 @@ func putOnDisk(dir string, symbols []string, files []symbolFiles, logger *slog.L
 	}
 	if n := unknown.Load(); err == nil && n > 0 {
 		logger.Warn("this file system does not tell what is on its disk and what only in memory: "+
-			"if the disk has failed since the machine started, restart the machine before the engine", "dir", filepath.Clean(dir), "files", n)
+			"if a write to the disk has failed since the machine started, copy the directory to another disk with engine backup and start on the copy", "dir", filepath.Clean(dir), "files", n)
 	}
 	return err
 }

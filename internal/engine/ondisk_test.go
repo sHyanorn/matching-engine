@@ -119,8 +119,8 @@ func TestStartSaysItCannotCompare(t *testing.T) {
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir()}
 	startupLogs(t, cfg, slog.LevelWarn)
 	withHolds(t, func(*os.File) (bool, error) { return false, errors.ErrUnsupported })
-	if warns := startupLogs(t, cfg, slog.LevelWarn); len(warns) != 1 || warns[0]["files"] != 2.0 || !strings.Contains(warns[0]["msg"].(string), "restart the machine") {
-		t.Errorf("warnings %v, want one for the two files that says to restart the machine", warns)
+	if warns := startupLogs(t, cfg, slog.LevelWarn); len(warns) != 1 || warns[0]["files"] != 2.0 || !strings.Contains(warns[0]["msg"].(string), "engine backup") {
+		t.Errorf("warnings %v, want one for the two files that says what to do", warns)
 	}
 }
 
