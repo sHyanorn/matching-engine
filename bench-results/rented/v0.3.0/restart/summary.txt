@@ -1,0 +1,13 @@
+series set starts median least most (seconds)
+full capped-k1 3 0.540354 0.518294 0.588389
+full capped-k10 3 4.562550 3.652505 4.662984
+full capped-k100 3 42.414868 42.011151 45.319502
+restart capped-k1 10 0.173682 0.166227 0.201080
+restart capped-k10 10 0.172570 0.157235 0.191719
+restart capped-k100 10 0.166597 0.157810 0.207810
+restart capped-s10000-k10 10 1.704182 1.648900 1.757445
+restart named-k1 10 0.408351 0.386825 0.484332
+restart named-k10 10 2.820996 2.563552 3.051713
+restart uncapped-k1 10 0.225924 0.193143 0.231401
+restart uncapped-k10 10 1.784444 1.729882 1.866660
+rule: largest median 0.173682 s, smallest 0.166597 s, ratio 1.043: pass

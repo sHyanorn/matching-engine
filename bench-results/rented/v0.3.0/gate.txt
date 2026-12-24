@@ -1,0 +1,7 @@
+== call 1, attempt 1, 2026-12-23T23:33:22Z
+others over 60.0 s: 1.56% of 8 CPUs; on the other threads of our cores: None CPUs busy
+spinning thread held up, by CPU: 4: 0.01%, 100: 0.00%, 6: 0.01%, 102: 0.00%, 48: 0.01%, 144: 0.00%, 54: 0.00%, 150: 0.00%
+turns of it in millions a second: 5.25, 5.27, 5.28, 5.29, 5.20, 5.68, 5.25, 5.69
+fsync of 4 KiB: p50 50 us, p99 105 us, most 971 us
+load average of the whole machine 14.41, MHz 2032, steal 0.00%
+gate: pass

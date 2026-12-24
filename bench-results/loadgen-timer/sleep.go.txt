@@ -1,0 +1,33 @@
+package main
+
+import (
+	"fmt"
+	"golang.org/x/sys/unix"
+	"runtime"
+	"slices"
+	"time"
+)
+
+func main() {
+	for _, how := range []string{"time.Sleep", "nanosleep"} {
+		if how == "nanosleep" {
+			runtime.LockOSThread()
+			unix.Prctl(unix.PR_SET_TIMERSLACK, 1, 0, 0, 0)
+		}
+		for _, want := range []time.Duration{20 * time.Microsecond, 100 * time.Microsecond, 500 * time.Microsecond} {
+			var got []time.Duration
+			for range 2000 {
+				t := time.Now()
+				if how == "nanosleep" {
+					ts := unix.NsecToTimespec(int64(want))
+					unix.Nanosleep(&ts, nil)
+				} else {
+					time.Sleep(want)
+				}
+				got = append(got, time.Since(t))
+			}
+			slices.Sort(got)
+			fmt.Println(how, want, "p50", got[1000], "p99", got[1980])
+		}
+	}
+}

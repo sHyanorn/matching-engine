@@ -1,0 +1,111 @@
+== Order to trade push at 10,000 requests/s, ms: median (range) of the runs; 0.3.0 against 0.2.1
+rounds run 10, pairs without a void run 10
+0.2.1: valid 10 of 10; p50 0.584 (0.581 to 0.596); p90 1.08 (1.07 to 1.12); p99 1.22 (1.19 to 5.38); p99.9 12.3 (6.35 to 32.2); max 56.2 (34.8 to 100)
+0.2.1: engine CPU per request 39 us
+0.3.0: valid 10 of 10; p50 0.582 (0.579 to 0.591); p90 1.07 (1.07 to 1.1); p99 1.2 (1.19 to 3.24); p99.9 7.13 (3.78 to 47.6); max 59.2 (33 to 221)
+0.3.0: engine CPU per request 39 us
+p50: 0.3.0 median ratio 0.997, higher in 2 of 10, p 0.109: no difference shown
+p90: 0.3.0 median ratio 0.995, higher in 4 of 10, p 0.754: no difference shown
+p99: 0.3.0 median ratio 0.989, higher in 4 of 10, p 0.754: no difference shown
+p99.9: 0.3.0 median ratio 0.872, higher in 4 of 10, p 0.754: no difference shown
+max: 0.3.0 median ratio 0.925, higher in 5 of 10, p 1.000: no difference shown
+
+== By rate, 30 s a run: p50, p99 and p99.9 in ms, median (range) of the runs that are not void
+0.2.1   5000/s: valid 5 of 5; p50 0.584 (0.557 to 0.596); p99 1.15 (1.14 to 2.78); p99.9 8.12 (1.64 to 21.5); CPUs busy: engine 0.27, loadgen 0.24; p99 under 5 ms
+0.2.1  10000/s: valid 5 of 5; p50 0.58 (0.576 to 0.59); p99 1.25 (1.21 to 1.59); p99.9 4.09 (2.54 to 17.9); CPUs busy: engine 0.44, loadgen 0.38; p99 under 5 ms
+0.2.1  15000/s: valid 5 of 5; p50 0.546 (0.543 to 0.554); p99 1.26 (1.25 to 1.4); p99.9 2.87 (2.41 to 17.9); CPUs busy: engine 0.61, loadgen 0.51; p99 under 5 ms
+0.2.1  20000/s: valid 5 of 5; p50 0.341 (0.135 to 0.392); p99 1.31 (1.28 to 1.33); p99.9 5.94 (5.66 to 9.36); CPUs busy: engine 0.81, loadgen 0.69; p99 under 5 ms
+0.2.1  25000/s: valid 5 of 5; p50 0.0743 (0.0728 to 0.0755); p99 1.11 (0.963 to 2.47); p99.9 7.41 (4.08 to 39.9); CPUs busy: engine 1.11, loadgen 1.01; p99 under 5 ms
+0.2.1  30000/s: valid 5 of 5; p50 0.0727 (0.0717 to 0.0739); p99 1.21 (0.963 to 10.7); p99.9 9.83 (3.91 to 34.6); CPUs busy: engine 1.29, loadgen 1.17; p99 under 5 ms
+0.2.1  40000/s: valid 5 of 5; p50 0.0749 (0.0735 to 0.0771); p99 2.29 (1.24 to 33); p99.9 38.8 (3.71 to 115); CPUs busy: engine 1.67, loadgen 1.43; p99 under 5 ms
+0.2.1  50000/s: valid 5 of 5; p50 0.076 (0.0745 to 0.0772); p99 2.9 (1.7 to 15.9); p99.9 12.2 (7.67 to 51.5); CPUs busy: engine 1.98, loadgen 1.68; p99 under 5 ms
+0.2.1  60000/s: valid 5 of 5; p50 0.0775 (0.0763 to 0.0795); p99 25.6 (7.88 to 29.8); p99.9 57.9 (23.5 to 81.2); CPUs busy: engine 2.33, loadgen 1.93
+0.2.1  71429/s: valid 4 of 5; p50 0.0816 (0.0775 to invalid); p99 52.5 (49.5 to invalid); p99.9 82.6 (74.5 to invalid); CPUs busy: engine 2.70, loadgen 2.20
+0.2.1: highest rate with a median p99 under 5 ms: 50000
+0.3.0   5000/s: valid 5 of 5; p50 0.581 (0.575 to 0.588); p99 1.16 (1.15 to 1.25); p99.9 2.99 (2.32 to 30.8); CPUs busy: engine 0.26, loadgen 0.24; p99 under 5 ms
+0.3.0  10000/s: valid 5 of 5; p50 0.584 (0.577 to 0.59); p99 1.57 (1.22 to 4.78); p99.9 8.15 (4.75 to 24.3); CPUs busy: engine 0.44, loadgen 0.38; p99 under 5 ms
+0.3.0  15000/s: valid 5 of 5; p50 0.549 (0.545 to 0.549); p99 1.29 (1.26 to 1.41); p99.9 6.16 (2.84 to 10.3); CPUs busy: engine 0.60, loadgen 0.51; p99 under 5 ms
+0.3.0  20000/s: valid 5 of 5; p50 0.346 (0.159 to 0.403); p99 1.29 (1.25 to 1.36); p99.9 5.17 (2.56 to 6.35); CPUs busy: engine 0.81, loadgen 0.69; p99 under 5 ms
+0.3.0  25000/s: valid 5 of 5; p50 0.0732 (0.0727 to 0.0738); p99 1.12 (1.07 to 1.24); p99.9 7.29 (4.3 to 21.2); CPUs busy: engine 1.10, loadgen 1.03; p99 under 5 ms
+0.3.0  30000/s: valid 5 of 5; p50 0.0728 (0.0725 to 0.0733); p99 1.22 (1.04 to 2.34); p99.9 7.35 (5.38 to 14.1); CPUs busy: engine 1.29, loadgen 1.17; p99 under 5 ms
+0.3.0  40000/s: valid 5 of 5; p50 0.0743 (0.073 to 0.0766); p99 1.92 (1.23 to 7.52); p99.9 12.5 (4.01 to 34.7); CPUs busy: engine 1.65, loadgen 1.43; p99 under 5 ms
+0.3.0  50000/s: valid 5 of 5; p50 0.0749 (0.0746 to 0.0795); p99 2.27 (1.78 to 16.3); p99.9 7.39 (6.35 to 64.4); CPUs busy: engine 1.97, loadgen 1.70; p99 under 5 ms
+0.3.0  60000/s: valid 5 of 5; p50 0.0765 (0.0751 to 0.079); p99 7.23 (4.85 to 13.8); p99.9 30.3 (14.2 to 30.8); CPUs busy: engine 2.29, loadgen 1.93
+0.3.0  71429/s: valid 5 of 5; p50 0.0793 (0.0782 to 0.0812); p99 58.4 (41 to 69.1); p99.9 81 (62.9 to 123); CPUs busy: engine 2.71, loadgen 2.21
+0.3.0: highest rate with a median p99 under 5 ms: 50000
+
+== The matching core, ns per command: medians; 0.3.0 against cb54d8d
+BenchmarkApply/sd=5: 81.2 to 74.5 (12.31M to 13.43M commands/s); median ratio 0.921, higher in 0 of 10, p 0.002: faster
+BenchmarkApply/sd=50: 87.2 to 75.8 (11.47M to 13.20M commands/s); median ratio 0.868, higher in 0 of 10, p 0.002: faster
+BenchmarkApplyDeep/resting=10k/sd=5: 61.3 to 54.5 (16.30M to 18.35M commands/s); median ratio 0.895, higher in 0 of 10, p 0.002: faster
+BenchmarkApplyDeep/resting=10k/sd=50: 77.6 to 61.4 (12.88M to 16.30M commands/s); median ratio 0.794, higher in 0 of 10, p 0.002: faster
+BenchmarkApplyDeep/resting=1M/sd=5: 67.0 to 56.9 (14.92M to 17.58M commands/s); median ratio 0.846, higher in 1 of 10, p 0.021: faster
+BenchmarkApplyDeep/resting=1M/sd=50: 75.1 to 63.4 (13.32M to 15.78M commands/s); median ratio 0.841, higher in 0 of 10, p 0.002: faster
+BenchmarkRestingOrders: 220329303.0 to 210461679.5 (0.00M to 0.00M commands/s); median ratio 0.955, higher in 0 of 10, p 0.002: faster
+
+== restart/summary.txt
+series set starts median least most (seconds)
+full capped-k1 3 0.540354 0.518294 0.588389
+full capped-k10 3 4.562550 3.652505 4.662984
+full capped-k100 3 42.414868 42.011151 45.319502
+restart capped-k1 10 0.173682 0.166227 0.201080
+restart capped-k10 10 0.172570 0.157235 0.191719
+restart capped-k100 10 0.166597 0.157810 0.207810
+restart capped-s10000-k10 10 1.704182 1.648900 1.757445
+restart named-k1 10 0.408351 0.386825 0.484332
+restart named-k10 10 2.820996 2.563552 3.051713
+restart uncapped-k1 10 0.225924 0.193143 0.231401
+restart uncapped-k10 10 1.784444 1.729882 1.866660
+rule: largest median 0.173682 s, smallest 0.166597 s, ratio 1.043: pass
+
+== harness/summary.txt
+engine                 scenario     runs median M/s     min     max  verdict
+cpptrader              static         10     13.714  13.286  14.164  VALID
+cpptrader              normal         10     13.030  12.358  13.253  VALID
+cpptrader              swing-25       10     13.592  12.251  13.851  VALID
+cpptrader              swing-40       10     13.657  12.688  14.202  VALID
+cpptrader              flash-crash    10     14.286  13.615  14.805  VALID
+kautenja               static         10     12.022  11.797  12.702  VALID
+kautenja               normal         10      9.085   8.615   9.366  VALID
+kautenja               swing-25       10     10.327   9.689  11.250  VALID
+kautenja               swing-40       10     10.464  10.275  10.960  VALID
+kautenja               flash-crash    10     10.458  10.142  11.061  VALID
+matching-engine        static         10     14.063  13.742  14.399  VALID
+matching-engine        normal         10     14.022  13.194  14.171  VALID
+matching-engine        swing-25       10     13.747  13.082  14.172  VALID
+matching-engine        swing-40       10     14.048  13.850  14.254  VALID
+matching-engine        flash-crash    10     14.435  13.785  14.564  VALID
+matching-engine-single static         10      5.982   5.892   6.130  VALID
+matching-engine-single normal         10      5.927   5.470   5.994  VALID
+matching-engine-single swing-25       10      5.952   5.861   6.030  VALID
+matching-engine-single swing-40       10      6.020   5.612   6.077  VALID
+matching-engine-single flash-crash    10      6.119   5.836   6.138  VALID
+
+result cpptrader               13.030 M msgs/s, worst case normal
+result kautenja                 9.085 M msgs/s, worst case normal
+result matching-engine         13.747 M msgs/s, worst case swing-25
+result matching-engine-single   5.927 M msgs/s, worst case normal
+batch rule: in runs 13.747, one message per call 5.927 M msgs/s; the figure in runs stands (difference 7.820, rule more than 0.100)
+the book's result: matching-engine, 13.747 M msgs/s
+matching-engine against cpptrader, pairs of one round and one scenario won by a strictly higher throughput:
+  static       matching-engine won 9/10, cpptrader won 1/10
+  normal       matching-engine won 10/10, cpptrader won 0/10
+  swing-25     matching-engine won 8/10, cpptrader won 2/10
+  swing-40     matching-engine won 9/10, cpptrader won 1/10
+  flash-crash  matching-engine won 5/10, cpptrader won 5/10
+  claim: none, neither side won at least 8 of 10 pairs in every scenario
+matching-engine against kautenja, pairs of one round and one scenario won by a strictly higher throughput:
+  static       matching-engine won 10/10, kautenja won 0/10
+  normal       matching-engine won 10/10, kautenja won 0/10
+  swing-25     matching-engine won 10/10, kautenja won 0/10
+  swing-40     matching-engine won 10/10, kautenja won 0/10
+  flash-crash  matching-engine won 10/10, kautenja won 0/10
+  claim: the book is faster than kautenja on this laptop
+
+== The machine during the runs, by part: runs, void, share of others (median, most), MHz (least to most), load average (least to most)
+latency: 20, 0, 1.05%, 1.28%, 3177 to 4528, 11.75 to 43.83
+sweep: 100, 0, 2.30%, 2.96%, 2350 to 4538, 19.45 to 119.85
+symbols: 303, 0, 1.14%, 5.89%, 1587 to 4526, 55.28 to 123.17
+restart: 113, 0, 0.92%, 5.39%, 1589 to 4522, 26.9 to 62.86
+core: 10, 0, 1.07%, 2.34%, 4305 to 4519, 31.0 to 45.67
+harness: 11, 0, 1.44%, 1.67%, 3269 to 4522, 22.26 to 47.56

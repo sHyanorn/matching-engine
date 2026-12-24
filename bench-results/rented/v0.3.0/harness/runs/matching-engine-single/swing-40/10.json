@@ -1,0 +1,18 @@
+{
+  "engine": "matching-engine-single",
+  "scenario": "swing-40",
+  "mode": "perf",
+  "seed": 23,
+  "messages": 1996097,
+  "wall_time_s": 0.330773,
+  "throughput_msgs_per_s": 6034649,
+  "prebuild_ratio": 0.000000,
+  "excluded_frac": 0.000505,
+  "reports": {"order_ack": 1000000, "trade": 68803, "cancel_ack": 929071, "modify_ack": 164521, "cancel_reject": 40113, "modify_reject": 8154},
+  "correctness": {"status": "PASS", "expected_hash": "3cb0175e7982ff09ea220d1feaee3844cf9116a5ce455757879dea1d880b9b9f", "computed_hash": "3cb0175e7982ff09ea220d1feaee3844cf9116a5ce455757879dea1d880b9b9f"},
+  "threads": {"after_init": 8, "after_run": 8, "engine_spawned": 0},
+  "audit": {"ran": false, "passed": false, "checks": 0, "mismatches": 0, "baseline": "", "verify_seed": 0, "note": ""},
+  "affinity": {"matcher": true, "drainer": true, "matcher_core": 4, "drainer_core": 6, "same_physical_core": false},
+  "verdict": "VALID",
+  "platform": {"cpu_model": "AMD EPYC 9655 96-Core Processor", "cpu_cores": 192, "cpuinfo_sha256": "f902651d19cba9c1e0eaa5d9f212465d060e1ca539c16c278dcf6018ce88f4dd", "mem_total": "791713008 kB", "kernel": "Linux 6.8.0-147-generic", "arch": "x86_64", "system_product": null, "aws_instance_type": null, "compiler": "gcc 13.3.0"}
+}

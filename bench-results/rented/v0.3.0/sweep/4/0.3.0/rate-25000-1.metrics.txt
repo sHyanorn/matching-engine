@@ -1,0 +1,11 @@
+go_gc_duration_seconds_sum 0.005899251
+go_gc_duration_seconds_count 96
+process_cpu_seconds_total 40.16
+process_max_fds 524287
+process_network_receive_bytes_total 1.53359525841e+11
+process_network_transmit_bytes_total 1.53252446614e+11
+process_open_fds 11
+process_resident_memory_bytes 2.15482368e+08
+process_start_time_seconds 1.79807783017e+09
+process_virtual_memory_bytes 1.5107072e+09
+process_virtual_memory_max_bytes 1.8446744073709552e+19

@@ -1,0 +1,18 @@
+{
+  "engine": "cpptrader",
+  "scenario": "normal",
+  "mode": "perf",
+  "seed": 23,
+  "messages": 1996097,
+  "wall_time_s": 0.159985,
+  "throughput_msgs_per_s": 12476744,
+  "prebuild_ratio": 0.000000,
+  "excluded_frac": 0.000118,
+  "reports": {"order_ack": 1000000, "trade": 62474, "cancel_ack": 931363, "modify_ack": 164857, "cancel_reject": 38131, "modify_reject": 7818},
+  "correctness": {"status": "PASS", "expected_hash": "e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e", "computed_hash": "e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e"},
+  "threads": {"after_init": 2, "after_run": 2, "engine_spawned": 0},
+  "audit": {"ran": false, "passed": false, "checks": 0, "mismatches": 0, "baseline": "", "verify_seed": 0, "note": ""},
+  "affinity": {"matcher": true, "drainer": true, "matcher_core": 4, "drainer_core": 6, "same_physical_core": false},
+  "verdict": "VALID",
+  "platform": {"cpu_model": "AMD EPYC 9655 96-Core Processor", "cpu_cores": 192, "cpuinfo_sha256": "fe632f5724ec5dd9cc3bf2be66dbd9e21708e390059bffd7aeb3ecf028d5bfe6", "mem_total": "791713008 kB", "kernel": "Linux 6.8.0-147-generic", "arch": "x86_64", "system_product": null, "aws_instance_type": null, "compiler": "gcc 13.3.0"}
+}

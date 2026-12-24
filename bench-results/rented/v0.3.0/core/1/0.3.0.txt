@@ -1,0 +1,14 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/book
+cpu: AMD EPYC 9655 96-Core Processor                
+BenchmarkApply/sd=5-8      	15355516	        74.14 ns/op	         0.2296 allocs/cmd	  13487266 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=5/owners-8         	17927997	        73.63 ns/op	         0.2296 allocs/cmd	  13580647 cmds/s	         0.3681 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8               	15538861	        75.57 ns/op	         0.1198 allocs/cmd	  13233173 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApply/sd=50/owners-8        	15762854	        75.00 ns/op	         0.1198 allocs/cmd	  13333871 cmds/s	         0.5281 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	21844791	        54.28 ns/op	         0.0006884 allocs/cmd	  18423984 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	19020362	        62.32 ns/op	         0.0004122 allocs/cmd	  16045379 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	20031678	        55.53 ns/op	         0.0007506 allocs/cmd	  18007189 cmds/s	         0.3681 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	17312787	        62.35 ns/op	         0.0004528 allocs/cmd	  16037460 cmds/s	         0.5282 trades/cmd	       0 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 213168935 ns/op	       129.7 B/order	       123.7 MiB	       213.2 ns/order	163272387 B/op	 1002016 allocs/op
+PASS

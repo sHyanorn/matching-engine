@@ -1,0 +1,42 @@
+engine                 scenario     runs median M/s     min     max  verdict
+cpptrader              static         10     13.714  13.286  14.164  VALID
+cpptrader              normal         10     13.030  12.358  13.253  VALID
+cpptrader              swing-25       10     13.592  12.251  13.851  VALID
+cpptrader              swing-40       10     13.657  12.688  14.202  VALID
+cpptrader              flash-crash    10     14.286  13.615  14.805  VALID
+kautenja               static         10     12.022  11.797  12.702  VALID
+kautenja               normal         10      9.085   8.615   9.366  VALID
+kautenja               swing-25       10     10.327   9.689  11.250  VALID
+kautenja               swing-40       10     10.464  10.275  10.960  VALID
+kautenja               flash-crash    10     10.458  10.142  11.061  VALID
+matching-engine        static         10     14.063  13.742  14.399  VALID
+matching-engine        normal         10     14.022  13.194  14.171  VALID
+matching-engine        swing-25       10     13.747  13.082  14.172  VALID
+matching-engine        swing-40       10     14.048  13.850  14.254  VALID
+matching-engine        flash-crash    10     14.435  13.785  14.564  VALID
+matching-engine-single static         10      5.982   5.892   6.130  VALID
+matching-engine-single normal         10      5.927   5.470   5.994  VALID
+matching-engine-single swing-25       10      5.952   5.861   6.030  VALID
+matching-engine-single swing-40       10      6.020   5.612   6.077  VALID
+matching-engine-single flash-crash    10      6.119   5.836   6.138  VALID
+
+result cpptrader               13.030 M msgs/s, worst case normal
+result kautenja                 9.085 M msgs/s, worst case normal
+result matching-engine         13.747 M msgs/s, worst case swing-25
+result matching-engine-single   5.927 M msgs/s, worst case normal
+batch rule: in runs 13.747, one message per call 5.927 M msgs/s; the figure in runs stands (difference 7.820, rule more than 0.100)
+the book's result: matching-engine, 13.747 M msgs/s
+matching-engine against cpptrader, pairs of one round and one scenario won by a strictly higher throughput:
+  static       matching-engine won 9/10, cpptrader won 1/10
+  normal       matching-engine won 10/10, cpptrader won 0/10
+  swing-25     matching-engine won 8/10, cpptrader won 2/10
+  swing-40     matching-engine won 9/10, cpptrader won 1/10
+  flash-crash  matching-engine won 5/10, cpptrader won 5/10
+  claim: none, neither side won at least 8 of 10 pairs in every scenario
+matching-engine against kautenja, pairs of one round and one scenario won by a strictly higher throughput:
+  static       matching-engine won 10/10, kautenja won 0/10
+  normal       matching-engine won 10/10, kautenja won 0/10
+  swing-25     matching-engine won 10/10, kautenja won 0/10
+  swing-40     matching-engine won 10/10, kautenja won 0/10
+  flash-crash  matching-engine won 10/10, kautenja won 0/10
+  claim: the book is faster than kautenja on this laptop

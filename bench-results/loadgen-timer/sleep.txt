@@ -1,0 +1,7 @@
+time.Sleep 20µs p50 60.91µs p99 1.142302ms
+time.Sleep 100µs p50 1.092522ms p99 1.199418ms
+time.Sleep 500µs p50 1.1008ms p99 1.232616ms
+nanosleep 20µs p50 24.048µs p99 33.368µs
+nanosleep 100µs p50 110.555µs p99 125.208µs
+nanosleep 500µs p50 536.849µs p99 660.425µs
+

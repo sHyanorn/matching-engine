@@ -1,0 +1,7 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: AMD EPYC 9655 96-Core Processor                
+BenchmarkEngineIdle/S=10000-8         	       1	61723478469 ns/op	         0.0000775 cores	         0.004653 cpu-s	         0 fsyncs
+BenchmarkEngineIdle/S=10000-8         	       1	61933934278 ns/op	         0.0000751 cores	         0.004507 cpu-s	         0 fsyncs
+BenchmarkEngineIdle/S=10000-8         	       1	61817854497 ns/op	         0.0000821 cores	         0.004924 cpu-s	         0 fsyncs

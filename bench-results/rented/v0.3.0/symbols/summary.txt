@@ -1,0 +1,71 @@
+runs: 303, exits: 0: 303
+
+Throughput, commands per second: median (range), and the change from the next lower count
+with its p-value (benchstat); claimed: p < 0.05.
+level   dist     symbols runs  commands/s                               change      p  claimed
+book    uniform        1   10  9,202,578 (6,550,198 to 10,805,674)                     
+book    uniform       10   10  7,886,400 (6,185,597 to 10,155,045)           ~  0.165  no
+book    uniform      100   10  7,041,792 (5,118,056 to 8,272,100)            ~  0.143  no
+book    uniform     1000   10  4,963,322 (3,819,194 to 6,722,563)      -29.52%  0.001  yes
+book    uniform     3000   10  4,246,764 (3,539,833 to 5,799,790)            ~  0.190  no
+book    uniform    10000   10  3,453,880 (2,442,026 to 4,710,191)      -18.67%  0.015  yes
+book    zipf           1   10  8,683,328 (7,127,125 to 10,888,550)                     
+book    zipf          10   10  7,841,558 (5,863,366 to 10,745,719)           ~  0.143  no
+book    zipf         100   10  7,010,616 (5,280,159 to 10,713,922)           ~  0.529  no
+book    zipf        1000   10  5,500,972 (4,888,189 to 8,094,814)      -21.53%  0.015  yes
+book    zipf        3000   10  5,403,997 (4,539,729 to 6,768,332)            ~  0.436  no
+book    zipf       10000   10  4,805,982 (3,855,292 to 5,363,444)            ~  0.052  no
+engine  uniform        1   10  1,501,224 (1,308,614 to 1,560,454)                      
+engine  uniform       10   10  2,304,404 (2,200,127 to 2,861,579)      +53.50%  0.000  yes
+engine  uniform      100   10  1,916,048 (1,460,513 to 2,095,297)      -16.85%  0.000  yes
+engine  uniform     1000   10  467,688 (198,883 to 684,311)            -75.59%  0.000  yes
+engine  uniform     3000   10  264,269 (175,470 to 502,008)                  ~  0.075  no
+engine  uniform    10000   10  201,118 (86,834 to 252,350)                   ~  0.052  no
+engine  zipf           1   10  1,476,784 (1,244,807 to 1,690,503)                      
+engine  zipf          10   10  2,016,988 (1,776,622 to 2,117,022)      +36.58%  0.000  yes
+engine  zipf         100   10  1,914,918 (1,729,043 to 1,973,673)       -5.06%  0.029  yes
+engine  zipf        1000   10  469,082 (333,573 to 667,766)            -75.50%  0.000  yes
+engine  zipf        3000   10  477,746 (238,430 to 706,261)                  ~  0.971  no
+engine  zipf       10000   10  284,054 (221,064 to 364,523)            -40.54%  0.001  yes
+
+Engine, per pass: median (range)
+uniform       1: cpu-s 0.994 (0.972 to 1.04); gcs 3 (3 to 3); threads 12.5 (12 to 14); fsyncs 92.5 (89 to 103); busy 0 (0 to 0); start-s 0.00274 (0.00223 to 0.0306); close-s 0.000484 (0.000205 to 0.00153); replay-s 0.47 (0.406 to 0.505)
+uniform      10: cpu-s 3.03 (2.56 to 3.19); gcs 4 (4 to 4); threads 21.5 (17 to 29); fsyncs 672.5 (543 to 733); busy 0 (0 to 0); start-s 0.00804 (0.00438 to 0.117); close-s 0.000536 (0.000428 to 0.000737); replay-s 0.333 (0.325 to 0.346)
+uniform     100: cpu-s 3.3 (3 to 3.45); gcs 4 (4 to 4); threads 108 (17 to 137); fsyncs 6,456 (6,018 to 7,553); busy 0 (0 to 0); start-s 0.038 (0.0309 to 0.0607); close-s 0.00279 (0.00238 to 0.0111); replay-s 0.287 (0.283 to 0.298)
+uniform    1000: cpu-s 10.2 (7.54 to 16.3); gcs 2 (1 to 2); threads 269.5 (107 to 486); fsyncs 83,971 (28,951 to 266,277); busy 0 (0 to 0); start-s 0.228 (0.214 to 0.257); close-s 0.0132 (0.00182 to 0.0213); replay-s 0.333 (0.326 to 0.349)
+uniform    3000: cpu-s 14.9 (11.8 to 20.5); gcs 2.5 (2 to 3); threads 352 (150 to 424); fsyncs 137,214 (24,260 to 266,374); busy 0 (0 to 0); start-s 0.548 (0.52 to 0.613); close-s 0.0517 (0.00573 to 0.0534); replay-s 0.476 (0.434 to 0.484)
+uniform   10000: cpu-s 24.0 (21.5 to 39.6); gcs 3.5 (3 to 4); threads 303.5 (177 to 858); fsyncs 139,514 (42,725 to 640,375); busy 0 (0 to 0); start-s 1.6 (1.5 to 1.85); close-s 0.188 (0.136 to 0.418); replay-s 0.895 (0.756 to 0.953)
+zipf          1: cpu-s 1.01 (0.835 to 1.04); gcs 3 (3 to 3); threads 12 (11 to 13); fsyncs 93 (80 to 103); busy 0 (0 to 0); start-s 0.00258 (0.00197 to 0.0807); close-s 0.00046 (0.000164 to 0.000571); replay-s 0.483 (0.421 to 0.577)
+zipf         10: cpu-s 3.04 (2.65 to 3.09); gcs 4 (4 to 4); threads 22.5 (16 to 25); fsyncs 786 (687 to 821); busy 0 (0 to 0); start-s 0.00493 (0.00437 to 0.0377); close-s 0.000552 (0.000405 to 0.0204); replay-s 0.374 (0.34 to 0.446)
+zipf        100: cpu-s 3.27 (2.84 to 3.44); gcs 4 (4 to 4); threads 108.5 (39 to 136); fsyncs 6,086 (5,859 to 6,427); busy 0 (0 to 0); start-s 0.0366 (0.0324 to 0.165); close-s 0.00239 (0.0022 to 0.00371); replay-s 0.338 (0.313 to 0.376)
+zipf       1000: cpu-s 7.69 (7.19 to 9.67); gcs 3 (3 to 3); threads 196.5 (72 to 443); fsyncs 92,596 (51,007 to 149,851); busy 45.5 (0 to 26,193); start-s 0.228 (0.205 to 0.244); close-s 0.0158 (0.00606 to 0.091); replay-s 0.355 (0.324 to 0.395)
+zipf       3000: cpu-s 8.86 (7.35 to 14.1); gcs 2 (2 to 3); threads 233.5 (84 to 437); fsyncs 79,094 (41,049 to 224,173); busy 118,176 (22,166 to 247,664); start-s 0.554 (0.509 to 0.782); close-s 0.0317 (0.0271 to 0.0644); replay-s 0.524 (0.426 to 0.581)
+zipf      10000: cpu-s 16.3 (15.3 to 19.6); gcs 3.5 (3 to 4); threads 255.5 (110 to 551); fsyncs 133,830 (101,566 to 207,096); busy 1,800,981 (237,764 to 4,711,325); start-s 1.61 (1.49 to 1.9); close-s 0.0862 (0.0553 to 0.36); replay-s 0.803 (0.685 to 0.925)
+
+Memory: median (range) over the runs
+book    resting       1 runs 3: heap-MiB 494.4 (494.4 to 494.4); B/order 129.6 (129.6 to 129.6); stack-MiB 0.531 (0.531 to 0.562); rss-MiB 592.6 (592.3 to 592.8)
+book    resting      10 runs 3: heap-MiB 527.7 (527.7 to 527.7); B/order 138.3 (138.3 to 138.3); stack-MiB 0.562 (0.562 to 0.562); rss-MiB 642.1 (641.9 to 642.7)
+book    resting     100 runs 3: heap-MiB 681.5 (681.5 to 681.5); B/order 178.6 (178.6 to 178.7); stack-MiB 0.562 (0.562 to 0.562); rss-MiB 717 (716.9 to 717.2)
+book    resting    1000 runs 3: heap-MiB 644 (644 to 644); B/order 168.8 (168.8 to 168.8); stack-MiB 0.562 (0.531 to 0.562); rss-MiB 751.3 (750.9 to 751.4)
+book    resting    3000 runs 3: heap-MiB 859.4 (859.4 to 859.4); B/order 225.3 (225.3 to 225.3); stack-MiB 0.562 (0.531 to 0.594); rss-MiB 1,009 (1,009 to 1,009)
+book    resting   10000 runs 3: heap-MiB 848.9 (848.9 to 848.9); B/order 222.5 (222.5 to 222.5); stack-MiB 0.594 (0.562 to 0.594); rss-MiB 994.9 (994.7 to 995.1)
+book    empty         1 runs 3: heap-MiB 0.00658 (0.00127 to 0.00669); stack-MiB 0.5 (0.5 to 0.562); rss-MiB 7.61 (7.52 to 7.63)
+book    empty        10 runs 3: heap-MiB 0.0127 (0.0127 to 0.0128); stack-MiB 0.469 (0.406 to 0.469); rss-MiB 7.64 (7.5 to 7.78)
+book    empty       100 runs 3: heap-MiB 0.128 (0.128 to 0.128); stack-MiB 0.469 (0.438 to 0.5); rss-MiB 7.74 (7.7 to 7.8)
+book    empty      1000 runs 3: heap-MiB 1.28 (1.27 to 1.28); stack-MiB 0.469 (0.438 to 0.531); rss-MiB 8.81 (8.72 to 8.96)
+book    empty      3000 runs 3: heap-MiB 3.82 (3.82 to 3.83); stack-MiB 0.531 (0.5 to 0.562); rss-MiB 11.8 (11.7 to 11.8)
+book    empty     10000 runs 3: heap-MiB 12.8 (12.7 to 12.8); stack-MiB 0.562 (0.531 to 0.562); rss-MiB 20.9 (20.9 to 21.1)
+engine  resting       1 runs 1: heap-MiB 1,609; B/order 421.8; stack-MiB 0.625; rss-MiB 2,735; threads 13
+engine  resting      10 runs 1: heap-MiB 1,198; B/order 314.1; stack-MiB 0.969; rss-MiB 1,346; threads 22
+engine  resting     100 runs 1: heap-MiB 1,405; B/order 368.4; stack-MiB 3.31; rss-MiB 1,540; threads 76
+engine  resting    1000 runs 1: heap-MiB 1,480; B/order 387.9; stack-MiB 17.6; rss-MiB 1,682; threads 365
+engine  resting    3000 runs 1: heap-MiB 1,685; B/order 441.7; stack-MiB 29.4; rss-MiB 1,869; threads 371
+engine  resting   10000 runs 1: heap-MiB 1,671; B/order 438.1; stack-MiB 69.3; rss-MiB 1,960; threads 333
+engine  empty         1 runs 3: heap-MiB 13.4 (13.4 to 13.4); stack-MiB 0.531 (0.5 to 0.531); rss-MiB 10.5 (10.3 to 10.7); threads 11 (10 to 12)
+engine  empty        10 runs 3: heap-MiB 18.3 (18.3 to 18.3); stack-MiB 0.75 (0.719 to 0.75); rss-MiB 12.3 (11.7 to 12.4); threads 15 (15 to 16)
+engine  empty       100 runs 3: heap-MiB 47.5 (47.5 to 47.5); stack-MiB 2.09 (2 to 2.12); rss-MiB 10.8 (10.6 to 10.8); threads 38 (38 to 38)
+engine  empty      1000 runs 3: heap-MiB 129.6 (129.6 to 129.6); stack-MiB 7.44 (7.41 to 7.47); rss-MiB 22.5 (22.3 to 23.2); threads 40 (40 to 40)
+engine  empty      3000 runs 3: heap-MiB 154.1 (154 to 154.1); stack-MiB 19.2 (18.6 to 19.2); rss-MiB 48.3 (46.4 to 49.2); threads 40 (23 to 40)
+engine  empty     10000 runs 3: heap-MiB 174.1 (174.1 to 174.1); stack-MiB 60.2 (59.7 to 60.2); rss-MiB 176.4 (167.6 to 176.5); threads 41 (25 to 41)
+
+Idle at 10,000 symbols, runs 3: cpu-s 0.00465 (0.00451 to 0.00492); cores 7.75e-05 (7.51e-05 to 8.21e-05); fsyncs 0 (0 to 0)
