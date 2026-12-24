@@ -9,9 +9,10 @@ is called slower than the other only if a two-sided sign test over the pairs
 gives p < 0.05: 6 of 6, 7 of 7, 8 of 8, 8 of 9 or 9 of 10. Medians and ranges
 are those of the runs left. A version carries a rate if the median p99 of its
 runs there is under 5 ms, and its highest rate is the last one it carries
-before the first it does not. Fewer than 6 pairs at 10,000 requests/s or
-fewer than 3 runs at a rate give no figure. symbols/ and restart/ have
-summaries of their own.
+before the first it does not. Fewer than 6 pairs, at 10,000 requests/s or at a
+number of symbols, or fewer than 3 runs at a rate give no figure. The versions
+are those that env-1.txt names. symbols/ and restart/ have summaries of their
+own.
 """
 
 import glob
@@ -22,9 +23,10 @@ import re
 import statistics
 import sys
 
-OLD, NEW, CORE = "0.2.1", "0.3.0", "cb54d8d"
+OLD = NEW = CORE = ""  # set by main
 PERCENTILES = ("p50", "p90", "p99", "p99_9", "max")
 LEAST_PAIRS, LEAST_RUNS, BOUND = 6, 3, 5000.0  # us
+PASS = 1 << 20  # commands of a run of BenchmarkEngineSymbols
 
 
 def load(out):
@@ -133,12 +135,42 @@ def core(out, host):
             path = os.path.join(out, "core", r, v + ".txt")
             for m in filter(None, map(line.match, open(path) if os.path.exists(path) else [])):
                 times.setdefault(m.group(1), {}).setdefault(r, {})[v] = float(m.group(2))
+    if not times:
+        return
     print(f"== The matching core, ns per command: medians; {NEW} against {CORE}")
     for name, rounds in times.items():
         both = [t for t in rounds.values() if len(t) == 2]
         if both:
             a, b = (statistics.median(t[v] for t in both) for v in (CORE, NEW))
             print(f"{name}: {a:.1f} to {b:.1f} ({1e3 / a:.2f}M to {1e3 / b:.2f}M commands/s); " + compare([(t[CORE], t[NEW]) for t in both]))
+    print()
+
+
+def symbols(out, host):
+    """The engine without HTTP by number of symbols, a run of each version a
+    round. The k-th line of a case is that of its k-th run that exited 0."""
+    times = {}
+    for part, v in (("engine-old", OLD), ("engine", NEW)):
+        for dist in ("uniform", "zipf"):
+            path = os.path.join(out, "symbols", part, dist + ".txt")
+            lines = {}
+            for name, ns in re.findall(r"^(Benchmark\S+?)(?:-\d+)?\s+1\s+([\d.]+) ns/op", open(path).read() if os.path.exists(path) else "", re.M):
+                lines.setdefault(name, []).append(float(ns))
+            for name, ns in lines.items():
+                good = [label.split()[-1] for label, h in host.items() if label.startswith(f"symbols {part} {name} round ") and h["exit"] == 0 and not h["void"]]
+                if len(good) != len(ns):
+                    print(f"{path}: {len(ns)} lines of {name} for {len(good)} good runs; left out")
+                    continue
+                for r, t in zip(good, ns):
+                    times.setdefault(name, {}).setdefault(r, {})[v] = t
+    if not any(OLD in t for rounds in times.values() for t in rounds.values()):
+        return
+    print(f"== The engine without HTTP, commands/s: median (range) of the runs in pairs; {NEW} against {OLD} by the time of a run")
+    for name, rounds in sorted(times.items(), key=lambda t: (t[0].partition("/dist=")[2], int(re.search(r"/S=(\d+)", t[0]).group(1)))):
+        both = [t for t in rounds.values() if len(t) == 2]
+        rate = {v: [PASS / t[v] * 1e9 for t in both] for v in (OLD, NEW)}
+        if both:
+            print(f"{name.partition('/')[2]}: " + "; ".join(f"{v} {statistics.median(x):,.0f} ({min(x):,.0f} to {max(x):,.0f})" for v, x in rate.items()) + "; " + compare([(t[OLD], t[NEW]) for t in both]))
     print()
 
 
@@ -153,7 +185,11 @@ def machine(host):
 
 
 def main(out):
+    global OLD, NEW, CORE
+    with open(os.path.join(out, "env-1.txt")) as f:
+        NEW, OLD, CORE = (re.findall(r"(\S+) is [0-9a-f]{40}\b", f.readline()) + [""])[:3]
     host = load(out)
+    symbols(out, host)
     latency(e2e(out, host, "latency"))
     sweep(e2e(out, host, "sweep"))
     core(out, host)

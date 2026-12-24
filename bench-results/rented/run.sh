@@ -1,28 +1,33 @@
 #!/usr/bin/env bash
-# Measures version 0.3.0 on a rented Linux machine under the rules of D100:
+# Measures version 0.4.0 beside 0.3.0 on a rented Linux machine under the
+# rules of D100 and D124:
 #
 #   bash bench-results/rented/run.sh          start, or go on after a restart
 #   bash bench-results/rented/run.sh status   how far it is
 #
-# It needs root on Ubuntu 24.04 (amd64) with git, curl, python3, cmake and
-# g++, as runpod/base has them, at least 4 CPUs, 14 GB of memory, 20 GB of
-# disk and a clone with its history, whose cmd/, book/, internal/ and go.mod
-# are those of 0.3.0. Everything goes under ~/me-rented (RENTED_HOME). Go and
-# the C++ headers come from pinned files with their SHA-256; Go checks its
+# It needs root on Ubuntu 24.04 (amd64) with git, curl and python3, as
+# runpod/base has them, at least 4 CPUs, 14 GB of memory, 20 GB of disk and a
+# clone with its history, whose cmd/, book/, internal/, go.mod and go.sum are
+# those of 0.4.0. Everything goes under ~/me-rented (RENTED_HOME). Go and the
+# C++ headers come from pinned files with their SHA-256; Go checks its
 # modules against go.sum, and the other sources are git commits.
 #
 # In order: the gate of host.py, up to three times, 5 minutes apart, which
 # ends the run unless the machine is quiet and its disk syncs; then
+#   symbols   bench-results/symbols/run.sh (D069)
 #   latency   10 rounds at 10,000 requests/s for 300 s, one symbol
 #   sweep     5 rounds from 5,000 to 71,429 requests/s, 30 s each
-#   symbols   bench-results/symbols/run.sh (D069)
-#   restart   bench-results/restart/run.sh (D075)
+#   restart   bench-results/restart/run.sh (D075), of 0.4.0 alone
+# and, only if PARTS names them, as book/ is that of 0.3.0,
 #   core      10 rounds of the matching core's benchmarks
-#   harness   the flash1-dev benchmark, 20 audits and 10 rounds
-# latency, sweep and core run 0.3.0 beside an earlier version, the one that
-# goes first changing each round. In latency and sweep the engine has one half
-# of the CPUs and loadgen the other (host.py layout); the rest has them all.
-# Only harness chooses CPUs itself, the two that host.py gives it.
+#   harness   the flash1-dev benchmark, 20 audits and 10 rounds, which needs
+#             cmake and g++ too
+# PARTS lists the parts in their order, the one that matters most first: what
+# the deadline leaves out is the last. All but restart and harness run 0.4.0
+# beside an earlier version, the one that goes first changing each round. In
+# latency and sweep the engine has one half of the CPUs and loadgen the other
+# (host.py layout); the rest has them all. Only harness chooses CPUs itself,
+# the two that host.py gives it.
 #
 # out gets env-N.txt (the machine, for the N-th call), gate.txt, progress.txt,
 # host.jsonl (a line for each run: its times, exit code, what others took of
@@ -31,19 +36,19 @@
 # and SHA-256 stand in archive.txt; done.txt comes last.
 #
 # The same command goes on after a restart: a run that host.jsonl or a part's
-# runs.txt has is not run again. The first call sets the deadline, HOURS (7)
+# runs.txt has is not run again. The first call sets the deadline, HOURS (5)
 # later; whatever runs then is stopped, and what is there is packed.
 #
-# TRIAL=1 goes through every part in about 20 minutes with short runs and few
-# of them, in ~/me-rented-trial. Its times are not results.
+# TRIAL=1 goes through the four parts in about 5 minutes with short runs and
+# few of them, in ~/me-rented-trial. Its times are not results.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$here/../.." && pwd)
 trial=${TRIAL:-}
 B=${RENTED_HOME:-${HOME:-/root}/me-rented${trial:+-trial}}
 OUT=$B/out
-new=0.3.0 new_commit=1397d8c6eb889b9742013df1a0dcbe3ffd80d7c2
-old=0.2.1 old_commit=737ed0fc989e0be0b3359c3cd64e55d2c1bd6173
+new=0.4.0 new_commit=0df6ba1791941409ef71c4e5093e59b4776f2ae2
+old=0.3.0 old_commit=1397d8c6eb889b9742013df1a0dcbe3ffd80d7c2
 core=cb54d8d core_commit=cb54d8d9ccfbd40e6eb0cd3ee52d07f7572895d1
 go_url=https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
 go_sum=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
@@ -53,18 +58,20 @@ debs=(
 	"http://archive.ubuntu.com/ubuntu/pool/main/b/boost1.83/libboost1.83-dev_1.83.0-2.1ubuntu3_amd64.deb 747b364a7d578babed9efa4c40446be4ba3470ac5b2c9951b0e3bde3d7bb47d6"
 	"http://archive.ubuntu.com/ubuntu/pool/universe/f/fmtlib/libfmt-dev_9.1.0+ds1-2_amd64.deb cc05cae4b7c6e541b6871e3333329605c0d90312a852f2c3b507ad5c30dd9914"
 )
-hours=${HOURS:-7} idle=60 pause=300
+parts=" ${PARTS:-symbols latency sweep restart} "
+hours=${HOURS:-5} idle=60 pause=300
 latency_rounds=10 latency_window=300s sweep_rounds=5 warmup=10s sweep_window=30s
 rates=(5000 10000 15000 20000 25000 30000 40000 50000 60000 71429)
 core_rounds=10 harness_rounds=10
-# Seconds before the deadline after which a part starts no round.
-declare -A reserve=([latency]=16200 [sweep]=10800 [symbols]=6000 [restart]=4200 [core]=3000 [harness]=300)
+# Seconds before the deadline after which a part starts no round: a little
+# more than one round takes.
+declare -A reserve=([symbols]=600 [latency]=780 [sweep]=960 [restart]=900 [core]=180 [harness]=300)
 if [ -n "$trial" ]; then
 	hours=${HOURS:-1} idle=10 pause=10
 	latency_rounds=2 latency_window=5s sweep_rounds=1 warmup=2s sweep_window=3s rates=(5000 20000)
 	core_rounds=1 harness_rounds=1
 	reserve=([latency]=0 [sweep]=0 [symbols]=0 [restart]=0 [core]=0 [harness]=0)
-	export COUNTS="1 10" ROUNDS=1 MEMRUNS=1 IDLE=2s FULLS=1
+	export COUNTS="1 1000" ROUNDS=1 MEMRUNS=1 IDLE=2s FULLS=1
 	export JUDGED="capped-k1:capped:1:1" REPORTED="capped-s1000-k1:capped:1000:1"
 fi
 
@@ -84,10 +91,14 @@ elif [ $# != 0 ] && [ "$1" != work ]; then
 	exit 2
 fi
 
-# pack makes the archive, under 1 MB: without the logs of the parts if it is
-# larger with them, as their figures stand in the parts' own files.
+# pack makes the archive, also of a part cut short. It is under 1 MB: without
+# the logs of the parts if it is larger with them, as their figures stand in
+# the parts' own files.
 pack() {
-	local f=$B/rented.tar.xz
+	local f=$B/rented.tar.xz p
+	for p in symbols restart; do
+		[ ! -d "$B/$p/out" ] || { rm -rf "${OUT:?}/$p" && cp -a "$B/$p/out" "$OUT/$p"; }
+	done
 	python3 -I "$here/summary.py" "$OUT" > "$OUT/summary.txt" 2>&1
 	tar -C "$B" --exclude='*.engine.log' -cJf "$f.new" out
 	[ "$(stat -c %s "$f.new")" -lt 1000000 ] || tar -C "$B" --exclude='*.engine.log' --exclude=logs -cJf "$f.new" out
@@ -142,6 +153,7 @@ measure() {
 	shift
 	ran "$label" || host run "$HOST_RECORD" "$label" "$@"
 }
+has() { [[ $parts = *" $1 "* ]]; }
 fetch() { # URL SHA256 FILE
 	if ! echo "$2  $3" | sha256sum -c --status 2> /dev/null; then
 		curl -fsSL --retry 5 --retry-all-errors -o "$3" "$1" && echo "$2  $3" | sha256sum -c --quiet
@@ -156,13 +168,16 @@ setup() {
 	if [ ! -e "$B/go" ]; then
 		rm -rf "$B/unpack" && mkdir "$B/unpack" && tar -C "$B/unpack" -xzf "$B/dl/go.tgz" && mv "$B/unpack/go" "$B/go" || return 1
 	fi
-	for v in "${debs[@]}"; do
-		read -r url sum <<< "$v"
-		fetch "$url" "$sum" "$B/dl/$(basename "$url")" && dpkg -x "$B/dl/$(basename "$url")" "$B/include" || return 1
-	done
+	if has harness; then
+		for v in "${debs[@]}"; do
+			read -r url sum <<< "$v"
+			fetch "$url" "$sum" "$B/dl/$(basename "$url")" && dpkg -x "$B/dl/$(basename "$url")" "$B/include" || return 1
+		done
+	fi
 	[ -e "$B/bin/ready" ] && return
 	for v in "$old $old_commit" "$core $core_commit"; do
 		read -r v sum <<< "$v"
+		[ "$v" != $core ] || has core || continue
 		rm -rf "$B/src/$v"
 		mkdir -p "$B/src/$v"
 		git -C "$R" archive "$sum" | tar -x -C "$B/src/$v" || return 1
@@ -171,14 +186,14 @@ setup() {
 	engine() { (cd "$1" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=v$2" -o "$B/bin/$3" "$4"); }
 	engine "$R" $new engine-$new ./cmd/engine && engine "$R" $new loadgen ./cmd/loadgen &&
 		engine "$B/src/$old" $old engine-$old ./cmd/engine &&
-		(cd "$R" && go test -c -o "$B/bin/book.$new.test" ./book) &&
-		(cd "$B/src/$core" && go test -c -o "$B/bin/book.$core.test" ./internal/book) &&
-		(cd "$B/bin" && sha256sum engine-* loadgen book.*) > "$OUT/builds.txt" &&
+		{ ! has core || { (cd "$R" && go test -c -o "$B/bin/book.$new.test" ./book) &&
+			(cd "$B/src/$core" && go test -c -o "$B/bin/book.$core.test" ./internal/book); }; } &&
+		(cd "$B/bin" && sha256sum *) > "$OUT/builds.txt" &&
 		touch "$B/bin/ready"
 }
 
 env_txt() {
-	echo "call at $(t); head $(git -C "$R" rev-parse HEAD); $new is $new_commit, $old is $old_commit, $core is $core_commit"
+	echo "call at $(t); head $(git -C "$R" rev-parse HEAD); $new is $new_commit, $old is $old_commit$(! has core || echo ", $core is $core_commit")"
 	echo "go: $(go version), GOTOOLCHAIN=$GOTOOLCHAIN; g++: $(g++ --version | head -1)"
 	echo "CPUs: $cpus; engine $engine, loadgen $loadgen; harness: matcher $matcher, drainer $drainer, in $caches L3 cache(s); other threads of their cores: ${outside:-none}"
 	echo "CPU, L3 cache and core: $place"
@@ -233,16 +248,10 @@ part_sweep() {
 part_symbols() {
 	# Up to 32 log fsyncs run at once here, and the kernel's work for them
 	# counts as that of others.
-	HOST_LIMIT=0.25 SYMBOLS_HOME=$B/symbols UNTIL=$((deadline - reserve[symbols])) bash "$R/bench-results/symbols/run.sh" >> "$OUT/symbols.log" 2>&1
-	local code=$?
-	rm -rf "$OUT/symbols" && cp -a "$B/symbols/out" "$OUT/symbols"
-	return $code
+	HOST_LIMIT=0.25 OLD=$B/src/$old SYMBOLS_HOME=$B/symbols UNTIL=$((deadline - reserve[symbols])) bash "$R/bench-results/symbols/run.sh" >> "$OUT/symbols.log" 2>&1
 }
 part_restart() {
 	RESTART_HOME=$B/restart UNTIL=$((deadline - reserve[restart])) bash "$R/bench-results/restart/run.sh" >> "$OUT/restart.log" 2>&1
-	local code=$?
-	rm -rf "$OUT/restart" && cp -a "$B/restart/out" "$OUT/restart"
-	return $code
 }
 part_core() {
 	local r
@@ -311,7 +320,7 @@ for attempt in 1 2 3; do
 done
 if [ -z "$pass" ]; then say "the machine did not pass the gate (gate.txt): $(tail -n 1 "$OUT/gate.txt")"; exit 1; fi
 
-for part in ${PARTS:-latency sweep symbols restart core harness}; do
+for part in $parts; do
 	[ -e "$OUT/$part.done" ] && continue
 	say "part $part"
 	"part_$part"
