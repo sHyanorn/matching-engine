@@ -6,10 +6,13 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
 )
@@ -19,6 +22,12 @@ import (
 func withHolds(t *testing.T, held func(*os.File) (bool, error)) {
 	t.Cleanup(func() { holds = onDisk })
 	holds = held
+}
+
+// withFlush has starts fsync the files of the log with f until the test ends.
+func withFlush(t *testing.T, f func(*os.File) error) {
+	t.Cleanup(func() { flush = (*os.File).Sync })
+	flush = f
 }
 
 // killed returns the configuration of an engine that a kill ended after
@@ -74,16 +83,33 @@ func TestStartWritesLostRecordsAgain(t *testing.T) {
 	path := segPath(cfg.DataDir, "A", 1)
 	before := statNow(t, path)
 	var mu sync.Mutex
-	var checked []string
+	var fsynced, checked []string
+	withFlush(t, func(f *os.File) error {
+		mu.Lock()
+		defer mu.Unlock()
+		fsynced = append(fsynced, f.Name())
+		return f.Sync()
+	})
 	withHolds(t, func(f *os.File) (bool, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		if !slices.Contains(fsynced, f.Name()) {
+			t.Errorf("%s is compared before its fsync", f.Name())
+		}
 		checked = append(checked, f.Name())
 		return f.Name() != path, nil
 	})
+	var st steps
+	cfg.trace = st.trace
 	warns := startupLogs(t, cfg, slog.LevelWarn)
+	cfg.trace = nil
 	if len(warns) != 1 || warns[0]["path"] != path {
 		t.Errorf("warnings %v, want one of the segment written again", warns)
+	}
+	// Its name is durable before anything else is done.
+	want := []string{"create " + segPath("", "A", 1), "syncdir " + filepath.Base(cfg.DataDir)}
+	if got := st.take(); len(got) < 2 || !slices.Equal(got[:2], want) {
+		t.Errorf("steps %v, want them to begin with %v", got, want)
 	}
 	if slices.Sort(checked); !slices.Equal(checked, []string{path, nextPath(cfg.DataDir, "A")}) {
 		t.Errorf("compared %v with the disk, want the segment and the next one", checked)
@@ -116,6 +142,88 @@ func TestStartKeepsWhatItCannotWriteAgain(t *testing.T) {
 	}
 	if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) || dirContents(t, cfg.DataDir)["A.next"] != next {
 		t.Errorf("the refused start changed the log: %v", err)
+	}
+}
+
+// TestStartNeedsWhatItReadsOnDisk: a start is refused and keeps the file if
+// the fsync of a file of the log fails, or the comparison with the disk, or
+// writing again what the disk lacks. The next start has every order.
+func TestStartNeedsWhatItReadsOnDisk(t *testing.T) {
+	cfg, live := killed(t)
+	path := segPath(cfg.DataDir, "A", 1)
+	before := statNow(t, path)
+	for name, set := range map[string]func(t *testing.T){
+		"fsync": func(t *testing.T) { withFlush(t, func(*os.File) error { return errInjected }) },
+		"comparison": func(t *testing.T) {
+			withHolds(t, func(*os.File) (bool, error) { return false, errInjected })
+		},
+		"writing again": func(t *testing.T) {
+			withHolds(t, func(f *os.File) (bool, error) { return false, os.Mkdir(f.Name()+".tmp", 0o755) }) // in the way of the new file
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			set(t)
+			if e, err := New(cfg); err == nil {
+				mustClose(t, e)
+				t.Error("the engine started")
+			}
+			if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+				t.Errorf("the segment is not the file it was: %v", err)
+			}
+		})
+	}
+	sameDepth(t, cfg, live)
+}
+
+// TestOneFileWrittenAgainAtATime: a file written again is whole in memory
+// meanwhile, so a start with many of them takes one after the other.
+func TestOneFileWrittenAgainAtATime(t *testing.T) {
+	cfg, live := killed(t)
+	var writing, most atomic.Int32
+	cfg.trace = func(op, _ string) {
+		if op == "create" { // the segment, and the next one
+			most.Store(max(most.Load(), writing.Add(1)))
+			time.Sleep(50 * time.Millisecond)
+			writing.Add(-1)
+		}
+	}
+	withHolds(t, func(*os.File) (bool, error) { return false, nil })
+	sameDepth(t, cfg, live)
+	if n := most.Load(); n != 1 {
+		t.Errorf("%d files written again at once, want 1", n)
+	}
+}
+
+// TestStartComparesWhatItReplays: with a snapshot a start compares the
+// segments after it and no others.
+func TestStartComparesWhatItReplays(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true}
+	keepSegments(&cfg)
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newTraffic("A", 0, layout16, 11).send(e, 100); err != nil {
+		t.Fatal(err)
+	}
+	waitSnapshots(t, e)
+	mustClose(t, e)
+	files, err := scanDir(cfg.DataDir, cfg.Symbols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	segs, snaps := files[0].segs, files[0].snaps
+	if len(segs) < 2 || len(snaps) == 0 {
+		t.Fatalf("segments %v and snapshots %v, want some covered", segs, snaps)
+	}
+	var compared []string
+	withHolds(t, func(f *os.File) (bool, error) {
+		compared = append(compared, f.Name()) // one file, so one goroutine
+		return true, nil
+	})
+	startupLogs(t, cfg, slog.LevelWarn)
+	if want := []string{segPath(cfg.DataDir, "A", snaps[len(snaps)-1]+1)}; !slices.Equal(compared, want) {
+		t.Errorf("compared %v, want %v", compared, want)
 	}
 }
 

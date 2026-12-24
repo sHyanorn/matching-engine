@@ -45,20 +45,33 @@ func onDisk(f *os.File) (bool, error) {
 	}
 	buf := diskBuffers.Get().(*[]byte)
 	defer diskBuffers.Put(buf)
-	want, got := (*buf)[:diskChunk], (*buf)[diskChunk:]
-	for off := int64(0); ; off += diskChunk {
-		n, err := f.ReadAt(want, off)
+	return sameContents(*buf, f.ReadAt, func(b []byte, off int64) (int, error) {
+		n, err := unix.Pread(int(disk.Fd()), b, off)
+		if errors.Is(err, unix.EINVAL) {
+			err = errors.ErrUnsupported
+		}
+		return n, err
+	})
+}
+
+// sameContents reports whether disk gives what memory gives, each read from
+// its start to its end into a half of buf at a time. A disk that cannot be
+// read does not, unless it fails with ErrUnsupported.
+func sameContents(buf []byte, memory, disk func(b []byte, off int64) (int, error)) (bool, error) {
+	want, got := buf[:len(buf)/2], buf[len(buf)/2:]
+	for off := int64(0); ; off += int64(len(want)) {
+		n, err := memory(want, off)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return false, err
 		}
-		m, err := unix.Pread(int(disk.Fd()), got, off)
-		if errors.Is(err, unix.EINVAL) {
-			return false, errors.ErrUnsupported
+		m, err := disk(got, off)
+		if errors.Is(err, errors.ErrUnsupported) {
+			return false, err
 		}
 		if err != nil || !bytes.Equal(want[:n], got[:m]) {
 			return false, nil
 		}
-		if n < diskChunk {
+		if n < len(want) {
 			return true, nil
 		}
 	}

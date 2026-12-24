@@ -8,11 +8,16 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 )
 
-// holds is onDisk; tests replace it, as they have no disk that fails.
-var holds = onDisk
+// flush and holds are what a start does with each file; tests replace them,
+// as they have no disk that fails.
+var (
+	flush = (*os.File).Sync
+	holds = onDisk
+)
 
 // putOnDisk has the disk hold what a start reads of the logs of symbols in
 // dir, the segments after the newest snapshot and the next segment, as files
@@ -22,7 +27,7 @@ var holds = onDisk
 // it compares the two, and writes a file that differs again, from memory, in
 // a new file that takes its name (D121). A snapshot has its name only since
 // its fsync succeeded.
-func putOnDisk(dir string, symbols []string, files []symbolFiles, logger *slog.Logger) error {
+func putOnDisk(dir string, symbols []string, files []symbolFiles, logger *slog.Logger, trace tracer) error {
 	var paths []string
 	for i, s := range symbols {
 		f, covered := files[i], uint64(0)
@@ -39,13 +44,17 @@ func putOnDisk(dir string, symbols []string, files []symbolFiles, logger *slog.L
 		}
 	}
 	var unknown, rewritten atomic.Int64
+	// One file is written again at a time: it is whole in the process's
+	// memory meanwhile, and a system short of memory drops what it holds of
+	// the others.
+	var rewriting sync.Mutex
 	err := inParallel(len(paths), func(i int) error {
 		f, err := os.OpenFile(paths[i], os.O_RDWR, 0) // Windows fsyncs no file open for reading only
 		if err != nil {
 			return err
 		}
 		same := false
-		if err = f.Sync(); err == nil {
+		if err = flush(f); err == nil {
 			same, err = holds(f)
 		}
 		if err = errors.Join(err, f.Close()); errors.Is(err, errors.ErrUnsupported) {
@@ -55,22 +64,24 @@ func putOnDisk(dir string, symbols []string, files []symbolFiles, logger *slog.L
 		if err != nil || same {
 			return err
 		}
+		rewriting.Lock()
+		defer rewriting.Unlock()
 		b, err := os.ReadFile(paths[i])
 		if err == nil {
 			err = checkLog(b)
 		}
 		if err == nil {
-			err = createLog(paths[i], b)
+			err = trace.step("create", paths[i], createLog(paths[i], b))
 		}
 		if err != nil {
-			return fmt.Errorf("%s: the disk lacks what the system holds of this file in memory, as after a failed write: %w", paths[i], err)
+			return fmt.Errorf("%s: the disk does not give back what the system holds of this file in memory, as after a failed write, and it could not be written again: %w", paths[i], err)
 		}
 		rewritten.Add(1)
-		logger.Warn("the disk lacked records that the system still held in memory, as after a failed write; they are written again", "path", paths[i])
+		logger.Warn("the disk did not give back what the system held of this file in memory, as after a failed write; it is written again", "path", paths[i])
 		return nil
 	})
 	if err == nil && rewritten.Load() > 0 {
-		err = syncDir(dir)
+		err = trace.step("syncdir", dir, syncDir(dir))
 	}
 	if n := unknown.Load(); err == nil && n > 0 {
 		logger.Warn("this file system does not tell what is on its disk and what only in memory: "+
