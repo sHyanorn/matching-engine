@@ -23,6 +23,8 @@
 #   5. summary.txt: each set's median, least and most restart time, and the
 #      rule: pass if the largest median of the judged sets is under twice
 #      the smallest.
+# The tests of step 2 name a benchmark that is not there, as without one the
+# test binary runs them twice (D110).
 # Each run is a process of its own, stopped after 30 minutes (writing or
 # checking a set) or 15 (the rest); a run that is stopped is recorded with
 # its exit code like any other. out gets env-N.txt for the N-th call,
@@ -146,11 +148,11 @@ for s in "${sets[@]}"; do
 		rc=0
 		if ! ran sets "write-$name"; then
 			rm -rf "$d"
-			run sets "write-$name" 30m -test.run '^TestWriteRestartSet$' -test.v -restart-dir "$d" -restart-flow "$flow" -restart-symbols "$syms" -restart-k "$k" || rc=$?
+			run sets "write-$name" 30m -test.run '^TestWriteRestartSet$' -test.bench '^$' -test.v -restart-dir "$d" -restart-flow "$flow" -restart-symbols "$syms" -restart-k "$k" || rc=$?
 			grep -h 'set:' "$log" | sed "s/^ *restart_bench_test.go:[0-9]*: set: /$name: /" >> "$OUT/sets.txt"
 		fi
 		if ok $rc; then
-			run sets "check-$name" 30m -test.run '^TestRestartMatchesReplay$' -test.v -restart-dir "$d" -restart-symbols "$syms" || rc=$?
+			run sets "check-$name" 30m -test.run '^TestRestartMatchesReplay$' -test.bench '^$' -test.v -restart-dir "$d" -restart-symbols "$syms" || rc=$?
 			echo "$name: exit $rc: $(grep -h 'restart_bench_test' "$log" | sed 's/^ *restart_bench_test.go:[0-9]*: //')" >> "$OUT/check.txt"
 		fi
 		if grep -q 'in another state than a replay' "$log"; then
