@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -664,15 +665,27 @@ func (l *cmdLog) takeNext(apply func(logRecord) error) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close() // err is the one to report
+		return false, err
+	}
 	h, err := readSegHeader(f, l.symbol, l.index, first)
 	if cerr := f.Close(); cerr != nil {
 		return false, cerr
+	}
+	if unread := (*fs.PathError)(nil); errors.As(err, &unread) {
+		return false, err // it may hold answered commands
 	}
 	if err != nil || h.layout != l.layout {
 		if err := os.Remove(path); err != nil {
 			return false, err
 		}
-		l.logger.Info("removed a next segment a crash left", "symbol", l.symbol, "path", path)
+		if records := info.Size() - int64(len(appendSegHeader(nil, l.symbol, l.index, l.layout, first))); records > 0 {
+			l.logger.Warn("removed a next segment a crash left, with commands that follow some missing from the log", "symbol", l.symbol, "path", path, "bytes", records)
+		} else {
+			l.logger.Info("removed a next segment a crash left", "symbol", l.symbol, "path", path)
+		}
 		return false, nil
 	}
 	// The records before it are on disk before its name is, as in finishSeal.
@@ -945,13 +958,18 @@ func (l *cmdLog) renew() (undo func() error, err error) {
 
 // finishSeal is the helper's part of a seal: it fsyncs the sealed segment
 // and closes it, fsyncs the next one, names it and fsyncs the directory,
-// so that the name is durable only after every record before it. The
-// steps share one place, as each holds a thread while it runs (D068).
+// so that the name is durable only after every record before it. After a
+// failure it gives no name, as records may be missing in the sealed segment
+// though its fsync succeeds. The steps share one place, as each holds a
+// thread while it runs (D068).
 func (l *cmdLog) finishSeal(job *sealJob) error {
 	l.hfile = job.file
 	err := l.withPlace(func() error {
 		err := l.trace.step("fsync", segPath(l.dir, l.symbol, job.first), l.syncFile(job.old))
 		err = errors.Join(err, job.old.Close())
+		if f := l.helperErr.Load(); err == nil && f != nil {
+			err = f.err
+		}
 		if err == nil {
 			err = l.trace.step("fsync", nextPath(l.dir, l.symbol), l.syncFile(job.file))
 		}
@@ -971,16 +989,16 @@ func (l *cmdLog) finishSeal(job *sealJob) error {
 }
 
 // createNext creates <symbol>.next empty, fsyncs it and the directory, and
-// leaves it open in nextFile, under one place. It opens the file through
-// an os.Root, which on Windows opens a file that can be renamed while
-// open, as finishSeal renames it.
+// leaves it open in nextFile, under one place. It never empties a file that
+// is there. It opens the file through an os.Root, which on Windows opens a
+// file that can be renamed while open, as finishSeal renames it.
 func (l *cmdLog) createNext() error {
 	return l.withPlace(func() error {
 		r, err := os.OpenRoot(l.dir)
 		if err != nil {
 			return err
 		}
-		f, err := r.OpenFile(filepath.Base(nextPath(l.dir, l.symbol)), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
+		f, err := r.OpenFile(filepath.Base(nextPath(l.dir, l.symbol)), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
 		err = errors.Join(err, r.Close())
 		if err == nil {
 			err = f.Sync()
@@ -1067,14 +1085,16 @@ func (l *cmdLog) syncLoop(wake <-chan struct{}) {
 			err = l.fsync(l.hfile)
 		}
 		// An fsync after a failed one can succeed without the lost writes.
-		if err == nil && l.helperErr.Load() == nil {
+		ok := err == nil && l.helperErr.Load() == nil
+		if ok {
 			l.synced.set(mark)
 		}
 		// The segment of a seal not yet finished is still named
 		// <symbol>.next, so the next one waits: the seal was stored before
 		// the next segment was wanted, and the wake it sent finishes it
-		// first.
-		if err == nil && l.next.Load() == nextWanted && l.pending.Load() == nil {
+		// first. After a failure the seal is never finished, and no next
+		// segment may be created in the place of that one (D120).
+		if ok && l.next.Load() == nextWanted && l.pending.Load() == nil {
 			if op, err = "create the next segment", l.createNext(); err == nil {
 				l.next.Store(nextReady)
 			}
