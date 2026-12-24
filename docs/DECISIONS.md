@@ -772,3 +772,24 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Checked: TestRetryAfterAFailedLog, TestRetryInAFailedBatch, TestUnreadableLogAfterAFailedWrite, TestAppliedOrderReportedWhenSyncFails, TestDoneMapping, TestHaltOnAFailedLog
 - Alternatives: `200` with the status (hides that the order may not last); leaving it to the documents (the client asks with the same request it would send anyway)
 - Limits: A cancel sent again after the failure gets `log_failed` without `order`, also if the first one took effect. `GET /v1/orders/{id}` says which
+
+## D124 Version 0.4.0 beside 0.3.0 on one rented machine
+- Date: 2026-12-24
+- Decision: The speeds in the README that 0.4.0 can change are measured again before its release, by the command of D100 on a machine of the same kind. 0.3.0 runs beside it. This entry is fixed before the first run on that machine, and no rule in it moves after a result
+- Versions: 0.4.0 is 0df6ba1 and 0.3.0 is 1397d8c. The script stops unless its `cmd/`, `book/`, `internal/`, `go.mod` and `go.sum` are those of 0df6ba1
+- As in D100: the machine, its gate, the CPUs of the engine and loadgen, void runs, the sign test over pairs of one round, the highest rate, and what follows a restart or a lost machine. If the CPU is not an EPYC 9655, the figures are published with the name of the one it is
+- Order: (1) D069, 1 to 10,000 symbols; (2) 10 rounds of one symbol at 10,000 requests/s; (3) 5 rounds from 5,000 to 71,429 requests/s; (4) D075, the restart. The script stops 5 hours after its first call and starts no round that would not fit. So the restart is the first to go if time runs short, then the rates, and the symbols are the last. What did not run is listed as not run
+- New in D069: in its throughput the engine of 0.3.0 runs each case too, right before 0.4.0 in odd rounds and right after it in even ones. A void run is left out with the other run of its pair, and fewer than 6 pairs give no figure. These are 12 comparisons at p < 0.05 each, so one can show a difference by chance. Memory, idle CPU and the books alone are measured for 0.4.0 only
+- D075 runs 0.4.0 only, so no claim is made there against 0.3.0
+- Not run: the matching core and the other engines. `book/`, `internal/flow`, `internal/harness`, `cmd/harness-adapter`, `go.mod` and `go.sum` are byte for byte those of 0.3.0
+- What the README will say, a loss included:
+  - The table names 0.4.0 and the CPU. The rows of the core, its memory and the other engines keep their figures and name 0.3.0
+  - One symbol: the medians of p50, p99 and p99.9 of 0.4.0 and the largest latency of its runs, whether better or worse than the row they replace. If 0.4.0 is slower than 0.3.0 at one of the three percentiles, the README says at which and by how much. If no difference shows or it is faster, only docs/BENCHMARKS.md says so
+  - Highest rate: that of 0.4.0, with that of 0.3.0 beside it if it is higher. The sentence at the top of the README takes the same figure
+  - More than one symbol: the median commands per second of 0.4.0 with symbols drawn uniformly, at 1 and at 10,000 symbols. If 0.4.0 is slower than 0.3.0 at any of the six counts, drawn uniformly, the README says at which and by how much. The counts by Zipf are in docs/BENCHMARKS.md, a loss included
+  - The release notes give both versions at 1,000 and at 10,000 symbols on this machine. If 0.4.0 is not faster there, they say that the gain was measured on two machines with slower disks and did not show on this one
+  - Restart: the medians after 1M and after 105M commands, which replace the 0.17 s of 0.3.0 also if they are longer. D121 has a start compare the log with the disk, which takes time. If D075 fails, the README says that the time grows with the history. If a start from a snapshot gives another state than a replay, no figure, and the fault is mended before the release
+  - A part without a figure keeps its old row, with the version it comes from
+- Rationale: The README gives the speeds of the version people run. The figures of 0.3.0 come from another machine and another hour, so 0.3.0 runs again beside 0.4.0. Many symbols come first, as they are what 0.4.0 changes
+- Alternatives: comparing with the published run of 0.3.0 (two machines of one type differ); running all six parts (two of them measure code that did not change)
+- Limits: those of D100. A run of D069 ends with the last answer and not with the last fsync, for both versions, and with many symbols 0.4.0 answers more commands that are not on disk yet (D110)

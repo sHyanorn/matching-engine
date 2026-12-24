@@ -8,6 +8,8 @@
 #   1. go test -c of internal/engine with GOTOOLCHAIN=go1.27.5.
 #   2. Throughput: 10 rounds of BenchmarkSymbols and BenchmarkEngineSymbols,
 #      uniform and zipf, at every count; round r starts at the r-th count.
+#      With OLD, the source of an earlier version, its engine runs each case
+#      too, right before the other in odd rounds and right after it in even.
 #   3. Memory: BenchmarkSymbolsMemory and BenchmarkEngineSymbolsMemory at
 #      every count, resting and empty, 3 runs; the engine with resting
 #      orders once per count.
@@ -16,9 +18,10 @@
 # (the rest); a run that is stopped is recorded with its exit code like any
 # other. out gets env-N.txt for the N-th call, runs.txt (each run with its
 # UTC start and end and exit code), logs/ (each run's output), the benchmark
-# lines of the runs that exited 0 in book/ and engine/{uniform,zipf}.txt and
-# memory/{book,engine,idle}.txt, and done.txt last. The call exits 1 if any
-# run exited with a code other than 0 and 75, a void run (D100).
+# lines of the runs that exited 0 in {uniform,zipf}.txt of book/, engine/ and,
+# for OLD, engine-old/, and in memory/{book,engine,idle}.txt, and done.txt
+# last. The call exits 1 if any run exited with a code other than 0 and 75, a
+# void run (D100).
 #
 # The same command after a call that was cut short goes on with the first
 # run that runs.txt does not have, and nothing in it is run again.
@@ -44,7 +47,7 @@ export GOTOOLCHAIN=go1.27.5 GOPATH=$B/gopath GOCACHE=$B/gocache GOFLAGS=-mod=rea
 unset GOMAXPROCS GOGC GODEBUG
 OUT=$B/out
 if [ -e "$OUT/done.txt" ]; then echo "complete before; nothing runs"; exit 0; fi
-mkdir -p "$OUT/logs" "$OUT/book" "$OUT/engine" "$OUT/memory"
+mkdir -p "$OUT/logs" "$OUT/book" "$OUT/engine" "$OUT/memory" ${OLD:+"$OUT/engine-old"}
 rm -rf "${TMPDIR:?}"/*
 
 # A symbol holds up to two files open (D072).
@@ -56,7 +59,8 @@ if [ "$hard" != unlimited ] && [ "$hard" -lt $((2 * most + 88)) ]; then
 fi
 
 echo "build $(t)"
-if ! (cd "$R" && go version && go test -c -o "$B/bin/engine.test" ./internal/engine) > "$OUT/build.txt" 2>&1; then
+if ! { (cd "$R" && go version && go test -c -o "$B/bin/engine.test" ./internal/engine) &&
+	{ [ -z "${OLD:-}" ] || (cd "$OLD" && go test -c -o "$B/bin/engine-old.test" ./internal/engine); }; } > "$OUT/build.txt" 2>&1; then
 	cat "$OUT/build.txt"
 	echo "the build failed; nothing runs"
 	exit 2
@@ -68,6 +72,7 @@ while [ -e "$OUT/env-$n.txt" ]; do n=$((n + 1)); done
 	echo "call $n, started $(t); counts ${counts[*]}, $rounds rounds, $memruns runs of memory and idle, idle for $idle"
 	echo "code: head $(git -C "$R" rev-parse HEAD), tree $(git -C "$R" rev-parse 'HEAD^{tree}'), uncommitted changes: $(git -C "$R" status --porcelain | wc -l) files"
 	echo "go: $(go version), GOTOOLCHAIN=$GOTOOLCHAIN; binary sha256 $(sha256sum "$B/bin/engine.test" | cut -d' ' -f1)"
+	[ -z "${OLD:-}" ] || echo "old: $OLD, binary sha256 $(sha256sum "$B/bin/engine-old.test" | cut -d' ' -f1)"
 	echo "GOMAXPROCS: unset, the default, $(getconf _NPROCESSORS_ONLN) here; GOGC: unset, the default 100"
 	echo "os: $(uname -srm), $(nproc) CPUs allowed, cgroup cpu.max: $(cat /sys/fs/cgroup/cpu.max 2> /dev/null)"
 	echo "kernel boot id: $(cat /proc/sys/kernel/random/boot_id)"
@@ -90,17 +95,18 @@ while [ -e "$OUT/env-$n.txt" ]; do n=$((n + 1)); done
 # benchmarks; the slowest runs took under 3 minutes (memory) and 1 minute
 # (the rest) in a test container.
 run() {
-	local part=$1 file=$2 round=$3 pat=$4 log st rc=0 to=15m label
+	local part=$1 file=$2 round=$3 pat=$4 log st rc=0 to=15m label bin=engine
 	local -a host=()
 	shift 4
 	label="$part ${pat//[\$^]/} round $round"
 	grep -qsF -- "$label start" "$OUT/runs.txt" && return
 	[ -z "${HOST_RECORD:-}" ] || host=(python3 -I "$R/bench-results/rented/host.py" run "$HOST_RECORD" "symbols $label")
 	[ "$part" = memory ] && to=30m
+	[ "$part" = engine-old ] && bin=engine-old
 	mkdir -p "$OUT/logs/$part"
 	log=$OUT/logs/$part/$(echo "${pat//[\$^]/}" | tr '/' '-')-$round.txt
 	st=$(t)
-	(cd "$B/run" && "${host[@]}" timeout -s QUIT -k 1m "$to" "$B/bin/engine.test" -test.run '^$' -test.bench "$pat" -test.benchtime 1x -test.count 1 "$@") > "$log" 2>&1 || rc=$?
+	(cd "$B/run" && "${host[@]}" timeout -s QUIT -k 1m "$to" "$B/bin/$bin.test" -test.run '^$' -test.bench "$pat" -test.benchtime 1x -test.count 1 "$@") > "$log" 2>&1 || rc=$?
 	[ -s "$file" ] || grep -E '^(goos|goarch|pkg|cpu):' "$log" > "$file"
 	if [ $rc = 0 ]; then grep -E '^Benchmark.* ns/op' "$log" >> "$file" || rc=9; fi
 	echo "$label start $st end $(t) exit $rc" >> "$OUT/runs.txt"
@@ -115,6 +121,8 @@ late() {
 	echo "stopped $(t) before round $2 of $1, past the time for it" | tee -a "$OUT/not-run.txt"
 }
 
+engines=(engine engine)
+[ -z "${OLD:-}" ] || engines=("engine engine-old" "engine-old engine")
 for ((r = 1; r <= rounds; r++)); do
 	late throughput $r && break
 	echo "throughput round $r of $rounds $(t)"
@@ -122,7 +130,9 @@ for ((r = 1; r <= rounds; r++)); do
 		s=${counts[$(((r - 1 + k) % ${#counts[@]}))]}
 		for d in uniform zipf; do
 			run book "$OUT/book/$d.txt" $r "$(case_of BenchmarkSymbols $s dist=$d)"
-			run engine "$OUT/engine/$d.txt" $r "$(case_of BenchmarkEngineSymbols $s dist=$d)"
+			for e in ${engines[r % 2]}; do
+				run "$e" "$OUT/$e/$d.txt" $r "$(case_of BenchmarkEngineSymbols $s dist=$d)"
+			done
 		done
 	done
 done

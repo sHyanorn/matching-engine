@@ -223,11 +223,13 @@ These machines and versions have other figures. Their full tables are in [this d
 
 ## Measuring again
 
-Everything above that names no other machine, in one command on a rented Ubuntu 24.04 machine, in about 3.6 hours:
+What v0.4.0 can change, beside v0.3.0, in one command on a rented Ubuntu 24.04 machine, in about 3.4 hours ([D124](DECISIONS.md)):
 
 ```bash
 bash bench-results/rented/run.sh
 ```
+
+`PARTS="symbols latency sweep restart core harness"` before it adds the matching core and the other engines. The figures above come from [the script at 3fdbe9e](https://github.com/sHyanorn/matching-engine/blob/3fdbe9e/bench-results/rented/run.sh), which ran v0.3.0 beside v0.2.1.
 
 The core, end to end, and a start that replays a log:
 
