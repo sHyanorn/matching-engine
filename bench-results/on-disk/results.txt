@@ -1,0 +1,61 @@
+# How long a start takes when it compares the log with the disk (D121),
+# against v0.3.0 (f86f3ee). 2026-12-24, 04:37 to 04:44 UTC.
+# Intel Xeon 2.10 GHz (KVM), 4 vCPUs, 15 GB, Linux 6.18, ext4, Go 1.27.5, a shared
+# cloud VM. Five rounds, each start once with either version by turns and
+# nothing beside it, each engine killed after its first answer of /healthz.
+#
+# log-16     16 symbols, a segment of 1,330,000 commands each and no snapshot,
+#            1,042,720,448 bytes, 199,982 open orders
+# many-9950  9,950 symbols, a segment of 1,100 commands each and no snapshot,
+#            536,583,600 bytes, 188,057 open orders
+# written with TestWriteRestartSet -restart-k 0 and -restart-records
+# 1330000 or 1100. cache: the files were read before the start. disk: the
+# page cache was dropped.
+#
+# Seconds in the log line "recovered", median (least to most):
+#   log-16     cache  v0.3.0 11.97 (11.81 to 13.35)   D121 12.82 (12.65 to 13.49)
+#   log-16     disk   v0.3.0 13.27 (11.94 to 14.18)   D121 13.90 (12.63 to 14.27)
+#   many-9950  cache  v0.3.0  4.38 (4.27 to 5.62)   D121  4.89 (4.76 to 5.07)
+#   many-9950  disk   v0.3.0  6.79 (6.28 to 7.07)   D121  5.84 (5.68 to 6.01)
+
+set        from  version  recovered  first answer
+log-16     cache v0.3.0      11.97     11.99
+log-16     cache D121        12.82     12.85
+many-9950  cache v0.3.0       4.38      4.93
+many-9950  cache D121         4.87      5.35
+log-16     disk  v0.3.0      11.94     11.97
+log-16     disk  D121        12.63     12.68
+many-9950  disk  v0.3.0       7.07      7.64
+many-9950  disk  D121         5.68      6.20
+log-16     cache D121        12.65     12.68
+log-16     cache v0.3.0      11.91     11.95
+many-9950  cache D121         5.07      5.60
+many-9950  cache v0.3.0       5.62      6.33
+log-16     disk  D121        13.90     13.96
+log-16     disk  v0.3.0      13.27     13.31
+many-9950  disk  D121         6.00      6.55
+many-9950  disk  v0.3.0       6.96      7.56
+log-16     cache v0.3.0      11.81     11.82
+log-16     cache D121        13.49     13.54
+many-9950  cache v0.3.0       4.73      5.35
+many-9950  cache D121         5.00      5.50
+log-16     disk  v0.3.0      14.18     14.22
+log-16     disk  D121        14.27     14.32
+many-9950  disk  v0.3.0       6.45      7.02
+many-9950  disk  D121         5.73      6.23
+log-16     cache D121        13.01     13.02
+log-16     cache v0.3.0      13.35     13.40
+many-9950  cache D121         4.89      5.40
+many-9950  cache v0.3.0       4.36      4.88
+log-16     disk  D121        13.92     13.98
+log-16     disk  v0.3.0      13.41     13.45
+many-9950  disk  D121         5.84      6.33
+many-9950  disk  v0.3.0       6.28      6.83
+log-16     cache v0.3.0      12.24     12.26
+log-16     cache D121        12.66     12.70
+many-9950  cache v0.3.0       4.27      4.88
+many-9950  cache D121         4.76      5.21
+log-16     disk  v0.3.0      12.86     12.91
+log-16     disk  D121        13.67     13.71
+many-9950  disk  v0.3.0       6.79      7.40
+many-9950  disk  D121         6.01      6.59

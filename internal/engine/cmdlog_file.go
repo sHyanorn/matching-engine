@@ -647,10 +647,7 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
 		}
 	}
 	l.hfile = l.file
-	// A process that crashed may have left records only in the system's
-	// cache.
-	l.synced.n = covered
-	l.dirty = l.records > covered
+	l.synced.n = l.records // the files were put on disk before they were opened (D121)
 	return l, segs, nil
 }
 
@@ -752,16 +749,12 @@ func replaySegment(f *os.File, symbol string, index int, layout idLayout, first 
 	return good, h.version, err
 }
 
-// start begins the interval fsyncs, unless every batch is fsynced, and has
-// the records replayed fsynced.
+// start begins the interval fsyncs, unless every batch is fsynced.
 func (l *cmdLog) start() {
 	if !l.everyBatch {
 		l.timer = time.NewTimer(l.interval)
 		l.timer.Stop()
 		l.startHelper()
-	}
-	if l.dirty {
-		l.sync()
 	}
 }
 

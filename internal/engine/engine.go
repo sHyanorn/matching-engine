@@ -492,6 +492,9 @@ func New(cfg Config) (*Engine, error) {
 	if err != nil {
 		return fail(err)
 	}
+	if err := putOnDisk(cfg.DataDir, cfg.Symbols, files, cfg.Logger); err != nil {
+		return fail(err)
+	}
 	isNew := make(map[string]bool, len(created))
 	for _, path := range created {
 		isNew[path] = true

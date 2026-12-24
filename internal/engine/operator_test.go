@@ -373,16 +373,13 @@ func TestSettledTradesWaitForDisk(t *testing.T) {
 		}
 		mustClose(t, e)
 	}
-	// Records replayed count as on disk only after an fsync of this start.
+	// Records replayed count as on disk: New has put the files there before.
 	l, _, err := openLog(cfg.DataDir, "A", 0, layout16, 0, []uint64{1}, false, cfg, make(chan struct{}, 1), func(logRecord) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.synced.n != 0 || !l.dirty {
-		t.Fatalf("%d of %d records replayed count as on disk before an fsync, and one is due: %v", l.synced.n, l.records, l.dirty)
-	}
 	if err := l.close(); err != nil || l.synced.n != 2 {
-		t.Fatalf("%d records on disk after close, %v; want 2", l.synced.n, err)
+		t.Fatalf("%d records count as on disk, %v; want 2", l.synced.n, err)
 	}
 }
 
