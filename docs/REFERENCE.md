@@ -195,7 +195,7 @@ What was answered after the backup is gone. Its order IDs and trade numbers can 
 | 1,000 | 13 ms (14) | 322 ms (332) |
 | 9,950 | 27 ms (34) | 1.4 s (1.5) |
 
-There were 20 runs with 1 and 100 symbols, 60 with 100 at full load, and 5 with more.
+There were 20 runs with 1 and 100 symbols, 60 with 100 at full load, and 5 with more. The worst of so few is no upper limit: on [a second machine](../bench-results/many-symbols/second-machine.md#off-the-disk) with a slower disk it was 212 ms with 1,000 symbols at 20,000 commands/s, and 2 of 31 runs took over 100 ms.
 
 - **In simulated power cuts** with 1,000 symbols the oldest answered command lost was 9.7 ms old in 20 cuts at 20,000 commands/s, and 289 ms in 5 at full load.
 - **Another program that writes hard to the same disk** makes it 0.4 s with one symbol and 0.6 s with 1,000, at 20,000 commands/s.

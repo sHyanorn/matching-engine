@@ -164,5 +164,6 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] A power cut and a failing disk under a running engine, each by one command (`scripts/power-cut.sh`, `scripts/disk-error.sh`)
 - [x] After a failed write the log is read back, and what is in it takes effect (D122)
 - [x] The start on a failed disk and the power cut at a seal, both ways of fsyncing, in the same two scripts
+- [x] The same speeds on a second machine, and the figures of the release notes and documents for both (`bench-results/many-symbols/second-machine.md`)
 - [x] The rules for measuring v0.4.0 beside v0.3.0 on a rented machine, before its first run (D124)
 - [ ] That run, and its figures in the README and docs/BENCHMARKS.md
