@@ -197,7 +197,8 @@ What was answered after the backup is gone. Its order IDs and trade numbers can 
 
 - **In simulated power cuts** with 1,000 symbols the oldest answered command lost was 9.7 ms old in 20 cuts at 20,000 commands/s, and 289 ms in 5 at full load.
 - **Another program that writes hard to the same disk** makes it 0.4 s with one symbol and 0.6 s with 1,000, at 20,000 commands/s.
-- **A single fsync can stall.** With one symbol, the slowest command of 68 runs waited 263 ms.
+- **At full load a power cut takes more commands than with v0.3.0,** as more are answered: about 37,000 in the median of 5 cuts with 1,000 symbols, against 146.
+- **A single fsync can stall.** With one symbol, the slowest command of 68 runs waited 263 ms. With more than 100 symbols, one that stalls holds up the halts, the operator's cancels and the trades on the operator's port of all symbols. Answers to orders do not wait for it.
 
 `sudo scripts/power-cut.sh` repeats the power cuts on a disk of your own machine: it works in the directory `TMPDIR` names.
 

@@ -162,3 +162,5 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The documents say what a power loss takes with many symbols, and how fast the engine is with them
 - [x] The logs of more than 100 symbols are fsynced in shared rounds (D110)
 - [x] A power cut and a failing disk under a running engine, each by one command (`scripts/power-cut.sh`, `scripts/disk-error.sh`)
+- [x] After a failed write the log is read back, and what is in it takes effect (D122)
+- [x] The start on a failed disk and the power cut at a seal, both ways of fsyncing, in the same two scripts
