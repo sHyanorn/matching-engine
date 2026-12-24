@@ -386,7 +386,7 @@ func (m *market) retry(r *request) response {
 	id := r.name.order
 	st, found := m.orders.lookup(id)
 	switch {
-	case !found && m.layout.symbol(id) == m.index && r.name.open:
+	case !found && m.log.err() != nil && m.layout.symbol(id) == m.index && r.name.open:
 		// It came before r in the batch, and the write that failed left it out.
 		return response{err: m.log.err()}
 	case r.kind == reqReused:
