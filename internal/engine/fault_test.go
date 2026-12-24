@@ -600,6 +600,8 @@ func TestLogFailureReported(t *testing.T) {
 	if _, err := e.PlaceOrder(ctx, limitOrder("B", book.Buy, 100, 1)); err != nil || e.LogErr("B") != nil {
 		t.Fatalf("symbol B: order %v, LogErr %v; want both nil", err, e.LogErr("B"))
 	}
+	// The failure is stored before it is logged.
+	waitFor(t, "the error in the log", func() bool { return strings.Contains(logs.String(), `"level":"ERROR"`) })
 	if got := logs.String(); strings.Count(got, `"level":"ERROR"`) != 1 || !strings.Contains(got, `"symbol":"A"`) {
 		t.Fatalf("logs %q, want one error for A", got)
 	}

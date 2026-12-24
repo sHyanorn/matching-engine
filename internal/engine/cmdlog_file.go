@@ -1022,8 +1022,10 @@ func (l *cmdLog) turn() {
 	if l.closed {
 		return
 	}
-	// mark is read before pending: a seal stored after mark was read leaves
-	// records in another file than the one fsynced here.
+	// mark is read before pending, never after: a seal stored between the two
+	// leaves records in another file than the one fsynced here, and a mark
+	// read after it would count them as on disk. TestSealDuringATurn seals in
+	// inTurn, so inTurn stays between the two.
 	mark := l.mark.Load()
 	if l.inTurn != nil {
 		l.inTurn()

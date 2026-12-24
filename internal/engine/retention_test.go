@@ -599,6 +599,15 @@ func TestNamesOfSnapshotVersion1(t *testing.T) {
 	if id, now := placed(t, e, o); id != 131072 || now {
 		t.Errorf("retry of an undated name: order %d, placed %v; want 131072", id, now)
 	}
+	mustClose(t, e)
+	// Nor is such an order taken for one that was never placed, once the
+	// history has forgotten it.
+	e = newTestEngine(t, Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir, History: 1, Clock: clock.now.Load, ClientIDRetention: 24 * hour})
+	o = named("BTC-USD", book.Buy, 100, "fill-1")
+	o.Account, o.Qty = 2, 2
+	if r, err := e.PlaceOrder(context.Background(), o); !errors.Is(err, ErrOrderFinished) || r.OrderID != 196608 {
+		t.Errorf("retry of an undated name that the history has forgotten: order %d, %v; want ErrOrderFinished of 196608", r.OrderID, err)
+	}
 }
 
 func TestNegativeRetentionRefused(t *testing.T) {
