@@ -54,16 +54,25 @@ func killed(t *testing.T) (Config, Depth) {
 	return cfg, live
 }
 
+// statNow returns what os.SameFile needs of the file at path as it is now.
+// Windows would look at the path only once SameFile is called.
+func statNow(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.SameFile(info, info)
+	return info
+}
+
 // TestStartWritesLostRecordsAgain: a start that finds that the disk lacks
 // what the system still has of the log in memory writes it to new files,
 // says so, and has every order (D121).
 func TestStartWritesLostRecordsAgain(t *testing.T) {
 	cfg, live := killed(t)
 	path := segPath(cfg.DataDir, "A", 1)
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := statNow(t, path)
 	var mu sync.Mutex
 	var checked []string
 	withHolds(t, func(f *os.File) (bool, error) {
@@ -99,10 +108,7 @@ func TestStartKeepsWhatItCannotWriteAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := statNow(t, path)
 	next := dirContents(t, cfg.DataDir)["A.next"]
 	withHolds(t, func(*os.File) (bool, error) { return false, nil })
 	if _, err := New(cfg); !errors.Is(err, ErrCorruptLog) || !strings.Contains(err.Error(), path) {
