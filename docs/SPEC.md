@@ -136,10 +136,10 @@ Pushed message types: `trade`, `book_delta`, `book_snapshot`. Every data message
 
 ## 9. Performance targets and load testing
 
-On an ordinary laptop (with the CPU model stated in the report; measured on 4 vCPU cloud VMs instead):
+On an ordinary laptop (with the CPU model stated in the report; measured on a rented machine with 8 vCPUs instead):
 
 - Matching core benchmark: more than 1 million operations per second on a single symbol
-- End to end (from a REST order to receiving the trade push): p99 latency under 5 ms at a test load of 50,000 orders per second (not met: out of reach on the test VM, where the p99, measured before segments and snapshots, stays under 5 ms only up to 15k requests/s; BENCHMARKS.md)
+- End to end (from a REST order to receiving the trade push): p99 latency under 5 ms at a test load of 50,000 orders per second (not met: 50,000 orders are 71,429 requests, where the p99 is 58 ms; it stays under 5 ms up to 50,000 requests per second; BENCHMARKS.md)
 - Memory: memory usage with 1 million resting orders
 
 `cmd/loadgen` generates a reproducible random order flow (fixed random seed) that simulates a realistic distribution: prices normally distributed around the mid price, and about 30% cancels.

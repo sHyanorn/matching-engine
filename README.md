@@ -132,14 +132,20 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 
 ## Results
 
+Version 0.3.0 on a rented AMD EPYC 9655 with 8 vCPUs:
+
 | What | Result |
 |---|---|
-| Matching core, one symbol, 4 vCPU cloud VM | [6.25M to 8.88M commands/s](docs/BENCHMARKS.md#matching-core) |
-| Order to trade message, 10,000 requests/s for 300 s, 4 vCPU cloud VM | [p50 0.28 ms, p99 4.2 ms, p99.9 15 ms, largest 105 ms](docs/BENCHMARKS.md#with-segments-and-snapshots) |
-| The same on a laptop, an earlier version | [p99 0.97 ms; under 5 ms up to 25,000 requests/s](docs/BENCHMARKS.md#on-a-laptop) |
-| Memory of the core with 1M resting orders | [124 MiB](docs/BENCHMARKS.md#matching-core) |
-| Against CppTrader on a laptop, slowest scenario | [CppTrader 10.59M messages/s, this book 10.57M in batches and 5.16M one by one](docs/BENCHMARKS.md#on-the-laptop) |
+| Order to trade message, 10,000 requests/s | [p50 0.58 ms, p99 1.2 ms, p99.9 7.1 ms, largest 221 ms](docs/BENCHMARKS.md#end-to-end) |
+| Highest rate with p99 under 5 ms | [50,000 requests/s](docs/BENCHMARKS.md#end-to-end) |
+| Engine without HTTP | [1.50M commands/s with 1 symbol, 0.20M with 10,000](docs/BENCHMARKS.md#many-symbols) |
+| Matching core, one symbol | [13.2M to 18.4M commands/s](docs/BENCHMARKS.md#matching-core) |
+| Its memory with 1M resting orders | [124 MiB](docs/BENCHMARKS.md#matching-core) |
+| Restart from a snapshot | [0.17 s after 1M commands, less than twice as long after 105M](docs/BENCHMARKS.md#restart) |
+| Slowest scenario against other engines | [13.7M messages/s in batches, 5.9M one by one; CppTrader 13.0M, Kautenja 9.1M](docs/BENCHMARKS.md#against-other-engines) |
 | Same reports as other engines | [10,000 seeds in five scenarios](docs/BENCHMARKS.md#published-seeds) |
+
+The load generator's timer makes 0.47 of the 0.58 ms; from sending to the reply it is 0.09 ms. In batches this book is faster than Kautenja.
 
 ## Limits
 
