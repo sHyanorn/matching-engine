@@ -1,0 +1,161 @@
+diff --git a/internal/engine/cmdlog_file.go b/internal/engine/cmdlog_file.go
+index 50b4194..06b85e8 100644
+--- a/internal/engine/cmdlog_file.go
++++ b/internal/engine/cmdlog_file.go
+@@ -76,6 +76,7 @@ type cmdLog struct {
+ 	// places holds one token per fsync in progress in the engine: an fsync
+ 	// takes a place first, so at most cap(places) run at once (D068).
+ 	places chan struct{}
++	group  *fsGroup
+ 
+ 	// timer fires when unsynced writes are due an fsync, or when the
+ 	// helper's fsyncs are to be checked; armed says it is set, so an idle
+@@ -608,6 +609,7 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
+ 		sealAtSize: cfg.sealAtSize,
+ 		trace:      cfg.trace,
+ 		places:     places,
++		group:      cfg.group,
+ 		lastSync:   time.Now(),
+ 		records:    covered,
+ 	}
+@@ -1041,7 +1043,7 @@ func (l *cmdLog) sync() {
+ 		l.arm(l.interval)
+ 		return
+ 	}
+-	if err := l.fsync(l.file); err != nil {
++	if err := l.groupSync(l.file); err != nil {
+ 		l.fail("fsync", err)
+ 		return
+ 	}
+@@ -1064,7 +1066,7 @@ func (l *cmdLog) syncLoop(wake <-chan struct{}) {
+ 			op, err = "seal", l.finishSeal(job)
+ 			l.pending.Store(nil)
+ 		} else {
+-			err = l.fsync(l.hfile)
++			err = l.groupSync(l.hfile)
+ 		}
+ 		// An fsync after a failed one can succeed without the lost writes.
+ 		if err == nil && l.helperErr.Load() == nil {
+@@ -1093,6 +1095,24 @@ func (l *cmdLog) takeHelperErr() {
+ 	}
+ }
+ 
++var seam = os.Getenv("SEAM") != ""
++
++// groupSync has a syncfs for every log cover what was written to f. If it
++// fails, f's own fsync says whether f is among what could not be written.
++func (l *cmdLog) groupSync(f logFile) error {
++	if _, real := f.(*os.File); l.group == nil || (!real && seam) {
++		return l.fsync(f)
++	}
++	start := time.Now()
++	if l.group.sync() != nil {
++		return l.fsync(f)
++	}
++	if l.onSync != nil {
++		l.onSync(l.symbol, time.Since(start))
++	}
++	return nil
++}
++
+ // fsync flushes segment f, once it has a place.
+ func (l *cmdLog) fsync(f logFile) error {
+ 	return l.withPlace(func() error { return l.syncFile(f) })
+diff --git a/internal/engine/engine.go b/internal/engine/engine.go
+index 13acfc2..d3f7511 100644
+--- a/internal/engine/engine.go
++++ b/internal/engine/engine.go
+@@ -198,6 +198,8 @@ type Config struct {
+ 	// seal's helper, of the snapshotter and of a start, and the links and
+ 	// files an upgrade makes. Tests check the order.
+ 	trace tracer
++
++	group *fsGroup
+ }
+ 
+ // tracer is Config.trace: op is "seal", "fsync", "rename", "syncdir",
+@@ -493,6 +495,9 @@ func New(cfg Config) (*Engine, error) {
+ 		isNew[path] = true
+ 	}
+ 	places := make(chan struct{}, maxSyncs)
++	if cfg.group, err = newFSGroup(cfg.DataDir, cfg.SyncInterval); err != nil {
++		return fail(err)
++	}
+ 	e.snaps = newSnapshotter(cfg.DataDir, e.layout, cfg.Symbols, cfg, places)
+ 	var maxCounter, replayed uint64
+ 	var open int
+diff --git a/internal/engine/fsgroup.go b/internal/engine/fsgroup.go
+new file mode 100644
+index 0000000..95ae4a6
+--- /dev/null
++++ b/internal/engine/fsgroup.go
+@@ -0,0 +1,69 @@
++package engine
++
++import (
++	"os"
++	"sync"
++	"time"
++
++	"golang.org/x/sys/unix"
++)
++
++// fsGroup has many logs share one syncfs: a caller is answered by the first
++// that begins after its call. They begin at least pace apart.
++type fsGroup struct {
++	dir  *os.File
++	pace time.Duration
++
++	mu      sync.Mutex
++	next    *fsRound
++	running bool
++	last    time.Time
++}
++
++type fsRound struct {
++	done chan struct{}
++	err  error
++}
++
++func newFSGroup(dir string, pace time.Duration) (*fsGroup, error) {
++	d, err := os.Open(dir)
++	if err != nil {
++		return nil, err
++	}
++	return &fsGroup{dir: d, pace: min(max(pace, 0), DefaultSyncInterval)}, nil
++}
++
++func (g *fsGroup) sync() error {
++	g.mu.Lock()
++	if g.next == nil {
++		g.next = &fsRound{done: make(chan struct{})}
++	}
++	r := g.next
++	if !g.running {
++		g.running = true
++		go g.run()
++	}
++	g.mu.Unlock()
++	<-r.done
++	return r.err
++}
++
++func (g *fsGroup) run() {
++	for {
++		if d := g.pace - time.Since(g.last); d > 0 {
++			time.Sleep(d)
++		}
++		g.mu.Lock()
++		r := g.next
++		if r == nil {
++			g.running = false
++			g.mu.Unlock()
++			return
++		}
++		g.next = nil
++		g.mu.Unlock()
++		g.last = time.Now()
++		r.err = unix.Syncfs(int(g.dir.Fd()))
++		close(r.done)
++	}
++}
