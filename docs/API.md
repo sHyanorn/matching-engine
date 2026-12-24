@@ -45,7 +45,7 @@ Where the system limits open files, the engine holds only as many network connec
 
 A `log_failed` reply to `POST` or `DELETE` that also holds `order` means the command took effect, but its log record may not be durable. `events` says what it did. With an empty `events` the order was placed before, when you sent it with the same `client_id`, and `order` is its status now ([D123](DECISIONS.md)).
 
-Without `order` it has not taken effect. Linux can fail a write and keep it all the same, so the engine reads its log back to see ([D122](DECISIONS.md)). If that fails too, the log can hold the command, and it takes effect with the restart. So send an order again with its `client_id`, and it is placed only once; without a `client_id` there can be two. A cancel does no harm when it is sent again: it gets `409 order_finished` if the order is canceled already.
+Without `order` it has not taken effect. Linux can fail a write and keep it all the same, so the engine reads its log back to see ([D122](DECISIONS.md)). If that fails too, the log can hold the command, and it takes effect with the restart; until then its `client_id` stays taken, and gets `409 client_id_reused` on another symbol. So send an order again with its `client_id`, and it is placed only once; without a `client_id` there can be two. A cancel does no harm when it is sent again: it gets `409 order_finished` if the order is canceled already.
 
 ## Orders
 
