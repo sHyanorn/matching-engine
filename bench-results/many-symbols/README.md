@@ -111,6 +111,7 @@ Up to 100 symbols each log is fsynced on its own as in v0.3.0, above that all lo
 
 - **1 symbol keeps the bar set before,** 98% of the commands/s of v0.3.0: 99.7% over 20 rounds. The first 5 gave 96.9%.
 - **With 100 these runs can tell no difference.** Runs at full load fall into a slow state, about 270,000 commands/s, or a fast one, about 450,000, in both versions. Over 60 pairs, 40 of them in [`d110-100.jsonl`](d110-100.jsonl), the ratio of the medians is 0.82, that of the means 0.96, and the code of D110 was the faster in 31.
+- **On [a second machine](second-machine.md) with a slower disk** it takes 6.3 times the commands of v0.3.1 at 1,000 symbols and 14 times at 9,950.
 
 **Power cuts** (`scripts/power-cut.sh`, [`power-cuts.txt`](power-cuts.txt)): age of the oldest answered command that was gone, median and most.
 
@@ -177,5 +178,11 @@ python3 summary.py runs.jsonl
 [`rounds.py`](rounds.py) runs the cases of the rounds, with the test binaries `probe` and `round` in `$BIN` and a directory on the ext4 in `$DIR`. At 9,950 symbols and full load they send 262,144 commands.
 
 For the code of D110 apply [`probe-d110.diff`](probe-d110.diff) to [`probe_internal_test.go.txt`](probe_internal_test.go.txt) with `patch -p1`, and leave out `ways_test.go`, which runs every test twice. A run with shared rounds then ends in a panic if no write was started ahead. [`soak_test.go.txt`](soak_test.go.txt) is the run of ten minutes.
+
+### Was every write started ahead?
+
+Yes, in every figure given here for the code of D110 on ext4. The probe stands between the engine and its files, and the engine starts no write ahead for a file that lacks a method it asks for. It says nothing of it. The runs in `d110.jsonl` and `d110-other.jsonl` are older than commit 7111ce9: until then the engine asked for `Fd()` alone, which the probe had. Since then it asks for `Name()` too, which an earlier description of the probe left out. Built that way it measures shared rounds without `sync_file_range`. `probe-d110.diff` adds the method.
+
+The runs show it. At 20,000 commands/s with more than 100 symbols the median fsync of a run took 0.05 to 0.06 ms in all 20 of `d110.jsonl` and in all 100 written ahead of `rounds-choose.jsonl` and `rounds-judge.jsonl`, and 0.15 to 0.35 ms in the 80 that were not. `d110-100.jsonl` has 100 symbols only, where no write is started ahead.
 
 [`syncfs.md`](syncfs.md) says why one `syncfs` for all logs was turned down.
