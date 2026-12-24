@@ -8,7 +8,8 @@
 #
 # RATE=0 sends as fast as answers allow, for about 3 s with 1,000 symbols, and
 # AFTER=1000 cuts after 1 to 2 s in place of 2 to 3. FS=xfs takes XFS in place of ext4.
-# WRITER=1 has dd rewrite a file of 1 GB there meanwhile, as fast as it can.
+# WRITER=1 has dd rewrite a file of 3 GB there meanwhile, as fast as it can,
+# which is more than the kernel leaves in 16 GB of memory without writing it.
 # TEST is a test binary of internal/engine, by default built from here.
 set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -24,17 +25,17 @@ trap cleanup EXIT
 mkdir "$dir/mnt"
 test=${TEST:-$dir/test}
 [ -n "${TEST:-}" ] || (cd "$repo" && go test -c -o "$test" ./internal/engine)
-truncate -s 6G "$dir/disk"
+truncate -s 8G "$dir/disk"
 dev=$(losetup -f --show --direct-io=on "$dir/disk")
 if [ "$fs" = xfs ]; then mkfs.xfs -q "$dev"; else mkfs.ext4 -q -J size=1024 "$dev"; fi
 common=(-test.timeout 5m -cut-mount "$dir/mnt" -cut-state "$dir/state" -cut-symbols "$symbols")
 for round in $(seq "$rounds"); do
 	mount "$dev" "$dir/mnt"
-	rm -rf "$dir/mnt/d"
+	rm -rf "$dir/mnt/d" "$dir/mnt/other"
 	if [ -n "${WRITER:-}" ]; then
-		dd if=/dev/zero of="$dir/mnt/other" bs=1M count=1024 status=none
-		(while dd if=/dev/zero of="$dir/mnt/other" bs=1M count=1024 conv=notrunc status=none 2>/dev/null; do :; done) &
+		(while dd if=/dev/zero of="$dir/mnt/other" bs=1M count=3072 conv=notrunc status=none 2>/dev/null; do :; done) &
 		writer=$!
+		sleep 3
 	fi
 	"$test" -test.run '^TestPowerCut$' "${common[@]}" -cut-rate "${RATE:-20000}" -cut-after "$((${AFTER:-2000} + RANDOM % 1000))ms"
 	if [ -n "$writer" ]; then
