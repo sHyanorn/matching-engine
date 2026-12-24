@@ -26,7 +26,7 @@ flowchart LR
 
 - **One goroutine for each symbol** owns its book and its log. Books need no locks, and replaying a symbol's log gives the same book again ([D003](DECISIONS.md), [D016](DECISIONS.md)). Requests reach the goroutine through a bounded queue. When it is full, orders and cancels get `503` at once and queries wait for room ([D020](DECISIONS.md), [D024](DECISIONS.md)).
 - **The book** keeps its price levels in a red-black tree, with the orders of each level in the order they came ([D004](DECISIONS.md)). An index by order ID makes a cancel O(1). Prices and quantities are integers ([D002](DECISIONS.md)).
-- **The command log** is written before a command is applied and answered. A background goroutine fsyncs it every 10 ms ([D017](DECISIONS.md), [D031](DECISIONS.md)).
+- **The command log** is written before a command is applied and answered. A background goroutine fsyncs it every 10 ms ([D017](DECISIONS.md), [D031](DECISIONS.md)). With many symbols it [takes longer](#after-a-crash), since each has a log of its own to fsync and at most 32 fsync at once ([D068](DECISIONS.md)).
 - **Snapshots.** Each symbol's log is split into segments. After each full segment a background goroutine writes a snapshot of the symbol's state and then removes the segments it covers ([D072](DECISIONS.md), [D073](DECISIONS.md), [D074](DECISIONS.md)).
 - **The stream** sends each subscriber the whole book, then the levels each command changed, numbered without gaps. A client that falls behind is disconnected and subscribes again ([D018](DECISIONS.md), [D026](DECISIONS.md)).
 
@@ -57,7 +57,7 @@ flowchart LR
 | `-symbols` | `BTC-USD,ETH-USD` | The symbols, separated by commas. Their order must not change between runs; add new ones at the end. Leaving out one that the data directory holds [stops the start](#leaving-out-a-symbol) |
 | `-symbols-file` | none | A file with one symbol on each line, in place of `-symbols` |
 | `-limits-file` | none | [Limits](#limits-on-price-and-quantity) on the price and quantity of new orders, for each symbol |
-| `-sync-interval` | `10ms` | How often the logs are fsynced. Negative: after every batch, before its answers |
+| `-sync-interval` | `10ms` | How often the logs are fsynced, [less often with many symbols](#after-a-crash). Negative: after every batch, before its answers |
 | `-segment-size` | 64 MiB, above 16 symbols 1 GiB divided among them | Size at which a log segment ends and a snapshot follows |
 | `-client-id-retention` | `24h` | How long after an order has ended its `client_id` still names it. 0: for ever. A longer time set later does not bring back names already dropped |
 | `-queue-size` | 4,096, above 256 symbols 1,048,576 divided among them | Requests that can wait for one symbol |
@@ -183,7 +183,19 @@ What was answered after the backup is gone. Its order IDs and trade numbers can 
 | What crashed | What is lost |
 |---|---|
 | The engine process | Nothing that was answered. Every batch is given to the operating system before it is applied |
-| The machine, or its power | The commands since the last fsync: up to 10 ms, and those taken while an fsync was still running. With a negative `-sync-interval` nothing that was answered |
+| The machine, or its power | The commands since the last fsync: up to 10 ms, and those taken while an fsync was still running. With many symbols it is more, as the table below shows. With a negative `-sync-interval` nothing that was answered |
+
+Each symbol fsyncs a log of its own, all on one disk, and at most 32 at once. The time from a command's write to the end of its fsync, at full load ([`many-symbols`](../bench-results/many-symbols/README.md), v0.3.0 on ext4, a cloud VM with 4 vCPUs):
+
+| Symbols | 99% of the commands, median run |
+|---|---|
+| 1 | 12 ms |
+| 10 | 20 ms |
+| 100 | 36 ms |
+| 1,000 | 349 ms |
+| 9,950 | 3.6 s |
+
+A single fsync can stall as well: with one symbol, the slowest command of 68 runs waited 263 ms.
 
 An order ID given out before a crash is never given out again. A trade number can be: the trades of lost commands are gone, and the next trades take their numbers.
 
