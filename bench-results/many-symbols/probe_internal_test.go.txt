@@ -348,3 +348,6 @@ func (p *Probe) Lag() []int64 {
 	slices.Sort(all)
 	return all
 }
+
+// osFile is for rounds.diff, which has the system start writes ahead.
+func (f *probeFile) osFile() *os.File { return f.f.(*os.File) }

@@ -13,6 +13,8 @@ def key(r):
     if kind in ("shards", "beat"):
         logs = {"own": n + " logs", "shared": "one log"}[r["log"]]
         v = n + " goroutines, " + logs + (" on a beat" if kind == "beat" else "")
+    if kind == "round":
+        v = "in rounds, %s fsyncs at once" % n.rstrip("w") + (", written ahead" if n.endswith("w") else "")
     if b == "delay":
         v += ", delayed"
     if r["places"]:

@@ -1,0 +1,265 @@
+diff --git a/internal/engine/cmdlog_file.go b/internal/engine/cmdlog_file.go
+index 50b4194..c0682be 100644
+--- a/internal/engine/cmdlog_file.go
++++ b/internal/engine/cmdlog_file.go
+@@ -98,6 +98,11 @@ type cmdLog struct {
+ 	hfile     logFile
+ 	pending   atomic.Pointer[sealJob]
+ 
++	rounds  *rounds // in place of the helper and the timer
++	queued  atomic.Bool
++	syncing sync.Mutex // held while a round is at the log
++	closed  bool
++
+ 	// next is the state of <symbol>.next: nextNone, nextWanted once the
+ 	// segment is half full, and nextReady once the helper has created it
+ 	// and left it open in nextFile.
+@@ -608,6 +613,7 @@ func openLog(dir, symbol string, index int, layout idLayout, covered uint64, seg
+ 		sealAtSize: cfg.sealAtSize,
+ 		trace:      cfg.trace,
+ 		places:     places,
++		rounds:     cfg.rounds,
+ 		lastSync:   time.Now(),
+ 		records:    covered,
+ 	}
+@@ -742,6 +748,13 @@ func replaySegment(f *os.File, symbol string, index int, layout idLayout, first
+ // start begins the interval fsyncs, unless every batch is fsynced, and has
+ // the records replayed fsynced.
+ func (l *cmdLog) start() {
++	if l.rounds != nil {
++		l.wake = make(chan struct{}, 1)
++		if l.dirty {
++			l.enqueue()
++		}
++		return
++	}
+ 	if !l.everyBatch {
+ 		l.timer = time.NewTimer(l.interval)
+ 		l.timer.Stop()
+@@ -763,6 +776,19 @@ func (l *cmdLog) stopHelper() {
+ 	if l.wake == nil {
+ 		return
+ 	}
++	if l.rounds != nil {
++		l.syncing.Lock()
++		l.closed = true
++		l.syncing.Unlock()
++		if job := l.pending.Load(); job != nil {
++			if err := l.finishSeal(job); err != nil {
++				l.fail("seal", err)
++			}
++		}
++		l.wake, l.dirty = nil, l.queued.Load()
++		l.takeHelperErr()
++		return
++	}
+ 	l.timer.Stop()
+ 	l.armed = false
+ 	close(l.wake)
+@@ -801,16 +827,23 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
+ 	}
+ 	if l.wake != nil && l.size >= l.segSize/2 && l.next.CompareAndSwap(nextNone, nextWanted) {
+ 		// The helper creates the next segment once woken.
+-		select {
+-		case l.wake <- struct{}{}:
+-			l.asked++
+-			l.arm(l.interval)
+-		default: // the helper is woken already
++		if l.rounds == nil { // with rounds, this write has the log in the next one
++			select {
++			case l.wake <- struct{}{}:
++				l.asked++
++				l.arm(l.interval)
++			default: // the helper is woken already
++			}
+ 		}
+ 	}
+ 	switch {
+ 	case err != nil:
+ 		l.fail("write", err)
++	case l.rounds != nil:
++		if l.dirty {
++			l.dirty = false
++			l.enqueue()
++		}
+ 	case l.everyBatch || time.Since(l.lastSync) >= l.interval:
+ 		l.sync()
+ 	case l.dirty:
+@@ -862,7 +895,11 @@ func (l *cmdLog) rotate() {
+ 		}
+ 		l.pending.Store(&sealJob{old: l.file, first: l.first, file: f, nextFirst: first})
+ 		l.file, l.first, l.size = f, first, int64(len(header))
+-		l.sync()
++		if l.rounds != nil {
++			l.enqueue()
++		} else {
++			l.sync()
++		}
+ 	}
+ 	if l.failed == nil && l.onSeal != nil {
+ 		l.onSeal(l.symbol, time.Since(start))
+diff --git a/internal/engine/engine.go b/internal/engine/engine.go
+index 30ac6fd..156b127 100644
+--- a/internal/engine/engine.go
++++ b/internal/engine/engine.go
+@@ -202,6 +202,8 @@ type Config struct {
+ 	// seal's helper, of the snapshotter and of a start, and the links and
+ 	// files an upgrade makes. Tests check the order.
+ 	trace tracer
++
++	rounds *rounds
+ }
+ 
+ // tracer is Config.trace: op is "seal", "fsync", "rename", "syncdir",
+@@ -497,6 +499,7 @@ func New(cfg Config) (*Engine, error) {
+ 		isNew[path] = true
+ 	}
+ 	places := make(chan struct{}, maxSyncs)
++	cfg.rounds = newRounds(cfg.SyncInterval)
+ 	e.snaps = newSnapshotter(cfg.DataDir, e.layout, cfg.Symbols, cfg, places)
+ 	var maxCounter, replayed uint64
+ 	var open int
+diff --git a/internal/engine/rounds.go b/internal/engine/rounds.go
+new file mode 100644
+index 0000000..991d334
+--- /dev/null
++++ b/internal/engine/rounds.go
+@@ -0,0 +1,138 @@
++package engine
++
++import (
++	"os"
++	"strconv"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	"golang.org/x/sys/unix"
++)
++
++// rounds fsyncs the logs in rounds: at a beat, once the round before is
++// done, every log written to since is fsynced by a few workers. What is
++// written during a round is for the next.
++type rounds struct {
++	pace    time.Duration
++	workers int
++	ahead   bool // start the writes of every log of a round before its fsyncs
++
++	mu   sync.Mutex
++	due  []*cmdLog
++	wake chan struct{} // one for each time due is no longer empty
++}
++
++// newRounds reads SHARDS: the workers, and a "w" for ahead.
++func newRounds(pace time.Duration) *rounds {
++	s, ahead := strings.CutSuffix(os.Getenv("SHARDS"), "w")
++	n, err := strconv.Atoi(s)
++	if err != nil || pace <= 0 {
++		return nil
++	}
++	r := &rounds{pace: pace, workers: n, ahead: ahead, wake: make(chan struct{}, 1)}
++	go r.run()
++	return r
++}
++
++func (r *rounds) add(l *cmdLog) {
++	r.mu.Lock()
++	r.due = append(r.due, l)
++	first := len(r.due) == 1
++	r.mu.Unlock()
++	if first {
++		r.wake <- struct{}{}
++	}
++}
++
++func (r *rounds) run() {
++	var last time.Time
++	var spare []*cmdLog
++	for range r.wake {
++		if d := r.pace - time.Since(last); d > 0 {
++			time.Sleep(d)
++		}
++		last = time.Now()
++		r.mu.Lock()
++		logs := r.due
++		r.due = spare[:0]
++		r.mu.Unlock()
++		if r.ahead && len(logs) > 1 {
++			r.each(logs, (*cmdLog).startWrites)
++		}
++		r.each(logs, (*cmdLog).roundSync)
++		clear(logs)
++		spare = logs
++	}
++}
++
++func (r *rounds) each(logs []*cmdLog, do func(*cmdLog)) {
++	var next atomic.Int64
++	work := func() {
++		for {
++			i := int(next.Add(1)) - 1
++			if i >= len(logs) {
++				return
++			}
++			do(logs[i])
++		}
++	}
++	var wg sync.WaitGroup
++	for range min(r.workers, len(logs)) - 1 {
++		wg.Go(work)
++	}
++	work()
++	wg.Wait()
++}
++
++// enqueue has the next round fsync what was written so far.
++func (l *cmdLog) enqueue() {
++	l.mark.Store(l.records)
++	if !l.queued.Load() {
++		l.queued.Store(true)
++		l.rounds.add(l)
++	}
++}
++
++// roundSync is syncLoop's work for one wake.
++func (l *cmdLog) roundSync() {
++	l.syncing.Lock()
++	defer l.syncing.Unlock()
++	if l.closed {
++		return
++	}
++	l.queued.Store(false) // before mark is read: what comes later is for the next round
++	mark := l.mark.Load()
++	op, err := "fsync", error(nil)
++	if job := l.pending.Load(); job != nil {
++		op, err = "seal", l.finishSeal(job)
++		l.pending.Store(nil)
++	} else {
++		err = l.fsync(l.hfile)
++	}
++	if err == nil && l.helperErr.Load() == nil {
++		l.synced.set(mark)
++	}
++	if err == nil && l.next.Load() == nextWanted && l.pending.Load() == nil {
++		if op, err = "create the next segment", l.createNext(); err == nil {
++			l.next.Store(nextReady)
++		}
++	}
++	if err != nil {
++		l.helperErr.CompareAndSwap(nil, &helperFailure{op, err})
++	}
++}
++
++// startWrites has the system start to write what the segment holds.
++func (l *cmdLog) startWrites() {
++	l.syncing.Lock()
++	defer l.syncing.Unlock()
++	if l.closed {
++		return
++	}
++	if f, ok := l.hfile.(interface{ osFile() *os.File }); ok {
++		// Its failure is the fsync's to report.
++		_ = unix.SyncFileRange(int(f.osFile().Fd()), 0, 0, unix.SYNC_FILE_RANGE_WRITE)
++	}
++}
