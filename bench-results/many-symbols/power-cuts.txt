@@ -1,0 +1,90 @@
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 27168 lost 604 oldest 353.9 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 31857 lost 268 oldest 373.7 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 48278 lost 146 oldest 201.1 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 55678 lost 17 oldest 8.7 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 31737 lost 363 oldest 316.0 ms
+D110, ext4, 20,000/s: symbols 1000 answered 44380 lost 41 oldest 5.9 ms
+D110, ext4, 20,000/s: symbols 1000 answered 48678 lost 152 oldest 9.7 ms
+D110, ext4, 20,000/s: symbols 1000 answered 59078 lost 2 oldest 5.1 ms
+D110, ext4, 20,000/s: symbols 1000 answered 40002 lost 92 oldest 4.6 ms
+D110, ext4, 20,000/s: symbols 1000 answered 51652 lost 58 oldest 5.7 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 57115 lost 17 oldest 8.0 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 48282 lost 16 oldest 6.3 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 41444 lost 20 oldest 6.2 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 24869 lost 366 oldest 267.9 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 58163 lost 12 oldest 7.3 ms
+D110, ext4, 20,000/s: symbols 1000 answered 47368 lost 51 oldest 6.1 ms
+D110, ext4, 20,000/s: symbols 1000 answered 56491 lost 46 oldest 1.6 ms
+D110, ext4, 20,000/s: symbols 1000 answered 41750 lost 38 oldest 1.6 ms
+D110, ext4, 20,000/s: symbols 1000 answered 46137 lost 146 oldest 7.9 ms
+D110, ext4, 20,000/s: symbols 1000 answered 51699 lost 48 oldest 5.5 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 32792 lost 125 oldest 104.3 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 34182 lost 130 oldest 400.0 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 42804 lost 15 oldest 5.4 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 25853 lost 169 oldest 288.2 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 52561 lost 13 oldest 7.9 ms
+D110, ext4, 20,000/s: symbols 1000 answered 49591 lost 181 oldest 9.3 ms
+D110, ext4, 20,000/s: symbols 1000 answered 44357 lost 50 oldest 6.6 ms
+D110, ext4, 20,000/s: symbols 1000 answered 47964 lost 178 oldest 8.6 ms
+D110, ext4, 20,000/s: symbols 1000 answered 56080 lost 29 oldest 1.5 ms
+D110, ext4, 20,000/s: symbols 1000 answered 48247 lost 127 oldest 7.4 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 45482 lost 13 oldest 5.2 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 33684 lost 241 oldest 365.4 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 22258 lost 205 oldest 356.7 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 51687 lost 14 oldest 7.2 ms
+v0.3.0, ext4, 20,000/s: symbols 1000 answered 28199 lost 266 oldest 217.0 ms
+D110, ext4, 20,000/s: symbols 1000 answered 52993 lost 49 oldest 5.6 ms
+D110, ext4, 20,000/s: symbols 1000 answered 49242 lost 56 oldest 3.2 ms
+D110, ext4, 20,000/s: symbols 1000 answered 53312 lost 54 oldest 5.6 ms
+D110, ext4, 20,000/s: symbols 1000 answered 46695 lost 9 oldest 1.3 ms
+D110, ext4, 20,000/s: symbols 1000 answered 48167 lost 149 oldest 5.2 ms
+v0.3.0, ext4, 20,000/s: symbols 9950 answered 15780 lost 170 oldest 633.0 ms
+v0.3.0, ext4, 20,000/s: symbols 9950 answered 57805 lost 16065 oldest 948.0 ms
+v0.3.0, ext4, 20,000/s: symbols 9950 answered 30510 lost 135 oldest 289.9 ms
+v0.3.0, ext4, 20,000/s: symbols 9950 answered 31824 lost 72 oldest 248.3 ms
+v0.3.0, ext4, 20,000/s: symbols 9950 answered 23439 lost 155 oldest 329.4 ms
+D110, ext4, 20,000/s: symbols 9950 answered 46144 lost 50 oldest 5.7 ms
+D110, ext4, 20,000/s: symbols 9950 answered 43457 lost 76 oldest 5.9 ms
+D110, ext4, 20,000/s: symbols 9950 answered 57851 lost 95 oldest 6.2 ms
+D110, ext4, 20,000/s: symbols 9950 answered 43556 lost 187 oldest 9.3 ms
+D110, ext4, 20,000/s: symbols 9950 answered 47414 lost 86 oldest 7.4 ms
+v0.3.0, ext4, full load: symbols 1000 answered 408090 lost 35653 oldest 255.4 ms
+v0.3.0, ext4, full load: symbols 1000 answered 12337 lost 142 oldest 226.3 ms
+v0.3.0, ext4, full load: symbols 1000 answered 22336 lost 110 oldest 185.0 ms
+v0.3.0, ext4, full load: symbols 1000 answered 21557 lost 146 oldest 289.0 ms
+v0.3.0, ext4, full load: symbols 1000 answered 13529 lost 259 oldest 463.2 ms
+D110, ext4, full load: symbols 1000 answered 453481 lost 49742 oldest 243.0 ms
+D110, ext4, full load: symbols 1000 answered 514308 lost 49017 oldest 289.3 ms
+D110, ext4, full load: symbols 1000 answered 432284 lost 35400 oldest 183.7 ms
+D110, ext4, full load: symbols 1000 answered 340427 lost 17125 oldest 147.8 ms
+D110, ext4, full load: symbols 1000 answered 534738 lost 37182 oldest 226.1 ms
+v0.3.0, xfs, 20,000/s: symbols 1000 answered 55243 lost 32 oldest 8.3 ms
+v0.3.0, xfs, 20,000/s: symbols 1000 answered 46929 lost 48 oldest 84.8 ms
+v0.3.0, xfs, 20,000/s: symbols 1000 answered 59107 lost 24 oldest 7.7 ms
+v0.3.0, xfs, 20,000/s: symbols 1000 answered 44493 lost 22 oldest 59.2 ms
+v0.3.0, xfs, 20,000/s: symbols 1000 answered 47577 lost 38 oldest 54.1 ms
+D110, xfs, 20,000/s: symbols 1000 answered 55433 lost 25 oldest 7.1 ms
+D110, xfs, 20,000/s: symbols 1000 answered 55749 lost 228 oldest 13.2 ms
+D110, xfs, 20,000/s: symbols 1000 answered 52289 lost 212 oldest 12.6 ms
+D110, xfs, 20,000/s: symbols 1000 answered 56395 lost 40 oldest 6.5 ms
+D110, xfs, 20,000/s: symbols 1000 answered 45201 lost 155 oldest 8.4 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 46697 lost 2652 oldest 245.6 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 47774 lost 2408 oldest 229.2 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 45217 lost 2803 oldest 294.5 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 42358 lost 1582 oldest 182.4 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 56837 lost 2378 oldest 231.1 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 48430 lost 1933 oldest 209.0 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 42308 lost 2766 oldest 228.8 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 51763 lost 3588 oldest 272.1 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 50132 lost 1580 oldest 157.7 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 49641 lost 4715 oldest 560.4 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 56002 lost 2285 oldest 186.2 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 42703 lost 2134 oldest 194.9 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 55116 lost 2226 oldest 244.5 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 43853 lost 1831 oldest 208.9 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 52023 lost 2798 oldest 237.7 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 53812 lost 2479 oldest 199.1 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 54170 lost 2377 oldest 201.2 ms
+v0.3.0, ext4, 20,000/s, dd beside it: symbols 1000 answered 55077 lost 4694 oldest 368.0 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 51962 lost 2804 oldest 244.0 ms
+D110, ext4, 20,000/s, dd beside it: symbols 1000 answered 40393 lost 1400 oldest 199.6 ms
