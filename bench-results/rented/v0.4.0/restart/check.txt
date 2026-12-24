@@ -1,0 +1,8 @@
+capped-k1: exit 0: every symbol of 1 starts from the snapshots as from every record
+capped-k10: exit 0: every symbol of 1 starts from the snapshots as from every record
+capped-k100: exit 0: every symbol of 1 starts from the snapshots as from every record
+uncapped-k1: exit 0: every symbol of 1 starts from the snapshots as from every record
+uncapped-k10: exit 0: every symbol of 1 starts from the snapshots as from every record
+named-k1: exit 0: every symbol of 1 starts from the snapshots as from every record
+named-k10: exit 0: every symbol of 1 starts from the snapshots as from every record
+capped-s10000-k10: exit 0: every symbol of 10000 starts from the snapshots as from every record

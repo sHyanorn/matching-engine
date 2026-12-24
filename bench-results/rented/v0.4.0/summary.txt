@@ -1,0 +1,70 @@
+== The engine without HTTP, commands/s: median (range) of the runs in pairs; 0.4.0 against 0.3.0 by the time of a run
+S=1/dist=uniform: 0.3.0 1,250,576 (1,162,604 to 1,499,812); 0.4.0 1,223,452 (1,017,939 to 1,454,949); median ratio 1.030, higher in 9 of 10, p 0.021: slower
+S=10/dist=uniform: 0.3.0 1,657,486 (1,599,446 to 2,230,417); 0.4.0 1,660,490 (1,606,120 to 2,117,328); median ratio 1.002, higher in 5 of 10, p 1.000: no difference shown
+S=100/dist=uniform: 0.3.0 1,406,045 (1,368,386 to 1,459,456); 0.4.0 1,415,713 (556,230 to 1,695,222); median ratio 0.995, higher in 3 of 10, p 0.344: no difference shown
+S=1000/dist=uniform: 0.3.0 130,976 (81,882 to 559,818); 0.4.0 581,475 (536,427 to 719,998); median ratio 0.214, higher in 0 of 10, p 0.002: faster
+S=3000/dist=uniform: 0.3.0 103,767 (69,353 to 257,973); 0.4.0 466,128 (386,512 to 559,699); median ratio 0.245, higher in 0 of 10, p 0.002: faster
+S=10000/dist=uniform: 0.3.0 68,743 (34,324 to 197,215); 0.4.0 369,189 (342,971 to 452,075); median ratio 0.182, higher in 0 of 10, p 0.002: faster
+S=1/dist=zipf: 0.3.0 1,254,202 (1,157,414 to 1,453,519); 0.4.0 1,272,999 (1,169,284 to 1,476,485); median ratio 0.990, higher in 4 of 10, p 0.754: no difference shown
+S=10/dist=zipf: 0.3.0 1,586,314 (1,503,519 to 1,820,332); 0.4.0 1,707,119 (1,537,115 to 1,932,557); median ratio 0.930, higher in 3 of 10, p 0.344: no difference shown
+S=100/dist=zipf: 0.3.0 1,461,389 (1,337,712 to 1,535,029); 0.4.0 1,455,705 (1,322,776 to 1,688,853); median ratio 1.007, higher in 8 of 10, p 0.109: no difference shown
+S=1000/dist=zipf: 0.3.0 363,936 (293,919 to 534,430); 0.4.0 695,178 (644,115 to 800,211); median ratio 0.491, higher in 0 of 10, p 0.002: faster
+S=3000/dist=zipf: 0.3.0 329,552 (258,543 to 555,945); 0.4.0 585,922 (523,650 to 631,690); median ratio 0.588, higher in 0 of 10, p 0.002: faster
+S=10000/dist=zipf: 0.3.0 200,930 (145,914 to 265,280); 0.4.0 331,418 (320,599 to 415,074); median ratio 0.579, higher in 0 of 10, p 0.002: faster
+
+== Order to trade push at 10,000 requests/s, ms: median (range) of the runs; 0.4.0 against 0.3.0
+rounds run 10, pairs without a void run 10
+0.3.0: valid 10 of 10; p50 0.581 (0.569 to 0.595); p90 1.14 (1.13 to 1.18); p99 1.54 (1.3 to 13.4); p99.9 9.51 (5.06 to 40.9); max 59.3 (23.1 to 106)
+0.3.0: engine CPU per request 50 us
+0.4.0: valid 10 of 10; p50 0.582 (0.569 to 0.599); p90 1.14 (1.13 to 1.15); p99 1.57 (1.33 to 6.5); p99.9 14 (4.9 to 58.1); max 72.1 (21.5 to 150)
+0.4.0: engine CPU per request 50 us
+p50: 0.4.0 median ratio 1.003, higher in 6 of 10, p 0.754: no difference shown
+p90: 0.4.0 median ratio 1.001, higher in 7 of 10, p 0.344: no difference shown
+p99: 0.4.0 median ratio 1.088, higher in 8 of 10, p 0.109: no difference shown
+p99.9: 0.4.0 median ratio 1.480, higher in 7 of 10, p 0.344: no difference shown
+max: 0.4.0 median ratio 0.984, higher in 5 of 10, p 1.000: no difference shown
+
+== By rate, 30 s a run: p50, p99 and p99.9 in ms, median (range) of the runs that are not void
+0.3.0   5000/s: valid 5 of 5; p50 0.593 (0.592 to 0.6); p99 1.28 (1.24 to 2.18); p99.9 3.47 (2.49 to 8.32); CPUs busy: engine 0.34, loadgen 0.33; p99 under 5 ms
+0.3.0  10000/s: valid 5 of 5; p50 0.562 (0.559 to 0.578); p99 1.35 (1.32 to 1.55); p99.9 3.61 (2.46 to 4.3); CPUs busy: engine 0.56, loadgen 0.52; p99 under 5 ms
+0.3.0  15000/s: valid 5 of 5; p50 0.131 (0.119 to 0.256); p99 1.42 (1.33 to 1.6); p99.9 3.89 (3.38 to 8.3); CPUs busy: engine 0.85, loadgen 0.79; p99 under 5 ms
+0.3.0  20000/s: valid 5 of 5; p50 0.0932 (0.0912 to 0.0984); p99 1.27 (1.27 to 1.81); p99.9 6.34 (4.97 to 7.87); CPUs busy: engine 1.14, loadgen 1.03; p99 under 5 ms
+0.3.0  25000/s: valid 5 of 5; p50 0.0945 (0.0933 to 0.0988); p99 1.9 (1.55 to 3.97); p99.9 7.31 (4.68 to 14.1); CPUs busy: engine 1.36, loadgen 1.20; p99 under 5 ms
+0.3.0  30000/s: valid 5 of 5; p50 0.0986 (0.0974 to 0.099); p99 7.41 (4.99 to 42.3); p99.9 18.9 (16 to 122); CPUs busy: engine 1.58, loadgen 1.41
+0.3.0  40000/s: valid 5 of 5; p50 0.102 (0.101 to 0.105); p99 13.5 (8.5 to 29.6); p99.9 38.2 (21.8 to 58.4); CPUs busy: engine 2.08, loadgen 1.79
+0.3.0  50000/s: valid 5 of 5; p50 0.103 (0.102 to 0.115); p99 23.7 (20.4 to 69.5); p99.9 49.6 (34.4 to 95.8); CPUs busy: engine 2.45, loadgen 2.06
+0.3.0  60000/s: valid 5 of 5; p50 0.136 (0.129 to 0.187); p99 43 (29.2 to 109); p99.9 53 (41 to 154); CPUs busy: engine 2.76, loadgen 2.37
+0.3.0  71429/s: valid 1 of 5; p50 invalid (11.5 to invalid); p99 invalid (253 to invalid); p99.9 invalid (352 to invalid); CPUs busy: engine 3.08, loadgen 2.33
+0.3.0: highest rate with a median p99 under 5 ms: 25000
+0.4.0   5000/s: valid 5 of 5; p50 0.586 (0.578 to 0.593); p99 1.23 (1.21 to 1.31); p99.9 2.28 (1.78 to 14.5); CPUs busy: engine 0.33, loadgen 0.32; p99 under 5 ms
+0.4.0  10000/s: valid 5 of 5; p50 0.585 (0.557 to 0.586); p99 1.38 (1.35 to 1.45); p99.9 3.81 (3.31 to 4.09); CPUs busy: engine 0.55, loadgen 0.54; p99 under 5 ms
+0.4.0  15000/s: valid 5 of 5; p50 0.183 (0.132 to 0.399); p99 1.8 (1.45 to 2.06); p99.9 5.79 (5.19 to 11.6); CPUs busy: engine 0.81, loadgen 0.72; p99 under 5 ms
+0.4.0  20000/s: valid 5 of 5; p50 0.0933 (0.0909 to 0.1); p99 1.52 (1.35 to 3.07); p99.9 7.14 (4.33 to 10.4); CPUs busy: engine 1.12, loadgen 1.03; p99 under 5 ms
+0.4.0  25000/s: valid 5 of 5; p50 0.0952 (0.0921 to 0.0966); p99 2.79 (1.69 to 6.32); p99.9 12.9 (5.12 to 47.8); CPUs busy: engine 1.35, loadgen 1.15; p99 under 5 ms
+0.4.0  30000/s: valid 5 of 5; p50 0.0957 (0.0931 to 0.0975); p99 5.85 (2.74 to 11.9); p99.9 15.5 (9.48 to 21.6); CPUs busy: engine 1.53, loadgen 1.37
+0.4.0  40000/s: valid 5 of 5; p50 0.101 (0.0989 to 0.104); p99 18.5 (14.8 to 217); p99.9 41.6 (33.6 to 256); CPUs busy: engine 2.05, loadgen 1.81
+0.4.0  50000/s: valid 4 of 5; p50 0.108 (0.101 to invalid); p99 47.4 (30.2 to invalid); p99.9 95.9 (59.2 to invalid); CPUs busy: engine 2.42, loadgen 2.08
+0.4.0  60000/s: valid 5 of 5; p50 0.141 (0.136 to 0.373); p99 50.8 (45.5 to 165); p99.9 90.8 (66.1 to 201); CPUs busy: engine 2.75, loadgen 2.36
+0.4.0  71429/s: valid 2 of 5; p50 invalid (11.4 to invalid); p99 invalid (226 to invalid); p99.9 invalid (325 to invalid); CPUs busy: engine 3.06, loadgen 2.29
+0.4.0: highest rate with a median p99 under 5 ms: 25000
+
+== restart/summary.txt
+series set starts median least most (seconds)
+full capped-k1 3 0.569712 0.540982 0.582279
+full capped-k10 3 5.218351 5.089150 5.220921
+full capped-k100 3 45.838176 44.738230 50.659114
+restart capped-k1 10 0.202891 0.182631 0.227166
+restart capped-k10 10 0.202516 0.172054 0.216058
+restart capped-k100 10 0.189198 0.179509 0.224062
+restart capped-s10000-k10 10 2.015111 1.964892 2.144046
+restart named-k1 10 0.491181 0.427722 0.558515
+restart named-k10 10 3.180544 3.011228 3.465595
+restart uncapped-k1 10 0.253263 0.244491 0.275485
+restart uncapped-k10 10 2.083079 1.932703 2.104580
+rule: largest median 0.202891 s, smallest 0.189198 s, ratio 1.072: pass
+
+== The machine during the runs, by part: runs, void, share of others (median, most), MHz (least to most), load average (least to most)
+symbols: 423, 0, 1.73%, 6.89%, 1370 to 4512, 67.56 to 139.07
+latency: 20, 0, 1.66%, 2.10%, 3013 to 4312, 41.25 to 173.25
+sweep: 100, 0, 1.96%, 3.30%, 2685 to 4525, 34.91 to 88.6
+restart: 113, 0, 1.32%, 6.26%, 1370 to 4341, 43.47 to 78.16

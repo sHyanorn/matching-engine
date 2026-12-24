@@ -1,0 +1,9 @@
+capped-k1 1 0.582279
+capped-k10 1 5.089150
+capped-k100 1 44.738230
+capped-k10 2 5.218351
+capped-k100 2 45.838176
+capped-k1 2 0.540982
+capped-k100 3 50.659114
+capped-k1 3 0.569712
+capped-k10 3 5.220921
