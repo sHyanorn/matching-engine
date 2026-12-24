@@ -43,7 +43,7 @@ func (s *stallingFile) Sync() error {
 
 // TestSyncsSharePlaces blocks the fsyncs of 100 symbols and checks that
 // no more than maxSyncs of them run at once: from the market goroutines
-// with every batch fsynced, from the helpers at intervals, and on Close
+// with every batch fsynced, from the rounds at intervals, and on Close
 // (D068).
 func TestSyncsSharePlaces(t *testing.T) {
 	const symbols = 100
@@ -53,7 +53,7 @@ func TestSyncsSharePlaces(t *testing.T) {
 		onClose  bool
 	}{
 		{"every batch", -1, false},
-		{"interval", time.Millisecond, false},
+		{"interval", 100 * time.Millisecond, false}, // so that one round has them all
 		{"close", time.Hour, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -110,9 +110,8 @@ func TestSyncsSharePlaces(t *testing.T) {
 	}
 }
 
-// TestIdleLogHasNoTimer checks that a log sets its timer only while it has
-// writes to fsync or the helper's fsyncs to check, so an idle symbol does
-// not wake up (D068).
+// TestIdleLogHasNoTimer checks that the rounds of a log set a timer only
+// while it has writes to fsync, so an idle symbol does not wake up (D068).
 func TestIdleLogHasNoTimer(t *testing.T) {
 	dir := t.TempDir()
 	if err := createLog(segPath(dir, "A", 1), appendSegHeader(nil, "A", 0, layout16, 1)); err != nil {
@@ -124,27 +123,21 @@ func TestIdleLogHasNoTimer(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.start()
-	if l.due() != nil {
+	timer := l.rounds.timer
+	time.Sleep(10 * time.Millisecond) // time for a timer that should not be there
+	if timer.Stop() {
 		t.Fatal("a log with nothing written has a timer set")
 	}
 	rec := appendRecord(nil, logRecord{cmd: book.Command{Kind: book.CommandCancel, OrderID: 1}})
 	if n, err := l.write(rec, []int{len(rec)}); n != 1 || err != nil {
 		t.Fatalf("write = %d, %v", n, err)
 	}
-	if l.due() == nil {
-		t.Fatal("a log with an unsynced write has no timer set")
-	}
-	l.interval = time.Millisecond // let the next ones fire soon
-	l.timer.Reset(time.Millisecond)
-	for ticks := 0; l.due() != nil; ticks++ {
-		if ticks == 1000 {
-			t.Fatal("the timer is still set after 1000 ticks with nothing written")
-		}
-		<-l.due()
-		l.tick()
-	}
-	if l.dirty || l.done.Load() != l.asked {
-		t.Fatalf("timer stopped with dirty %v, %d of %d fsyncs done", l.dirty, l.done.Load(), l.asked)
+	waitFor(t, "the timer of a log with an unsynced write", timer.Stop)
+	timer.Reset(time.Millisecond) // let the round begin
+	waitFor(t, "the fsync", func() bool { return l.synced.has(1) })
+	time.Sleep(10 * time.Millisecond)
+	if timer.Stop() {
+		t.Fatal("a log with every write on disk has a timer set")
 	}
 	if err := l.close(); err != nil {
 		t.Fatal(err)

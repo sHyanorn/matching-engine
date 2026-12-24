@@ -503,7 +503,7 @@ func BenchmarkEngineIdle(b *testing.B) {
 			for limit := time.Now().Add(time.Minute); syncs.Load() < base+n && time.Now().Before(limit); {
 				time.Sleep(10 * time.Millisecond)
 			}
-			// The timers set with the last fsyncs fire once more and stop.
+			// The last fsyncs end.
 			time.Sleep(100 * time.Millisecond)
 			cpu0, syncs0, t0 := cpuSeconds(), syncs.Load(), time.Now()
 			time.Sleep(*idleTime)

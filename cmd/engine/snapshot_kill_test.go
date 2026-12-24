@@ -18,7 +18,7 @@ import (
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
-// linkSegments hard-links every segment that appears in dir into twin
+// linkSegments hard-links every segment of symbol that appears in dir into twin
 // until stop is closed, so that the records the engine removes stay
 // replayable. It signals tmp when a snapshot's temporary file appears, snap
 // when a new snapshot does and next while a next segment created ahead is
@@ -43,6 +43,9 @@ func linkSegments(dir, twin string, stop <-chan struct{}, tmp, snap, next chan<-
 		}
 		for _, e := range entries {
 			name := e.Name()
+			if !strings.HasPrefix(name, symbol+".") {
+				continue // of an idle symbol
+			}
 			switch {
 			case strings.HasSuffix(name, ".seg") && !linked[name]:
 				err := os.Link(filepath.Join(dir, name), filepath.Join(twin, name))
@@ -77,7 +80,9 @@ func linkSegments(dir, twin string, stop <-chan struct{}, tmp, snap, next chan<-
 // removes; up to 100 kills are made for them. At the end a start from the
 // data directory must equal a start that replays every record the engine
 // wrote, kept in hard links.
-func TestKillDuringSnapshot(t *testing.T) {
+func TestKillDuringSnapshot(t *testing.T) { eachWay(t, killDuringSnapshot) }
+
+func killDuringSnapshot(t *testing.T, idle []string) {
 	const (
 		traders  = 8
 		kills    = 20
@@ -85,7 +90,7 @@ func TestKillDuringSnapshot(t *testing.T) {
 	)
 	bin := buildEngine(t)
 	dir, twin := t.TempDir(), t.TempDir()
-	f, flags := newFloor(t, traders, symbol)
+	f, flags := newFloor(t, traders, idle, symbol)
 	flags = append(flags, "-segment-size", "16384")
 	stop, watched := make(chan struct{}), make(chan error, 1)
 	tmpSeen, snapSeen, nextSeen := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
@@ -185,7 +190,7 @@ func TestKillDuringSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	snap, full := startCopy(t, dir), startCopy(t, twin)
+	snap, full := startCopy(t, dir, idle...), startCopy(t, twin)
 	defer func() {
 		if err := errors.Join(snap.Close(), full.Close()); err != nil {
 			t.Error(err)
@@ -221,7 +226,7 @@ func TestKillDuringSnapshot(t *testing.T) {
 }
 
 // startCopy starts an engine in this process on a copy of the files of dir.
-func startCopy(t *testing.T, dir string) *engine.Engine {
+func startCopy(t *testing.T, dir string, idle ...string) *engine.Engine {
 	t.Helper()
 	cp := t.TempDir()
 	entries, err := os.ReadDir(dir)
@@ -240,7 +245,7 @@ func startCopy(t *testing.T, dir string) *engine.Engine {
 			t.Fatal(err)
 		}
 	}
-	e, err := engine.New(engine.Config{Symbols: []string{symbol}, DataDir: cp})
+	e, err := engine.New(engine.Config{Symbols: append([]string{symbol}, idle...), DataDir: cp})
 	if err != nil {
 		t.Fatal(err)
 	}

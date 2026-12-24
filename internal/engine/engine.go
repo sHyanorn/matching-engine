@@ -192,15 +192,14 @@ type Config struct {
 	// process's). Tests set the first ahead.
 	clocks func() (wall, passed time.Duration)
 
-	// sealAtSize has a full segment wait for the next segment the helper
-	// creates, so that segments are sealed at the segment size. Tests use
-	// it.
+	// sealAtSize has a full segment wait for the next segment created
+	// ahead, so that segments are sealed at the segment size. Tests use it.
 	sealAtSize bool
 
 	// trace, if set, is told of each step whose order D072 and D074 rest
 	// on, once it is done: the seal of a segment on its symbol's
 	// goroutine, the fsyncs, renames, directory fsyncs and removals of a
-	// seal's helper, of the snapshotter and of a start, and the links and
+	// seal's turn, of the snapshotter and of a start, and the links and
 	// files an upgrade makes. Tests check the order.
 	trace tracer
 }
@@ -388,6 +387,7 @@ type Engine struct {
 	// allowSelfTrade is Config.AllowSelfTrade.
 	allowSelfTrade bool
 	snaps          *snapshotter
+	rounds         *rounds // that all logs share, or nil (D110)
 	logger         *slog.Logger
 	maxConns       int // see MaxConns
 	dataDir        string
@@ -559,6 +559,18 @@ func New(cfg Config) (*Engine, error) {
 	if len(halted) > 0 {
 		cfg.Logger.Warn("these symbols are halted and take no new orders, as the operator left them", "symbols", halted)
 	}
+	fsyncs := "before every answer"
+	if cfg.SyncInterval > 0 {
+		fsyncs = "each log on its own"
+		if len(cfg.Symbols) > maxOwnRounds {
+			fsyncs = "all logs in rounds"
+			e.rounds = newRounds(cfg.SyncInterval)
+			for _, m := range e.markets {
+				m.log.rounds = e.rounds
+			}
+		}
+	}
+	cfg.Logger.Info("how the logs are fsynced", "way", fsyncs, "sync_interval", cfg.SyncInterval.String())
 	for _, m := range e.markets {
 		core := reserveCore(cfg.Spin, m.symbol) // here, so that the symbols take cores in order
 		e.wg.Add(1)
@@ -599,7 +611,12 @@ func (e *Engine) Close() error {
 	e.mu.Unlock()
 	e.snaps.close()
 	e.wg.Wait()
-	e.unlock.Do(func() { e.errLock = unlockDir(e.lock) })
+	e.unlock.Do(func() {
+		if e.rounds != nil {
+			e.rounds.stop() // the logs are closed
+		}
+		e.errLock = unlockDir(e.lock)
+	})
 	var errs []error
 	for _, m := range e.markets {
 		errs = append(errs, m.closeErr)

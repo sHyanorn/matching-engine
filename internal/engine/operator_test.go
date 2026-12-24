@@ -473,12 +473,10 @@ func TestSyncAfterAFailedOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := e.markets[0].log
-	l.mark.Store(1)
-	for n := range uint64(2) {
-		l.wake <- struct{}{}
-		waitFor(t, "the fsync", func() bool { return l.done.Load() > n })
+	for range 2 {
+		l.turn()
 	}
-	if l.helperErr.Load() == nil {
+	if l.err() == nil {
 		t.Fatal("no fsync failed")
 	}
 	if err := e.Close(); !errors.Is(err, ErrLogFailed) {

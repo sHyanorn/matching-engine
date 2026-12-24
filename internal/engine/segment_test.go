@@ -414,10 +414,10 @@ func TestSegmentHoldsARecord(t *testing.T) {
 	}
 }
 
-// TestHelperFailureNamesItsStep: a log stopped by its helper names the step
-// that failed. Here <symbol>.next is a directory, so the helper fails to
-// create the next segment.
-func TestHelperFailureNamesItsStep(t *testing.T) {
+// TestTurnFailureNamesItsStep: a log stopped by a turn names the step that
+// failed. Here <symbol>.next is a directory, so the turn fails to create the
+// next segment.
+func TestTurnFailureNamesItsStep(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024}
 	e, err := New(cfg)
 	if err != nil {
@@ -590,8 +590,8 @@ func failedSyncKeepsNext(t *testing.T, interval time.Duration) {
 
 // TestSealWaitsForNoFsync: with interval fsyncs a symbol's goroutine waits
 // for no fsync at a seal. While every fsync of the full segment waits, it
-// seals the segment into the next one, which the helper created ahead,
-// and answers every order; the seal after that waits for the helper, and
+// seals the segment into the next one, which was created ahead, and
+// answers every order; the seal after that waits for the fsyncs, and
 // the log replays to the same book (D072).
 func TestSealWaitsForNoFsync(t *testing.T) {
 	var seals atomic.Int64
@@ -610,7 +610,7 @@ func TestSealWaitsForNoFsync(t *testing.T) {
 		mustClose(t, e)
 	}()
 	g := newTraffic("A", 0, layout16, 11)
-	// Half a segment, after which the helper creates the next one.
+	// Half a segment, after which the next one is created.
 	for {
 		info, err := os.Stat(segPath(cfg.DataDir, "A", 1))
 		if err != nil {
@@ -624,8 +624,8 @@ func TestSealWaitsForNoFsync(t *testing.T) {
 		}
 	}
 	for start := time.Now(); m.log.next.Load() != nextReady; time.Sleep(time.Millisecond) {
-		if m.log.helperErr.Load() != nil {
-			t.Fatal("the helper failed before the next segment was ready")
+		if err := m.log.err(); err != nil {
+			t.Fatalf("before the next segment was ready: %v", err)
 		}
 		if time.Since(start) > time.Minute {
 			t.Fatal("the next segment was not ready a minute after the segment was half full")

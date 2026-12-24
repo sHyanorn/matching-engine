@@ -356,8 +356,8 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// TestLogFailureReported fails an fsync, which runs on the idle tick or
-// with the first command. LogErr reports it and the logger gets it once,
+// TestLogFailureReported fails an fsync, which runs in a round while
+// the symbol is idle. LogErr reports it and the logger gets it once,
 // without another command having to arrive; the other symbol is unaffected.
 func TestLogFailureReported(t *testing.T) {
 	var logs lockedBuffer
@@ -475,7 +475,7 @@ func TestCommandsDoNotWaitForIntervalFsync(t *testing.T) {
 }
 
 // TestCloseWaitsForIntervalFsync checks that Close returns only once the
-// helper's fsync in progress is done, so nothing touches the log after it.
+// round's fsync in progress is done, so nothing touches the log after it.
 func TestCloseWaitsForIntervalFsync(t *testing.T) {
 	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond})
 	if err != nil {
