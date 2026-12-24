@@ -14,6 +14,7 @@ An AMD EPYC 9655 with 8 vCPUs, both threads of 4 cores, and 16 GB: a Runpod `cpu
 
 `python3 -I bench-results/rented/summary.py bench-results/rented/v0.3.0` prints `summary.txt` again.
 
+- **An earlier run**, on a first machine, was lost before a file was fetched ([D100](../../../docs/DECISIONS.md)). This is the second and complete one.
 - **Left out:** build logs, and outputs whose figures stand in another file. The boot ID, the data centre and the container's layers are cut from the three `env-1.txt`. Everything else is as it came.
 - **The archive** the machine packed is `rented.tar.xz`, 153,404 bytes, SHA-256 `4b08cbfaa07c20ef994ce0a6d4989134390266524f845ed4e1ee8d0eb2dceec3`. [`SHA256SUMS`](SHA256SUMS) has it with the files that lay beside it.
 - **"On this laptop"** in `summary.txt` and `harness/summary.txt` is a fixed text of the script. It means this machine.

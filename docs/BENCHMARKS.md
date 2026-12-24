@@ -36,16 +36,16 @@ No difference between the versions shows at any of the five (p 0.109 to 1.000). 
 | 40,000 | 0.07 | 1.92 (1.23 to 7.52) | 12.5 | 2.29 | 0.01 | 0.06 | 1.65 | 1.43 |
 | 50,000 | 0.07 | 2.27 (1.78 to 16.3) | 7.39 | 2.90 | 0.01 | 0.06 | 1.97 | 1.70 |
 | 60,000 | 0.08 | 7.23 (4.85 to 13.8) | 30.3 | 25.6 | 0.00 | 0.06 | 2.29 | 1.93 |
-| 71,429 | 0.08 | 58.4 (41.0 to 69.1) | 81.0 | 52.5 | 0.01 | 0.06 | 2.71 | 2.21 |
+| 71,429 | 0.08 | 58.4 (41.0 to 69.1) | 81.0 | 52.5 | 0.00 | 0.06 | 2.71 | 2.21 |
 
 - **Highest rate.** Both versions keep the median p99 under 5 ms up to 50,000 requests/s. One of the five runs of 0.3.0 there had 16.3 ms.
 - **At 71,429** one of the five runs of 0.2.1 is invalid: loadgen fell behind on the trade stream and was disconnected as a slow consumer. The p99 is nearly all waiting before the send, 56.6 of 58.4 ms.
 
 ### The wait in loadgen's timer
 
-Up to 15,000 requests/s most of the p50 is a wait in loadgen, before the engine sees the request. At 10,000 a request goes out 0.47 ms after it was due, at the median of the 300 s runs, and its reply is in 0.09 ms after that, with loopback and loadgen's own HTTP client included. The p99 of 1.20 ms has the same cause: that of the wait before the send is 1.07 ms, and from sending to the reply 0.24 ms. The timer adds 1.1 ms at most, so the p99.9 of 7.13 ms and the largest latency are stalls.
+Up to 15,000 requests/s most of the p50 is a wait in loadgen, before the engine sees the request. At 10,000, in the 300 s runs, a request goes out 0.47 ms after it was due at the median, and its reply comes 0.09 ms after it was sent at the median, with loopback and loadgen's own HTTP client included. The p99 of 1.20 ms has the same cause: that of the wait before the send is 1.07 ms, and from sending to the reply 0.24 ms. The timer adds 1.1 ms at most, so the p99.9 of 7.13 ms and the largest latency are stalls.
 
-loadgen sleeps until the next request is due. Go rounds a sleep of under 1 ms up to 1 ms when the program has nothing else to run, so loadgen wakes about once a millisecond and sends all that came due since. From 25,000 requests/s on it is busy enough to wake in time. With the same engine and a loadgen that differs only in this sleep, the p50 at 5,000 requests/s falls from 0.64 to 0.14 ms on another VM ([`loadgen-timer`](../bench-results/loadgen-timer/README.md)).
+loadgen sleeps until the next request is due. Go rounds a sleep of under 1 ms up to 1 ms when the program has nothing else to run, so loadgen wakes about once a millisecond and sends all that came due since. From 25,000 requests/s on it is busy enough that the median request goes out in time; the p99 of the wait is still 0.81 to 1.06 ms up to 50,000. With the same engine and a loadgen that differs only in this sleep, the p50 at 5,000 requests/s falls from 0.64 to 0.14 ms on another VM ([`loadgen-timer`](../bench-results/loadgen-timer/README.md)).
 
 ### With segments and snapshots
 
@@ -116,7 +116,7 @@ A start restores each symbol's newest snapshot and replays the log after it ([D0
 | 10,616,832 | 0.173 s | 4.6 s |
 | 104,988,672 | 0.167 s | 42.4 s |
 
-D075 passes: the largest median is 1.04 times the smallest, and the rule asks for under 2. Every start from a snapshot gave the state that a replay of every record gives. The whole log of the largest history is 5.1 GB.
+D075 passes: the largest median is 1.04 times the smallest, and the rule asks for under 2. Each of the eight sets of files was checked once: a start from its snapshots gives the state that a replay of every record gives. The timed starts were not checked. The whole log of the largest history is 5.1 GB.
 
 What is live takes time, however short the log:
 
@@ -142,7 +142,13 @@ The [flash1-dev matching engine benchmark](https://github.com/flash1-dev/matchin
 | Lowest, the benchmark's result | 13.75 | 5.93 | 13.03 | 9.09 |
 
 - **Kautenja.** This book in runs is faster: it won all 10 pairs in every scenario.
-- **CppTrader.** Neither is called faster. This book in runs won 9, 10, 8, 9 and 5 of the 10 pairs, and D055 asks for 8 in every scenario.
+- **CppTrader.** Neither is called faster. This book in runs won 9, 10, 8, 9 and 5 of the 10 pairs, and D055 asks for 8 in every scenario. The ranges of the runs overlap in all five:
+
+  | Slowest to fastest run | static | normal | swing-25 | swing-40 | flash-crash |
+  |---|---|---|---|---|---|
+  | This book, in runs | 13.74 to 14.40 | 13.19 to 14.17 | 13.08 to 14.17 | 13.85 to 14.25 | 13.79 to 14.56 |
+  | CppTrader | 13.29 to 14.16 | 12.36 to 13.25 | 12.25 to 13.85 | 12.69 to 14.20 | 13.62 to 14.81 |
+
 - **How messages arrive.** This book and Kautenja take them in runs through `engine_on_batch`, and this book also hands its reports over in runs. CppTrader's adapter takes one message per call. With one message per call this book lost every pair to both. The benchmark takes the figure in runs, as it is higher by more than 0.1M.
 - **Correctness.** All 200 runs and 20 audits have the published hash and are VALID. On the benchmark's 34 conformance cases this book's reports equal those of Liquibook, CppTrader and geseq ([`conformance.txt`](../bench-results/harness/conformance.txt)), which CI checks.
 
@@ -196,7 +202,7 @@ These machines and versions have other figures. Their full tables are in [this d
 |---|---|---|
 | [Other engines](../bench-results/harness-laptop/README.md) | Laptop, Intel Core Ultra 7 256V, WSL2; bd4c488, 2026-12-06 | CppTrader and Kautenja faster in every pair: 10.56M and 9.58M messages/s against 7.87M |
 | [Other engines](../bench-results/harness-laptop-2/summary.txt) | The same laptop; 559da3c, 2026-12-07 | None called faster: CppTrader 10.59M, Kautenja 9.94M, this book 10.57M in runs and 5.16M one per call |
-| [Other engines](../bench-results/harness/summary.txt) | Xeon 2.30 GHz, 4 vCPUs; 2026-11-14 | This book 6.72M in runs, CppTrader 4.41M one per call, geseq 1.14M, Liquibook 0.02M |
+| [Other engines](../bench-results/harness/summary.txt) | Xeon 2.30 GHz, 4 vCPUs; 2026-11-14 | This book 6.72M in runs, CppTrader 4.41M one per call, Liquibook 0.02M; geseq INVALID in all its runs |
 | [Order index and node reuse](../bench-results/core-reuse/benchstat.txt) | The same VM; ea8d5fe and cb54d8d | 24% to 56% less time per command in the core (D038, D039) |
 | [Level nodes reused, reports without a copy](../bench-results/level-reuse/README.md) | The laptop; ce354a5 to f138e3a | 5.5% to 14.3% less time per command in four of six core benchmarks, and 11 to 14 ns less per message (D056, D057) |
 | [End to end](../bench-results/laptop-e2e/README.md) | The laptop; dea1c10 | p99 0.97 ms at 10,000 requests/s, under 5 ms in all three runs up to 25,000 |
