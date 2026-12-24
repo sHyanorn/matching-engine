@@ -1,0 +1,38 @@
+--- a/cmd/loadgen/load.go
++++ b/cmd/loadgen/load.go
+@@ -6,12 +6,14 @@
+ 	"errors"
+ 	"fmt"
+ 	"net"
++	"runtime"
+ 	"slices"
+ 	"sync"
+ 	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/coder/websocket"
++	"golang.org/x/sys/unix"
+ 
+ 	"github.com/sHyanorn/matching-engine/internal/auth"
+ 	"github.com/sHyanorn/matching-engine/internal/flow"
+@@ -183,6 +185,9 @@
+ 	// one arrives every 20 µs, finer than a sleep can resolve. If every
+ 	// worker is busy, sends wait, and the delay shows in the latency.
+ 	gen := flow.New(cfg.seed, cfg.sd)
++	runtime.LockOSThread()
++	defer runtime.UnlockOSThread()
++	_ = unix.Prctl(unix.PR_SET_TIMERSLACK, 1, 0, 0, 0)
+ send:
+ 	for i := 0; i < total; {
+ 		for n := min(total, int(float64(time.Since(t0))/period)+1); i < n; i++ {
+@@ -193,7 +198,9 @@
+ 			}
+ 		}
+ 		if i < total {
+-			time.Sleep(time.Until(due(i)))
++			ts := unix.NsecToTimespec(int64(time.Until(due(i))))
++			for ts.Nano() > 0 && unix.Nanosleep(&ts, &ts) == unix.EINTR {
++			}
+ 		}
+ 	}
+ 	close(jobs)

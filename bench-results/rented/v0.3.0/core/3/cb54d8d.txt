@@ -1,0 +1,12 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: AMD EPYC 9655 96-Core Processor                
+BenchmarkApply/sd=5-8      	15259582	        80.34 ns/op	         0.3005 allocs/cmd	  12447753 cmds/s	         0.3681 trades/cmd	      43 B/op	       0 allocs/op
+BenchmarkApply/sd=50-8     	13493510	        87.83 ns/op	         0.3540 allocs/cmd	  11385464 cmds/s	         0.5282 trades/cmd	      38 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=5-8         	19326397	        61.52 ns/op	         0.07237 allocs/cmd	  16254028 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=10k/sd=50-8        	14419410	        79.04 ns/op	         0.2395 allocs/cmd	  12651059 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=5-8          	17582937	        66.74 ns/op	         0.07245 allocs/cmd	  14983058 cmds/s	         0.3681 trades/cmd	       5 B/op	       0 allocs/op
+BenchmarkApplyDeep/resting=1M/sd=50-8         	15626562	        73.35 ns/op	         0.2395 allocs/cmd	  13633216 cmds/s	         0.5282 trades/cmd	      19 B/op	       0 allocs/op
+BenchmarkRestingOrders-8                      	       5	 218091547 ns/op	       129.7 B/order	       123.7 MiB	       218.1 ns/order	163272387 B/op	 1002016 allocs/op
+PASS

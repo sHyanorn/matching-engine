@@ -1,0 +1,9 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/book
+cpu: AMD EPYC 9655 96-Core Processor                
+BenchmarkApplyLatency/sd=5-8         	     146	       124.1 ns/op	        20.00 clock-p50-ns	        30.00 clock-p99-ns	    117030 max-ns	        70.00 p50-ns	       120.0 p90-ns	       190.0 p99-ns	       500.0 p99.9-ns	      3950 p99.99-ns
+BenchmarkApplyLatency/sd=50-8        	     134	       138.0 ns/op	        20.00 clock-p50-ns	        30.00 clock-p99-ns	    293421 max-ns	        80.00 p50-ns	       150.0 p90-ns	       250.0 p99-ns	       630.0 p99.9-ns	      6220 p99.99-ns
+BenchmarkApplyLatency/resting=1M/sd=5-8         	     141	       139.4 ns/op	        20.00 clock-p50-ns	        30.00 clock-p99-ns	    510521 max-ns	        80.00 p50-ns	       130.0 p90-ns	       250.0 p99-ns	       450.0 p99.9-ns	      3140 p99.99-ns
+BenchmarkApplyLatency/empty-to-1M-8             	       5	       229.9 ns/op	        20.00 clock-p50-ns	        30.00 clock-p99-ns	   4789086 max-ns	       180.0 p50-ns	       250.0 p90-ns	       650.0 p99-ns	      2880 p99.9-ns	     10400 p99.99-ns
+PASS

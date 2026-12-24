@@ -1,0 +1,40 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: AMD EPYC 9655 96-Core Processor                
+BenchmarkSymbolsMemory/S=1/shape=resting-8         	       1	 969508472 ns/op	       129.6 B/order	       494.4 heap-MiB	       592.3 rss-MiB	         0.5312 stack-MiB
+BenchmarkSymbolsMemory/S=1/shape=empty-8         	       1	    255100 ns/op	         0.001266 heap-MiB	         7.520 rss-MiB	         0.5000 stack-MiB
+BenchmarkSymbolsMemory/S=10/shape=resting-8         	       1	1090270738 ns/op	       138.3 B/order	       527.7 heap-MiB	       642.1 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=10/shape=empty-8         	       1	    180330 ns/op	         0.01276 heap-MiB	         7.500 rss-MiB	         0.4062 stack-MiB
+BenchmarkSymbolsMemory/S=100/shape=resting-8         	       1	 810646676 ns/op	       178.6 B/order	       681.5 heap-MiB	       717.2 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=100/shape=empty-8         	       1	    167961 ns/op	         0.1275 heap-MiB	         7.797 rss-MiB	         0.4688 stack-MiB
+BenchmarkSymbolsMemory/S=1000/shape=resting-8         	       1	 758703412 ns/op	       168.8 B/order	       644.0 heap-MiB	       750.9 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=1000/shape=empty-8         	       1	    496740 ns/op	         1.280 heap-MiB	         8.809 rss-MiB	         0.4688 stack-MiB
+BenchmarkSymbolsMemory/S=3000/shape=resting-8         	       1	1175663717 ns/op	       225.3 B/order	       859.4 heap-MiB	      1009 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=3000/shape=empty-8         	       1	   1803282 ns/op	         3.823 heap-MiB	        11.79 rss-MiB	         0.5312 stack-MiB
+BenchmarkSymbolsMemory/S=10000/shape=resting-8         	       1	1267930033 ns/op	       222.5 B/order	       848.9 heap-MiB	       994.7 rss-MiB	         0.5938 stack-MiB
+BenchmarkSymbolsMemory/S=10000/shape=empty-8         	       1	   6286656 ns/op	        12.74 heap-MiB	        20.93 rss-MiB	         0.5312 stack-MiB
+BenchmarkSymbolsMemory/S=1/shape=resting-8         	       1	 977888600 ns/op	       129.6 B/order	       494.4 heap-MiB	       592.6 rss-MiB	         0.5312 stack-MiB
+BenchmarkSymbolsMemory/S=1/shape=empty-8         	       1	    273101 ns/op	         0.006691 heap-MiB	         7.629 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=10/shape=resting-8         	       1	1051822608 ns/op	       138.3 B/order	       527.7 heap-MiB	       641.9 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=10/shape=empty-8         	       1	    169230 ns/op	         0.01274 heap-MiB	         7.781 rss-MiB	         0.4688 stack-MiB
+BenchmarkSymbolsMemory/S=100/shape=resting-8         	       1	 785969360 ns/op	       178.7 B/order	       681.5 heap-MiB	       716.9 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=100/shape=empty-8         	       1	    305381 ns/op	         0.1275 heap-MiB	         7.742 rss-MiB	         0.5000 stack-MiB
+BenchmarkSymbolsMemory/S=1000/shape=resting-8         	       1	 817733163 ns/op	       168.8 B/order	       644.0 heap-MiB	       751.3 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=1000/shape=empty-8         	       1	    510631 ns/op	         1.274 heap-MiB	         8.723 rss-MiB	         0.4375 stack-MiB
+BenchmarkSymbolsMemory/S=3000/shape=resting-8         	       1	1155977506 ns/op	       225.3 B/order	       859.4 heap-MiB	      1009 rss-MiB	         0.5938 stack-MiB
+BenchmarkSymbolsMemory/S=3000/shape=empty-8         	       1	   1425351 ns/op	         3.823 heap-MiB	        11.70 rss-MiB	         0.5000 stack-MiB
+BenchmarkSymbolsMemory/S=10000/shape=resting-8         	       1	1271504336 ns/op	       222.5 B/order	       848.9 heap-MiB	       995.1 rss-MiB	         0.5938 stack-MiB
+BenchmarkSymbolsMemory/S=10000/shape=empty-8         	       1	   6413076 ns/op	        12.75 heap-MiB	        21.10 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=1/shape=resting-8         	       1	 989286652 ns/op	       129.6 B/order	       494.4 heap-MiB	       592.8 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=1/shape=empty-8         	       1	    289330 ns/op	         0.006584 heap-MiB	         7.613 rss-MiB	         0.5000 stack-MiB
+BenchmarkSymbolsMemory/S=10/shape=resting-8         	       1	1067462644 ns/op	       138.3 B/order	       527.7 heap-MiB	       642.7 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=10/shape=empty-8         	       1	    249620 ns/op	         0.01274 heap-MiB	         7.637 rss-MiB	         0.4688 stack-MiB
+BenchmarkSymbolsMemory/S=100/shape=resting-8         	       1	 815899162 ns/op	       178.6 B/order	       681.5 heap-MiB	       717.0 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=100/shape=empty-8         	       1	    185611 ns/op	         0.1275 heap-MiB	         7.703 rss-MiB	         0.4375 stack-MiB
+BenchmarkSymbolsMemory/S=1000/shape=resting-8         	       1	 780216434 ns/op	       168.8 B/order	       644.0 heap-MiB	       751.4 rss-MiB	         0.5312 stack-MiB
+BenchmarkSymbolsMemory/S=1000/shape=empty-8         	       1	    597821 ns/op	         1.280 heap-MiB	         8.961 rss-MiB	         0.5312 stack-MiB
+BenchmarkSymbolsMemory/S=3000/shape=resting-8         	       1	1168012149 ns/op	       225.3 B/order	       859.4 heap-MiB	      1009 rss-MiB	         0.5312 stack-MiB
+BenchmarkSymbolsMemory/S=3000/shape=empty-8         	       1	   1726372 ns/op	         3.834 heap-MiB	        11.79 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=10000/shape=resting-8         	       1	1257090782 ns/op	       222.5 B/order	       848.9 heap-MiB	       994.9 rss-MiB	         0.5625 stack-MiB
+BenchmarkSymbolsMemory/S=10000/shape=empty-8         	       1	   5529925 ns/op	        12.75 heap-MiB	        20.91 rss-MiB	         0.5625 stack-MiB

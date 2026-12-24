@@ -1,0 +1,61 @@
+call at 2026-12-23T23:33:22Z; head cd91c80c194c964840b8cfacb55c6057639462d6; 0.3.0 is 1397d8c6eb889b9742013df1a0dcbe3ffd80d7c2, 0.2.1 is 737ed0fc989e0be0b3359c3cd64e55d2c1bd6173, cb54d8d is cb54d8d9ccfbd40e6eb0cd3ee52d07f7572895d1
+go: go version go1.27.5 linux/amd64, GOTOOLCHAIN=local; g++: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+CPUs: 4,100,6,102,48,144,54,150; engine 4,100,6,102, loadgen 48,144,54,150; harness: matcher 4, drainer 6, in one L3 cache(s); other threads of their cores: none
+CPU, L3 cache and core: 4:L3-0:core-4 100:L3-0:core-4 6:L3-0:core-6 102:L3-0:core-6 48:L3-48:core-48 144:L3-48:core-48 54:L3-48:core-54 150:L3-48:core-54
+os: Linux 6.8.0-147-generic x86_64, 8 CPUs allowed, clock source tsc
+kernel boot id: (left out)
+cgroup: cpu.max:max 100000 memory.max:16000000000 pids.max:629145
+memory: 773157 MiB total, 702850 MiB available on the whole machine
+data: /root/me-rented on overlay, layers left out, 30G free
+open files: soft 1024, hard 524288
+transparent huge pages: always [madvise] never; governor: performance
+net/core/somaxconn:4096
+net/ipv4/tcp_rmem:4096	1000000	134217728
+net/ipv4/tcp_wmem:4096	1000000	134217728
+vm/dirty_ratio:0
+vm/dirty_background_ratio:0
+vm/swappiness:0
+kernel/threads-max:6184032
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           52 bits physical, 57 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  192
+On-line CPU(s) list:                     0-191
+Vendor ID:                               AuthenticAMD
+Model name:                              AMD EPYC 9655 96-Core Processor
+CPU family:                              26
+Model:                                   2
+Thread(s) per core:                      2
+Core(s) per socket:                      96
+Socket(s):                               1
+Stepping:                                1
+CPU(s) scaling MHz:                      50%
+CPU max MHz:                             4509.0000
+CPU min MHz:                             1200.0000
+BogoMIPS:                                5200.11
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good amd_lbr_v2 nopl nonstop_tsc cpuid extd_apicid aperfmperf rapl pni pclmulqdq monitor ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt aes xsave avx f16c rdrand lahf_lm cmp_legacy svm extapic cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw ibs skinit wdt tce topoext perfctr_core perfctr_nb bpext perfctr_llc mwaitx cpb cat_l3 cdp_l3 hw_pstate ssbd mba perfmon_v2 ibrs ibpb stibp ibrs_enhanced vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid cqm rdt_a avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves cqm_llc cqm_occup_llc cqm_mbm_total cqm_mbm_local user_shstk avx_vnni avx512_bf16 clzero irperf xsaveerptr rdpru wbnoinvd amd_ppin cppc amd_ibpb_ret arat npt lbrv svm_lock nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold avic v_vmsave_vmload vgif x2avic v_spec_ctrl vnmi avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq la57 rdpid bus_lock_detect movdiri movdir64b overflow_recov succor smca fsrm avx512_vp2intersect flush_l1d debug_swap srso_user_kernel_no
+Virtualization:                          AMD-V
+L1d cache:                               4.5 MiB (96 instances)
+L1i cache:                               3 MiB (96 instances)
+L2 cache:                                96 MiB (96 instances)
+L3 cache:                                384 MiB (12 instances)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-191
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; STIBP always-on; PBRSB-eIBRS Not affected; BHI Not affected
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Not affected

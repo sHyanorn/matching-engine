@@ -1,0 +1,19 @@
+matching-engine: cd91c80, uncommitted changes when built: false
+matching-engine-single: cd91c80, uncommitted changes when built: true
+benchmark: 424e4e5649652febb5b0c4c80859d74c4654131e
+LIQUIBOOK_REF="2427613b32f1667abae68a01df6af9ba8270f8e7"
+CPPTRADER_REF="731ea64674c1701992d38436cb54b3254217bfab"
+CPPCOMMON_REF="e14011974b8d463cc854239bf351275b5a857de6"
+KAUTENJA_REF="88416a12a0b34b026cbf1d598823fd315a1f2dbf"
+matching-engine_adapter.so: go1.27.5
+matching-engine-single_adapter.so: go1.27.5
+harness: /usr/bin/g++, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; adapters: /usr/bin/g++, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+boost: "1_83" (/root/me-rented/include/usr/include/boost/version.hpp)
+fmt: 90100 (/root/me-rented/include/usr/include/fmt/core.h)
+os: Linux 6.8.0-147-generic x86_64
+cpu: AMD EPYC 9655 96-Core Processor, 8 logical CPUs
+f5697a8b9cc87e9267b93f2e9496bfe11dc658c00469bf869840d030f2805fe8  cpptrader_adapter.so
+e7c47bfd77745a70e02e3c49b7cc0169aee139c5ff06b155646c82a6eac7fb74  kautenja_adapter.so
+ecc05b3b0524965bab27cdbae0002eba83883261a4414c5f1eb878b5f305aee6  liquibook_adapter.so
+022209b40809e0c2d4947edb7532b943bf7f992e855244bc11a03672f64f288d  matching-engine-single_adapter.so
+1241677fb6db581346abc45f41a098c3ce7b4fc756e6127253d27b34a9e393d6  matching-engine_adapter.so
