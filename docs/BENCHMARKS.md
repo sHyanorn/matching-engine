@@ -1,12 +1,12 @@
 # Benchmarks
 
-These are the figures of version 0.3.0 (1397d8c) from one rented machine, in one run that ended on 2026-12-24. The [README](../README.md#results) has them in short.
+End to end, with many symbols and for a restart these are the figures of version 0.4.0 (0df6ba1), beside 0.3.0 (1397d8c). Those of the matching core and of other engines are of 0.3.0, as that code is the same in 0.4.0. The [README](../README.md#results) has them in short.
 
-The SPEC asks for a p99 under 5 ms at 50,000 orders per second, which is 71,429 requests/s of this flow. It is not met: the p99 there is 58 ms.
+The SPEC asks for a p99 under 5 ms at 50,000 orders per second, which is 71,429 requests/s of this flow. It is not met: three of the five runs there are invalid.
 
-**The machine** is a Runpod `cpu3c` with 8 vCPUs, both threads of 4 cores of an AMD EPYC 9655, and 16 GB, on Linux 6.8. An fsync of 4 KiB takes 0.05 ms at the median. Everything is built with Go 1.27.5.
+**The machines** are two Runpod `cpu3c` with 8 vCPUs, both threads of 4 cores, and 16 GB, on Linux 6.8, each rented for one run that ended on 2026-12-24. 0.4.0 ran on an AMD EPYC 9655P, where an fsync of 4 KiB takes 0.07 ms at the median. The core and the other engines ran on an EPYC 9655, with 0.05 ms. Everything is built with Go 1.27.5.
 
-**The rules** were fixed before the first measurement ([D100](DECISIONS.md)). Figures are medians of the runs. Two versions are compared by pairs of runs, one right after the other, and called different only at p < 0.05 in a sign test. No run was void. Every run is in [`bench-results/rented/v0.3.0`](../bench-results/rented/v0.3.0/README.md), and sections that name another machine use older code.
+**The rules** were fixed before the first measurement ([D100](DECISIONS.md), [D124](DECISIONS.md)). Figures are medians of the runs. Two versions are compared by pairs of runs, one right after the other, and called different only at p < 0.05 in a sign test. No run was void. Every run is in [`bench-results/rented/v0.4.0`](../bench-results/rented/v0.4.0/README.md) or [`v0.3.0`](../bench-results/rented/v0.3.0/README.md), and sections that name another machine use older code.
 
 ## End to end
 
@@ -16,36 +16,36 @@ The SPEC asks for a p99 under 5 ms at 50,000 orders per second, which is 71,429 
 
 | Version | p50 | p90 | p99 | p99.9 | Largest |
 |---|---|---|---|---|---|
-| 0.3.0, median | 0.582 | 1.07 | 1.20 | 7.13 | 59.2 |
-| 0.3.0, range | 0.579 to 0.591 | 1.07 to 1.10 | 1.19 to 3.24 | 3.78 to 47.6 | 33.0 to 221 |
-| 0.2.1, median | 0.584 | 1.08 | 1.22 | 12.3 | 56.2 |
-| 0.2.1, range | 0.581 to 0.596 | 1.07 to 1.12 | 1.19 to 5.38 | 6.35 to 32.2 | 34.8 to 100 |
+| 0.4.0, median | 0.582 | 1.14 | 1.57 | 14.0 | 72.1 |
+| 0.4.0, range | 0.569 to 0.599 | 1.13 to 1.15 | 1.33 to 6.50 | 4.90 to 58.1 | 21.5 to 150 |
+| 0.3.0, median | 0.581 | 1.14 | 1.54 | 9.51 | 59.3 |
+| 0.3.0, range | 0.569 to 0.595 | 1.13 to 1.18 | 1.30 to 13.4 | 5.06 to 40.9 | 23.1 to 106 |
 
-No difference between the versions shows at any of the five (p 0.109 to 1.000). Both use 39 µs of CPU per request.
+No difference between the versions shows at any of the five (p 0.109 to 1.000). Both use 50 µs of CPU per request.
 
-**By rate**, 5 runs of 30 s each, all of 0.3.0 valid, latency in ms:
+**By rate**, 5 runs of 30 s each, latency in ms:
 
-| Requests/s | p50 | p99 (range) | p99.9 | p99 of 0.2.1 | Due to sent, p50 | Sent to reply, p50 | CPUs busy: engine | loadgen |
+| Requests/s | p50 | p99 (range) | p99.9 | p99 of 0.3.0 | Due to sent, p50 | Sent to reply, p50 | CPUs busy: engine | loadgen |
 |---|---|---|---|---|---|---|---|---|
-| 5,000 | 0.58 | 1.16 (1.15 to 1.25) | 2.99 | 1.15 | 0.47 | 0.07 | 0.26 | 0.24 |
-| 10,000 | 0.58 | 1.57 (1.22 to 4.78) | 8.15 | 1.25 | 0.47 | 0.09 | 0.44 | 0.38 |
-| 15,000 | 0.55 | 1.29 (1.26 to 1.41) | 6.16 | 1.26 | 0.42 | 0.10 | 0.60 | 0.51 |
-| 20,000 | 0.35 | 1.29 (1.25 to 1.36) | 5.17 | 1.31 | 0.19 | 0.09 | 0.81 | 0.69 |
-| 25,000 | 0.07 | 1.12 (1.07 to 1.24) | 7.29 | 1.11 | 0.02 | 0.05 | 1.10 | 1.03 |
-| 30,000 | 0.07 | 1.22 (1.04 to 2.34) | 7.35 | 1.21 | 0.01 | 0.05 | 1.29 | 1.17 |
-| 40,000 | 0.07 | 1.92 (1.23 to 7.52) | 12.5 | 2.29 | 0.01 | 0.06 | 1.65 | 1.43 |
-| 50,000 | 0.07 | 2.27 (1.78 to 16.3) | 7.39 | 2.90 | 0.01 | 0.06 | 1.97 | 1.70 |
-| 60,000 | 0.08 | 7.23 (4.85 to 13.8) | 30.3 | 25.6 | 0.00 | 0.06 | 2.29 | 1.93 |
-| 71,429 | 0.08 | 58.4 (41.0 to 69.1) | 81.0 | 52.5 | 0.00 | 0.06 | 2.71 | 2.21 |
+| 5,000 | 0.59 | 1.23 (1.21 to 1.31) | 2.28 | 1.28 | 0.46 | 0.10 | 0.33 | 0.32 |
+| 10,000 | 0.58 | 1.38 (1.35 to 1.45) | 3.81 | 1.35 | 0.42 | 0.12 | 0.55 | 0.54 |
+| 15,000 | 0.18 | 1.80 (1.45 to 2.06) | 5.79 | 1.42 | 0.04 | 0.09 | 0.81 | 0.72 |
+| 20,000 | 0.09 | 1.52 (1.35 to 3.07) | 7.14 | 1.27 | 0.02 | 0.06 | 1.12 | 1.03 |
+| 25,000 | 0.10 | 2.79 (1.69 to 6.32) | 12.9 | 1.90 | 0.01 | 0.07 | 1.35 | 1.15 |
+| 30,000 | 0.10 | 5.85 (2.74 to 11.9) | 15.5 | 7.41 | 0.01 | 0.07 | 1.53 | 1.37 |
+| 40,000 | 0.10 | 18.5 (14.8 to 217) | 41.6 | 13.5 | 0.01 | 0.08 | 2.05 | 1.81 |
+| 50,000 | 0.11 | 47.4 (30.2 to invalid) | 95.9 | 23.7 | 0.01 | 0.09 | 2.42 | 2.08 |
+| 60,000 | 0.14 | 50.8 (45.5 to 165) | 90.8 | 43.0 | 0.01 | 0.12 | 2.75 | 2.36 |
+| 71,429 | invalid | invalid (226 to invalid) | invalid | invalid | 14.4 | 0.48 | 3.06 | 2.29 |
 
-- **Highest rate.** Both versions keep the median p99 under 5 ms up to 50,000 requests/s. One of the five runs of 0.3.0 there had 16.3 ms.
-- **At 71,429** one of the five runs of 0.2.1 is invalid: loadgen fell behind on the trade stream and was disconnected as a slow consumer. The p99 is nearly all waiting before the send, 56.6 of 58.4 ms.
+- **Highest rate.** Both versions keep the median p99 under 5 ms up to 25,000 requests/s, and neither does at 30,000. On the EPYC 9655 0.3.0 kept it up to 50,000 ([`v0.3.0`](../bench-results/rented/v0.3.0/summary.txt)), so the two machines differ by more than the two versions do here.
+- **Invalid runs** count as slower than any valid one. At 50,000 one run of 0.4.0 is invalid, and at 71,429 three of 0.4.0 and four of 0.3.0. In them loadgen sent under 99% of the rate, or fell behind on the trade stream and was disconnected as a slow consumer.
 
 ### The wait in loadgen's timer
 
-Up to 15,000 requests/s most of the p50 is a wait in loadgen, before the engine sees the request. At 10,000, in the 300 s runs, a request goes out 0.47 ms after it was due at the median, and its reply comes 0.09 ms after it was sent at the median, with loopback and loadgen's own HTTP client included. The p99 of 1.20 ms has the same cause: that of the wait before the send is 1.07 ms, and from sending to the reply 0.24 ms. The timer adds 1.1 ms at most, so the p99.9 of 7.13 ms and the largest latency are stalls.
+Up to 10,000 requests/s most of the p50 is a wait in loadgen, before the engine sees the request. At 10,000, in the 300 s runs, a request goes out 0.42 ms after it was due at the median, and its reply comes 0.11 ms after it was sent at the median, with loopback and loadgen's own HTTP client included. In the p99 of 1.57 ms both have a part: that of the wait before the send is 1.08 ms, and from sending to the reply 0.81 ms. The timer adds 1.1 ms at most, so the p99.9 of 14.0 ms and the largest latency are stalls.
 
-loadgen sleeps until the next request is due. Go rounds a sleep of under 1 ms up to 1 ms when the program has nothing else to run, so loadgen wakes about once a millisecond and sends all that came due since. From 25,000 requests/s on it is busy enough that the median request goes out in time; the p99 of the wait is still 0.81 to 1.06 ms up to 50,000. With the same engine and a loadgen that differs only in this sleep, the p50 at 5,000 requests/s falls from 0.64 to 0.14 ms on another VM ([`loadgen-timer`](../bench-results/loadgen-timer/README.md)).
+loadgen sleeps until the next request is due. Go rounds a sleep of under 1 ms up to 1 ms when the program has nothing else to run, so loadgen wakes about once a millisecond and sends all that came due since. From 15,000 requests/s on it is busy enough that the median request goes out in time; the p99 of the wait is still 0.95 to 1.09 ms up to 25,000. With the same engine and a loadgen that differs only in this sleep, the p50 at 5,000 requests/s falls from 0.64 to 0.14 ms on another VM ([`loadgen-timer`](../bench-results/loadgen-timer/README.md)).
 
 ### With segments and snapshots
 
@@ -89,42 +89,53 @@ With `-sync-interval=-1ns` the engine fsyncs each batch before it replies, so a 
 
 ## Many symbols
 
-1,048,576 commands of the same flow go to the engine from two senders, without HTTP, or to the books alone on one goroutine; each command's symbol is drawn uniformly or by Zipf ([D069](DECISIONS.md)). Median commands per second of 10 runs, with their range ([`symbols/summary.txt`](../bench-results/rented/v0.3.0/symbols/summary.txt)):
+1,048,576 commands of the same flow go to the engine from two senders, without HTTP, or to the books alone on one goroutine; each command's symbol is drawn uniformly or by Zipf ([D069](DECISIONS.md)). Median commands per second of 10 runs, with their range ([`summary.txt`](../bench-results/rented/v0.4.0/summary.txt), [`symbols/summary.txt`](../bench-results/rented/v0.4.0/symbols/summary.txt)). Time is that of a run of 0.4.0 against the run of 0.3.0 beside it, in the median pair:
 
-| Symbols | Engine, uniform | Engine, Zipf | Books alone, uniform | Books alone, Zipf |
+| Symbols, uniform | 0.3.0 | 0.4.0 | Time | Books alone |
 |---|---|---|---|---|
-| 1 | 1.50M (1.31M to 1.56M) | 1.48M (1.24M to 1.69M) | 9.20M | 8.68M |
-| 10 | 2.30M (2.20M to 2.86M) | 2.02M (1.78M to 2.12M) | 7.89M | 7.84M |
-| 100 | 1.92M (1.46M to 2.10M) | 1.91M (1.73M to 1.97M) | 7.04M | 7.01M |
-| 1,000 | 0.47M (0.20M to 0.68M) | 0.47M (0.33M to 0.67M) | 4.96M | 5.50M |
-| 3,000 | 0.26M (0.18M to 0.50M) | 0.48M (0.24M to 0.71M) | 4.25M | 5.40M |
-| 10,000 | 0.20M (0.09M to 0.25M) | 0.28M (0.22M to 0.36M) | 3.45M | 4.81M |
+| 1 | 1.25M (1.16M to 1.50M) | 1.22M (1.02M to 1.45M) | 1.030 | 6.27M |
+| 10 | 1.66M (1.60M to 2.23M) | 1.66M (1.61M to 2.12M) | 1.002 | 5.54M |
+| 100 | 1.41M (1.37M to 1.46M) | 1.42M (0.56M to 1.70M) | 0.995 | 4.97M |
+| 1,000 | 0.13M (0.08M to 0.56M) | 0.58M (0.54M to 0.72M) | 0.214 | 4.60M |
+| 3,000 | 0.10M (0.07M to 0.26M) | 0.47M (0.39M to 0.56M) | 0.245 | 3.29M |
+| 10,000 | 0.07M (0.03M to 0.20M) | 0.37M (0.34M to 0.45M) | 0.182 | 2.34M |
+
+| Symbols, Zipf | 0.3.0 | 0.4.0 | Time | Books alone |
+|---|---|---|---|---|
+| 1 | 1.25M (1.16M to 1.45M) | 1.27M (1.17M to 1.48M) | 0.990 | 6.16M |
+| 10 | 1.59M (1.50M to 1.82M) | 1.71M (1.54M to 1.93M) | 0.930 | 5.28M |
+| 100 | 1.46M (1.34M to 1.54M) | 1.46M (1.32M to 1.69M) | 1.007 | 5.37M |
+| 1,000 | 0.36M (0.29M to 0.53M) | 0.70M (0.64M to 0.80M) | 0.491 | 4.68M |
+| 3,000 | 0.33M (0.26M to 0.56M) | 0.59M (0.52M to 0.63M) | 0.588 | 4.13M |
+| 10,000 | 0.20M (0.15M to 0.27M) | 0.33M (0.32M to 0.42M) | 0.579 | 3.81M |
 
 ![Commands per second by number of symbols](img/symbols.svg)
 
-- **In v0.3.0 the disk sets the pace from 1,000 symbols on**, since each symbol fsyncs its log on its own. v0.4.0 fsyncs the logs of more than 100 symbols together ([D110](DECISIONS.md)). On a 4 vCPU cloud VM, with an fsync of 0.60 ms in place of 0.05, it took 375,000 commands/s with 1,000 symbols against 34,000, and 188,000 with 9,950 against 11,000 ([`many-symbols`](../bench-results/many-symbols/README.md#the-code-of-d110)). On [a second VM](../bench-results/many-symbols/second-machine.md) it took 6.3 and 14 times as many as v0.3.1.
-- **Memory.** An engine with 4,000,000 resting orders takes 2,735 MiB of resident memory with 1 symbol, 1,346 MiB with 10 and 1,960 MiB with 10,000, one run each. An engine with 10,000 empty books takes 176 MiB.
-- **Idle**, with 10,000 symbols of one resting order each, it uses under 0.0001 of a CPU.
+- **From 1,000 symbols on 0.4.0 is faster,** in 10 of 10 pairs at each count, uniform and by Zipf (p 0.002). In 0.3.0 each symbol fsyncs its log on its own, and 0.4.0 fsyncs the logs of more than 100 symbols together ([D110](DECISIONS.md)).
+- **With 1 symbol, uniform, 0.4.0 is slower:** it takes 3.0% more time, in 9 of 10 pairs (p 0.021). In the other five cases up to 100 symbols no difference shows (p 0.109 to 1.000). These are 12 comparisons at p < 0.05 each, so one can show a difference by chance.
+- **On a slower disk,** on a 4 vCPU cloud VM with an fsync of 0.60 ms in place of 0.07, 0.4.0 took 375,000 commands/s with 1,000 symbols against 34,000, and 188,000 with 9,950 against 11,000 ([`many-symbols`](../bench-results/many-symbols/README.md#the-code-of-d110)). On [a second VM](../bench-results/many-symbols/second-machine.md) it took 6.3 and 14 times as many as v0.3.1.
+- **Memory.** An engine with 4,000,000 resting orders takes 2,151 MiB of resident memory with 1 symbol, 1,384 MiB with 10 and 1,926 MiB with 10,000, one run each. An engine with 10,000 empty books takes 139 MiB.
+- **Idle**, with 10,000 symbols of one resting order each, it uses 0.0001 of a CPU.
 
 ## Restart
 
-A start restores each symbol's newest snapshot and replays the log after it ([D073](DECISIONS.md)). Here one symbol holds 200,000 resting orders and no `client_id`s, and each start replays 131,072 commands after the snapshot. Median of 10 starts, and of 3 without a snapshot, with the files in the page cache ([D075](DECISIONS.md), [`restart/summary.txt`](../bench-results/rented/v0.3.0/restart/summary.txt)):
+A start restores each symbol's newest snapshot and replays the log after it ([D073](DECISIONS.md)). Here one symbol holds 200,000 resting orders and no `client_id`s, and each start replays 131,072 commands after the snapshot. Median of 10 starts, and of 3 without a snapshot, with the files in the page cache ([D075](DECISIONS.md), [`restart/summary.txt`](../bench-results/rented/v0.4.0/restart/summary.txt)):
 
 | Commands in the history | From the snapshot | Replaying all of it |
 |---|---|---|
-| 1,179,648 | 0.174 s | 0.54 s |
-| 10,616,832 | 0.173 s | 4.6 s |
-| 104,988,672 | 0.167 s | 42.4 s |
+| 1,179,648 | 0.203 s | 0.57 s |
+| 10,616,832 | 0.203 s | 5.2 s |
+| 104,988,672 | 0.189 s | 45.8 s |
 
-D075 passes: the largest median is 1.04 times the smallest, and the rule asks for under 2. Each of the eight sets of files was checked once: a start from its snapshots gives the state that a replay of every record gives. The timed starts were not checked. The whole log of the largest history is 5.1 GB.
+These are starts of 0.4.0 alone, so they say nothing against 0.3.0. D075 passes: the largest median is 1.07 times the smallest, and the rule asks for under 2. Each of the eight sets of files was checked once: a start from its snapshots gives the state that a replay of every record gives. The timed starts were not checked. The whole log of the largest history is 5.1 GB.
 
 What is live takes time, however short the log:
 
 | The same flow, 10,616,832 commands | From the snapshot |
 |---|---|
-| A `client_id` on every order, 5.8M held | 2.8 s |
-| No cap on the book, 2.5M orders resting | 1.8 s |
-| 10,000 symbols, 188,787 orders resting | 1.7 s |
+| A `client_id` on every order, 5.8M held | 3.2 s |
+| No cap on the book, 2.5M orders resting | 2.1 s |
+| 10,000 symbols, 188,787 orders resting | 2.0 s |
 
 With the default settings a start replays up to a full segment of each symbol, and [takes longer](REFERENCE.md#how-long-a-restart-takes).
 
@@ -200,6 +211,7 @@ These machines and versions have other figures. Their full tables are in [this d
 
 | What | Machine and version | Result |
 |---|---|---|
+| [End to end, many symbols and restart](../bench-results/rented/v0.3.0/README.md) | Rented EPYC 9655, 8 vCPUs; 0.3.0, 2026-12-24 | p99 1.20 ms at 10,000 requests/s, under 5 ms up to 50,000; 1.50M commands/s with 1 symbol and 0.20M with 10,000; restart in 0.17 s |
 | [Other engines](../bench-results/harness-laptop/README.md) | Laptop, Intel Core Ultra 7 256V, WSL2; bd4c488, 2026-12-06 | CppTrader and Kautenja faster in every pair: 10.56M and 9.58M messages/s against 7.87M |
 | [Other engines](../bench-results/harness-laptop-2/summary.txt) | The same laptop; 559da3c, 2026-12-07 | None called faster: CppTrader 10.59M, Kautenja 9.94M, this book 10.57M in runs and 5.16M one per call |
 | [Other engines](../bench-results/harness/summary.txt) | Xeon 2.30 GHz, 4 vCPUs; 2026-11-14 | This book 6.72M in runs, CppTrader 4.41M one per call, Liquibook 0.02M; geseq INVALID in all its runs |
@@ -211,26 +223,26 @@ These machines and versions have other figures. Their full tables are in [this d
 
 ## Limits
 
-- **One machine, one day.** The rented machine is shared, and its neighbours change; what they took of it stands with every run. The engine and loadgen share its memory, power and disk. The figures are not those of a network.
-- **Other machines give other figures**, also in order: this book's median was below CppTrader's in every scenario on the laptop on 2026-12-06 and above it in every scenario here. One seed per scenario ran.
+- **One run on each machine.** A rented machine is shared, and its neighbours change; what they took of it stands with every run. The engine and loadgen share its memory, power and disk. The figures are not those of a network.
+- **Other machines give other figures**, also in order: this book's median was below CppTrader's in every scenario on the laptop on 2026-12-06 and above it in every scenario on the EPYC 9655. One seed per scenario ran.
 - **Engine comparison.** The hash and the 34 conformance cases leave out the quantity of a cancel ack and the order of a message's reports of different types; [`harness_test.go`](../internal/harness/harness_test.go) pins both for this book's adapter.
 - **Core memory and pauses.** The order index saves memory at 1M resting orders only: at 850,000 a Go map holds 118.6 bytes per order against the index's 135.7, and at 1,200,000 127.7 against 180.0 ([D038](DECISIONS.md)). The largest single `Apply` while 1M orders come to rest is 8.59 and 4.53 ms with the index against about 1.0 ms with the map, so D038's 2 ms target for that pause is not met.
 - **Between two machines.** The only latency between two machines that this repository claims is the round trip of OE1 Pings between two rented Pods, the floor of [`pair-floor`](../bench-results/pair-floor/README.md) (p50 56.3 to 64.2 µs over five runs). It claims no latency of the engine between two machines: two pilot pairs did not pass their gate, and their tables are published as they came out, not as claims ([`pair-pilot-1`](../bench-results/pair-pilot-1/README.md), [`pair-pilot-2`](../bench-results/pair-pilot-2/README.md), [D052](DECISIONS.md)). The laptop gives none either: every OE1 run there failed its send lag bound ([`laptop-matrix`](../bench-results/laptop-matrix/README.md)).
 - **Durability.** On Linux [simulated power cuts](REFERENCE.md#after-a-crash) stand for a crash of the machine, without what a disk loses from a cache of its own. On Windows a log or ID reservation just created or renamed may be lost ([D027](DECISIONS.md)).
 - **Restart.** The files were in the page cache; a cold start also waits for the disk.
-- **Many symbols.** The 4,000,000 resting orders were loaded into the engine once for each count. By Zipf with 3,000 and 10,000 symbols the busiest symbols' queues were full, and the senders sent up to 4.7M commands again.
+- **Many symbols.** The 4,000,000 resting orders were loaded into the engine once for each count. By Zipf with 1,000 symbols and more the busiest symbols' queues were full at times, and the senders of 0.4.0 sent up to 1.0M commands again.
 - **Windows.** The figures are disk tests. A laptop's local SSD should behave like the runner's local disk, but that was not measured.
 
 ## Measuring again
 
-What v0.4.0 can change, beside v0.3.0, in one command on a rented Ubuntu 24.04 machine, in about 3.4 hours ([D124](DECISIONS.md)). It runs from a commit whose code is that of D124:
+What v0.4.0 can change, beside v0.3.0, in one command on a rented Ubuntu 24.04 machine, in about 3.5 hours ([D124](DECISIONS.md)). It runs from a commit whose code is that of D124:
 
 ```bash
 git checkout 0d69aca
 bash bench-results/rented/run.sh
 ```
 
-`PARTS="symbols latency sweep restart core harness"` before it adds the matching core and the other engines. The figures above come from [the script at 3fdbe9e](https://github.com/sHyanorn/matching-engine/blob/3fdbe9e/bench-results/rented/run.sh), which ran v0.3.0 beside v0.2.1.
+`PARTS="symbols latency sweep restart core harness"` before it adds the matching core and the other engines. The figures of the core and of other engines come from [the script at 3fdbe9e](https://github.com/sHyanorn/matching-engine/blob/3fdbe9e/bench-results/rented/run.sh), which ran v0.3.0 beside v0.2.1.
 
 The core, end to end, and a start that replays a log:
 
@@ -261,7 +273,7 @@ ENGINES=matching-engine JOBS=4 scripts/harness.sh seeds DIR OUT all
 The charts:
 
 ```bash
-python3 scripts/plot.py symbols docs/img/symbols.svg bench-results/rented/v0.3.0/symbols
+python3 scripts/plot.py symbols docs/img/symbols.svg bench-results/rented/v0.4.0/symbols
 python3 scripts/plot.py percentiles docs/img/latency-durability.svg 20000 "fsync every 10 ms=bench-results/e2e" "fsync before every reply=bench-results/e2e-fsync"
 ```
 

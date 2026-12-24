@@ -6,7 +6,7 @@ A limit order book matching engine in Go, for a small exchange, a simulator or a
 
 **If the engine crashes, no order, cancel or trade that it answered is lost.** It writes every command to a log before it answers, and starts again with the same books. A power cut can cost the orders of [the last 10 ms or more](#when-something-goes-wrong), unless you set every answer to wait for the disk.
 
-**It takes 50,000 requests a second** for one symbol, with engine and clients on one machine with 8 vCPUs, and 99% of the trades are on the stream within 5 ms of their order ([results](#results)).
+**It takes 25,000 requests a second** for one symbol, with engine and clients on one machine with 8 vCPUs, and 99% of the trades are on the stream within 5 ms of their order ([results](#results)).
 
 **Take another** for matching as a C++ library or for stop orders: [CppTrader](https://github.com/chronoxor/CppTrader) or [Liquibook](https://github.com/enewhuis/liquibook). For balances and risk checks on the JVM, take [exchange-core](https://github.com/exchange-core/exchange-core).
 
@@ -91,20 +91,22 @@ If no answer arrives, send the same request with the same `client_id`. You get t
 
 ## Results
 
-One symbol carries 50,000 requests a second. Thousands of symbols are slower, as each has a log of its own. Version 0.3.0 on a rented AMD EPYC 9655 with 8 vCPUs, unless a row says otherwise:
+One symbol carries 25,000 requests a second. Thousands of symbols are slower, as each has a log of its own. Version 0.4.0 on a rented AMD EPYC 9655P with 8 vCPUs, unless a row says otherwise:
 
 | What | Result |
 |---|---|
-| Order to trade message, 10,000 requests/s | [p50 0.58 ms, p99 1.2 ms, p99.9 7.1 ms, largest 221 ms](docs/BENCHMARKS.md#end-to-end) |
-| Highest rate with p99 under 5 ms | [50,000 requests/s](docs/BENCHMARKS.md#end-to-end) |
-| Engine without HTTP | [1.50M commands/s with 1 symbol, 0.20M with 10,000](docs/BENCHMARKS.md#many-symbols) |
-| The same, v0.4.0, on a 4 vCPU cloud VM with a slower disk | [931,000 commands/s with 1 symbol, 188,000 with 9,950](bench-results/many-symbols/README.md#the-code-of-d110) |
-| Matching core, one symbol | [13.2M to 18.4M commands/s](docs/BENCHMARKS.md#matching-core) |
+| Order to trade message, 10,000 requests/s | [p50 0.58 ms, p99 1.6 ms, p99.9 14 ms, largest 150 ms](docs/BENCHMARKS.md#end-to-end) |
+| Highest rate with p99 under 5 ms | [25,000 requests/s](docs/BENCHMARKS.md#end-to-end) |
+| Engine without HTTP | [1.22M commands/s with 1 symbol, 0.37M with 10,000](docs/BENCHMARKS.md#many-symbols) |
+| The same on a 4 vCPU cloud VM with a slower disk | [931,000 commands/s with 1 symbol, 188,000 with 9,950](bench-results/many-symbols/README.md#the-code-of-d110) |
+| Matching core of v0.3.0, one symbol | [13.2M to 18.4M commands/s](docs/BENCHMARKS.md#matching-core) |
 | Its memory with 1M resting orders | [124 MiB](docs/BENCHMARKS.md#matching-core) |
-| Restart, 200,000 resting orders, 131,072 commands after the snapshot, no `client_id`s | [0.17 s after 1M commands and after 105M](docs/BENCHMARKS.md#restart) |
-| Other engines, slowest scenario | [this book 13.7M messages/s in batches and 5.9M one by one; CppTrader 13.0M, Kautenja 9.1M](docs/BENCHMARKS.md#against-other-engines) |
+| Restart, 200,000 resting orders, 131,072 commands after the snapshot, no `client_id`s | [0.20 s after 1M commands, 0.19 s after 105M](docs/BENCHMARKS.md#restart) |
+| v0.3.0 and other engines, slowest scenario | [this book 13.7M messages/s in batches and 5.9M one by one; CppTrader 13.0M, Kautenja 9.1M](docs/BENCHMARKS.md#against-other-engines) |
 
-Of the 0.58 ms, 0.47 is the load generator's own timer: at the median the reply comes 0.09 ms after the request was sent.
+With 1 symbol and no HTTP v0.4.0 takes 3.0% more time than v0.3.0. The rows of v0.3.0 are from an EPYC 9655, and v0.4.0 has the same core.
+
+Of the 0.58 ms, 0.42 is the load generator's own timer: at the median the reply comes 0.11 ms after the request was sent.
 
 **Against other engines**, on the public [flash1-dev benchmark](https://github.com/flash1-dev/matching-engine-benchmark), this book is faster than Kautenja in batches. The runs do not decide between it and CppTrader. One by one, it is slower than both.
 
