@@ -133,7 +133,7 @@ ZETA qty=1:100
 
 ```bash
 docker run --rm --volumes-from matching-engine:ro -v me-backup:/backup --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.0 backup -data=/data /backup/monday
+  ghcr.io/shyanorn/matching-engine:0.3.1 backup -data=/data /backup/monday
 ```
 
 `--volumes-from` takes the data of the running engine, whatever its volume is called. The command prints what the copy holds:
@@ -158,7 +158,7 @@ docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine \
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data-2:/data \
-    ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
@@ -184,6 +184,7 @@ What was answered after the backup is gone. Its order IDs and trade numbers can 
 |---|---|
 | The engine process | Nothing that was answered. Every batch is given to the operating system before it is applied |
 | The machine, or its power | The commands since the last fsync: up to 10 ms, and those taken while an fsync was still running. With many symbols it is more, as the table below shows. With a negative `-sync-interval` nothing that was answered |
+| The disk: it fails to write what the system had taken | Nothing that was answered, if the engine is restarted on Linux before the machine. Otherwise as with the power ([steps](#after-a-failed-disk)) |
 
 Each symbol fsyncs a log of its own, all on one disk, and at most 32 at once. The time from a command's write to the end of its fsync, at full load ([`many-symbols`](../bench-results/many-symbols/README.md), v0.3.0 on ext4, a cloud VM with 4 vCPUs):
 
@@ -217,6 +218,17 @@ If an answer did not arrive, send the order again with its `client_id` ([how](AP
 
 An order that got `log_failed` with `events` in the answer took effect but may not last. Without `events` it was not placed.
 
+### After a failed disk
+
+A disk can also fail after it took the data: it breaks, a network volume goes away, or a thin volume has no room left. The symbols answer `500 log_failed`, and the log says `command log failed` with the cause. The commands answered since the last fsync that succeeded may then be in the system's memory only. A reboot, a new mount and a stopped machine lose them.
+
+1. **Leave the machine and the mount as they are.** The engine still serves the books.
+2. **Copy the data to another disk** with [`engine backup`](#backup-and-restore). It reads what the system has in memory.
+3. **Give the volume room or mend the disk, and restart the engine.** On Linux the start compares the log with the disk. What the disk lacks it writes again, with the warning `the disk lacked records that the system still held in memory`, and nothing is lost. While the disk still fails, the start is refused and loses nothing, so you can try again.
+4. **If the disk is beyond repair,** or on macOS or Windows, where a start does not compare, [restore the copy](#backup-and-restore) on another disk.
+
+If the machine was restarted before that, the engine goes on from what is on the disk. The warning `dropped a torn tail from the command log` says how many bytes at the end were not whole, and a gap before later records stops the start with `corrupt command log` and the name of the file. Then restore a backup. No start knows how many commands were answered before, so compare the open orders and the last trades with those of your clients.
+
 ## How long a restart takes
 
 A start restores each symbol's snapshot and replays the log after it, one symbol after the other, and answers nothing until it is done. With the default settings, 200,000 open orders and a `client_id` on every order, on a cloud VM with 4 vCPUs ([runs](../bench-results/restart-default/results.txt)):
@@ -241,7 +253,7 @@ Count about 1.5 s for each million `client_id`s held and 2.5 to 3.5 s for each f
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys 3 /keys/carol.key
+  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys 3 /keys/carol.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
@@ -252,18 +264,18 @@ docker cp matching-engine:/keys/carol.key keys/carol.key
 docker stop -t 35 matching-engine && docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW
+  ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA,NEW
 ```
 
 - **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only:
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys operator /keys/operator.key
+  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys operator /keys/operator.key
 docker stop -t 35 matching-engine && docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -p 127.0.0.1:8081:8081 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
+  ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
 docker cp matching-engine:/keys/operator.key keys/operator.key
 ```
 
@@ -276,7 +288,7 @@ The old key works until the engine is restarted. For account 2:
 ```bash
 docker run --rm --user 65532 -v me-keys:/keys alpine sh -c "sed -i '/^2 /d' /keys/keys && rm /keys/bob.key"
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys 2 /keys/bob.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/bob.key keys/bob.key
 ```
@@ -300,7 +312,7 @@ docker run --rm -v me-data:/from:ro -v me-data-0.2.1:/to alpine \
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data:/data \
-    ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
@@ -319,6 +331,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 
 **From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
 
+- **From v0.3.0.** The data directory opens as it is, and v0.3.0 opens it afterwards.
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.

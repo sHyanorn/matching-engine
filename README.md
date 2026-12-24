@@ -19,11 +19,11 @@ With Docker, from the published image:
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys 1 /keys/alice.key
+  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys 1 /keys/alice.key
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.0 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys 2 /keys/bob.key
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.3.0 -keys=/keys/keys -symbols=ACME,ZETA
+  ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA
 until curl -sf localhost:8080/healthz > /dev/null; do sleep 1; done
 mkdir -p keys
 docker cp matching-engine:/keys/alice.key keys/alice.key
@@ -125,7 +125,7 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 
 - **The engine crashes.** No answered order, cancel or trade is lost. A test kills the engine again and again while orders trade, and compares every trade, order and level after each restart.
 - **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With many symbols it is more, since each has a log of its own to fsync and at most 32 fsync at once: at full load 1% of the commands reached the disk after 0.35 s or more with 1,000 symbols, and after 3.6 s or more with 9,950 ([measured](docs/REFERENCE.md#after-a-crash) on a 4 vCPU cloud VM). With `-sync-interval=-1ms` the engine writes to disk before every answer, which is slower.
-- **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. An order answered this way without events was not placed. The book can still be read, and other symbols go on while they can write. `/healthz` says `degraded` and names the symbol. Free some space first, then restart.
+- **The disk is full or fails.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. An order answered this way without events was not placed. The book can still be read, and other symbols go on while they can write. `/healthz` says `degraded` and names the symbol. Free some space or mend the disk, then restart the engine and not the machine: the last commands answered may be in memory only, and on Linux the start writes them to the disk again ([steps](docs/REFERENCE.md#after-a-failed-disk)).
 - **A restart** loads each symbol's last snapshot and replays the log written after it, usually 64 MiB or less for each symbol. That took 8 to 34 seconds in [our runs](docs/REFERENCE.md#how-long-a-restart-takes). A smaller `-segment-size` shortens it.
 
 [The reference](docs/REFERENCE.md) covers flags, files, [backups](docs/REFERENCE.md#backup-and-restore), [leaked keys](docs/REFERENCE.md#a-leaked-key), [alerts](docs/prometheus/alerts.yml), upgrades and memory.
