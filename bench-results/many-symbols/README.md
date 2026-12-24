@@ -176,6 +176,6 @@ python3 summary.py runs.jsonl
 
 [`rounds.py`](rounds.py) runs the cases of the rounds, with the test binaries `probe` and `round` in `$BIN` and a directory on the ext4 in `$DIR`. At 9,950 symbols and full load they send 262,144 commands.
 
-For the code of D110 take [`probe_internal_test.go.txt`](probe_internal_test.go.txt) without the line that sets `lastSync` and with `osFile` replaced by `Fd() uintptr`, and leave out `ways_test.go`, which runs every test twice. [`soak_test.go.txt`](soak_test.go.txt) is the run of ten minutes.
+For the code of D110 apply [`probe-d110.diff`](probe-d110.diff) to [`probe_internal_test.go.txt`](probe_internal_test.go.txt) with `patch -p1`, and leave out `ways_test.go`, which runs every test twice. A run with shared rounds then ends in a panic if no write was started ahead. [`soak_test.go.txt`](soak_test.go.txt) is the run of ten minutes.
 
 [`syncfs.md`](syncfs.md) says why one `syncfs` for all logs was turned down.

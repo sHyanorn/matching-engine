@@ -1,0 +1,51 @@
+--- a/probe_internal_test.go.txt
++++ b/probe_internal_test.go.txt
+@@ -230,6 +230,12 @@
+ // beside the writes: they time it and cannot be recovered from.
+ func ProbeLogs(e *Engine, kind string, files, places int) (p *Probe, stop func()) {
+ 	p = &Probe{}
++	var ahead atomic.Int64 // calls that start writes ahead
++	call := syncFileRange
++	syncFileRange = func(fd int, off, n int64, flags int) error {
++		ahead.Add(1)
++		return call(fd, off, n, flags)
++	}
+ 	share := make(chan struct{}, max(places, 1))
+ 	every := e.markets[0].log.interval
+ 	quit := make(chan struct{})
+@@ -298,7 +304,6 @@
+ 			l.places = make(chan struct{}, 1) // the fsyncs run elsewhere, one at a time
+ 			if every > 0 {
+ 				l.interval = time.Hour // at replaces the timer of each symbol
+-				l.lastSync = time.Now()
+ 			}
+ 		}
+ 	}
+@@ -323,7 +328,13 @@
+ 			return err
+ 		})
+ 	}
+-	return p, stop
++	end := stop
++	return p, func() {
++		end()
++		if e.rounds != nil && ahead.Load() == 0 {
++			panic("no write was started ahead: startWrites asks more of a file than probeFile has")
++		}
++	}
+ }
+ 
+ // Took returns the sorted times of the fsyncs, in ns.
+@@ -349,5 +360,10 @@
+ 	return all
+ }
+ 
+-// osFile is for rounds.diff, which has the system start writes ahead.
+-func (f *probeFile) osFile() *os.File { return f.f.(*os.File) }
++// Fd and Name are for startWrites, which leaves out a file without them, and
++// ReadAt is for a write that failed.
++func (f *probeFile) Fd() uintptr  { return f.f.(*os.File).Fd() }
++func (f *probeFile) Name() string { return f.f.(*os.File).Name() }
++func (f *probeFile) ReadAt(b []byte, off int64) (int, error) {
++	return f.f.(*os.File).ReadAt(b, off)
++}

@@ -183,22 +183,24 @@ What was answered after the backup is gone. Its order IDs and trade numbers can 
 | What crashed | What is lost |
 |---|---|
 | The engine process | Nothing that was answered. Every batch is given to the operating system before it is applied |
-| The machine, or its power | The commands since the last fsync: up to 10 ms, and those taken while an fsync was still running. With many symbols it is more, as the table below shows. With a negative `-sync-interval` nothing that was answered |
+| The machine, or its power | The commands taken since the last finished fsync began. One begins every 10 ms, once the one before has ended, and takes longer with many symbols, as the table below shows. With a negative `-sync-interval` nothing that was answered |
 | The disk: it fails to write what the system had taken | Nothing that the system still has in memory, if you [copy the data in time](#after-a-failed-disk). The rest as with the power |
 
-99% of the commands were on disk within this time, on ext4 on a cloud VM with 4 vCPUs ([`many-symbols`](../bench-results/many-symbols/README.md#the-code-of-d110)):
+99% of the commands of a run were on disk within this time, in the median run and, in brackets, in the worst one, on ext4 on a cloud VM with 4 vCPUs ([`many-symbols`](../bench-results/many-symbols/README.md#the-code-of-d110)):
 
 | Symbols | At 20,000 commands/s | At full load |
 |---|---|---|
-| 1 | 12 ms | 12 ms |
-| 100 | 11 ms | 25 ms |
-| 1,000 | 13 ms | 322 ms |
-| 9,950 | 27 ms | 1.4 s |
+| 1 | 12 ms (57) | 12 ms (196) |
+| 100 | 11 ms (169) | 25 ms (69) |
+| 1,000 | 13 ms (14) | 322 ms (332) |
+| 9,950 | 27 ms (34) | 1.4 s (1.5) |
+
+There were 20 runs with 1 and 100 symbols, 60 with 100 at full load, and 5 with more.
 
 - **In simulated power cuts** with 1,000 symbols the oldest answered command lost was 9.7 ms old in 20 cuts at 20,000 commands/s, and 289 ms in 5 at full load.
 - **Another program that writes hard to the same disk** makes it 0.4 s with one symbol and 0.6 s with 1,000, at 20,000 commands/s.
 - **At full load a power cut takes more commands than with v0.3.0,** as more are answered: about 37,000 in the median of 5 cuts with 1,000 symbols, against 146.
-- **A single fsync can stall.** With one symbol, the slowest command of 68 runs waited 263 ms. With more than 100 symbols, one that stalls holds up the halts, the operator's cancels and the trades on the operator's port of all symbols. Answers to orders do not wait for it.
+- **A single fsync can stall.** With one symbol, the slowest command of 68 runs waited 263 ms. With more than 100 symbols, one that stalls holds up the halts, the operator's cancels and the trades on the operator's port of all symbols. Answers to orders can wait too, as a write to the log can need what the disk is busy with: with a disk stopped for 3 s the longest took 3.0 s, with 20 symbols on ext4 and with 101 on ext4 and on XFS.
 
 `sudo scripts/power-cut.sh` repeats the power cuts on a disk of your own machine: it works in the directory `TMPDIR` names.
 

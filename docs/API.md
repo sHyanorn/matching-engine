@@ -198,7 +198,7 @@ A snapshot followed by its deltas reproduces the book's levels, order counts inc
 
 ### Reconnecting without missing or doubling a trade
 
-Keep the last trade you handled, all of it. A crash of the server's machine can lose the newest trades, whose numbers are then given out again.
+Keep the last trade you handled, all of it. A crash of the server's machine can lose the newest trades, whose numbers are then given out again, and so can [a disk that fails](REFERENCE.md#after-a-failed-disk).
 
 1. Subscribe to `trades:SYMBOL` before you send your first order, and again after every connect. Queue the trades that arrive. `subscribed` gives `last_trade_id`.
 2. **At the first start**, take the trade with that number as your last one: `GET /v1/trades/SYMBOL?after=<last_trade_id - 1>&limit=1`. If `last_trade_id` is 0 there is none yet. Go to step 4.
@@ -247,7 +247,7 @@ One loop for each symbol follows the trades live and closes the gap after a brea
 3. Store them, and go on with step 1.
 4. If the answer is `410 trades_dropped`, some of the trades you lack are no longer held, and asking again does not bring them back. Note the gap, and go on with step 2 from `oldest_trade_id - 1`, with the `oldest_trade_id` in the error. A loop that begins at 0 meets this when the symbol has made more trades than it holds.
 
-**A trade you are given is final.** The engine answers once the trade is on disk, so a crash of the machine does not undo it. By default that is about 10 ms after it was made, and [longer with many symbols](REFERENCE.md#after-a-crash). Only a [restored backup](REFERENCE.md#backup-and-restore) can lack it. The trades on the public routes come sooner and [can be undone](#reconnecting-without-missing-or-doubling-a-trade).
+**A trade you are given is final.** The engine answers once the trade is on disk, so a crash of the machine does not undo it. By default that is about 10 ms after it was made, and [longer with many symbols](REFERENCE.md#after-a-crash). A [restored backup](REFERENCE.md#backup-and-restore) can lack it. So can the engine after a disk has failed and only the engine was restarted, where [a start does not compare the log with the disk](REFERENCE.md#after-a-failed-disk). The trades on the public routes come sooner and [can be undone](#reconnecting-without-missing-or-doubling-a-trade).
 
 **Do not stay away too long.** Each symbol holds its last 100,000 trades, and fewer above 64 symbols. If you ask for one that is gone you get `410 trades_dropped`, never a list with a gap. The distance from your last trade to `oldest_trade_id` says how much room is left. Set `-trades` to the trades a second of your busiest symbol, times the longest break in seconds that you want to survive: 50 trades a second and an hour make 180,000. [What they cost](REFERENCE.md#memory-and-open-files).
 
