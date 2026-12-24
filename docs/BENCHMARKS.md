@@ -231,7 +231,7 @@ With `-sync-interval=-1ns` the engine fsyncs each batch before it replies, so a 
 
 - An fsync on this VM's disk takes 0.16 ms on average at 10k/s and up to 0.26 ms at 40k/s as the batches grow. Every command of a batch waits for it, so the p50 rises by 0.3 to 0.6 ms and the p99 by 1 to 10 ms up to 30k/s.
 - At 30k/s the symbol's goroutine spends about three quarters of its time in fsync, with about 8 requests per batch, and at 40k/s it falls behind: the runs stay valid, as no request failed, but the p99 reaches 254 ms (67 to 296 ms across runs).
-- The interval fsync bounds what a machine crash loses to one interval of commands plus those taken during an fsync still running ([D031](DECISIONS.md)), and costs little. An fsync per batch loses nothing acknowledged but costs latency at every rate and capacity from 40k/s, and more on a disk with slower fsyncs, such as the Windows runners' system disk below.
+- With one symbol, as here, the interval fsync bounds what a machine crash loses to one interval of commands plus those taken during an fsync still running ([D031](DECISIONS.md)), and costs little. With more than 32 symbols a log also [waits for its turn](REFERENCE.md#after-a-crash). An fsync per batch loses nothing acknowledged but costs latency at every rate and capacity from 40k/s, and more on a disk with slower fsyncs, such as the Windows runners' system disk below.
 
 ### On a laptop
 
