@@ -768,14 +768,17 @@ func (l *cmdLog) sync() {
 
 // write appends one batch's records: buf holds them back to back and
 // ends[i] is where record i ends. It returns how many of them are wholly
-// in the log, which after a failed or short write is not all of them. If
-// every batch is fsynced it also returns the failure, of the write or of
-// the fsync, that leaves the durability of those records unknown.
+// in the log, which after a failed or short write need not be all of them.
+// It also returns the failure that leaves the durability of those records
+// unknown: of the write or, if every batch is fsynced, of the fsync.
 func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 	if len(buf) == 0 || l.err() != nil {
 		return 0, nil
 	}
 	n, err := l.file.Write(buf)
+	if err != nil {
+		n = max(n, l.taken(buf))
+	}
 	for logged < len(ends) && ends[logged] <= n {
 		logged++
 	}
@@ -793,13 +796,32 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 			}
 		}
 	}
-	if l.everyBatch {
+	if l.everyBatch || err != nil {
 		return logged, l.err()
 	}
 	if l.size >= l.segSize/2 && l.next.CompareAndSwap(nextNone, nextWanted) {
 		go l.turn()
 	}
 	return logged, nil
+}
+
+// taken returns how many bytes of buf are at the end of the segment after a
+// write of it failed: Linux can fail a write whose bytes it has taken, as when
+// the file system turns read-only (D122). What cannot be read counts as not
+// there.
+func (l *cmdLog) taken(buf []byte) int {
+	f, ok := l.file.(io.ReaderAt)
+	if !ok {
+		return 0
+	}
+	got := make([]byte, len(buf))
+	n, _ := f.ReadAt(got, l.size)
+	for i := range n {
+		if got[i] != buf[i] {
+			return i
+		}
+	}
+	return n
 }
 
 // rotate seals the segment once it has reached the segment size and holds
