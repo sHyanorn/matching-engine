@@ -146,3 +146,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] Limits per symbol on price and quantity (D094)
 - [x] An account does not trade with itself, unless `-allow-self-trade` is set (D095)
 - [x] Backups, refusals and halts together with the upgrade from v0.2.1; release notes of v0.3.0
+
+## v0.3.1: after a failed disk
+- [x] After a failed fsync no file with answered commands is emptied or named (D120)
+- [x] A start puts on disk what it reads, and says what the disk lacked (D121)
