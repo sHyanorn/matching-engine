@@ -124,7 +124,7 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 ## When something goes wrong
 
 - **The engine crashes.** No answered order, cancel or trade is lost. A test kills the engine again and again while orders trade, and compares every trade, order and level after each restart.
-- **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With many symbols it is more, since each has a log of its own to fsync and at most 32 fsync at once: at full load 1% of the commands reached the disk after 0.35 s or more with 1,000 symbols, and after 3.6 s or more with 9,950 ([measured](docs/REFERENCE.md#after-a-crash) on a 4 vCPU cloud VM). With `-sync-interval=-1ms` the engine writes to disk before every answer, which is slower.
+- **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With many symbols that write takes longer: at 20,000 commands/s 99% of them were on disk within 13 ms with 1,000 symbols and 27 ms with 9,950, and at full load within 0.32 s and 1.4 s ([measured](docs/REFERENCE.md#after-a-crash) on a 4 vCPU cloud VM). With `-sync-interval=-1ms` the engine writes to disk before every answer, which is slower.
 - **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. An order answered this way without events was not placed. The book can still be read, and other symbols go on while they can write. `/healthz` says `degraded` and names the symbol. Free some space first, then restart.
 - **A restart** loads each symbol's last snapshot and replays the log written after it, usually 64 MiB or less for each symbol. That took 8 to 34 seconds in [our runs](docs/REFERENCE.md#how-long-a-restart-takes). A smaller `-segment-size` shortens it.
 
@@ -151,7 +151,7 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 - A symbol holds its last 100,000 trades and the status of its last 100,000 finished orders. With many symbols each holds fewer: trades above 64, orders above 256.
 - Remembered `client_id`s take 145 to 179 bytes each: 1.3 to 1.5 GB for a day of 100 orders a second. `-client-id-retention` shortens the 24 hours.
 - A server clock that [jumps ahead](docs/REFERENCE.md#if-the-clock-jumps) ends the time for a safe retry early.
-- The engine serves up to 65,536 symbols, and slows down with many: at full load, without HTTP, it took [688,000 commands/s with 1, 237,000 with 100, 42,000 with 1,000 and 12,000 with 9,950](bench-results/many-symbols/README.md) on a 4 vCPU cloud VM.
+- The engine serves up to 65,536 symbols, and slows down with many: at full load, without HTTP, it took [907,000 commands/s with 1, 280,000 with 100, 375,000 with 1,000 and 188,000 with 9,950](bench-results/many-symbols/README.md#the-code-of-d110) on a 4 vCPU cloud VM.
 
 ## More
 

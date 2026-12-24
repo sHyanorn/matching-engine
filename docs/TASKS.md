@@ -146,3 +146,8 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] Limits per symbol on price and quantity (D094)
 - [x] An account does not trade with itself, unless `-allow-self-trade` is set (D095)
 - [x] Backups, refusals and halts together with the upgrade from v0.2.1; release notes of v0.3.0
+
+## After v0.3.0: many symbols
+- [x] The documents say what a power loss takes with many symbols, and how fast the engine is with them
+- [x] The logs of more than 100 symbols are fsynced in shared rounds (D110)
+- [x] A power cut and a failing disk under a running engine, each by one command (`scripts/power-cut.sh`, `scripts/disk-error.sh`)
