@@ -82,8 +82,8 @@ func TestSpinConcurrentClients(t *testing.T) {
 	}
 }
 
-// A spinning symbol takes the fsync timer's tick while it has no command, as
-// a blocked one does.
+// The rounds fsync the log of a spinning symbol while it has no command, as
+// they do that of a blocked one.
 func TestSpinFsyncsWhileIdle(t *testing.T) {
 	pool, _ := spintest.New(t, 1)
 	synced := make(chan struct{}, 1)
