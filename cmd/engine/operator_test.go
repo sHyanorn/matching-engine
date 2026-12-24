@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/auth"
+	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
 // settled is a trade as the operator gets it.
@@ -197,8 +199,10 @@ func TestOperatorAddr(t *testing.T) {
 }
 
 // TestKillDuringOperatorCancel kills the engine up to three times while it
-// cancels the 6,000 open orders of an account for the operator, each time
+// cancels the 200,000 open orders of an account for the operator, each time
 // once some of them have left the books, and asks again after the restart.
+// They are so many that a kill comes long before the last cancel, also where
+// the engine and the test share one slow CPU: of 6,000 none was left there.
 // No order canceled before a kill is open after it, the last request cancels
 // all that are left and says how many, and the orders of the other account
 // stay as they are. With few orders left a kill can come after the last
@@ -207,29 +211,12 @@ func TestOperatorAddr(t *testing.T) {
 func TestKillDuringOperatorCancel(t *testing.T) { eachWay(t, killDuringOperatorCancel) }
 
 func killDuringOperatorCancel(t *testing.T, idle []string) {
-	const each = 3000 // orders of an account on a symbol
+	each := []int{100_000, 3000} // orders of an account on a symbol
 	bin := buildEngine(t)
 	dir := t.TempDir()
 	f, flags := newFloor(t, 0, idle, "BTC-USD", "ETH-USD")
+	placeOrders(t, dir, f.symbols, idle, each)
 	p := startProcess(t, bin, dir, flags...)
-	var wg sync.WaitGroup
-	for a, c := range f.accounts[:2] {
-		for _, symbol := range f.symbols {
-			wg.Go(func() {
-				for n := range each {
-					body := fmt.Sprintf(`{"symbol":%q,"side":"buy","type":"limit","price":%d,"qty":%d}`, symbol, 1+n%50, a+1)
-					if res := post(c, p.base, body); res.err != nil || res.status != http.StatusOK {
-						t.Errorf("POST %s: %d %s %v", body, res.status, res.body, res.err)
-						return
-					}
-				}
-			})
-		}
-	}
-	wg.Wait()
-	if t.Failed() {
-		return
-	}
 	// resting counts the orders in both books, or returns -1 if the engine
 	// is gone.
 	resting := func() (n int) {
@@ -246,18 +233,27 @@ func killDuringOperatorCancel(t *testing.T, idle []string) {
 	}
 	ask := func() outcome { return postTo(f.operator.client, p.ops+"/v1/operator/cancel", `{"account":1}`) }
 	others := listOrders(t, f.accounts[1], p.base)
-	open := 2 * each
+	rest := 2 * each[1] // those of the other account
+	open := resting() - rest
+	if open != 2*each[0] || len(others) != rest {
+		t.Fatalf("%d and %d orders open, want %d and %d", open, len(others), 2*each[0], rest)
+	}
 	for kill := 0; kill < 3 && open > 0; kill++ {
 		answer := make(chan outcome, 1)
 		go func() { answer <- ask() }()
-		for resting() == open+2*each && len(answer) == 0 {
+		seen := open // orders left in the books before the kill
+		for seen == open && len(answer) == 0 {
+			seen = resting() - rest
 		}
 		p.kill(t)
 		res := <-answer
 		p = startProcess(t, bin, dir, flags...)
-		left := len(listOrders(t, f.accounts[0], p.base))
-		if left >= open || kill == 0 && left == 0 {
+		left := resting() - rest
+		if left < 0 || left >= open || kill == 0 && left == 0 {
 			t.Fatalf("kill %d: %d orders open, %d were before it; want some of them canceled", kill, left, open)
+		}
+		if left > seen {
+			t.Fatalf("kill %d: %d orders open, and %d were left before it", kill, left, seen)
 		}
 		if res.err == nil && left != 0 {
 			t.Fatalf("kill %d: %d orders open after the answer %s", kill, left, res.body)
@@ -273,6 +269,37 @@ func killDuringOperatorCancel(t *testing.T, idle []string) {
 	}
 	if now := listOrders(t, f.accounts[1], p.base); !slices.Equal(now, others) {
 		t.Fatalf("the other account has %d orders open, it had %d, or they changed", len(now), len(others))
+	}
+}
+
+// placeOrders gives the new data directory dir each[a] resting orders of
+// account a+1 on each of symbols, without HTTP.
+func placeOrders(t *testing.T, dir string, symbols, idle []string, each []int) {
+	t.Helper()
+	e, err := engine.New(engine.Config{Symbols: slices.Concat(symbols, idle), DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	const senders = 16
+	for a, orders := range each {
+		for _, symbol := range symbols {
+			for s := range senders {
+				wg.Go(func() {
+					for n := s; n < orders; n += senders {
+						o := engine.NewOrder{Account: engine.Account(a + 1), Symbol: symbol, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: book.Price(1 + n%50), Qty: 1}
+						if _, err := e.PlaceOrder(context.Background(), o); err != nil {
+							t.Errorf("order of account %d on %s: %v", a+1, symbol, err)
+							return
+						}
+					}
+				})
+			}
+		}
+	}
+	wg.Wait()
+	if err := e.Close(); err != nil || t.Failed() {
+		t.Fatalf("placing the orders: %v", err)
 	}
 }
 
