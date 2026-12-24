@@ -98,7 +98,7 @@ One symbol carries 25,000 requests a second. Thousands of symbols are slower, as
 | Order to trade message, 10,000 requests/s | [p50 0.58 ms, p99 1.6 ms, p99.9 14 ms, largest 150 ms](docs/BENCHMARKS.md#end-to-end) |
 | Highest rate with p99 under 5 ms | [25,000 requests/s](docs/BENCHMARKS.md#end-to-end) |
 | Engine without HTTP | [1.22M commands/s with 1 symbol, 0.37M with 10,000](docs/BENCHMARKS.md#many-symbols) |
-| The same on a 4 vCPU cloud VM with a slower disk | [931,000 commands/s with 1 symbol, 188,000 with 9,950](bench-results/many-symbols/README.md#the-code-of-d110) |
+| The same on a 4 vCPU cloud VM with a slower disk, before the last changes of v0.4.0 | [931,000 commands/s with 1 symbol, 188,000 with 9,950](bench-results/many-symbols/README.md#the-code-of-d110) |
 | Matching core of v0.3.0, one symbol | [13.2M to 18.4M commands/s](docs/BENCHMARKS.md#matching-core) |
 | Its memory with 1M resting orders | [124 MiB](docs/BENCHMARKS.md#matching-core) |
 | Restart, 200,000 resting orders, 131,072 commands after the snapshot, no `client_id`s | [0.20 s after 1M commands, 0.19 s after 105M](docs/BENCHMARKS.md#restart) |
