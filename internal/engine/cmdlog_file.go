@@ -70,6 +70,7 @@ type cmdLog struct {
 	notify func(first, next uint64)
 
 	failure atomic.Pointer[error] // the first failure (wraps ErrLogFailed)
+	unread  bool                  // the last write failed and could not be read back: the log may hold more of it
 
 	// places holds one token per fsync in progress in the engine: an fsync
 	// takes a place first, so at most cap(places) run at once (D068).
@@ -773,6 +774,7 @@ func (l *cmdLog) sync() {
 // It also returns the failure that leaves the durability of those records
 // unknown: of the write or, if every batch is fsynced, of the fsync.
 func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
+	l.unread = false
 	if len(buf) == 0 || l.err() != nil {
 		return 0, nil
 	}
@@ -809,14 +811,16 @@ func (l *cmdLog) write(buf []byte, ends []int) (logged int, unsynced error) {
 // taken returns how many bytes of buf are at the end of the segment after a
 // write of it failed: Linux can fail a write whose bytes it has taken, as when
 // the file system turns read-only (D122). What cannot be read counts as not
-// there.
+// there, and sets unread.
 func (l *cmdLog) taken(buf []byte) int {
 	f, ok := l.file.(io.ReaderAt)
 	if !ok {
+		l.unread = true
 		return 0
 	}
 	got := make([]byte, len(buf))
-	n, _ := f.ReadAt(got, l.size)
+	n, err := f.ReadAt(got, l.size)
+	l.unread = err != nil && !errors.Is(err, io.EOF)
 	for i := range n {
 		if got[i] != buf[i] {
 			return i

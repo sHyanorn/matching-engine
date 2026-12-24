@@ -320,7 +320,7 @@ func (m *market) process(batch []request) {
 			cmd++
 			if cmd > logged {
 				resp.err = m.log.err()
-				if r.name != nil { // it was not placed, so its client_id stays free
+				if r.name != nil && !m.log.unread { // surely not placed, so its client_id is free
 					m.names.table.release(r.name)
 				}
 				break

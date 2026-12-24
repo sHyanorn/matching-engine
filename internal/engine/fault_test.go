@@ -185,25 +185,43 @@ func shortWrite(t *testing.T, interval time.Duration, l *faultyLog) {
 	sameDepth(t, cfg, live)
 }
 
-// TestUnreadableLogAfterAFailedWrite: if the log cannot be read back after a
-// write that failed without a word of what it put there, the command is
-// answered as not applied, and a restart finds it.
+// TestUnreadableLogAfterAFailedWrite: a write fails without a word of what it
+// put in the log, which cannot be read back. The order is answered as not
+// applied, and may be there: its client_id stays taken until the restart
+// finds it, so that no second one is placed on another symbol. An order that
+// comes later is surely not in the log, and gives its own back (D123).
 func TestUnreadableLogAfterAFailedWrite(t *testing.T) {
-	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
+	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir()}
 	e, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	injectFault(e, &faultyLog{taken: recordSize, unread: true})
-	if r, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrLogFailed) || len(r.Events) != 0 {
-		t.Errorf("got %v, %d events; want ErrLogFailed and none", err, len(r.Events))
+	injectFault(e, &faultyLog{taken: 1 << 20, unread: true})
+	send := func(symbol, clientID string, qty book.Qty, want error) {
+		t.Helper()
+		o := limitOrder(symbol, book.Buy, 100, qty)
+		o.ClientID = clientID
+		if r, err := e.PlaceOrder(context.Background(), o); !errors.Is(err, want) || (want != nil && (len(r.Events) != 0 || r.Status.ID != 0)) {
+			t.Errorf("%q for %d on %s: %v, %d events, status %+v; want %v alone", clientID, qty, symbol, err, len(r.Events), r.Status, want)
+		}
 	}
+	send("A", "c", 1, ErrLogFailed)
+	send("A", "c", 1, ErrLogFailed)      // sent again
+	send("A", "c", 2, ErrLogFailed)      // another order
+	send("B", "c", 1, ErrClientIDReused) // on a symbol that works
+	send("A", "later", 1, ErrLogFailed)
+	send("B", "later", 1, nil)
 	_ = e.Close() // the log's failure
 	if e, err = New(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if n := e.OpenOrderCount("A"); n != 1 {
-		t.Errorf("%d orders after the restart, want the one in the log", n)
+	if a, b := e.OpenOrderCount("A"), e.OpenOrderCount("B"); a != 1 || b != 1 {
+		t.Errorf("after the restart %d orders on A and %d on B, want the one in the log of A and the later one on B", a, b)
+	}
+	send("A", "c", 1, nil) // answered by the order in the log
+	send("B", "c", 1, ErrClientIDReused)
+	if a := e.OpenOrderCount("A"); a != 1 {
+		t.Errorf("sent again after the restart: %d orders on A, want 1", a)
 	}
 	mustClose(t, e)
 }
@@ -321,11 +339,12 @@ func TestRetryAfterAFailedLog(t *testing.T) {
 
 // TestRetryInAFailedBatch: a batch holds an order, the same again and
 // another under its client_id, and the write that fails leaves out all
-// three. None is answered as if the first had been placed.
+// three. None is answered as if the first had been placed, and as the log
+// can be read back, another symbol takes the client_id.
 func TestRetryInAFailedBatch(t *testing.T) {
 	ctx := context.Background()
 	g := testclock.New(nil)
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), Clock: g.Now})
+	e, err := New(Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), Clock: g.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,6 +365,11 @@ func TestRetryInAFailedBatch(t *testing.T) {
 	}
 	release()
 	wg.Wait()
+	o := limitOrder("B", book.Buy, 100, 1)
+	o.ClientID = "c"
+	if _, err := e.PlaceOrder(ctx, o); err != nil {
+		t.Errorf("the client_id on another symbol: %v, want the order placed", err)
+	}
 	_ = e.Close() // the log's failure
 }
 
