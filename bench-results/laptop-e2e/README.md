@@ -12,7 +12,7 @@ this machine.
 ## Results
 
 Latency from order to trade push, in ms, of the run with the median p99 at
-each rate, as in docs/BENCHMARKS.md:
+each rate, as in [docs/BENCHMARKS.md at v0.3.0](https://github.com/sHyanorn/matching-engine/blob/v0.3.0/docs/BENCHMARKS.md):
 
 | Requests/s | Valid runs | p50 | p90 | p99 | p99.9 | max | p99 of each run | Engine CPU per request | Worst hiccup |
 |---|---|---|---|---|---|---|---|---|---|
@@ -50,7 +50,8 @@ each rate, as in docs/BENCHMARKS.md:
 
 ## Method
 
-As docs/BENCHMARKS.md describes for the first machine: a fresh engine on an
+As [docs/BENCHMARKS.md at v0.3.0](https://github.com/sHyanorn/matching-engine/blob/v0.3.0/docs/BENCHMARKS.md)
+describes for the first machine: a fresh engine on an
 empty data directory for each run (fsync every 10 ms, one symbol), a 10 s
 warmup and 30 s measured, 64 connections, and the validity rules of D030 and
 D036. The engine and loadgen ran unpinned on the 8 vCPUs of the WSL2
@@ -76,6 +77,6 @@ ignores `*.log`.
 One laptop in one slot. The engine and loadgen share the 8 vCPUs, the host
 decides which physical core runs each of them, and Windows shares those
 cores; the cores' frequency fell as the load rose. The figures come from a
-different machine than the end-to-end table in docs/BENCHMARKS.md, and these
+different machine than the end-to-end table in [docs/BENCHMARKS.md at v0.3.0](https://github.com/sHyanorn/matching-engine/blob/v0.3.0/docs/BENCHMARKS.md), and these
 files do not show which of the differences between the machines accounts for
 the differences in the figures.

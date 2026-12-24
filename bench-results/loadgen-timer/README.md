@@ -1,6 +1,6 @@
 # The wait in loadgen's timer
 
-At low rates most of the median latency that loadgen reports is a wait in loadgen, before the request is sent. On the machine of [v0.3.0's figures](../rented/v0.3.0) it is 0.47 of 0.58 ms at 10,000 requests/s.
+At low rates most of the median latency that loadgen reports is a wait in loadgen, before the request is sent. On the machine of [v0.3.0's figures](../rented/v0.3.0) at 10,000 requests/s, where the p50 is 0.58 ms, a request leaves 0.47 ms after it was due at the median, and its reply comes 0.09 ms after it was sent.
 
 **Why.** loadgen sleeps until the next request is due, 0.1 ms at that rate. When no other goroutine is running, Go waits in `epoll_wait`, whose timeout is in whole milliseconds, and `netpoll` in Go's `runtime/netpoll_epoll.go` rounds a shorter one up to 1 ms. So loadgen wakes about once a millisecond and sends all the requests that came due since. Their waits spread evenly from 0 to 1 ms: 0.47 ms at the median, 0.96 at the 90th percentile and 1.07 at the 99th. From about 25,000 requests/s on it is seldom idle, and the wait is 0.02 ms at the median.
 

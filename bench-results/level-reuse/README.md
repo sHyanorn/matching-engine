@@ -49,7 +49,8 @@ after 60 s, against the published hash e9b2e392....
 
 Parts B to D ran on 2026-12-07 from 05:37:22 to 05:56:58 UTC, right
 after Part A, whose files are in `../harness-laptop-2` with the slot's
-`env.txt`, checks and host record. docs/BENCHMARKS.md gives the results.
+`env.txt`, checks and host record. [docs/BENCHMARKS.md at v0.3.0](https://github.com/sHyanorn/matching-engine/blob/v0.3.0/docs/BENCHMARKS.md)
+gives the results.
 
 - `slot/`: the scripts that built and ran the slot (`build.sh`,
   `slot.sh`, `slot-wsl.sh`, `env.sh`) and `builds.txt`, the SHA-256 of

@@ -5,7 +5,8 @@ stopped counting the largest queued message (D026, update of 2026-11-13).
 `before` is bab0696, `after` is 9262418.
 
 - Machine: a 4-CPU cloud container (Intel Xeon @ 2.10GHz, ext4), not the
-  VM behind docs/BENCHMARKS.md; each sweep's `env.txt` has the details.
+  VM behind [docs/BENCHMARKS.md at v0.3.0](https://github.com/sHyanorn/matching-engine/blob/v0.3.0/docs/BENCHMARKS.md);
+  each sweep's `env.txt` has the details.
 - Command, from a clean checkout of each commit:
   `scripts/e2e.sh OUT 10000 30000` (three runs per rate, 10 s warmup,
   30 s measured).
