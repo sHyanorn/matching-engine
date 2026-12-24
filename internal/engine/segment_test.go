@@ -588,6 +588,57 @@ func failedSyncKeepsNext(t *testing.T, interval time.Duration) {
 	sameDepth(t, cfg, live)
 }
 
+// TestSealDuringATurn: a segment is sealed, and the next one written to, while
+// a turn of the log is between its reads. The records in the next one do not
+// count as on disk before that has been fsynced (D110).
+func TestSealDuringATurn(t *testing.T) {
+	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, SyncInterval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := e.markets[0].log
+	place := func() {
+		if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); err != nil {
+			t.Error(err)
+		}
+	}
+	for range 15 {
+		place()
+	}
+	waitFor(t, "the next segment", func() bool { return l.next.Load() == nextReady })
+	next := &heldSyncs{File: l.nextFile.(*os.File), release: make(chan struct{})}
+	next.hold.Store(true)
+	var sealed uint64 // records up to the seal
+	l.turning.Lock()  // the turn that created it is done
+	l.nextFile = next
+	l.inTurn = func() {
+		l.inTurn = nil // the turn holds the lock
+		for l.pending.Load() == nil {
+			place()
+		}
+		sealed = l.pending.Load().nextFirst - 1
+		for range 3 {
+			place()
+		}
+	}
+	l.turning.Unlock()
+	turned := make(chan struct{})
+	go func() {
+		l.turn()
+		close(turned)
+	}()
+	waitFor(t, "the fsync of the next segment", next.waiting.Load)
+	if l.synced.has(sealed + 1) {
+		t.Errorf("a record of the next segment counts as on disk before its fsync")
+	}
+	close(next.release)
+	<-turned
+	mustClose(t, e)
+	if !l.synced.has(sealed + 3) {
+		t.Error("closed with records that do not count as on disk")
+	}
+}
+
 // TestSealWaitsForNoFsync: with interval fsyncs a symbol's goroutine waits
 // for no fsync at a seal. While every fsync of the full segment waits, it
 // seals the segment into the next one, which was created ahead, and

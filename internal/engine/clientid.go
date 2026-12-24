@@ -162,6 +162,13 @@ func (s *symbolNames) append(n *name) {
 	s.newest = n
 }
 
+// release frees the client_id of n, whose order was not placed after all.
+func (t *clientIDs) release(n *name) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.drop(n)
+}
+
 // drop removes n, and no other order's name, from the table.
 func (t *clientIDs) drop(n *name) {
 	first := t.names[n.clientKey]

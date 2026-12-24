@@ -95,6 +95,7 @@ type cmdLog struct {
 
 	// pending is a seal that the next turn finishes.
 	pending atomic.Pointer[sealJob]
+	inTurn  func() // if set, called between the reads of mark and pending; tests seal there
 
 	// next is the state of <symbol>.next: nextNone, nextWanted once the
 	// segment is half full, and nextReady once a turn has created it and
@@ -1020,6 +1021,9 @@ func (l *cmdLog) turn() {
 	// mark is read before pending: a seal stored after mark was read leaves
 	// records in another file than the one fsynced here.
 	mark := l.mark.Load()
+	if l.inTurn != nil {
+		l.inTurn()
+	}
 	op, err := "fsync", error(nil)
 	if job := l.pending.Load(); job != nil {
 		op, err = "seal", l.finishSeal(job)

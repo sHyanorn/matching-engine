@@ -72,7 +72,8 @@ func TestAppliedOrderReportedWhenSyncFails(t *testing.T) {
 		return resp.StatusCode, r, string(data)
 	}
 
-	status, r, body := request("POST", "/v1/orders", `{"symbol":"A","side":"buy","type":"limit","price":100,"qty":1}`)
+	const order = `{"symbol":"A","side":"buy","type":"limit","price":100,"qty":1,"client_id":"c-1"}`
+	status, r, body := request("POST", "/v1/orders", order)
 	if status != http.StatusInternalServerError || r.Error.Code != "log_failed" {
 		t.Fatalf("got %d %s, want 500 log_failed", status, body)
 	}
@@ -80,7 +81,14 @@ func TestAppliedOrderReportedWhenSyncFails(t *testing.T) {
 		t.Fatalf("reply %s, want the open order and its 2 events", body)
 	}
 
-	status, r, body = request("DELETE", "/v1/orders/"+strconv.FormatUint(r.Order.OrderID, 10), "")
+	// Sent again, it is told that it is there (D123).
+	placed := r.Order.OrderID
+	status, r, body = request("POST", "/v1/orders", order)
+	if status != http.StatusInternalServerError || r.Error.Code != "log_failed" || r.Order == nil || r.Order.OrderID != placed || r.Events == nil || len(r.Events) != 0 {
+		t.Fatalf("the order sent again: %d %s, want 500 log_failed with the order and no events", status, body)
+	}
+
+	status, r, body = request("DELETE", "/v1/orders/"+strconv.FormatUint(placed, 10), "")
 	if status != http.StatusInternalServerError || r.Error.Code != "log_failed" || r.Order != nil || r.Events != nil {
 		t.Fatalf("cancel after the failure: %d %s, want 500 log_failed with no order or events", status, body)
 	}
@@ -92,6 +100,7 @@ func TestAppliedOrderReportedWhenSyncFails(t *testing.T) {
 	_, _, metrics := request("GET", "/metrics", "")
 	for _, want := range []string{
 		`matching_engine_orders_total{result="accepted",symbol="A"} 1`,
+		`matching_engine_orders_total{result="retried",symbol="A"} 1`,
 		`matching_engine_orders_total{result="failed",symbol="A"} 0`,
 		`matching_engine_cancels_total{result="failed",symbol="A"} 1`,
 		`matching_engine_log_failed{symbol="A"} 1`,

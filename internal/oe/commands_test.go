@@ -232,6 +232,8 @@ func TestDoneMapping(t *testing.T) {
 			Done{Status: StatusLogFailedApplied, OrderID: 7, State: engine.StateOpen}, true},
 		{"log failed, applied, a cancel", engine.Reply{Kind: book.CommandCancel, OrderID: 7, Events: ev(book.EventCanceled, book.ReasonUserCancel), Status: st(engine.StateCanceled, book.ReasonUserCancel), Err: logFailed},
 			Done{Status: StatusLogFailedApplied, Reason: book.ReasonUserCancel, OrderID: 7, State: engine.StateCanceled}, true},
+		{"log failed, an order placed before", engine.Reply{Kind: book.CommandNewOrder, OrderID: 7, Status: st(engine.StateOpen, 0), Err: logFailed},
+			Done{Status: StatusLogFailedApplied, OrderID: 7, State: engine.StateOpen}, true},
 		{"log failed, not applied", engine.Reply{Kind: book.CommandNewOrder, OrderID: 7, Err: logFailed},
 			Done{Status: StatusLogFailed, OrderID: 7}, false},
 		{"outside the symbol's limits", engine.Reply{Kind: book.CommandNewOrder, OrderID: 7, Err: &engine.InvalidError{Reason: book.ReasonInvalidPrice}},

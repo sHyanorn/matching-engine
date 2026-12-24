@@ -849,6 +849,28 @@ func TestHaltWithinABatch(t *testing.T) {
 	mustClose(t, e)
 }
 
+// TestHaltOnAFailedLog: a halt whose fsync fails is answered with the failure
+// and is in effect all the same, also after a restart that finds it.
+func TestHaltOnAFailedLog(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	injectFault(e, &faultyLog{limit: -1, syncErr: errInjected})
+	if err := e.Halt(context.Background(), "A", true); !errors.Is(err, ErrLogFailed) || !e.Halted("A") {
+		t.Errorf("Halt = %v, halted %v; want ErrLogFailed and the symbol halted", err, e.Halted("A"))
+	}
+	_ = e.Close() // the log's failure
+	if e, err = New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !e.Halted("A") {
+		t.Error("not halted after the restart")
+	}
+	mustClose(t, e)
+}
+
 // TestHaltWaitsForDisk: a halt is answered once it is on disk, so that a
 // crash of the machine cannot open the symbol again, and takes its turn in a
 // full queue, which refuses orders.
