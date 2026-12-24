@@ -141,7 +141,7 @@ Version 0.3.0 on a rented AMD EPYC 9655 with 8 vCPUs:
 | Engine without HTTP | [1.50M commands/s with 1 symbol, 0.20M with 10,000](docs/BENCHMARKS.md#many-symbols) |
 | Matching core, one symbol | [13.2M to 18.4M commands/s](docs/BENCHMARKS.md#matching-core) |
 | Its memory with 1M resting orders | [124 MiB](docs/BENCHMARKS.md#matching-core) |
-| Restart from a snapshot | [0.17 s after 1M commands, less than twice as long after 105M](docs/BENCHMARKS.md#restart) |
+| Restart from a snapshot, no `client_id`s | [0.17 s after 1M commands, less than twice as long after 105M](docs/BENCHMARKS.md#restart) |
 | Slowest scenario against other engines | [13.7M messages/s in batches, 5.9M one by one; CppTrader 13.0M, Kautenja 9.1M](docs/BENCHMARKS.md#against-other-engines) |
 | Same reports as other engines | [10,000 seeds in five scenarios](docs/BENCHMARKS.md#published-seeds) |
 
