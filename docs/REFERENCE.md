@@ -244,6 +244,21 @@ Count about 1.5 s for each million `client_id`s held and 2.5 to 3.5 s for each f
 - **`-segment-size`** bounds the log that is replayed. A quarter of the default, `16777216`, took the last row for 10 symbols from 26 s to 6 s. Snapshots are then taken four times as often, and each takes processor time from the engine.
 - **`-client-id-retention`** bounds the `client_id`s, and with them how long a request can be sent again.
 
+## From source
+
+With Go 1.27.5 or later, this builds the main branch, makes the keys of the [README](../README.md#run-it) and serves its two symbols:
+
+```bash
+git clone https://github.com/sHyanorn/matching-engine && cd matching-engine
+go build -o bin/ ./cmd/engine
+mkdir -p keys
+bin/engine keygen -keys keys/keys 1 keys/alice.key
+bin/engine keygen -keys keys/keys 2 keys/bob.key
+bin/engine -keys keys/keys -symbols ACME,ZETA
+```
+
+In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD and ETH-USD, and `docker compose cp keys:/keys/client.key client.key` copies out the key of account 1, which can trade with itself there.
+
 ## In a container
 
 - **A directory of the host** mounted at `/data`, `/keys` or `/backup` must belong to user 65532, as whom the image runs: `sudo chown 65532:65532 data`. A named volume does from the start.
