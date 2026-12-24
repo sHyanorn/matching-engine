@@ -1,0 +1,189 @@
+package engine_test
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/engine"
+)
+
+var (
+	soakFor     = flag.Duration("soak-for", 0, "how long TestSoak runs; 0 skips it")
+	soakSymbols = flag.Int("soak-symbols", 1000, "symbols to serve")
+)
+
+// soakSender counts the answers of a sender and keeps one time in 16.
+type soakSender struct {
+	tokens chan struct{}
+	sent   []atomic.Int64
+	began  time.Time
+	mu     sync.Mutex
+	took   []time.Duration
+	failed atomic.Int64
+	n      atomic.Int64
+}
+
+func (s *soakSender) Reply(tag uint64, r engine.Reply) {
+	if errors.Is(r.Err, engine.ErrLogFailed) {
+		s.failed.Add(1)
+	}
+	if s.n.Add(1); tag%16 == 0 {
+		d := time.Since(s.began) - time.Duration(s.sent[tag].Load())
+		s.mu.Lock()
+		s.took = append(s.took, d)
+		s.mu.Unlock()
+	}
+	<-s.tokens
+}
+func (s *soakSender) Flush() {}
+
+// TestSoak sends the pass of BenchmarkEngineSymbols again and again, as fast
+// as the answers allow, on one engine. After each pass the operator cancels
+// what still rests. It prints a line every 20 s, and at the end checks that a
+// restart finds as many trades of every symbol as there were.
+func TestSoak(t *testing.T) {
+	if *soakFor == 0 {
+		t.Skip("-soak-for is 0")
+	}
+	n, ctx := *soakSymbols, context.Background()
+	streams, _ := symbolStreams(n, false)
+	names := symbolNames(n)
+	cfg := engine.Config{Symbols: names, DataDir: t.TempDir(), AllowSelfTrade: true, Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))}
+	e, err := engine.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	senders := make([]*soakSender, symbolSenders)
+	for j := range senders {
+		senders[j] = &soakSender{tokens: make(chan struct{}, senderWindow), sent: make([]atomic.Int64, len(streams[j])), began: began}
+	}
+	quit := make(chan struct{})
+	var printed sync.WaitGroup
+	printed.Go(func() {
+		last := int64(0)
+		for tick := time.NewTicker(20 * time.Second); ; {
+			select {
+			case <-quit:
+				return
+			case <-tick.C:
+			}
+			var took []time.Duration
+			total := int64(0)
+			for _, s := range senders {
+				s.mu.Lock()
+				took = append(took, s.took...)
+				s.took = s.took[:0]
+				s.mu.Unlock()
+				total += s.n.Load()
+			}
+			slices.Sort(took)
+			at := func(p float64) time.Duration {
+				return took[int(p*float64(len(took)-1))].Round(10 * time.Microsecond)
+			}
+			var m runtime.MemStats
+			runtime.ReadMemStats(&m)
+			snaps, _ := filepath.Glob(filepath.Join(cfg.DataDir, "*.snap"))
+			segs, _ := filepath.Glob(filepath.Join(cfg.DataDir, "*.seg"))
+			fmt.Printf("SOAK %4.0f s: %d commands/s, answer p50 %v p99 %v, heap %d MiB, %d snapshots, %d segments, %d goroutines\n",
+				time.Since(began).Seconds(), (total-last)/20, at(.5), at(.99), m.HeapAlloc>>20, len(snaps), len(segs), runtime.NumGoroutine())
+			last = total
+		}
+	})
+	passes := 0
+	for ; time.Since(began) < *soakFor; passes++ {
+		var wg sync.WaitGroup
+		for j, s := range senders {
+			wg.Go(func() {
+				ids := make([][]book.OrderID, n)
+				for i := range ids {
+					ids[i] = make([]book.OrderID, 1)
+				}
+				a := engine.Account(j + 1)
+				for i := range streams[j] {
+					op := &streams[j][i]
+					for {
+						s.tokens <- struct{}{}
+						s.sent[i].Store(int64(time.Since(began)))
+						var err error
+						if op.cancel {
+							err = e.SendCancel(s, uint64(i), a, ids[op.sym][op.order])
+						} else {
+							var id book.OrderID
+							if id, err = e.SendOrder(s, uint64(i), engineOrder(a, names[op.sym], op)); err == nil {
+								ids[op.sym] = append(ids[op.sym], id)
+							}
+						}
+						if err == nil {
+							break
+						}
+						<-s.tokens
+						if !errors.Is(err, engine.ErrBusy) {
+							t.Error(err)
+							return
+						}
+						runtime.Gosched()
+					}
+				}
+				for range senderWindow { // until all are answered
+					s.tokens <- struct{}{}
+				}
+				for range senderWindow {
+					<-s.tokens
+				}
+			})
+		}
+		wg.Wait()
+		for a := range symbolSenders {
+			account := engine.Account(a + 1)
+			if _, err := e.CancelOpen(ctx, account, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	took := time.Since(began)
+	close(quit)
+	printed.Wait()
+	total, failed := int64(0), int64(0)
+	for _, s := range senders {
+		total += s.n.Load()
+		failed += s.failed.Load()
+	}
+	last := func(e *engine.Engine) []uint64 {
+		ids := make([]uint64, n)
+		for i, s := range names {
+			if _, ids[i], err = e.LastTrades(ctx, s, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return ids
+	}
+	want := last(e)
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restart := time.Now()
+	if e, err = engine.New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("SOAK %d passes, %d commands in %.0f s, %.0f a second, %d failed; restart in %v\n", passes, total, took.Seconds(), float64(total)/took.Seconds(), failed, time.Since(restart).Round(time.Millisecond))
+	if got := last(e); !slices.Equal(got, want) {
+		t.Error("the restart has other trades")
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(0)
+}

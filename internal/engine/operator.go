@@ -108,10 +108,16 @@ func (e *Engine) CancelOpen(ctx context.Context, account Account, symbol string)
 			return canceled, err
 		}
 	}
+	// After the last cancel, so that all symbols wait for the same round.
+	for _, m := range markets {
+		if err := e.waitSynced(ctx, m); err != nil {
+			return canceled, err
+		}
+	}
 	return canceled, nil
 }
 
-// cancelOpen is CancelOpen for one symbol.
+// cancelOpen is CancelOpen for one symbol, without the wait for the disk.
 func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (canceled int, err error) {
 	type start struct {
 		accounts []Account
@@ -168,7 +174,7 @@ func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (ca
 			}
 		}
 	}
-	return canceled, e.waitSynced(ctx, m)
+	return canceled, nil
 }
 
 // cancelReplies takes the replies to the cancels of one CancelOpen, with
