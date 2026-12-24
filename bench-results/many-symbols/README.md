@@ -93,14 +93,14 @@ Rounds are the better way from 200 symbols on, which sets the threshold of D110 
 
 ## The code of D110
 
-Up to 100 symbols each log is fsynced on its own as in v0.3.0, above that all logs in rounds of 32, written ahead. Medians of 5 rounds in turns with v0.3.0, v0.3.0 first ([`d110.jsonl`](d110.jsonl), [`d110.md`](d110.md)):
+Up to 100 symbols each log is fsynced on its own as in v0.3.0, above that all logs in rounds of 32, written ahead. Medians of all rounds in turns with v0.3.0, v0.3.0 first, 20 with 1 and 100 symbols and 5 with more ([`d110.jsonl`](d110.jsonl), [`d110.md`](d110.md)):
 
 | Symbols, load | Commands/s | Answer p50, ms | Answer p99, ms | Off disk p99, ms |
 |---|---|---|---|---|
-| 1, full | 936,000 / 907,000 | 2.1 / 2.1 | 4.6 / 4.9 | 11.5 / 11.7 |
-| 1, 20,000/s | | 0.45 / 0.46 | 1.16 / 1.16 | 11.8 / 11.8 |
-| 100, full | 268,000 / 280,000 | 3.4 / 3.2 | 20 / 18 | 31 / 25 |
-| 100, 20,000/s | | 0.38 / 0.31 | 3.7 / 3.1 | 10.9 / 11.0 |
+| 1, full | 934,000 / 931,000 | 2.1 / 2.0 | 4.5 / 4.4 | 11.4 / 11.9 |
+| 1, 20,000/s | | 0.46 / 0.46 | 1.15 / 1.15 | 11.8 / 11.8 |
+| 100, full | 394,000 / 324,000 | 2.5 / 2.8 | 16 / 17 | 27 / 25 |
+| 100, 20,000/s | | 0.35 / 0.32 | 3.1 / 3.2 | 10.9 / 11.0 |
 | 100, 20,000/s by Zipf | | 0.24 / 0.23 | 2.2 / 2.2 | 10.8 / 10.9 |
 | 1,000, full | 34,000 / 375,000 | 17 / 2.4 | 179 / 23 | 204 / 322 |
 | 1,000, 20,000/s | 19,600 / 20,000 | 79 / 0.79 | 187 / 3.6 | 82 / 13 |
@@ -109,8 +109,8 @@ Up to 100 symbols each log is fsynced on its own as in v0.3.0, above that all lo
 | 9,950, 20,000/s | 11,000 / 20,000 | 2,080 / 0.97 | 4,030 / 8.2 | 371 / 27 |
 | 9,950, 20,000/s by Zipf | 19,900 / 20,000 | 27 / 0.66 | 69 / 4.4 | 26 / 15 |
 
-- **1 symbol is as fast as before**: 0.997 of the commands/s over 20 rounds.
-- **So are 100.** Runs at full load fall into a slow state, about 270,000 commands/s, or a fast one, about 450,000, in both versions, so a median of a few runs says little: over 20 rounds it was 0.82 of v0.3.0's. In 40 more pairs the means were 369,000 and 366,000, with 14 and 17 runs below 300,000 ([`d110-100.jsonl`](d110-100.jsonl)).
+- **1 symbol keeps the bar set before,** 98% of the commands/s of v0.3.0: 99.7% over 20 rounds. The first 5 gave 96.9%.
+- **With 100 these runs can tell no difference.** Runs at full load fall into a slow state, about 270,000 commands/s, or a fast one, about 450,000, in both versions. Over 60 pairs, 40 of them in [`d110-100.jsonl`](d110-100.jsonl), the ratio of the medians is 0.82, that of the means 0.96, and the code of D110 was the faster in 31.
 
 **Power cuts** (`scripts/power-cut.sh`, [`power-cuts.txt`](power-cuts.txt)): age of the oldest answered command that was gone, median and most.
 

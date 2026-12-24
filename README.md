@@ -151,7 +151,7 @@ This program runs with v0.1.0 and later. `Book.Orders` and `Restore` save a book
 - A symbol holds its last 100,000 trades and the status of its last 100,000 finished orders. With many symbols each holds fewer: trades above 64, orders above 256.
 - Remembered `client_id`s take 145 to 179 bytes each: 1.3 to 1.5 GB for a day of 100 orders a second. `-client-id-retention` shortens the 24 hours.
 - A server clock that [jumps ahead](docs/REFERENCE.md#if-the-clock-jumps) ends the time for a safe retry early.
-- The engine serves up to 65,536 symbols, and slows down with many: at full load, without HTTP, it took [907,000 commands/s with 1, 280,000 with 100, 375,000 with 1,000 and 188,000 with 9,950](bench-results/many-symbols/README.md#the-code-of-d110) on a 4 vCPU cloud VM.
+- The engine serves up to 65,536 symbols, and slows down with many: at full load, without HTTP, it took [931,000 commands/s with 1, 324,000 with 100, 375,000 with 1,000 and 188,000 with 9,950](bench-results/many-symbols/README.md#the-code-of-d110) on a 4 vCPU cloud VM.
 
 ## More
 
