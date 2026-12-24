@@ -1,0 +1,2 @@
+model name	: AMD EPYC 9655P 96-Core Processor
+open files, hard limit: 524288

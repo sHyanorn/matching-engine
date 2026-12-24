@@ -1,0 +1,14 @@
+== call 1, attempt 1, 2026-12-24T12:00:45Z
+others over 60.0 s: 2.00% of 8 CPUs; on the other threads of our cores: None CPUs busy
+spinning thread held up, by CPU: 1: 0.00%, 97: 0.00%, 9: 0.00%, 105: 0.00%, 61: 0.00%, 157: 0.00%, 71: 0.00%, 167: 0.00%
+turns of it in millions a second: 5.23, 4.96, 5.29, 5.30, 5.19, 5.01, 5.15, 5.02
+fsync of 4 KiB: p50 57 us, p99 140 us, most 7136 us
+load average of the whole machine 122.49, MHz 1834, steal 0.00%
+gate: fail: others take 2% of the CPUs or more
+== call 1, attempt 2, 2026-12-24T12:06:48Z
+others over 60.0 s: 1.31% of 8 CPUs; on the other threads of our cores: None CPUs busy
+spinning thread held up, by CPU: 1: 0.00%, 97: 0.00%, 9: 0.00%, 105: 0.00%, 61: 0.00%, 157: 0.00%, 71: 0.00%, 167: 0.00%
+turns of it in millions a second: 5.05, 5.06, 5.37, 5.41, 5.17, 5.38, 5.62, 5.33
+fsync of 4 KiB: p50 70 us, p99 955 us, most 126865 us
+load average of the whole machine 81.51, MHz 2438, steal 0.00%
+gate: pass
