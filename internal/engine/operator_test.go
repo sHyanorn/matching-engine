@@ -183,6 +183,13 @@ func TestOpensV021(t *testing.T) {
 func TestCrashWhileUpgradingV021(t *testing.T) {
 	dir, said := v021Dir(t)
 	before := dirContents(t, dir)
+	// Opened through an os.Root a file can be renamed on Windows too, as
+	// another symbol may do while this one's state is copied.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }() // only read from
 	var mu sync.Mutex
 	states := map[string]string{}
 	e, err := New(Config{Symbols: v021Symbols, DataDir: dir, trace: func(op, name string) {
@@ -198,7 +205,7 @@ func TestCrashWhileUpgradingV021(t *testing.T) {
 			if f.Name() == "LOCK" {
 				continue // Windows lets nobody read it while the engine runs
 			}
-			b, err := os.ReadFile(filepath.Join(dir, f.Name()))
+			b, err := root.ReadFile(f.Name())
 			if errors.Is(err, fs.ErrNotExist) {
 				continue // another symbol has renamed or removed it since
 			}
