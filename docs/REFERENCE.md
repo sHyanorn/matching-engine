@@ -223,9 +223,9 @@ An order that got `log_failed` with `events` in the answer took effect but may n
 A disk can also fail after it took the data: it breaks, a network volume goes away, or a thin volume has no room left. The symbols answer `500 log_failed`, and the log says `command log failed` with the cause. The commands answered since the last fsync that succeeded may then be in the system's memory only. A reboot, a new mount and a stopped machine lose them.
 
 1. **Leave the machine and the mount as they are.** The engine still serves the books.
-2. **Copy the data to another disk** with [`engine backup`](#backup-and-restore). It reads what the system has in memory.
+2. **Copy the data to another disk** with [`engine backup`](#backup-and-restore). It reads what the system has in memory. It can also hold a command that got `log_failed` at the moment the disk failed.
 3. **Give the volume room or mend the disk, and restart the engine.** On Linux the start compares the log with the disk. What the disk lacks it writes again, with the warning `the disk lacked records that the system still held in memory`, and nothing is lost. While the disk still fails, the start is refused and loses nothing, so you can try again.
-4. **If the disk is beyond repair,** or the start does not compare, as on macOS, Windows and ext4 mounted with `data=journal`, [restore the copy](#backup-and-restore) on another disk.
+4. **Otherwise [restore the copy](#backup-and-restore) on another disk:** if the disk is beyond repair, if the start says `read-only file system`, since a new mount loses what is in memory, or where a start does not compare, as on macOS, on Windows and on ext4 mounted with `data=journal`.
 
 If the machine was restarted before that, the engine goes on from what is on the disk. The warning `dropped a torn tail from the command log` says how many bytes at the end were not whole, and a gap before later records stops the start with `corrupt command log` and the name of the file. Then restore a backup. No start knows how many commands were answered before, so compare the open orders and the last trades with those of your clients.
 
