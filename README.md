@@ -119,7 +119,7 @@ seq 4 trade order 2 maker 1: 2 @ 101
 ask 101: 3 in 1 order(s)
 ```
 
-This program runs with v0.1.0 and later. `Book.Orders` and `Restore`, which save and rebuild a book, need v0.2.0. `Command.Owner`, which keeps the orders of one owner from trading with each other, needs v0.3.0. Before v1.0.0 a minor version may change the package. [`book/doc.go`](book/doc.go) explains the events.
+`Book.Orders` and `Restore`, which save and rebuild a book, need v0.2.0. `Command.Owner`, which keeps the orders of one owner from trading with each other, needs v0.3.0. Before v1.0.0 a minor version may change the package. [`book/doc.go`](book/doc.go) explains the events.
 
 ## When something goes wrong
 
@@ -144,7 +144,7 @@ Version 0.3.0 on a rented AMD EPYC 9655 with 8 vCPUs:
 | Restart, 200,000 resting orders, 131,072 commands after the snapshot, no `client_id`s | [0.17 s after 1M commands and after 105M](docs/BENCHMARKS.md#restart) |
 | Other engines, slowest scenario | [13.7M messages/s in batches, 5.9M one by one; CppTrader 13.0M, Kautenja 9.1M](docs/BENCHMARKS.md#against-other-engines) |
 
-Most of the 0.58 ms is a wait in the load generator, whose timer wakes about once a millisecond: at the median a request leaves 0.47 ms after it was due, and its reply comes 0.09 ms after it was sent. In batches this book is faster than Kautenja. Neither this book nor CppTrader is called faster.
+Of the 0.58 ms, 0.47 is the load generator's own timer: at the median the reply comes 0.09 ms after the request was sent. The runs do not decide between this book and CppTrader.
 
 On a laptop this book (c5b2395) gave the published reports for [10,000 seeds in five scenarios](docs/BENCHMARKS.md#published-seeds).
 
@@ -158,7 +158,7 @@ On a laptop this book (c5b2395) gave the published reports for [10,000 seeds in 
 - A symbol holds its last 100,000 trades and the status of its last 100,000 finished orders. With many symbols each holds fewer: trades above 64, orders above 256.
 - Remembered `client_id`s take 145 to 179 bytes each: 1.3 to 1.5 GB for a day of 100 orders a second. `-client-id-retention` shortens the 24 hours.
 - A server clock that [jumps ahead](docs/REFERENCE.md#if-the-clock-jumps) ends the time for a safe retry early.
-- The engine serves up to 65,536 symbols, and slows down with many: at full load, without HTTP, it took [688,000 commands/s with 1, 237,000 with 100, 42,000 with 1,000 and 12,000 with 9,950](bench-results/many-symbols/README.md) on a 4 vCPU cloud VM.
+- The engine serves up to 65,536 symbols and slows down with many: [688,000 commands/s with 1, 12,000 with 9,950](bench-results/many-symbols/README.md) on a 4 vCPU cloud VM.
 
 ## More
 
