@@ -79,6 +79,18 @@ Medians on ext4, 2026-12-24, in turns with v0.3.0. 5 rounds chose the number of 
 
 With one symbol every variant is the same, as one log is fsynced by one goroutine.
 
+v0.3.0 varies from run to run at 1,000 symbols and full load: the medians of its two sets of 5 rounds were 27,000 and 90,000 commands/s.
+
+Between 100 and 1,000 symbols, medians of 5 rounds ([`rounds-threshold.jsonl`](rounds-threshold.jsonl)), v0.3.0 first and then rounds of 32, written ahead:
+
+| Symbols | 20,000/s: answer p50, ms | p99, ms | off disk p99, ms | By Zipf: answer p50, ms | p99, ms | Full load: commands/s |
+|---|---|---|---|---|---|---|
+| 200 | 17 / 0.72 | 48 / 3.7 | 19 / 13 | 0.28 / 0.57 | 5.5 / 2.7 | 137,000 / 463,000 |
+| 300 | 30 / 0.76 | 73 / 3.9 | 25 / 13 | 0.39 / 0.58 | 7.2 / 2.8 | 81,000 / 416,000 |
+| 500 | 50 / 0.82 | 101 / 4.0 | 36 / 14 | 0.56 / 0.59 | 9.2 / 2.8 | 156,000 / 393,000 |
+
+Rounds are the better way from 200 symbols on, which sets the threshold of D110 at 100.
+
 ## What the figures leave out
 
 - Everything but v0.3.0 is a stand-in that times the writes. It cannot be recovered from: snapshots, replay and the change of format are not in it. The stand-in for rounds can be recovered from, but a symbol takes up a failed fsync only with its next command.
