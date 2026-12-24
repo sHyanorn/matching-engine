@@ -1,0 +1,78 @@
+{
+ "symbol": "BTC-USD",
+ "target_rate": 50000,
+ "achieved_rate": 49985.2,
+ "warmup_s": 10,
+ "duration_s": 30,
+ "conns": 64,
+ "seed": 1,
+ "sd": 5,
+ "go": "go1.27.5",
+ "cpus": 4,
+ "valid": false,
+ "problems": [
+  "123079 orders that traded got no trade push",
+  "trade stream ended: failed to get reader: received close frame: status = StatusPolicyViolation and reason = \"slow consumer\"",
+  "503423 trade pushes for 731628 trades in the replies"
+ ],
+ "outcomes": {
+  "cancel_canceled": 148587,
+  "cancel_finished": 59303,
+  "cancel_skipped": 7,
+  "cancel_unknown": 242098,
+  "order_rested": 754182,
+  "order_traded": 295823
+ },
+ "trades": {
+  "replies": 731628,
+  "pushes": 503423,
+  "metric": 731628
+ },
+ "latency_us": {
+  "hiccup": {
+   "count": 28925,
+   "p50": 7.736,
+   "p90": 53.818,
+   "p99": 919.052,
+   "p99_9": 2730.843,
+   "p99_99": 3839.421,
+   "max": 4009.464
+  },
+  "reply": {
+   "count": 1499993,
+   "p50": 91.069,
+   "p90": 1346.99,
+   "p99": 14809.928,
+   "p99_9": 51859.715,
+   "p99_99": 57403.071,
+   "max": 63145.941
+  },
+  "send_lag": {
+   "count": 1499993,
+   "p50": 6.984,
+   "p90": 535.412,
+   "p99": 13285.054,
+   "p99_9": 50880.793,
+   "p99_99": 55463.024,
+   "max": 56411.512
+  },
+  "service": {
+   "count": 1499993,
+   "p50": 82.881,
+   "p90": 491.938,
+   "p99": 3037.591,
+   "p99_9": 7069.308,
+   "p99_99": 13306.214,
+   "max": 29114.219
+  },
+  "trade_push": {
+   "count": 172744,
+   "p50": 102.828,
+   "p90": 1607.942,
+   "p99": 12840.365,
+   "p99_9": 30281.984,
+   "p99_99": 42115.443,
+   "max": 44711.183
+  }
+ }
+}

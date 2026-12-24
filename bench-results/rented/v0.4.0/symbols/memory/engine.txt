@@ -1,0 +1,28 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: AMD EPYC 9655P 96-Core Processor               
+BenchmarkEngineSymbolsMemory/S=1/shape=resting-8         	       1	4599936080 ns/op	       434.5 B/order	      1657 heap-MiB	      2151 rss-MiB	         0.6562 stack-MiB	        13.00 threads
+BenchmarkEngineSymbolsMemory/S=1/shape=empty-8         	       1	   6288216 ns/op	        13.43 heap-MiB	        11.79 rss-MiB	         0.5625 stack-MiB	        12.00 threads
+BenchmarkEngineSymbolsMemory/S=10/shape=resting-8         	       1	2378848892 ns/op	       314.1 B/order	      1198 heap-MiB	      1384 rss-MiB	         0.7812 stack-MiB	        15.00 threads
+BenchmarkEngineSymbolsMemory/S=10/shape=empty-8         	       1	  74573220 ns/op	        18.30 heap-MiB	        21.57 rss-MiB	         0.8125 stack-MiB	        16.00 threads
+BenchmarkEngineSymbolsMemory/S=100/shape=resting-8         	       1	4066565811 ns/op	       368.4 B/order	      1405 heap-MiB	      1545 rss-MiB	         5.344 stack-MiB	       135.0 threads
+BenchmarkEngineSymbolsMemory/S=100/shape=empty-8         	       1	  73886708 ns/op	        47.52 heap-MiB	        37.06 rss-MiB	         2.031 stack-MiB	        40.00 threads
+BenchmarkEngineSymbolsMemory/S=1000/shape=resting-8         	       1	8368076529 ns/op	       387.8 B/order	      1479 heap-MiB	      1716 rss-MiB	        17.00 stack-MiB	       389.0 threads
+BenchmarkEngineSymbolsMemory/S=1000/shape=empty-8         	       1	 753940335 ns/op	       128.6 heap-MiB	        44.74 rss-MiB	         3.781 stack-MiB	        41.00 threads
+BenchmarkEngineSymbolsMemory/S=3000/shape=resting-8         	       1	15472350492 ns/op	       441.4 B/order	      1684 heap-MiB	      1995 rss-MiB	        28.91 stack-MiB	       523.0 threads
+BenchmarkEngineSymbolsMemory/S=3000/shape=empty-8         	       1	1083015643 ns/op	       151.0 heap-MiB	        71.12 rss-MiB	         7.781 stack-MiB	        42.00 threads
+BenchmarkEngineSymbolsMemory/S=10000/shape=resting-8         	       1	19431895763 ns/op	       435.5 B/order	      1661 heap-MiB	      1926 rss-MiB	        49.00 stack-MiB	       279.0 threads
+BenchmarkEngineSymbolsMemory/S=10000/shape=empty-8         	       1	2382757768 ns/op	       163.2 heap-MiB	       139.6 rss-MiB	        21.16 stack-MiB	        23.00 threads
+BenchmarkEngineSymbolsMemory/S=1/shape=empty-8         	       1	  11998593 ns/op	        13.43 heap-MiB	        11.59 rss-MiB	         0.5625 stack-MiB	        12.00 threads
+BenchmarkEngineSymbolsMemory/S=10/shape=empty-8         	       1	  15898289 ns/op	        38.93 heap-MiB	        22.03 rss-MiB	         0.8125 stack-MiB	        17.00 threads
+BenchmarkEngineSymbolsMemory/S=100/shape=empty-8         	       1	  42152642 ns/op	        47.51 heap-MiB	        41.61 rss-MiB	         2.000 stack-MiB	        39.00 threads
+BenchmarkEngineSymbolsMemory/S=1000/shape=empty-8         	       1	 265265201 ns/op	       128.6 heap-MiB	        54.29 rss-MiB	         3.625 stack-MiB	        40.00 threads
+BenchmarkEngineSymbolsMemory/S=3000/shape=empty-8         	       1	 661003096 ns/op	       150.9 heap-MiB	        65.89 rss-MiB	         7.812 stack-MiB	        41.00 threads
+BenchmarkEngineSymbolsMemory/S=10000/shape=empty-8         	       1	2170495482 ns/op	       163.2 heap-MiB	       137.9 rss-MiB	        21.25 stack-MiB	        28.00 threads
+BenchmarkEngineSymbolsMemory/S=1/shape=empty-8         	       1	   9267966 ns/op	        13.43 heap-MiB	        12.78 rss-MiB	         0.5625 stack-MiB	        12.00 threads
+BenchmarkEngineSymbolsMemory/S=10/shape=empty-8         	       1	   9535221 ns/op	        18.29 heap-MiB	        20.30 rss-MiB	         0.7188 stack-MiB	        15.00 threads
+BenchmarkEngineSymbolsMemory/S=100/shape=empty-8         	       1	  41559352 ns/op	        47.52 heap-MiB	        35.31 rss-MiB	         1.969 stack-MiB	        39.00 threads
+BenchmarkEngineSymbolsMemory/S=1000/shape=empty-8         	       1	 282225587 ns/op	       128.6 heap-MiB	        72.48 rss-MiB	         3.625 stack-MiB	        40.00 threads
+BenchmarkEngineSymbolsMemory/S=3000/shape=empty-8         	       1	 662568752 ns/op	       150.9 heap-MiB	        98.87 rss-MiB	        13.22 stack-MiB	        41.00 threads
+BenchmarkEngineSymbolsMemory/S=10000/shape=empty-8         	       1	1996914760 ns/op	       163.2 heap-MiB	       138.5 rss-MiB	        21.28 stack-MiB	        28.00 threads

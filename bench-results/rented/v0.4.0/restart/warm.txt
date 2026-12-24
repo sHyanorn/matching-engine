@@ -1,0 +1,8 @@
+capped-k1 1 0.214889
+capped-k10 1 0.196278
+capped-k100 1 0.181938
+uncapped-k1 1 0.258626
+uncapped-k10 1 2.031458
+named-k1 1 0.533663
+named-k10 1 3.321397
+capped-s10000-k10 1 2.091382

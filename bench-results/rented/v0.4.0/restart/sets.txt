@@ -1,0 +1,8 @@
+capped-k1: 1 symbols, flow capped, 1 segments of 1048576 records and 131072 after them, 200000 resting orders, 0 client_id names, 57802808 bytes of log, 22699865 of snapshots
+capped-k10: 1 symbols, flow capped, 10 segments of 1048576 records and 131072 after them, 199999 resting orders, 0 client_id names, 520225076 bytes of log, 22700089 of snapshots
+capped-k100: 1 symbols, flow capped, 100 segments of 1048576 records and 131072 after them, 200000 resting orders, 0 client_id names, 5144447756 bytes of log, 22700089 of snapshots
+uncapped-k1: 1 symbols, flow uncapped, 1 segments of 1048576 records and 131072 after them, 272805 resting orders, 0 client_id names, 57802808 bytes of log, 25068497 of snapshots
+uncapped-k10: 1 symbols, flow uncapped, 10 segments of 1048576 records and 131072 after them, 2451902 resting orders, 0 client_id names, 520225076 bytes of log, 147088633 of snapshots
+named-k1: 1 symbols, flow named, 1 segments of 1048576 records and 131072 after them, 200000 resting orders, 782991 client_id names, 63172640 bytes of log, 48625458 of snapshots
+named-k10: 1 symbols, flow named, 10 segments of 1048576 records and 131072 after them, 199999 resting orders, 5831673 client_id names, 565767356 bytes of log, 290973097 of snapshots
+capped-s10000-k10: 10000 symbols, flow capped, 10 segments of 104 records and 13 after them, 188787 resting orders, 0 client_id names, 519050000 bytes of log, 471306697 of snapshots
