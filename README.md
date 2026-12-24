@@ -81,8 +81,8 @@ If no answer arrives, send the same request with the same `client_id`. You get t
 
 **A crash of the engine loses no answered order, cancel or trade.** A test kills the engine again and again while orders trade, and compares every trade, order and level after each restart. Other failures can cost more:
 
-- **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With many symbols it is more: at full load the slowest 1% of the commands took at least 0.35 s to reach the disk with 1,000 symbols, and 3.6 s with 9,950 ([measured](docs/REFERENCE.md#after-a-crash) on a 4 vCPU cloud VM). With `-sync-interval=-1ms` the engine writes to disk before every answer: it is slower, and nothing answered is lost.
-- **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. `/healthz` names it, its book can still be read, and other symbols go on while they can write. Free some space, then restart the engine and not the machine. Then send each order that got this answer again with its `client_id`, and it is placed only once. Without one there can be two.
+- **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With many symbols it is more: at full load the slowest 1% of the commands took at least 0.32 s to reach the disk with 1,000 symbols, and 1.4 s with 9,950 ([measured](docs/REFERENCE.md#after-a-crash) on a 4 vCPU cloud VM). With `-sync-interval=-1ms` the engine writes to disk before every answer: it is slower, and nothing answered is lost.
+- **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. `/healthz` names it, its book can still be read, and other symbols go on while they can write. Free some space, then restart the engine and not the machine. An order whose answer holds `order` was placed. Send the others again with their `client_id`: none is placed twice.
 - **The disk itself fails.** The answer is the same, but the last commands answered may be in memory only. A reboot or a new mount loses them. Run `engine backup` to another disk first, then follow [the steps](docs/REFERENCE.md#after-a-failed-disk).
 
 **A restart** answers nothing until it has loaded each symbol's last snapshot and replayed the log written after it. With 200,000 open orders and millions of `client_id`s that took [8 to 34 seconds](docs/REFERENCE.md#how-long-a-restart-takes). A smaller `-segment-size` shortens it.
@@ -91,14 +91,14 @@ If no answer arrives, send the same request with the same `client_id`. You get t
 
 ## Results
 
-One symbol carries 50,000 requests a second. Thousands of symbols are slower, as each writes a log of its own to disk. Version 0.3.0 on a rented AMD EPYC 9655 with 8 vCPUs, unless a row names another machine:
+One symbol carries 50,000 requests a second. Thousands of symbols are slower, as each has a log of its own. Version 0.3.0 on a rented AMD EPYC 9655 with 8 vCPUs, unless a row says otherwise:
 
 | What | Result |
 |---|---|
 | Order to trade message, 10,000 requests/s | [p50 0.58 ms, p99 1.2 ms, p99.9 7.1 ms, largest 221 ms](docs/BENCHMARKS.md#end-to-end) |
 | Highest rate with p99 under 5 ms | [50,000 requests/s](docs/BENCHMARKS.md#end-to-end) |
 | Engine without HTTP | [1.50M commands/s with 1 symbol, 0.20M with 10,000](docs/BENCHMARKS.md#many-symbols) |
-| The same on a 4 vCPU cloud VM with a slower disk | [688,000 commands/s with 1 symbol, 12,000 with 9,950](bench-results/many-symbols/README.md) |
+| The same, v0.4.0, on a 4 vCPU cloud VM with a slower disk | [931,000 commands/s with 1 symbol, 188,000 with 9,950](bench-results/many-symbols/README.md#the-code-of-d110) |
 | Matching core, one symbol | [13.2M to 18.4M commands/s](docs/BENCHMARKS.md#matching-core) |
 | Its memory with 1M resting orders | [124 MiB](docs/BENCHMARKS.md#matching-core) |
 | Restart, 200,000 resting orders, 131,072 commands after the snapshot, no `client_id`s | [0.17 s after 1M commands and after 105M](docs/BENCHMARKS.md#restart) |
