@@ -23,7 +23,9 @@ import (
 // If stall is set, Sync waits for it to close, after closing syncing once.
 type faultyLog struct {
 	f       *os.File
-	limit   int // bytes still accepted; negative means no limit
+	limit   int  // bytes still accepted; negative means no limit
+	taken   int  // bytes a write puts in the file and says nothing of when it fails
+	unread  bool // the file cannot be read back
 	syncErr error
 	// failOnce fails the next Sync only.
 	failOnce atomic.Bool
@@ -42,8 +44,16 @@ func (l *faultyLog) Write(p []byte) (int, error) {
 	l.limit -= n
 	if err == nil && n < len(p) {
 		err = errInjected
+		_, _ = l.f.Write(p[n:min(len(p), n+l.taken)])
 	}
 	return n, err
+}
+
+func (l *faultyLog) ReadAt(p []byte, off int64) (int, error) {
+	if l.unread {
+		return 0, errInjected
+	}
+	return l.f.ReadAt(p, off)
 }
 
 func (l *faultyLog) Sync() error {
@@ -94,16 +104,25 @@ func sameDepth(t *testing.T, cfg Config, want Depth) {
 // the middle of its third record. The book applies exactly the commands
 // that reached the log; the rest fail with ErrLogFailed and are never
 // applied; the market accepts no more commands; and a restarted engine
-// has the same book. When every batch is fsynced, the logged commands of
-// the failed batch report ErrLogFailed too, with their events: they were
-// applied, but nothing will fsync them.
+// has the same book. The logged commands of the failed batch report
+// ErrLogFailed too, with their events: they were applied, but whether they
+// reach the disk is unknown. The same holds if the write fails without a
+// word of what it has put in the file, as Linux does when the file system
+// turns read-only (D122).
 func TestShortWriteAppliesOnlyLoggedCommands(t *testing.T) {
 	for _, interval := range []time.Duration{0, -1} {
-		t.Run(fmt.Sprintf("SyncInterval=%v", interval), func(t *testing.T) { shortWrite(t, interval) })
+		t.Run(fmt.Sprintf("SyncInterval=%v", interval), func(t *testing.T) {
+			shortWrite(t, interval, &faultyLog{limit: 3*recordSize + 20})
+		})
+		t.Run(fmt.Sprintf("SyncInterval=%v, unsaid", interval), func(t *testing.T) {
+			shortWrite(t, interval, &faultyLog{limit: recordSize, taken: 2*recordSize + 20})
+		})
 	}
 }
 
-func shortWrite(t *testing.T, interval time.Duration) {
+// shortWrite has l fail a batch of four orders after an order of its own,
+// so that the log holds two records of the batch and a part of the third.
+func shortWrite(t *testing.T, interval time.Duration, l *faultyLog) {
 	ctx := context.Background()
 	g := testclock.New(nil)
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), Clock: g.Now, SyncInterval: interval}
@@ -111,8 +130,7 @@ func shortWrite(t *testing.T, interval time.Duration) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The first batch (one order) and two records of the second fit.
-	injectFault(e, &faultyLog{limit: 3*recordSize + 20})
+	injectFault(e, l)
 
 	stalled, release := g.Stall()
 	first := make(chan error, 1)
@@ -140,10 +158,8 @@ func shortWrite(t *testing.T, interval time.Duration) {
 	}
 	for i, err := range errs {
 		switch logged := i < 2; {
-		case logged && interval < 0 && (!errors.Is(err, ErrLogFailed) || len(events[i]) == 0):
-			t.Errorf("order %d was logged, not fsynced, but got %v, %d events", i, err, len(events[i]))
-		case logged && interval >= 0 && (err != nil || len(events[i]) == 0):
-			t.Errorf("order %d was logged but got %v, %d events", i, err, len(events[i]))
+		case logged && (!errors.Is(err, ErrLogFailed) || len(events[i]) == 0):
+			t.Errorf("order %d was logged by a write that failed, but got %v, %d events", i, err, len(events[i]))
 		case !logged && (!errors.Is(err, ErrLogFailed) || len(events[i]) != 0):
 			t.Errorf("order %d was not logged but got %v, %d events", i, err, len(events[i]))
 		}
@@ -162,6 +178,29 @@ func shortWrite(t *testing.T, interval time.Duration) {
 		t.Fatalf("second Close = %v, want the same error", err)
 	}
 	sameDepth(t, cfg, live)
+}
+
+// TestUnreadableLogAfterAFailedWrite: if the log cannot be read back after a
+// write that failed without a word of what it put there, the command is
+// answered as not applied, and a restart finds it.
+func TestUnreadableLogAfterAFailedWrite(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	injectFault(e, &faultyLog{taken: recordSize, unread: true})
+	if r, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrLogFailed) || len(r.Events) != 0 {
+		t.Errorf("got %v, %d events; want ErrLogFailed and none", err, len(r.Events))
+	}
+	_ = e.Close() // the log's failure
+	if e, err = New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.OpenOrderCount("A"); n != 1 {
+		t.Errorf("%d orders after the restart, want the one in the log", n)
+	}
+	mustClose(t, e)
 }
 
 func TestFailedWriteRefusesCommands(t *testing.T) {
