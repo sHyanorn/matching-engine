@@ -763,6 +763,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Checked: TestShortWriteAppliesOnlyLoggedCommands has a write fail that says nothing of what it put in the file, TestUnreadableLogAfterAFailedWrite one that cannot be read back. `scripts/disk-error.sh` compares what a start finds with what was answered
 - Alternatives: cutting the file back (the file system takes no change any more); saying so in the documents only, as v0.3.1 does
 - Limits: A client that gets no answer at all knows as little as before, and sends the order again with its `client_id`
+- Update 2026-12-24: At full load with 100 symbols the code with this change was the faster in 61 of 150 pairs, on a cloud VM. The geometric mean of the ratios of the commands/s is 0.946, with a standard error of 0.024. The cause was not found, and the raw runs are not in the repository. On the machine of D124 no difference between 0.4.0 and 0.3.0 shows with 100 symbols: a run took 0.995 times as long drawn uniformly, and 1.007 times by Zipf
 
 ## D123 After a log failure an order sent again is told what became of it
 - Date: 2026-12-24

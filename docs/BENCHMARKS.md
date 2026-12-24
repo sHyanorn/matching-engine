@@ -113,7 +113,7 @@ With `-sync-interval=-1ns` the engine fsyncs each batch before it replies, so a 
 
 - **From 1,000 symbols on 0.4.0 is faster,** in 10 of 10 pairs at each count, uniform and by Zipf (p 0.002). In 0.3.0 each symbol fsyncs its log on its own, and 0.4.0 fsyncs the logs of more than 100 symbols together ([D110](DECISIONS.md)).
 - **With 1 symbol, uniform, 0.4.0 is slower:** it takes 3.0% more time, in 9 of 10 pairs (p 0.021). In the other five cases up to 100 symbols no difference shows (p 0.109 to 1.000). These are 12 comparisons at p < 0.05 each, so one can show a difference by chance.
-- **On a slower disk,** on a 4 vCPU cloud VM with an fsync of 0.60 ms in place of 0.07, 0.4.0 took 375,000 commands/s with 1,000 symbols against 34,000, and 188,000 with 9,950 against 11,000 ([`many-symbols`](../bench-results/many-symbols/README.md#the-code-of-d110)). On [a second VM](../bench-results/many-symbols/second-machine.md) it took 6.3 and 14 times as many as v0.3.1.
+- **On a slower disk,** on a 4 vCPU cloud VM with an fsync of 0.60 ms in place of 0.07, 0.4.0 took, before its last changes, 375,000 commands/s with 1,000 symbols against 34,000, and 188,000 with 9,950 against 11,000 ([`many-symbols`](../bench-results/many-symbols/README.md#the-code-of-d110)). On [a second VM](../bench-results/many-symbols/second-machine.md) it took 6.3 and 14 times as many as v0.3.1.
 - **Memory.** An engine with 4,000,000 resting orders takes 2,151 MiB of resident memory with 1 symbol, 1,384 MiB with 10 and 1,926 MiB with 10,000, one run each. An engine with 10,000 empty books takes 139 MiB.
 - **Idle**, with 10,000 symbols of one resting order each, it uses 0.0001 of a CPU.
 
