@@ -32,3 +32,13 @@ func FailSnapshots(e *Engine) {
 // OnSeal has the engine of c call f with the time each seal of a segment
 // held its symbol's goroutine.
 func OnSeal(c *Config, f func(symbol string, took time.Duration)) { c.onSeal = f }
+
+// Records returns how many records the log of each symbol of e holds. No
+// request may be on its way.
+func Records(e *Engine) []int {
+	n := make([]int, len(e.markets))
+	for i, m := range e.markets {
+		n[i] = int(m.log.records)
+	}
+	return n
+}
