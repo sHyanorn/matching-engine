@@ -795,9 +795,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: The README gives the speeds of the version people run. The figures of 0.3.0 come from another machine and another hour, so 0.3.0 runs again beside 0.4.0. Many symbols come first, as they are what 0.4.0 changes
 - Alternatives: comparing with the published run of 0.3.0 (two machines of one type differ); running all six parts (two of them measure code that did not change)
 - Limits: those of D100. A run of D069 ends with the last answer and not with the last fsync, for both versions, and with many symbols 0.4.0 answers more commands that are not on disk yet (D110)
-- Update 2026-12-24, the result: the run is complete, from 12:00 to 15:32 UTC, on an AMD EPYC 9655P in Europe (`bench-results/rented/v0.4.0`). The gate failed at its first attempt, with others at 2.00% of our CPUs, and passed at the second with 1.31%. All four parts ran in one call at commit 0d69aca, and no run is void. By the rules above:
+- Update 2026-12-24, the result: the run is complete, from 12:00 to 15:32 UTC, on an AMD EPYC 9655P in Europe (`bench-results/rented/v0.4.0`). The gate failed at its first attempt, with others at 2.00% of our CPUs, and passed at the second with 1.31%. All four parts ran in one call at commit ef320fa, and no run is void. By the rules above:
   - More than one symbol: 1,223,452 commands/s with 1 symbol and 369,189 with 10,000, drawn uniformly. 0.4.0 is faster at 1,000, 3,000 and 10,000 symbols, uniformly and by Zipf, in 10 of 10 pairs each. With 1 symbol drawn uniformly it is slower: 3.0% more time in the median pair, 9 of 10, p 0.021. In the other five cases no difference shows
   - One symbol at 10,000 requests/s: p50 0.582 ms, p99 1.57 ms, p99.9 14.0 ms, largest 150 ms. No difference from 0.3.0 shows at any percentile (p 0.109 to 1.000)
   - Highest rate: 25,000 requests/s for 0.4.0 and for 0.3.0. On the machine of D100 0.3.0 carried 50,000
   - Restart: 0.203 s after 1M commands and 0.189 s after 105M. D075 passes with a ratio of 1.07
-- Update 2026-12-24: a test in `cmd/engine` changed after the run began. The script still asks for the code of 0df6ba1, so it runs from 0d69aca
+- Update 2026-12-24: a test in `cmd/engine` changed after the run began. The script still asks for the code of 0df6ba1, so it runs from ef320fa

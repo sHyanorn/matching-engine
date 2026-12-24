@@ -1,6 +1,6 @@
 # v0.4.0 beside v0.3.0 on one rented machine, 2026-12-24
 
-What `bash bench-results/rented/run.sh` measured at commit 0d69aca, under the rules of [D124](../../../docs/DECISIONS.md) and D100, from 12:00 to 15:32 UTC. The results are in [`docs/BENCHMARKS.md`](../../../docs/BENCHMARKS.md).
+What `bash bench-results/rented/run.sh` measured at commit ef320fa, under the rules of [D124](../../../docs/DECISIONS.md) and D100, from 12:00 to 15:32 UTC. The results are in [`docs/BENCHMARKS.md`](../../../docs/BENCHMARKS.md).
 
 An AMD EPYC 9655P with 8 vCPUs, both threads of 4 cores, and 16 GB: a Runpod `cpu3c` in Europe, Linux 6.8. The gate failed at its first attempt, as others took 2.00% of the CPUs and the rule asks for under 2%. It passed at the second, with 1.31% ([`gate.txt`](gate.txt)). All four parts ran in one call and none of the 656 runs is void.
 
@@ -8,7 +8,7 @@ An AMD EPYC 9655P with 8 vCPUs, both threads of 4 cores, and 16 GB: a Runpod `cp
 |---|---|
 | [`summary.txt`](summary.txt) | The results as `summary.py` printed them on the machine |
 | [`symbols/summary.txt`](symbols/summary.txt) | More of the many symbols for v0.4.0, with memory and idle CPU, printed afterwards from the files here, with `benchstat.txt` |
-| [`env-1.txt`](env-1.txt), [`host.jsonl`](host.jsonl) | The machine, and what others took of it during each run |
+| [`env-1.txt`](env-1.txt), [`host.jsonl`](host.jsonl) | The machine, and what others took of it during each run. They name the commit 0d69aca, whose files are those of ef320fa |
 | `latency/`, `sweep/` | loadgen's report and the engine's CPU and GC metrics, by round and version |
 | `symbols/`, `restart/` | Every run of the other two parts. `symbols/engine-old/` is v0.3.0 |
 
