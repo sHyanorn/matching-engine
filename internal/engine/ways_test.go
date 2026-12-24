@@ -198,3 +198,35 @@ func TestSealWaitsForNoRound(t *testing.T) {
 	}
 	mustClose(t, e)
 }
+
+// TestCancelOpenWaitsOnceForTheDisk: the operator's cancel of an account on
+// every symbol waits for the round of the last cancel, not for one round
+// for each symbol.
+func TestCancelOpenWaitsOnceForTheDisk(t *testing.T) {
+	const symbols, interval = 20, 100 * time.Millisecond
+	ctx := context.Background()
+	names := make([]string, symbols)
+	for i := range names {
+		names[i] = fmt.Sprintf("S%d", i)
+	}
+	e, err := New(Config{Symbols: names, DataDir: t.TempDir(), SyncInterval: interval})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range names {
+		if _, err := e.PlaceOrder(ctx, limitOrder(s, book.Buy, 100, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	began := time.Now()
+	n, err := e.CancelOpen(ctx, 0, "")
+	if took := time.Since(began); err != nil || n != symbols || took > symbols*interval/2 {
+		t.Errorf("CancelOpen = %d, %v after %v, want %d in a few rounds of %v", n, err, took, symbols, interval)
+	}
+	for _, m := range e.markets {
+		if !m.log.synced.has(m.log.records) {
+			t.Errorf("%s: a cancel is not on disk after the answer", m.symbol)
+		}
+	}
+	mustClose(t, e)
+}

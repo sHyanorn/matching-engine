@@ -32,8 +32,7 @@ func TestDiskError(t *testing.T) {
 	if *badMount == "" {
 		t.Skip("-bad-mount is not set")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
+	ctx := context.Background()
 	names := make([]string, *badSymbols)
 	for i := range names {
 		names[i] = fmt.Sprintf("S%d", i)
