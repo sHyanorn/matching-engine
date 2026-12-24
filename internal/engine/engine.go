@@ -104,8 +104,8 @@ type Config struct {
 	// to it (default 10ms). Each batch is written to the operating system
 	// before it is applied, so a process crash loses nothing. The fsyncs
 	// run beside the symbol's goroutine, which goes on with later commands
-	// meanwhile, so a machine crash may lose up to SyncInterval of
-	// commands plus those taken during an fsync in progress (D031). With
+	// meanwhile, so a machine crash may lose the commands taken since the
+	// last fsync that has ended began (D031). With
 	// more than 100 symbols one round of fsyncs serves all logs (D110) and
 	// takes longer: with 1,000 symbols 99% of the commands were on disk
 	// within 13 ms at 20,000 a second and 322 ms at full load

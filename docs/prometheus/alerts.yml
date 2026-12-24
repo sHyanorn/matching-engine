@@ -19,6 +19,7 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.symbol }} refuses orders and cancels until a restart: its log cannot be written"
+          description: "Leave the machine and the mount alone, run engine backup to another disk, make room or mend the disk, then restart the engine."
 
       - alert: MatchingEngineOrderIDsFailed
         expr: matching_engine_order_ids_failed == 1

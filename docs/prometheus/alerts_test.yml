@@ -53,7 +53,7 @@ tests:
         exp_alerts: [{exp_labels: {severity: critical, job: matching-engine, instance: a}, exp_annotations: {summary: "a does not answer"}}]
       - alertname: MatchingEngineLogFailed
         eval_time: 30m
-        exp_alerts: [{exp_labels: {severity: critical, job: matching-engine, instance: a, symbol: ACME}, exp_annotations: {summary: "ACME refuses orders and cancels until a restart: its log cannot be written"}}]
+        exp_alerts: [{exp_labels: {severity: critical, job: matching-engine, instance: a, symbol: ACME}, exp_annotations: {summary: "ACME refuses orders and cancels until a restart: its log cannot be written", description: "Leave the machine and the mount alone, run engine backup to another disk, make room or mend the disk, then restart the engine."}}]
       - alertname: MatchingEngineOrderIDsFailed
         eval_time: 30m
         exp_alerts: [{exp_labels: {severity: critical, job: matching-engine, instance: a}, exp_annotations: {summary: "a refuses every new order: the ids file cannot be written"}}]
