@@ -1,6 +1,6 @@
 # Speed with many symbols, and what holds it back
 
-What v0.3.0 (1397d8c) does with 1 to 9,950 symbols, and how fast other ways to write its log are. The figures are for choosing between them. They come from a shared VM, with 1 to 6 runs of a case, and 20 to 64 of those that send one command at a time.
+What v0.3.0 (1397d8c) does with 1 to 9,950 symbols, how fast other ways to write its log are, and what the way taken does ([D110](#the-code-of-d110)). The figures are for choosing between them. They come from a shared VM, with 1 to 6 runs of a case, and 20 to 64 of those that send one command at a time.
 
 - **The disk holds it back.** 1,000 symbols take 42,000 commands/s on ext4 and 580,000 in memory. The engine then uses 0.7 of 4 CPUs. Each symbol fsyncs a file of its own, 6 commands at a time, and the `write` of every other symbol waits for the file system's journal, 0.16 ms on average (`do_get_write_access` and `wait_transaction_locked` in the stacks of the waiting threads).
 - **Answered commands stay off the disk for seconds.** At 9,950 symbols 1% of them reach it after 3.6 s or more, where the documents said about 10 ms: each symbol has a log of its own to fsync, and at most 32 fsync at once (D068).
@@ -91,10 +91,55 @@ Between 100 and 1,000 symbols, medians of 5 rounds ([`rounds-threshold.jsonl`](r
 
 Rounds are the better way from 200 symbols on, which sets the threshold of D110 at 100.
 
+## The code of D110
+
+Up to 100 symbols each log is fsynced on its own as in v0.3.0, above that all logs in rounds of 32, written ahead. Medians of 5 rounds in turns with v0.3.0, v0.3.0 first ([`d110.jsonl`](d110.jsonl), [`d110.md`](d110.md)):
+
+| Symbols, load | Commands/s | Answer p50, ms | Answer p99, ms | Off disk p99, ms |
+|---|---|---|---|---|
+| 1, full | 936,000 / 907,000 | 2.1 / 2.1 | 4.6 / 4.9 | 11.5 / 11.7 |
+| 1, 20,000/s | | 0.45 / 0.46 | 1.16 / 1.16 | 11.8 / 11.8 |
+| 100, full | 268,000 / 280,000 | 3.4 / 3.2 | 20 / 18 | 31 / 25 |
+| 100, 20,000/s | | 0.38 / 0.31 | 3.7 / 3.1 | 10.9 / 11.0 |
+| 100, 20,000/s by Zipf | | 0.24 / 0.23 | 2.2 / 2.2 | 10.8 / 10.9 |
+| 1,000, full | 34,000 / 375,000 | 17 / 2.4 | 179 / 23 | 204 / 322 |
+| 1,000, 20,000/s | 19,600 / 20,000 | 79 / 0.79 | 187 / 3.6 | 82 / 13 |
+| 1,000, 20,000/s by Zipf | | 0.33 / 0.59 | 10.7 / 2.6 | 10.6 / 12.0 |
+| 9,950, full | 11,000 / 188,000 | 58 / 1.5 | 520 / 75 | 408 / 1,420 |
+| 9,950, 20,000/s | 11,000 / 20,000 | 2,080 / 0.97 | 4,030 / 8.2 | 371 / 27 |
+| 9,950, 20,000/s by Zipf | 19,900 / 20,000 | 27 / 0.66 | 69 / 4.4 | 26 / 15 |
+
+- **1 symbol is as fast as before**: 0.997 of the commands/s over 20 rounds.
+- **So are 100.** Runs at full load fall into a slow state, about 270,000 commands/s, or a fast one, about 450,000, in both versions, so a median of a few runs says little: over 20 rounds it was 0.82 of v0.3.0's. In 40 more pairs the means were 369,000 and 366,000, with 14 and 17 runs below 300,000 ([`d110-100.jsonl`](d110-100.jsonl)).
+
+**Power cuts** (`scripts/power-cut.sh`, [`power-cuts.txt`](power-cuts.txt)): age of the oldest answered command that was gone, median and most.
+
+| | Cuts | v0.3.0 | D110 |
+|---|---|---|---|
+| 1,000 symbols, 20,000/s | 20 | 153 / 400 ms | 5.6 / 9.7 ms |
+| 9,950 symbols, 20,000/s | 5 | 329 / 948 ms | 6.2 / 9.3 ms |
+| 1,000 symbols, full load | 5 | 255 / 463 ms | 226 / 289 ms |
+| 1,000 symbols, 20,000/s, XFS | 5 | 54 / 85 ms | 8.4 / 13 ms |
+| 1,000 symbols, 20,000/s, `dd` rewriting 3 GB beside it | 10 | 230 / 560 ms | 214 / 295 ms |
+
+At full load D110 loses more commands in one cut, 37,000 in the median against 146, as it answers 21 times as many. A cut stops the kernel's writes. What a disk loses from a cache of its own is not tested.
+
+**Elsewhere** ([`d110-other.jsonl`](d110-other.jsonl), medians, v0.3.0 first):
+
+| | Commands/s at full load | Answer p99 at 20,000/s, ms | Off disk p99 at 20,000/s, ms |
+|---|---|---|---|
+| 1 symbol, `dd` rewriting 2 GB beside it | 285,000 / 332,000 | 164 / 176 | 450 / 403 |
+| 1,000 symbols, the same | 190,000 / 238,000 | 67 / 45 | 529 / 575 |
+| 1,000 symbols, XFS | 26,000 / 381,000 | 137 / 5.0 | 66 / 14 |
+| 1,000 symbols, overlayfs | 34,000 / 366,000 | 178 / 11 | 86 / 17 |
+| 1,000 symbols, tmpfs | 721,000 / 764,000 | 1.4 / 1.2 | 9.7 / 10.8 |
+
+**Ten minutes at full load** with 1,000 symbols and an fsync every 10 ms ([`soak.txt`](soak.txt)): 182 million commands, 303,000/s, with an answer p99 of 22 to 31 ms in each 20 s and none failed. Every symbol sealed segments and took snapshots, the heap stayed between 5 and 9 GiB, and a restart took 11 s and found the same trades.
+
 ## What the figures leave out
 
-- Everything but v0.3.0 is a stand-in that times the writes. It cannot be recovered from: snapshots, replay and the change of format are not in it. The stand-in for rounds can be recovered from, but a symbol takes up a failed fsync only with its next command.
-- No run is long enough to fill a segment, so no snapshot is in any figure.
+- Everything but v0.3.0 and the code of D110 is a stand-in that times the writes. It cannot be recovered from: snapshots, replay and the change of format are not in it. The stand-in for rounds can be recovered from, but a symbol takes up a failed fsync only with its next command.
+- No run but the one of ten minutes is long enough to fill a segment, so no snapshot is in the other figures.
 - The disk is a loop device on a VM. No figure comes from a disk of a venue's machine.
 
 ## How it was measured
@@ -130,5 +175,7 @@ python3 summary.py runs.jsonl
 ```
 
 [`rounds.py`](rounds.py) runs the cases of the rounds, with the test binaries `probe` and `round` in `$BIN` and a directory on the ext4 in `$DIR`. At 9,950 symbols and full load they send 262,144 commands.
+
+For the code of D110 take [`probe_internal_test.go.txt`](probe_internal_test.go.txt) without the line that sets `lastSync` and with `osFile` replaced by `Fd() uintptr`, and leave out `ways_test.go`, which runs every test twice. [`soak_test.go.txt`](soak_test.go.txt) is the run of ten minutes.
 
 [`syncfs.md`](syncfs.md) says why one `syncfs` for all logs was turned down.

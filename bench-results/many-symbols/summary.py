@@ -9,6 +9,8 @@ VARIANT = {"own": "own", "shared": "one log", "syncfs": "syncfs"}
 def key(r):
     v = VARIANT[r["log"]]
     b = r["bin"]
+    if b == "final":
+        v = "the code of D110"
     kind, _, n = b.partition("-")
     if kind in ("shards", "beat"):
         logs = {"own": n + " logs", "shared": "one log"}[r["log"]]
@@ -42,7 +44,7 @@ cols = [("commands per fsync", "cmds_fsync", 1), ("fsyncs/s", "fsyncs_s", 1), ("
         ("off disk p50, ms", "lag_p50_us", 1e3), ("off disk p99, ms", "lag_p99_us", 1e3), ("off disk most, ms", "lag_max_us", 1e3),
         ("CPUs", "cpus", 1), ("CPU per command, µs", "cpu", 1), ("open files", "open_files", 1), ("threads", "threads", 1)]
 last = None
-for k in sorted(rows, key=lambda k: (k[0], ["ext4", "nojournal", "tmpfs"].index(k[1]), k[2], k[3])):
+for k in sorted(rows, key=lambda k: (k[0], ["ext4", "nojournal", "tmpfs"].index(k[1]) if k[1] in ("ext4", "nojournal", "tmpfs") else 9, k[2], k[3])):
     if k[:2] != last:
         last = k[:2]
         print("\n### %s, %s\n" % last)
