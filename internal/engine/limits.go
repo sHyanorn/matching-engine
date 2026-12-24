@@ -48,8 +48,8 @@ func (m *market) admit(c book.Command, halted bool) reqKind {
 // refusal is the error for a request of a kind admit returned.
 func (m *market) refusal(k reqKind) error {
 	switch {
-	case m.log.failed != nil:
-		return m.log.failed
+	case m.log.err() != nil:
+		return m.log.err()
 	case k == reqBadPrice:
 		return &InvalidError{Reason: book.ReasonInvalidPrice, Limits: m.limits}
 	case k == reqBadQty:

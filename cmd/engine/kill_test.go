@@ -161,11 +161,13 @@ func deleteOrder(c *http.Client, base string, id uint64) outcome {
 // follows them. An order whose answer was lost is sent again and must not be
 // placed twice. It does not cover a machine crash, which can lose the last
 // unsynced interval.
-func TestKillUnderLoad(t *testing.T) {
+func TestKillUnderLoad(t *testing.T) { eachWay(t, killUnderLoad) }
+
+func killUnderLoad(t *testing.T, idle []string) {
 	const ackTarget = 4000 // acknowledged orders before the kill
 	bin := buildEngine(t)
 	dir := t.TempDir()
-	f, flags := newFloor(t, 16, "BTC-USD", "ETH-USD")
+	f, flags := newFloor(t, 16, idle, "BTC-USD", "ETH-USD")
 	first := startProcess(t, bin, dir, flags...)
 	acks, wait := f.run(t, first)
 	for deadline := time.Now().Add(waitFor); acks.Load() < ackTarget; time.Sleep(time.Millisecond) {

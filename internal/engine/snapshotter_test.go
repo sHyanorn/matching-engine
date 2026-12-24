@@ -149,7 +149,7 @@ func (r *replyLog) CancelOrder(ctx context.Context, account Account, id book.Ord
 func waitSnapshots(t testing.TB, e *Engine) {
 	t.Helper()
 	// A depth query returns after the batches before it, and after the
-	// seals they began; the helper finishes a seal and tells the
+	// seals they began; a turn finishes a seal and tells the
 	// snapshotter before it clears pending.
 	for _, s := range e.Symbols() {
 		if _, err := e.Depth(context.Background(), s, 1); err != nil {

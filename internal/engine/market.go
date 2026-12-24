@@ -6,7 +6,6 @@ import (
 	"os"
 	"slices"
 	"sync/atomic"
-	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/spin"
@@ -206,21 +205,16 @@ func (m *market) replay(rec logRecord, onReplay func(symbol string, evs []book.E
 
 // run is the market's event loop. It takes the next request, then up to
 // maxBatch-1 more that are already queued, and processes the batch in
-// arrival order. While idle it lets the log fsync pending writes when they
-// are due. It returns once the queue is closed and drained. If it can pin
-// itself to core it spins, polling for requests instead of blocking, and it
-// gives the core back when it returns.
+// arrival order. It returns once the queue is closed and drained. If it can
+// pin itself to core it spins, polling for requests instead of blocking, and
+// it gives the core back when it returns.
 func (m *market) run(core *spin.Lease) {
 	defer core.Release()
 	defer m.shutdown()
 	m.log.start()
 	spinning := core.Pin()
 	for {
-		r, open, tick := m.next(m.log.due(), spinning)
-		if tick {
-			m.log.tick()
-			continue
-		}
+		r, open := m.next(spinning)
 		if !open {
 			return
 		}
@@ -235,30 +229,18 @@ func (m *market) run(core *spin.Lease) {
 	}
 }
 
-// next waits for the next request. It reports a tick instead when syncDue
-// fires first, and open false when the queue is closed and empty. A spinning
-// market polls for both instead of blocking.
-func (m *market) next(syncDue <-chan time.Time, spinning bool) (r request, open, tick bool) {
-	if !spinning {
+// next waits for the next request. It reports open false when the queue is
+// closed and empty. A spinning market polls for one instead of blocking.
+func (m *market) next(spinning bool) (r request, open bool) {
+	for spinning {
 		select {
 		case r, open = <-m.in:
-			return r, open, false
-		case <-syncDue:
-			return r, true, true
-		}
-	}
-	for {
-		select {
-		case r, open = <-m.in:
-			return r, open, false
-		default:
-		}
-		select {
-		case <-syncDue:
-			return r, true, true
+			return r, open
 		default:
 		}
 	}
+	r, open = <-m.in
+	return r, open
 }
 
 // drain appends requests that are already queued to m.batch without
@@ -337,7 +319,7 @@ func (m *market) process(batch []request) {
 		case reqCommand:
 			cmd++
 			if cmd > logged {
-				resp.err = m.log.failed
+				resp.err = m.log.err()
 				break
 			}
 			was := m.halted.Load()
@@ -399,8 +381,8 @@ func (m *market) process(batch []request) {
 // failure, as every command does.
 func (m *market) retry(r *request) response {
 	switch {
-	case m.log.failed != nil:
-		return response{err: m.log.failed}
+	case m.log.err() != nil:
+		return response{err: m.log.err()}
 	case r.kind == reqReused:
 		return response{err: fmt.Errorf("%w: order %d", ErrClientIDReused, r.name.order)}
 	}
