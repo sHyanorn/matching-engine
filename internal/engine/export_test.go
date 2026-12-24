@@ -42,3 +42,15 @@ func Records(e *Engine) []int {
 	}
 	return n
 }
+
+// Synced returns how many records of each symbol's log count as on disk.
+func Synced(e *Engine) []uint64 {
+	n := make([]uint64, len(e.markets))
+	for i, m := range e.markets {
+		s := &m.log.synced
+		s.mu.Lock()
+		n[i] = s.n
+		s.mu.Unlock()
+	}
+	return n
+}

@@ -26,8 +26,21 @@ var (
 	cutState   = flag.String("cut-state", "", "file elsewhere for what was answered before the cut")
 	cutSymbols = flag.Int("cut-symbols", 1000, "symbols to serve")
 	cutRate    = flag.Float64("cut-rate", 20000, "commands a second; 0: as fast as answers allow")
+	cutSegment = flag.Int64("cut-segment", 0, "segment size; small, so that logs seal their segments at the cut; 0: the default")
 	cutAfter   = flag.Duration("cut-after", 2*time.Second, "when to cut")
 )
+
+// cutCounts is what TestPowerCut leaves for TestAfterPowerCut: how old each
+// answered command was at the cut, by symbol, the oldest first, and how many
+// records of each symbol counted as on disk just before it.
+type cutCounts struct {
+	Ages   [][]time.Duration
+	Synced []uint64
+}
+
+func cutConfig() engine.Config {
+	return engine.Config{Symbols: symbolNames(*cutSymbols), DataDir: filepath.Join(*cutMount, "d"), AllowSelfTrade: true, SegmentSize: *cutSegment, Logger: slog.New(slog.DiscardHandler)}
+}
 
 // cutAnswers notes when each command the engine logged was answered.
 type cutAnswers struct {
@@ -62,7 +75,7 @@ func TestPowerCut(t *testing.T) {
 	n := *cutSymbols
 	streams, _ := symbolStreams(n, false)
 	names := symbolNames(n)
-	e, err := engine.New(engine.Config{Symbols: names, DataDir: filepath.Join(*cutMount, "d"), AllowSelfTrade: true})
+	e, err := engine.New(cutConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,13 +127,14 @@ func TestPowerCut(t *testing.T) {
 		}()
 	}
 	time.Sleep(*cutAfter)
+	synced := engine.Synced(e)
 	cut := time.Since(began)
 	const shutdown, noLogFlush = 0x8004587d, 2 // EXT4_IOC_SHUTDOWN, XFS_IOC_GOINGDOWN
 	if err := unix.IoctlSetPointerInt(int(mount.Fd()), shutdown, noLogFlush); err != nil {
 		t.Fatal(err)
 	}
 	close(stop)
-	ages := make([][]time.Duration, n) // before the cut, the oldest first
+	ages := make([][]time.Duration, n)
 	for _, s := range senders {
 		s.mu.Lock()
 		for i, at := range s.at {
@@ -135,7 +149,7 @@ func TestPowerCut(t *testing.T) {
 	for _, a := range ages {
 		slices.SortFunc(a, func(x, y time.Duration) int { return int(y - x) })
 	}
-	b, err := json.Marshal(ages)
+	b, err := json.Marshal(cutCounts{ages, synced})
 	if err == nil {
 		err = os.WriteFile(*cutState, b, 0o644)
 	}
@@ -146,34 +160,41 @@ func TestPowerCut(t *testing.T) {
 }
 
 // TestAfterPowerCut starts the engine on what TestPowerCut left, after the
-// file system was mounted again, and says how old the answered commands
-// were that are gone.
+// file system was mounted again. Every record that counted as on disk must be
+// there. It says how old the answered commands were that are gone.
 func TestAfterPowerCut(t *testing.T) {
 	if *cutMount == "" {
 		t.Skip("-cut-mount is not set")
 	}
-	var ages [][]time.Duration
+	var before cutCounts
 	b, err := os.ReadFile(*cutState)
 	if err == nil {
-		err = json.Unmarshal(b, &ages)
+		err = json.Unmarshal(b, &before)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := engine.New(engine.Config{Symbols: symbolNames(*cutSymbols), DataDir: filepath.Join(*cutMount, "d"), AllowSelfTrade: true, Logger: slog.New(slog.DiscardHandler)})
+	e, err := engine.New(cutConfig())
 	if err != nil {
 		t.Fatalf("no start after the cut: %v", err)
 	}
 	answered, lost, oldest := 0, 0, time.Duration(0)
 	for i, records := range engine.Records(e) {
-		answered += len(ages[i])
-		if gone := ages[i][min(records, len(ages[i])):]; len(gone) > 0 {
+		if synced := int(before.Synced[i]); records < synced {
+			t.Errorf("symbol %d has %d records, %d counted as on disk", i, records, synced)
+		}
+		ages := before.Ages[i]
+		answered += len(ages)
+		if gone := ages[min(records, len(ages)):]; len(gone) > 0 {
 			lost += len(gone)
 			oldest = max(oldest, gone[0])
 		}
 	}
 	if err := e.Close(); err != nil {
-		t.Fatal(err)
+		t.Error(err)
+	}
+	if t.Failed() {
+		return
 	}
 	fmt.Printf("CUT symbols %d answered %d lost %d oldest %.1f ms\n", *cutSymbols, answered, lost, float64(oldest)/1e6)
 	os.Exit(0) // once, whatever TestMain does
