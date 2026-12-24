@@ -30,7 +30,7 @@ docker cp matching-engine:/keys/alice.key keys/alice.key
 docker cp matching-engine:/keys/bob.key keys/bob.key
 ```
 
-Or from source, the main branch, with Go 1.27.5 or later:
+Or from the main branch, with Go 1.27.5 or later:
 
 ```bash
 git clone https://github.com/sHyanorn/matching-engine && cd matching-engine
@@ -47,7 +47,7 @@ In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD an
 
 ### Place an order
 
-In another terminal, account 1 sells 5 and account 2 buys 2 of them:
+In another terminal, account 1 sells 5 and account 2 buys 2:
 
 ```bash
 alice="Authorization: Bearer $(cat keys/alice.key)"
@@ -151,7 +151,7 @@ On a laptop this book (c5b2395) gave the published reports for [10,000 seeds in 
 ## Limits
 
 - Limit and market orders only, with GTC, IOC and FOK. To amend an order, cancel it and place another.
-- No balances or settlement. An account is the owner of keys and orders. The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle it elsewhere.
+- No balances or settlement. An account is the owner of keys and orders. The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle elsewhere.
 - One process on one machine, with no replica to take over.
 - No TLS, so keys cross the network in clear. The engine reads its keys only when it starts.
 - Every trade on the public stream names both order IDs.
