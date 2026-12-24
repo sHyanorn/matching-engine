@@ -1038,7 +1038,7 @@ func (l *cmdLog) writeAhead() {
 	}
 	if err := startWrites(l.hfile); err != nil {
 		l.lost = true
-		l.fail("fsync", err)
+		l.fail("start the writes", err)
 	}
 }
 

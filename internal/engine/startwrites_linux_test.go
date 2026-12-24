@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,8 +44,8 @@ func TestFailedWriteAheadStopsTheLog(t *testing.T) {
 	}
 	waitFor(t, "the record of B", func() bool { return b.synced.has(1) })
 	waitFor(t, "the failure of A", func() bool { return e.LogErr("A") != nil })
-	if err := e.LogErr("A"); !errors.Is(err, unix.EBADF) {
-		t.Errorf("LogErr(A) = %v, want the failure to start its writes", err)
+	if err := e.LogErr("A"); !errors.Is(err, unix.EBADF) || !strings.Contains(err.Error(), "sync_file_range "+f.Name()) {
+		t.Errorf("LogErr(A) = %v, want the call that failed and its file", err)
 	}
 	if err := e.Close(); !errors.Is(err, ErrLogFailed) {
 		t.Errorf("Close = %v, want ErrLogFailed", err)
@@ -53,5 +55,26 @@ func TestFailedWriteAheadStopsTheLog(t *testing.T) {
 	}
 	if err := e.LogErr("B"); err != nil {
 		t.Errorf("LogErr(B) = %v", err)
+	}
+}
+
+// TestInterruptedWriteAhead: a signal that interrupts the call is no failure
+// of the disk, and the call is made again.
+func TestInterruptedWriteAhead(t *testing.T) {
+	defer func() { syncFileRange = unix.SyncFileRange }()
+	calls := 0
+	syncFileRange = func(fd int, off, n int64, flags int) error {
+		if calls++; calls < 3 {
+			return unix.EINTR
+		}
+		return unix.SyncFileRange(fd, off, n, flags)
+	}
+	f, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := startWrites(f); err != nil || calls != 3 {
+		t.Errorf("startWrites = %v after %d calls, want the third to succeed", err, calls)
 	}
 }
