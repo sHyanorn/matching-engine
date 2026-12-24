@@ -1,0 +1,147 @@
+package engine
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/sHyanorn/matching-engine/book"
+)
+
+// Power cut with small segments, so that seals, .next files, snapshots and
+// removals are under way at the cut. What counted as on disk before the cut
+// (synced.n, and halts that were answered) must be there after it.
+type zzState struct {
+	Synced   []uint64
+	Answered []int
+	Halts    []int64 // per symbol: number of answered halt/resume toggles
+	HaltedAt []bool
+	Seals    int64
+}
+
+type zzSink struct {
+	n      []atomic.Int64
+	tokens chan struct{}
+}
+
+func (s *zzSink) Reply(tag uint64, r Reply) {
+	if !errors.Is(r.Err, ErrLogFailed) {
+		s.n[tag].Add(1)
+	}
+	<-s.tokens
+}
+func (s *zzSink) Flush() {}
+
+func zzCfg(mnt string) Config {
+	n, _ := strconv.Atoi(os.Getenv("ZZN"))
+	seg, _ := strconv.Atoi(os.Getenv("ZZSEG"))
+	names := make([]string, n)
+	for i := range names {
+		names[i] = fmt.Sprintf("S%d", i)
+	}
+	return Config{Symbols: names, DataDir: filepath.Join(mnt, "d"), SegmentSize: int64(seg), AllowSelfTrade: true, Logger: slog.New(slog.DiscardHandler)}
+}
+
+func TestZZCut(t *testing.T) {
+	mnt := os.Getenv("ZZMNT")
+	if mnt == "" {
+		t.Skip()
+	}
+	if os.Getenv("ZZSHARED") == "1" {
+		maxOwnRounds = 0
+	}
+	cfg := zzCfg(mnt)
+	var seals atomic.Int64
+	cfg.onSeal = func(string, time.Duration) { seals.Add(1) }
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mount, err := os.Open(mnt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(cfg.Symbols)
+	sink := &zzSink{n: make([]atomic.Int64, n), tokens: make(chan struct{}, 512)}
+	var stop atomic.Bool
+	for range 2 {
+		go func() {
+			for !stop.Load() {
+				i := rand.IntN(n)
+				if rand.IntN(4) == 0 {
+					i = 0 // a busy one
+				}
+				sink.tokens <- struct{}{}
+				if _, err := e.SendOrder(sink, uint64(i), limitOrder(cfg.Symbols[i], book.Side(1+rand.IntN(2)), book.Price(95+rand.IntN(10)), 1)); err != nil {
+					<-sink.tokens
+				}
+			}
+		}()
+	}
+	time.Sleep(time.Duration(400+rand.IntN(600)) * time.Millisecond)
+	st := zzState{Synced: make([]uint64, n), Answered: make([]int, n)}
+	for i, m := range e.markets {
+		m.log.synced.mu.Lock()
+		st.Synced[i] = m.log.synced.n
+		m.log.synced.mu.Unlock()
+	}
+	if err := unix.IoctlSetPointerInt(int(mount.Fd()), 0x8004587d, 2); err != nil {
+		t.Fatal(err)
+	}
+	stop.Store(true)
+	for i := range st.Answered {
+		st.Answered[i] = int(sink.n[i].Load())
+	}
+	st.Seals = seals.Load()
+	b, _ := json.Marshal(st)
+	if err := os.WriteFile(os.Getenv("ZZSTATE"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(0)
+}
+
+func TestZZAfter(t *testing.T) {
+	mnt := os.Getenv("ZZMNT")
+	if mnt == "" {
+		t.Skip()
+	}
+	var st zzState
+	b, err := os.ReadFile(os.Getenv("ZZSTATE"))
+	if err == nil {
+		err = json.Unmarshal(b, &st)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := New(zzCfg(mnt))
+	if err != nil {
+		fmt.Println("BAD no start:", err)
+		os.Exit(1)
+	}
+	bad, answered, synced, have := 0, 0, uint64(0), uint64(0)
+	for i, m := range e.markets {
+		answered += st.Answered[i]
+		synced += st.Synced[i]
+		have += m.log.records
+		if m.log.records < st.Synced[i] {
+			if bad++; bad < 4 {
+				fmt.Printf("BAD %s: %d counted as on disk, %d there\n", m.symbol, st.Synced[i], m.log.records)
+			}
+		}
+	}
+	var _ sync.Mutex
+	fmt.Printf("symbols %d answered %d synced %d recovered %d seals %d bad %d\n", len(e.markets), answered, synced, have, st.Seals, bad)
+	_ = e.Close()
+	os.Exit(min(bad, 1))
+}

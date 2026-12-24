@@ -1,0 +1,96 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/sHyanorn/matching-engine/book"
+)
+
+// slowBadSync waits for release and then fails once armed.
+type slowBadSync struct {
+	*os.File
+	armed   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (f *slowBadSync) Sync() error {
+	if f.armed.CompareAndSwap(true, false) {
+		close(f.entered)
+		<-f.release
+		return syscall.EIO
+	}
+	return f.File.Sync()
+}
+
+func TestZZFailedSealKeepsNext(t *testing.T) {
+	ctx := context.Background()
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 8192, SyncInterval: 5 * time.Millisecond}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := e.markets[0]
+	f := &slowBadSync{File: m.log.file.(*os.File), entered: make(chan struct{}), release: make(chan struct{})}
+	m.log.file, m.log.hfile = f, f
+	answered := 0
+	place := func() bool {
+		_, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 1))
+		if err == nil {
+			answered++
+		} else if !errors.Is(err, ErrLogFailed) {
+			t.Fatal(err)
+		}
+		return err == nil
+	}
+	size := func(p string) int64 {
+		i, err := os.Stat(p)
+		if err != nil {
+			return -1
+		}
+		return i.Size()
+	}
+	seg1, next := segPath(cfg.DataDir, "A", 1), nextPath(cfg.DataDir, "A")
+	for size(seg1) < 5000 {
+		place()
+	}
+	for m.log.next.Load() != nextReady {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond)
+	for size(next) == 0 { // until sealed into .next
+		if size(seg1) > 8000 {
+			f.armed.Store(true)
+		}
+		place()
+	}
+	<-f.entered // the fsync of the sealed segment is under way on a slow disk
+	for size(next) < 5000 {
+		place()
+	}
+	t.Logf("before the error: answered %d, segment 1 %d B, .next %d B", answered, size(seg1), size(next))
+	close(f.release) // EIO
+	for e.LogErr("A") == nil {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	t.Logf("after the error: .next %d B, %v", size(next), e.LogErr("A"))
+	t.Logf("Close: %v; .next %d B", e.Close(), size(next))
+	e, err = New(cfg)
+	if err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	got := int(e.markets[0].log.records)
+	mustClose(t, e)
+	if got < answered {
+		t.Errorf("answered %d, after a restart of the process %d: %d answered commands gone, no power cut", answered, got, answered-got)
+	} else {
+		t.Logf("answered %d, after restart %d", answered, got)
+	}
+}

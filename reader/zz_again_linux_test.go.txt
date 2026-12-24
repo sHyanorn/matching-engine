@@ -1,0 +1,107 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/sHyanorn/matching-engine/book"
+)
+
+type zzZeros struct{}
+
+func (zzZeros) Read(b []byte) (int, error) { clear(b); return len(b), nil }
+
+func zzNames() (n []string) {
+	k := 3
+	if os.Getenv("ZZSHARED") == "1" {
+		k = 101
+	}
+	for i := range k {
+		n = append(n, fmt.Sprintf("S%d", i))
+	}
+	return n
+}
+
+// Step 1: the disk fails, every log stops, the engine closes. Then, as the
+// README says, room is made and the engine is started again, in the same
+// boot. It takes orders and says that they and all before are on disk.
+func TestZZAgain1(t *testing.T) {
+	mnt := os.Getenv("ZZMNT")
+	if mnt == "" {
+		t.Skip()
+	}
+	ctx := context.Background()
+	names := zzNames()
+	cfg := Config{Symbols: names, DataDir: filepath.Join(mnt, "d"), Logger: slog.New(slog.DiscardHandler)}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	place := func(e *Engine) (failed int) {
+		for _, s := range names {
+			if _, err := e.PlaceOrder(ctx, limitOrder(s, book.Buy, 100, 1)); errors.Is(err, ErrLogFailed) {
+				failed++
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
+		return failed
+	}
+	for range 20 {
+		place(e)
+	}
+	time.Sleep(100 * time.Millisecond)
+	f, err := os.Create(os.Getenv("ZZFILL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(f, zzZeros{})
+	for start := time.Now(); place(e) < len(names) && time.Since(start) < 30*time.Second; {
+	}
+	fmt.Println("first failure:", e.LogErr("S0"))
+	_ = e.Close()
+	if err := f.Truncate(0); err != nil { // room again
+		t.Fatal(err)
+	}
+	e, err = New(cfg)
+	if err != nil {
+		fmt.Println("second start refused:", err)
+		os.Exit(0)
+	}
+	before := e.markets[0].log.records
+	for range 5 {
+		place(e)
+	}
+	time.Sleep(200 * time.Millisecond)
+	synced := 0
+	for _, m := range e.markets {
+		if m.log.synced.n >= m.log.records && m.log.err() == nil {
+			synced++
+		}
+	}
+	fmt.Printf("second start: S0 has %d records, then %d; symbols with every record counted as on disk: %d of %d; Close: %v\n", before, e.markets[0].log.records, synced, len(names), e.Close())
+	os.Exit(0)
+}
+
+// Step 2: after the file system was mounted again, so that only the disk counts.
+func TestZZAgain2(t *testing.T) {
+	mnt := os.Getenv("ZZMNT")
+	if mnt == "" {
+		t.Skip()
+	}
+	e, err := New(Config{Symbols: zzNames(), DataDir: filepath.Join(mnt, "d"), Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		fmt.Println("after a reboot NO START:", err)
+		os.Exit(0)
+	}
+	fmt.Println("after a reboot: S0 has", e.markets[0].log.records, "records")
+	_ = e.Close()
+	os.Exit(0)
+}
