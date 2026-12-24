@@ -41,9 +41,10 @@ var (
 	ErrHalted = errors.New("engine: the symbol is halted and takes no new orders, only cancels")
 	// ErrLogFailed reports that a symbol's command log could not be
 	// written or synced. The symbol accepts no more commands. A command
-	// answered with it and no events was not applied and never will be;
-	// one answered with it and its events was applied, but whether it is
-	// durable is unknown (see Config.SyncInterval).
+	// answered with it and no events was not applied, but if the disk
+	// failed at that very moment the log can hold it, and the next start
+	// applies it. One answered with it and its events was applied, but
+	// whether it is durable is unknown (see Config.SyncInterval).
 	ErrLogFailed = errors.New("engine: command log failed")
 	// ErrDataDirInUse is returned by New when another engine, in this
 	// process or another, has the data directory open (D028). Platforms
@@ -492,7 +493,7 @@ func New(cfg Config) (*Engine, error) {
 	if err != nil {
 		return fail(err)
 	}
-	if err := putOnDisk(cfg.DataDir, cfg.Symbols, files, cfg.Logger); err != nil {
+	if err := putOnDisk(cfg.DataDir, cfg.Symbols, files, cfg.Logger, cfg.trace); err != nil {
 		return fail(err)
 	}
 	isNew := make(map[string]bool, len(created))
