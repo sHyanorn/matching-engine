@@ -158,7 +158,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] What the p50 at low rates is made of: most of it is a wait in loadgen (`bench-results/loadgen-timer`)
 - [ ] loadgen sends each request when it is due at low rates too
 
-## After v0.3.0: many symbols
+## v0.4.0: many symbols
 - [x] The documents say what a power loss takes with many symbols, and how fast the engine is with them
 - [x] The logs of more than 100 symbols are fsynced in shared rounds (D110)
 - [x] A power cut and a failing disk under a running engine, each by one command (`scripts/power-cut.sh`, `scripts/disk-error.sh`)

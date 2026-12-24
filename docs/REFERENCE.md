@@ -133,7 +133,7 @@ ZETA qty=1:100
 
 ```bash
 docker run --rm --volumes-from matching-engine:ro -v me-backup:/backup --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.1 backup -data=/data /backup/monday
+  ghcr.io/shyanorn/matching-engine:0.4.0 backup -data=/data /backup/monday
 ```
 
 `--volumes-from` takes the data of the running engine, whatever its volume is called. The command prints what the copy holds:
@@ -158,7 +158,7 @@ docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine \
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data-2:/data \
-    ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
@@ -272,7 +272,7 @@ In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD an
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys 3 /keys/carol.key
+  ghcr.io/shyanorn/matching-engine:0.4.0 keygen -keys=/keys/keys 3 /keys/carol.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
@@ -283,18 +283,18 @@ docker cp matching-engine:/keys/carol.key keys/carol.key
 docker stop -t 35 matching-engine && docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA,NEW
+  ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW
 ```
 
 - **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only:
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys operator /keys/operator.key
+  ghcr.io/shyanorn/matching-engine:0.4.0 keygen -keys=/keys/keys operator /keys/operator.key
 docker stop -t 35 matching-engine && docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -p 127.0.0.1:8081:8081 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
+  ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
 docker cp matching-engine:/keys/operator.key keys/operator.key
 ```
 
@@ -307,7 +307,7 @@ The old key works until the engine is restarted. For account 2:
 ```bash
 docker run --rm --user 65532 -v me-keys:/keys alpine sh -c "sed -i '/^2 /d' /keys/keys && rm /keys/bob.key"
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.3.1 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.4.0 keygen -keys=/keys/keys 2 /keys/bob.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/bob.key keys/bob.key
 ```
@@ -331,7 +331,7 @@ docker run --rm -v me-data:/from:ro -v me-data-0.2.1:/to alpine \
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data:/data \
-    ghcr.io/shyanorn/matching-engine:0.3.1 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
@@ -350,7 +350,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 
 **From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
 
-- **From v0.3.0.** The data directory opens as it is, and v0.3.0 opens it afterwards.
+- **From v0.3.0 and v0.3.1.** The data directory opens as it is, and those versions open it afterwards.
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.
