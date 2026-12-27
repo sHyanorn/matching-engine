@@ -74,7 +74,7 @@ func linkSegments(dir, twin string, stop <-chan struct{}, tmp, snap, next chan<-
 // time: at random moments, once a snapshot's temporary file appears, once a
 // new snapshot appears and while a next segment created ahead is there.
 // Every acknowledged command must survive every kill, as floor.check says,
-// and no order sent again be placed twice. The startup logs must
+// and no order or amend sent again be done twice. The startup logs must
 // show a kill that left a snapshot's temporary file, one that left files a
 // snapshot covers and one that left a next segment, which the start
 // removes; up to 100 kills are made for them. At the end a start from the

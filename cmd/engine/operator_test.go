@@ -96,6 +96,16 @@ func (f *floor) checkHalts(t *testing.T, p *process) {
 						t.Fatalf("%s, sent again in a halt, is order %d with %d events, want %d", o.name, r.Order.OrderID, len(r.Events), o.thrown)
 					}
 				}
+				for _, o := range w.amended {
+					if o.symbol != symbol || !o.lost.thrown {
+						continue
+					}
+					var r orderReply
+					decode(t, sendAmend(w.client, p.base, o), &r)
+					if r.Order.Amends != o.lost.number || len(r.Events) != 0 {
+						t.Fatalf("%+v, sent again in a halt: %+v", o.lost, r)
+					}
+				}
 			}
 		}
 		if res := postTo(f.operator.client, p.ops+"/v1/operator/resume", fmt.Sprintf(`{"symbol":%q}`, symbol)); res.err != nil || res.status != http.StatusOK {

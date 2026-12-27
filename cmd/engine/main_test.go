@@ -43,6 +43,7 @@ type orderStatus struct {
 	Qty          int64  `json:"qty"`
 	FilledQty    int64  `json:"filled_qty"`
 	RemainingQty int64  `json:"remaining_qty"`
+	Amends       uint32 `json:"amends"`
 	Status       string `json:"status"`
 	Reason       string `json:"reason"`
 	TS           int64  `json:"ts"`
