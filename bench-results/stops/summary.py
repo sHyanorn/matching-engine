@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""summary.py DIR: the tables of README.md from DIR, which run.sh, core.sh and the
-benchmark of many stop orders fill as README.md says.
+"""summary.py DIR: the tables of README.md from DIR, which run.sh, core.sh,
+cause.sh and the benchmark of many stop orders fill as README.md says.
 
 The ratios are taken within a round, of the medians of its three runs of a
 benchmark, and within a turn of a link. The figure is the median over the
@@ -66,3 +66,14 @@ for m in re.finditer(r"^BenchmarkTriggers/stops=(\d+)/trade=(\w+)\S*\s+1\s+(\d+)
     many[int(m[1]), m[2]].append(int(m[3]) / 1e6)
 for (n, trades), ms in many.items():
     print(f"| {n:,} | {'trade, one order each' if trades == 'true' else 'rest'} | {len(ms)} | {statistics.median(ms):.0f} ms | {min(ms):.0f} to {max(ms):.0f} ms |")
+
+if (root / "cause.txt").exists():
+    print("\n| The cause: benchmark | CPUs | After to before | Wide to before | Narrow to after | Parked to after | Resting to before |")
+    print("|---|---|---|---|---|---|---|")
+    runs = collections.defaultdict(dict)
+    for line in (root / "cause.txt").read_text().splitlines():
+        f = line.split()
+        runs[re.sub(r"^Benchmark|-\d+$", "", f[3]), f[2]].setdefault(f[1], {})[f[0]] = float(f[5])
+    for (name, way), cases in runs.items():
+        cells = [show([cases[a][r] / cases[b][r] for r in cases[b]], statistics.median) for a, b in (("after", "before"), ("wide", "before"), ("narrow", "after"), ("parked", "after"), ("resting", "before"))]
+        print(f"| {name} | {dict(four='4', one='1', nogc='1, no collector')[way]} | {' | '.join(cells)} |")
