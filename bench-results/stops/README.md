@@ -2,6 +2,14 @@
 
 Three questions: does a stream of orders without a stop price run as fast as before, does it with 100,000 stop orders parked beside it, and how long do stop orders hold up their symbol when one trade reaches many of them?
 
+The run is from 2026-12-27, of 3a7c540 beside 7c320c8. **The line failed.**
+
+- **Without stop orders it held in the core and in the load test.** It failed in the engine's benchmarks, where a program in the same process sends one command after the other: they take 2.1 to 6.9% longer.
+- **With 100,000 stop orders parked it held in the load test alone.** The core takes 3.3 and 7.8% longer, and the engine's benchmarks 13 to 29%.
+- **One trade that reaches 10,000 stop orders holds up its symbol for 4 ms, or for 9 ms if each of them trades. With 100,000 it is 85 and 132 ms.**
+
+[`summary.md`](summary.md) has the tables, and [`out`](out) the files that they are made of.
+
 ## The rules, fixed before the run
 
 The rule and the line of 1.02 are those of [D139](../../docs/DECISIONS.md), which was pushed before any run. This is how the scripts measure it.
