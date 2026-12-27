@@ -405,7 +405,7 @@ func TestOrdersChannelNobodyReads(t *testing.T) {
 // TestOrdersChannelEndsWhileBehind: a client that is behind unsubscribes and
 // subscribes again on one connection, or cuts it, while pings are on their
 // way. It gets each event once. One that has unsubscribed need not answer
-// them.
+// them in time.
 func TestOrdersChannelEndsWhileBehind(t *testing.T) {
 	const timeout, events = 300 * time.Millisecond, 20_000
 	env := newEnv(t, envConfig{writeTimeout: timeout})
@@ -435,12 +435,16 @@ func TestOrdersChannelEndsWhileBehind(t *testing.T) {
 			conn = nil
 			continue
 		}
-		writeMsg(t, conn, `{"op":"unsubscribe","channels":["orders"]}`)
-		if ends == 1 {
-			time.Sleep(2 * timeout) // it reads nothing, so no ping is answered
+		slow := ends == 1
+		if slow {
+			time.Sleep(timeout / 10) // as many messages as it can be sent are on their way
 		}
+		writeMsg(t, conn, `{"op":"unsubscribe","channels":["orders"]}`)
 		for m, _ := readOwn(t, conn); m.Type != "unsubscribed"; m, _ = readOwn(t, conn) {
 			f.take(t, m)
+			if slow { // the last ping waits behind eight messages or more
+				time.Sleep(timeout / 5)
+			}
 		}
 	}
 	if f.resets > 0 {
