@@ -21,3 +21,10 @@ The rule and the line of 1.02 are those of [D139](../../docs/DECISIONS.md), whic
 - **Many at once:** `go test -run '^$' -bench '^BenchmarkTriggers$' -benchtime 1x -count 20 ./internal/engine > OUT/many.txt`. The time from the order that makes the trade to the answer to an order that another client sends after it.
 - `summary.py OUT` prints the tables.
 - Nothing else runs on the machine. If a line fails, the result is published as failed and the cause is looked for once.
+
+## The cause, fixed before its run
+
+`cause.sh BEFORE AFTER 20 OUT/cause.txt` runs the engine's benchmarks once more, with four cases that each change one thing. The two questions and how the answer is read:
+
+- **Why does a stream without stop orders take longer?** The stop price made the request that goes from the caller to the goroutine of the symbol 136 bytes, where it was 128. Between two CPUs that is a third cache line. Wide is before with a request of 136 bytes, and narrow is after with one of 128. If on four CPUs wide is slower than before and narrow faster than after, each with an interval that leaves out 1, the size is the cause. The request is then made to fit 128 bytes again, and all of the run above is done again on that code.
+- **Why do parked orders cost so much?** Resting is before with 100,000 limit orders in the places of the stop orders. If it costs as much as parked, the loss is what any 100,000 open orders cost the engine, and no code is changed for it. What is gone without the garbage collector is its work.
