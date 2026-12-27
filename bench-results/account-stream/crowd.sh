@@ -3,7 +3,7 @@
 #
 # On Linux, from a clone of this repository with its history: the runs of
 # D134 for many streams of one account, and for one that keeps up or is far
-# away. They compare 7c320c8 ("old"), the last commit that sent a client as
+# away. They compare 3e9c5d1 ("old"), the last commit that sent a client as
 # much as the network took, with the commit checked out ("now").
 #
 #   many  1,000 connections that ask for the stream of one account: one round
@@ -21,7 +21,7 @@ out=$(realpath "$1")
 root=$(git rev-parse --show-toplevel)
 bin=$(mktemp -d)
 trap 'git -C "$root" worktree remove --force "$bin/src"; rm -rf "$bin"' EXIT
-git -C "$root" worktree add --quiet --detach "$bin/src" 7c320c8
+git -C "$root" worktree add --quiet --detach "$bin/src" 3e9c5d1
 (cd "$bin/src" && go build -o "$bin/old" ./cmd/engine)
 (cd "$root" && go build -o "$bin/now" ./cmd/engine && go build -o "$bin/crowd" ./bench-results/account-stream/crowd)
 {

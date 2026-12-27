@@ -10,11 +10,11 @@ There were three runs, all from 2026-12-27. `summary.py DIR` prints the tables.
 
 | Run | After | The engine, on four CPUs | Tables |
 |---|---|---|---|
-| [`out`](out) | 51f991c, amends without the stream | one benchmark faster, no difference in two | [`summary.md`](summary.md) |
-| [`merged`](merged) | bf28e70, with the stream | 4.6 to 7.0% slower: failed | [`merged.md`](merged.md) |
-| [`final`](final) | d12b279, with later fixes of both | 4.0 to 6.0% slower: failed | [`final.md`](final.md) |
+| [`out`](out) | 55fb4b3, amends without the stream | one benchmark faster, no difference in two | [`summary.md`](summary.md) |
+| [`merged`](merged) | 191be89, with the stream | 4.6 to 7.0% slower: failed | [`merged.md`](merged.md) |
+| [`final`](final) | 1e4f236, with later fixes of both | 4.0 to 6.0% slower: failed | [`final.md`](final.md) |
 
-No Go file but tests changed after d12b279.
+No Go file but tests changed after 1e4f236.
 
 ## The rules, fixed before the first run
 
@@ -42,7 +42,7 @@ The 20 rounds show no difference in the core, but their intervals reach from -8%
 
 The stream of an account's own orders and fills (D130 to D133) was merged after these runs. `run.sh` and `core.sh` run once more, over the same rounds and links and by the same rules. Before is f0b6a6c again, and after is the merged commit that `merged/env.txt` names. No stream is open: what 1,000 of them cost is D134's question.
 
-**Its first run failed the line.** On bf28e70 a command through the engine takes 4.6 to 7.0% longer than in 0.4.0 ([`merged.md`](merged.md)). The core and the load test stay under it.
+**Its first run failed the line.** On 191be89 a command through the engine takes 4.6 to 7.0% longer than in 0.4.0 ([`merged.md`](merged.md)). The core and the load test stay under it.
 
 ### The engine on one CPU, fixed before its run
 
