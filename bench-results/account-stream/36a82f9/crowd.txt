@@ -1,0 +1,6 @@
+old many round 1 alone orders/s 28372 p50_us 161 p99_us 1526 max_us 4170 with orders/s 14266 p50_us 4831278 p99_us 5076828 max_us 5081889 peak_MB 2973 readers_closed 5 refused 0
+now many round 1 alone orders/s 28276 p50_us 131 p99_us 2401 max_us 5207 with orders/s 22505 p50_us 341019 p99_us 1319052 max_us 1404593 peak_MB 1857 readers_closed 0 refused 0
+now many round 2 alone orders/s 30010 p50_us 124 p99_us 1803 max_us 4107 with orders/s 23760 p50_us 288823 p99_us 2075239 max_us 2112775 peak_MB 1927 readers_closed 0 refused 0
+now many round 3 alone orders/s 29754 p50_us 121 p99_us 1847 max_us 4596 with orders/s 25168 p50_us 328553 p99_us 2136849 max_us 2210937 peak_MB 2352 readers_closed 0 refused 0
+now many round 4 alone orders/s 30983 p50_us 118 p99_us 2488 max_us 6343 with orders/s 25364 p50_us 291125 p99_us 2038343 max_us 2147377 peak_MB 2192 readers_closed 0 refused 0
+now many round 5 alone orders/s 30082 p50_us 121 p99_us 1792 max_us 5211 with orders/s 24238 p50_us 289970 p99_us 1483913 max_us 1547787 peak_MB 1831 readers_closed 0 refused 0
