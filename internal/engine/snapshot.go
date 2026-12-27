@@ -331,7 +331,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			refused[o.ID] = wanted{book.Price(r.u64()), book.Qty(r.u64())}
 		}
 	}
-	bk, err := book.Restore(resting, lastSeq)
+	bk, err := book.Restore(resting, nil, 0, lastSeq)
 	if err != nil {
 		return bad("%v", err)
 	}

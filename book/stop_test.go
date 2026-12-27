@@ -6,11 +6,12 @@ import (
 )
 
 // The scenarios of D135 and D136, with every event written out by hand. They
-// run on the plain book first, as it is what the real one is compared with.
+// run on the plain book too, as it is what the real one is compared with.
 
 func TestStopScenarios(t *testing.T) {
+	runScenarios(t, stopScenarios)
 	for _, sc := range stopScenarios {
-		t.Run(sc.name, func(t *testing.T) { runPlain(t, sc) })
+		t.Run("plain book/"+sc.name, func(t *testing.T) { runPlain(t, sc) })
 	}
 }
 

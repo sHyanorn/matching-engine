@@ -297,6 +297,7 @@ type scenarioRun struct {
 	seq    uint64                   // Seq of the last event seen
 	l2     map[l2Key]LevelUpdate    // non-empty levels, followed from LevelUpdate alone
 	ledger map[OrderID]*ledgerEntry // latest accepted order with each ID
+	model  *restingModel            // which checks the events, and says which orders are parked
 }
 
 type l2Key struct {
@@ -323,7 +324,7 @@ func newScenarioRun(t *testing.T, sc scenario) *scenarioRun {
 		}
 	}
 	slices.Sort(ids)
-	r := &scenarioRun{t: t, b: b, ids: ids, l2: make(map[l2Key]LevelUpdate), ledger: make(map[OrderID]*ledgerEntry)}
+	r := &scenarioRun{t: t, b: b, ids: ids, l2: make(map[l2Key]LevelUpdate), ledger: make(map[OrderID]*ledgerEntry), model: newRestingModel()}
 	if n := len(r.resting()); n != 0 || r.depth(Buy) != nil || r.depth(Sell) != nil {
 		t.Fatalf("New() is not empty: %d orders, bids %+v, asks %+v", n, r.depth(Buy), r.depth(Sell))
 	}
@@ -336,11 +337,11 @@ func newScenarioRun(t *testing.T, sc scenario) *scenarioRun {
 //   - Seq runs 1, 2, 3, ... across the scenario, LastSeq follows it, and
 //     every event carries c.Timestamp;
 //   - the events are exactly what the grammar, the field table and
-//     price-time priority give for c and the orders resting before it
-//     (checkCommandEvents);
+//     price-time priority give for c and the orders before it
+//     (restingModel.step);
 //   - a Rejected command changed nothing;
-//   - every resting order is what its events say, and every order that left
-//     the book accounted for its Accepted.Qty (checkOrders);
+//   - every resting or parked order is what its events say, and every order
+//     that left the book accounted for its Accepted.Qty (checkOrders);
 //   - depth is sorted, never crossed, and agrees with the resting orders and
 //     with the level totals of the events (checkDepth).
 func (r *scenarioRun) apply(label string, c Command, out []Event) []Event {
@@ -368,7 +369,7 @@ func (r *scenarioRun) apply(label string, c Command, out []Event) []Event {
 	if got := r.b.LastSeq(); got != r.seq {
 		t.Errorf("%s: LastSeq() = %d, want %d", label, got, r.seq)
 	}
-	if err := checkCommandEvents(c, evs, before); err != nil {
+	if err := r.model.step(c, evs); err != nil {
 		t.Errorf("%s: %v\nevents:%s", label, err, formatEvents(evs))
 	}
 	r.record(c, evs)
@@ -384,7 +385,8 @@ func (r *scenarioRun) apply(label string, c Command, out []Event) []Event {
 	return res
 }
 
-// resting returns every order of the scenario the book holds, by ID.
+// resting returns every order of the scenario the book holds, by ID, the
+// parked ones included.
 func (r *scenarioRun) resting() map[OrderID]Order {
 	m := make(map[OrderID]Order)
 	for _, id := range r.ids {
@@ -413,19 +415,22 @@ func (r *scenarioRun) record(c Command, evs []Event) {
 			// A new life for the ID: a reused ID's old order has left the book.
 			r.ledger[e.OrderID] = &ledgerEntry{order: Order{
 				ID: e.OrderID, Side: e.Side, Type: c.Type, TIF: c.TIF, Owner: c.Owner,
-				Price: e.Price, Qty: e.Qty, Timestamp: e.Timestamp,
+				Price: e.Price, Qty: e.Qty, Timestamp: e.Timestamp, StopPrice: c.StopPrice,
 			}}
 		case EventTrade:
 			r.entry(e.OrderID).order.Filled += e.Qty
 			r.entry(e.MakerID).order.Filled += e.Qty
-		case EventRested:
+		case EventRested, EventParked:
 			r.entry(e.OrderID).order.RestedSeq = e.Seq
 		case EventAmended:
 			o := &r.entry(e.OrderID).order
 			o.Price, o.Qty = e.Price, e.Qty
+			if e.StopPrice() != 0 {
+				o.StopPrice = e.StopPrice()
+			}
 		case EventCanceled:
 			r.entry(e.OrderID).canceled += e.Qty
-		case EventRejected, EventDequeued, EventParked, EventTriggered:
+		case EventRejected, EventDequeued, EventTriggered:
 			// Changes no order.
 		}
 	}
@@ -467,8 +472,9 @@ func (r *scenarioRun) checkOrders(label string, after map[OrderID]Order) {
 		case rests:
 			want := l.order
 			want.Remaining = want.Qty - want.Filled
-			if o != want || l.canceled != 0 || o.Type != Limit || !o.TIF.rests() || o.RestedSeq == 0 || o.Remaining <= 0 {
-				t.Errorf("%s: Order(%d) = %+v\nits events say %+v, canceled %d; a resting order is limit GTC or PostOnly with RestedSeq > 0 and Remaining > 0",
+			_, parked := r.model.parked[id]
+			if o != want || l.canceled != 0 || !parked && (o.Type != Limit || !o.TIF.rests()) || o.RestedSeq == 0 || o.Remaining <= 0 {
+				t.Errorf("%s: Order(%d) = %+v\nits events say %+v, canceled %d; a resting order is limit GTC or PostOnly, and it and a parked one have RestedSeq > 0 and Remaining > 0",
 					label, id, o, want, l.canceled)
 			}
 		case accepted && l.order.Qty != l.order.Filled+l.canceled:
@@ -546,6 +552,9 @@ func (r *scenarioRun) checkDepth(label string, evs []Event, bids, asks []Level, 
 	}
 	fromOrders := make(map[l2Key]total)
 	for _, o := range after {
+		if _, parked := r.model.parked[o.ID]; parked {
+			continue
+		}
 		k := l2Key{o.Side, o.Price}
 		fromOrders[k] = total{fromOrders[k].qty + o.Remaining, fromOrders[k].orders + 1}
 	}
@@ -572,13 +581,12 @@ func compareL2Key(a, b l2Key) int {
 	return cmp.Or(cmp.Compare(a.side, b.side), cmp.Compare(a.price, b.price))
 }
 
-// checkCommandEvents checks evs, the events c produced, given before, the
-// orders resting just before c. It derives the expected events from the
-// event grammar and field table of the package documentation and from
-// price-time priority: a new order trades with the crossing makers best
-// price first and, within a price, by RestedSeq, each trade taking the
-// smaller of what the taker and the maker have left. Seq and Timestamp are
-// checked by the caller, so the expected events copy them.
+// checkCommandEvents checks evs, the events c produced up to the first of an
+// order it triggers, given before and parked, the orders resting and parked
+// just before c, and last, the price of the last trade. It derives the expected
+// events from the event grammar and field table of the package documentation.
+// Seq and Timestamp are checked by the caller, so the expected events copy
+// them.
 //
 // The property and fuzz tests pass before from a restingModel, built from
 // the event stream alone, so neither the expected makers nor their time
@@ -586,29 +594,9 @@ func compareL2Key(a, b l2Key) int {
 //
 // An amend that queues its order again is checked as a new order for what is
 // open of it, behind the two events that take it from its place.
-func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error {
-	// Level totals and order counts before c, updated as the expected events
-	// change them.
-	level := make(map[l2Key]Qty)
-	orders := make(map[l2Key]uint32)
-	for _, o := range before {
-		k := l2Key{o.Side, o.Price}
-		level[k] += o.Remaining
-		orders[k]++
-	}
-	match := func(e, want Event) error {
-		want.Seq, want.Timestamp = e.Seq, e.Timestamp
-		if e != want {
-			return fmt.Errorf("got  %+v\nwant %+v", e, want)
-		}
-		return nil
-	}
-	only := func(want Event) error {
-		if len(evs) != 1 {
-			return fmt.Errorf("%d events, want only %+v", len(evs), want)
-		}
-		return match(evs[0], want)
-	}
+func checkCommandEvents(c Command, evs []Event, before, parked map[OrderID]Order, last Price) error {
+	lv := newLevels(before)
+	only := func(want ...Event) error { return matchAll(evs, want) }
 	rejected := func(why Reason) Event {
 		return Event{Kind: EventRejected, OrderID: c.OrderID, Reason: why}
 	}
@@ -616,16 +604,55 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 	if why := c.Validate(); why != ReasonNone {
 		return only(rejected(why))
 	}
+	stopReached := rejected(ReasonStopReached)
+	stopReached.Price = last
 	first := []Event{{Kind: EventAccepted, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: c.Qty}}
-	if c.Kind != CommandNewOrder {
-		o, ok := before[c.OrderID]
-		if !ok {
-			return only(rejected(ReasonUnknownOrder))
+	o, rests := before[c.OrderID]
+	p, waits := parked[c.OrderID]
+	switch {
+	case c.Kind == CommandNewOrder && (rests || waits):
+		// A taken ID wins over every other reason below.
+		return only(rejected(ReasonDuplicateOrderID))
+	case c.Kind == CommandNewOrder && c.StopPrice != 0:
+		p = Order{Side: c.Side, StopPrice: c.StopPrice}
+		if reaches(last, p) {
+			return only(stopReached)
 		}
+		return only(first[0], Event{Kind: EventParked, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: c.Qty, LevelQty: Qty(c.StopPrice)})
+	case c.Kind == CommandNewOrder:
+	case waits:
+		left := Event{Kind: EventCanceled, OrderID: p.ID, Side: p.Side, Price: p.Price, Qty: p.Qty, Reason: ReasonUserCancel}
+		if c.Kind == CommandOperatorCancel {
+			left.Reason = ReasonOperatorCancel
+		}
+		if c.Kind != CommandAmend {
+			return only(left)
+		}
+		as := p
+		as.StopPrice = c.StopPrice
+		amended := Event{Kind: EventAmended, OrderID: p.ID, MakerID: OrderID(c.Qty), Side: p.Side, Price: c.Price, Qty: c.Qty, LevelQty: Qty(c.StopPrice)}
+		again := amended
+		again.Kind, again.MakerID = EventParked, 0
+		switch samePrices := c.Price == p.Price && c.StopPrice == p.StopPrice; {
+		case c.StopPrice == 0, (c.Price == 0) != (p.Price == 0):
+			return only(rejected(ReasonAmendMismatch))
+		case samePrices && c.Qty == p.Qty:
+			return only()
+		case reaches(last, as):
+			return only(stopReached)
+		case samePrices && c.Qty < p.Qty:
+			return only(amended)
+		}
+		return only(amended, again)
+	case !rests:
+		return only(rejected(ReasonUnknownOrder))
+	case c.StopPrice != 0:
+		return only(rejected(ReasonAmendMismatch))
+	default:
 		k := l2Key{o.Side, o.Price}
 		left := Event{
 			Kind: EventCanceled, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Remaining,
-			LevelSide: o.Side, LevelQty: level[k] - o.Remaining, LevelOrders: orders[k] - 1,
+			LevelSide: o.Side, LevelQty: lv.qty[k] - o.Remaining, LevelOrders: lv.orders[k] - 1,
 		}
 		open := c.Qty - o.Filled
 		switch {
@@ -639,29 +666,73 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 			left.Reason = ReasonAmended
 			return only(left)
 		case c.Price == o.Price && c.Qty == o.Qty:
-			if len(evs) != 0 {
-				return fmt.Errorf("%d events for an amend that changes nothing", len(evs))
-			}
-			return nil
+			return only()
 		}
 		amended := Event{Kind: EventAmended, OrderID: o.ID, MakerID: OrderID(open), Side: o.Side, Price: c.Price, Qty: c.Qty}
 		if c.Price == o.Price && c.Qty < o.Qty {
-			amended.LevelSide, amended.LevelQty, amended.LevelOrders = o.Side, level[k]-(o.Qty-c.Qty), orders[k]
+			amended.LevelSide, amended.LevelQty, amended.LevelOrders = o.Side, lv.qty[k]-(o.Qty-c.Qty), lv.orders[k]
 			return only(amended)
 		}
 		left.Kind = EventDequeued
 		first = []Event{amended, left}
-		level[k], orders[k] = left.LevelQty, left.LevelOrders
+		lv.qty[k], lv.orders[k] = left.LevelQty, left.LevelOrders
 		c = Command{
 			Kind: CommandNewOrder, OrderID: o.ID, Side: o.Side, Type: o.Type, TIF: o.TIF, Owner: o.Owner,
 			AllowSelfTrade: c.AllowSelfTrade, Price: c.Price, Qty: open,
 		}
-	} else if _, dup := before[c.OrderID]; dup {
-		// A resting ID wins over every other reason below.
-		return only(rejected(ReasonDuplicateOrderID))
 	}
+	return lv.check(c, first, evs, before)
+}
 
-	// A valid new order: the makers it can trade with, in priority order.
+// matchAll checks that evs are want, but for Seq and Timestamp.
+func matchAll(evs, want []Event) error {
+	if len(evs) != len(want) {
+		return fmt.Errorf("%d events, want %d:%s", len(evs), len(want), formatEvents(want))
+	}
+	for i, w := range want {
+		if err := match(evs[i], w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func match(e, want Event) error {
+	want.Seq, want.Timestamp = e.Seq, e.Timestamp
+	if e != want {
+		return fmt.Errorf("got  %+v\nwant %+v", e, want)
+	}
+	return nil
+}
+
+// levels are the total and the order count of each level, updated as the
+// expected events change them.
+type levels struct {
+	qty    map[l2Key]Qty
+	orders map[l2Key]uint32
+}
+
+func newLevels(before map[OrderID]Order) levels {
+	lv := levels{make(map[l2Key]Qty), make(map[l2Key]uint32)}
+	for _, o := range before {
+		k := l2Key{o.Side, o.Price}
+		lv.qty[k] += o.Remaining
+		lv.orders[k]++
+	}
+	return lv
+}
+
+// check checks evs, the events of an order that enters the book as c asks:
+// first, and then what price-time priority gives. The order trades with the
+// crossing makers among before, best price first and, within a price, by
+// RestedSeq, each trade taking the smaller of what the taker and the maker have
+// left.
+func (lv levels) check(c Command, first, evs []Event, before map[OrderID]Order) error {
+	level, orders := lv.qty, lv.orders
+	only := func(why Reason) error {
+		return matchAll(evs, []Event{{Kind: EventRejected, OrderID: c.OrderID, Reason: why}})
+	}
+	// The makers it can trade with, in priority order.
 	var makers []Order
 	var crossable Qty
 	for _, o := range before {
@@ -682,10 +753,10 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 	})
 
 	if c.TIF == PostOnly && len(makers) > 0 {
-		return only(rejected(ReasonWouldTrade))
+		return only(ReasonWouldTrade)
 	}
 	if c.TIF == FOK && crossable < c.Qty {
-		return only(rejected(ReasonFOKUnfillable))
+		return only(ReasonFOKUnfillable)
 	}
 	// The makers ahead of the first one of the order's own owner.
 	self := -1
@@ -701,7 +772,7 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 			ahead += m.Remaining
 		}
 		if ahead < c.Qty {
-			return only(rejected(ReasonSelfTrade))
+			return only(ReasonSelfTrade)
 		}
 	}
 	if len(evs) < len(first) {
