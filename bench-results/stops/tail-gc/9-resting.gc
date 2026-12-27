@@ -1,0 +1,15 @@
+gc 1 @0.011s 3%: 0.28+0.53+0.007 ms clock, 1.1+0.25/0.39/0.27+0.029 ms cpu, 4->4->2 MB, 4 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 2 @0.012s 4%: 0.015+0.60+0.006 ms clock, 0.062+0.14/0.53/1.4+0.026 ms cpu, 13->13->11 MB, 13 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 3 @0.023s 4%: 0.038+3.2+0.043 ms clock, 0.15+0.085/1.8/4.4+0.17 ms cpu, 22->22->21 MB, 23 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 4 @0.057s 5%: 0.047+10+0.027 ms clock, 0.19+0.38/9.8/19+0.10 ms cpu, 42->42->39 MB, 43 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 5 @0.717s 0%: 0.10+5.8+0.058 ms clock, 0.43+0.55/5.0/11+0.23 ms cpu, 76->77->48 MB, 78 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 6 @1.752s 0%: 0.071+5.8+0.13 ms clock, 0.28+0.36/5.4/15+0.55 ms cpu, 94->94->47 MB, 96 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 7 @2.759s 0%: 0.080+8.5+0.004 ms clock, 0.32+0.46/7.7/16+0.016 ms cpu, 93->94->49 MB, 95 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 8 @3.835s 0%: 0.15+11+0.005 ms clock, 0.60+2.1/11/19+0.020 ms cpu, 96->97->50 MB, 99 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 9 @4.860s 0%: 0.050+8.3+0.066 ms clock, 0.20+0.61/8.2/16+0.26 ms cpu, 98->98->52 MB, 100 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 10 @5.986s 0%: 0.079+6.3+0.004 ms clock, 0.31+0.16/6.3/13+0.016 ms cpu, 102->103->53 MB, 105 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 11 @7.139s 0%: 0.047+9.7+0.070 ms clock, 0.19+0.076/9.5/15+0.28 ms cpu, 105->105->55 MB, 107 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 12 @8.325s 0%: 0.095+10+0.003 ms clock, 0.38+0.27/9.8/16+0.014 ms cpu, 107->108->56 MB, 110 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 13 @9.435s 0%: 0.096+7.7+0.037 ms clock, 0.38+0.038/6.5/19+0.14 ms cpu, 110->110->59 MB, 112 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 14 @10.741s 0%: 0.13+10+0.064 ms clock, 0.53+0.76/9.7/20+0.25 ms cpu, 116->116->60 MB, 119 MB goal, 0 MB stacks, 0 MB globals, 4 P
+gc 15 @12.068s 0%: 0.096+9.3+0.003 ms clock, 0.38+0.22/9.2/17+0.015 ms cpu, 118->118->61 MB, 121 MB goal, 0 MB stacks, 0 MB globals, 4 P
