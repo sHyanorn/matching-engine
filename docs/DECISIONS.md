@@ -851,3 +851,4 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Without a line: p50 and p99 from an order to its trade push at 10,000 requests/s, the same three cases in 20 rounds
 - A run that stops with an error is void, and so is its round, which runs again. If a line fails, the figures are published as they are, the cause is looked for, and code that changes runs all 20 rounds again. The lines do not move
 - Rationale: An engine without streams must not pay for them, and 2% is about what 20 rounds can tell on a cloud VM (D110). 1,000 readers do work of their own on the same CPUs, so their line is lower
+- Update 2026-12-27, the first result: one line failed. With 1,000 streams the load test answers 0.787 of the requests that f0b6a6c does, below 0.90 (`bench-results/account-stream`). The cause is being looked for
