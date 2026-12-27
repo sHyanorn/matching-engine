@@ -32,6 +32,12 @@ A client that sends no stop orders meets none of this in the answers to its requ
 
 The package `book` has `Command.StopPrice`, `EventParked`, `EventTriggered`, `Event.StopPrice`, `Book.Stops` and `Book.LastPrice`. `Restore` takes the parked orders and the last price too. `Validate` has a pointer as its receiver.
 
+## Speed
+
+- **Over HTTP** no difference shows, also with 100,000 stop orders parked.
+- **One trade that reaches many stop orders holds up its symbol:** 4 to 9 ms for 10,000 of them, and 85 to 132 ms for 100,000.
+- **One command after the other, without HTTP,** takes 2.1 to 6.9% longer than without this version's changes. That is above the 2% set as the limit before the measurement. With 100,000 stop orders parked it takes 13 to 29% longer, about as with as many other open orders ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/stops/README.md)).
+
 ## Upgrading
 
 **Copy the data directory first.** This version opens that of any earlier release as it is. Once it has started there, no earlier release can, whatever was sent since. v0.5.0 then ends with `command log version 7, this engine reads 2 to 6`, or with `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot. It applies nothing and changes nothing. To go back, start it on the copy.

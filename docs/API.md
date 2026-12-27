@@ -134,7 +134,7 @@ Any other `type` and `tif` with a stop price gets `400 invalid_tif`.
 
 - Once it is triggered its trades are public as any are. They hold its order ID, and an old ID says that the order had waited.
 - The `seq` of the book counts one event for each cancel and amend of a parked order, and no price level changes with it. Refused orders and amends do the same.
-- `/metrics` counts it among the orders, the amends and the cancels of its symbol, while the book stays as it is. The size of the data directory grows as with any command. Whoever may not see that must not reach `/metrics`.
+- `/metrics` counts it among the orders, the amends and the cancels of its symbol, while the book stays as it is. The size of the data directory grows as with any command. The operator can [close that](#operations).
 - An answer takes longer if the order sets off many stop orders.
 
 ### `PATCH /v1/orders/{id}`
@@ -163,7 +163,7 @@ A refused amend changes nothing. Three get their number used up. The same amend 
 
 - `409 would_trade`: the order is `post_only`, and the price would make it trade.
 - `409 stop_reached`: the last trade has reached the new stop price. The message says what it was at.
-- `409 amend_mismatch`: the amend has a stop price and the order is not parked, or the other way round, or `price` does not fit the type of a parked order. So an amend that was sent for a parked order does not move it after it was triggered. Read its status, and amend it as it is now.
+- `409 amend_mismatch`: the amend has a stop price and the order is not parked, or the other way round, or `price` does not fit the type of a parked order. So an amend that was sent for a parked order does not move it after it was triggered. Read the order's status once, and send the amend that fits it with the next number.
 
 After the others the number is still the next:
 
@@ -775,7 +775,7 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 - `GET /`: a page that follows the book and trades of the server's first symbol over the stream; `/?symbol=ETH-USD` picks another.
 
 - `GET /healthz`: `200 {"status":"ok"}`, or `503 {"status":"shutting_down"}` once shutdown has begun. From then on new orders, amends, cancels and WebSocket connections get `503 shutting_down`. Once a symbol's command log has failed, the answer is `200 {"status":"degraded","log_failed":["BTC-USD"]}`: that symbol takes no more orders, amends or cancels until a restart, and the others serve as before. While a symbol's last snapshot has failed, the answer is `200 {"status":"degraded","snapshot_failed":["BTC-USD"]}`: the symbol serves as before and keeps the log the snapshot would have replaced, its next sealed segment brings another try, and a snapshot that succeeds brings back `ok` ([D073](DECISIONS.md)). While files a durable snapshot of a symbol covers could not be removed, the answer is `200 {"status":"degraded","removal_failed":["BTC-USD"]}`: the symbol serves as before, its next snapshot tries again and brings back `ok` once none is left, and the next start removes any still there ([D074](DECISIONS.md)). While order IDs cannot be reserved (for example on a full disk), the answer is `200 {"status":"degraded","order_ids_failed":true}`: new orders get `500 internal` on every symbol, amends, cancels and queries are served, and the first order whose reservation succeeds brings back `ok`. Symbols the operator has halted are named in `halted`, whatever the status.
-- `GET /metrics`: Prometheus metrics. Four requests are answered at once; one more gets `503` with a line of plain text.
+- `GET /metrics`: Prometheus metrics. Four requests are answered at once; one more gets `503` with a line of plain text. Whoever can read them can tell in a quiet hour, from the counts of cancels and amends, that a symbol has [stop orders](#stop-orders). If your clients should not, refuse the path in a proxy before the port.
 
 | Metric | Type | Labels |
 |---|---|---|
