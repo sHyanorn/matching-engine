@@ -107,7 +107,7 @@ How long one trade that reaches many [stop orders](API.md#stop-orders) holds up 
 | 10,000 | 4 ms | 9 ms |
 | 100,000 | 85 ms | 132 ms |
 
-A stream without stop orders runs as before over HTTP and in the core, also over HTTP with 100,000 of them parked. A program that sends one command after the other to the engine in its own process waits 2.1 to 6.9% longer, over the line of 2% set before. With 100,000 parked it waits 13 to 29% longer, about as with 100,000 other open orders, and the core takes 3.3 to 7.8% longer ([D139](DECISIONS.md)).
+A stream without stop orders runs as before over HTTP and in the core, also over HTTP with 100,000 of them parked. A program that sends one command after the other to the engine in its own process waits 2.1 to 6.9% longer, over the line of 2% set before, and 10% with 100,000 orders open when each run also had its global variables in other places. With 100,000 parked it waits 13 to 29% longer, about as with 100,000 other open orders, and the core takes 3.3 to 7.8% longer ([D139](DECISIONS.md)).
 
 ## Many symbols
 
