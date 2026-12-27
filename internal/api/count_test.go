@@ -31,25 +31,24 @@ func TestCountOrderAndCountCancel(t *testing.T) {
 	notIssued := id + 1<<40
 	before := commandCounts(env.metrics(t))
 
-	trade := book.Event{Kind: book.EventTrade}
-	accepted := []book.Event{{Kind: book.EventAccepted}, trade, trade}
+	accepted := []book.Event{{Kind: book.EventAccepted}, {Kind: book.EventTrade}}
 	rejected := []book.Event{{Kind: book.EventRejected}}
 	canceled := []book.Event{{Kind: book.EventCanceled}}
 	none := engine.OrderStatus{}
 	filled := engine.OrderStatus{Order: book.Order{ID: id}, State: engine.StateFilled}
 	s := env.srv
-	s.CountOrder(btc, accepted, nil)
-	s.CountOrder(btc, accepted, engine.ErrLogFailed) // it took effect
-	s.CountOrder(eth, rejected, nil)
-	s.CountOrder(btc, nil, &engine.InvalidError{Reason: book.ReasonInvalidQty})
-	s.CountOrder(btc, nil, engine.ErrBusy)
-	s.CountOrder(btc, nil, engine.ErrClosed)
-	s.CountOrder(btc, nil, engine.ErrLogFailed)
-	s.CountOrder(btc, nil, nil)                      // answered by the order its client_id names
-	s.CountOrder(btc, nil, engine.ErrOrderFinished)  // the same, forgotten
-	s.CountOrder(btc, nil, engine.ErrClientIDReused) // refused
-	s.CountOrder("NOPE", accepted, nil)
-	s.CountOrder("NOPE", nil, engine.ErrClosed)
+	s.CountOrder(btc, accepted, 3, nil)                 // two of them by orders that it triggered
+	s.CountOrder(btc, accepted, 1, engine.ErrLogFailed) // it took effect
+	s.CountOrder(eth, rejected, 0, nil)
+	s.CountOrder(btc, nil, 0, &engine.InvalidError{Reason: book.ReasonInvalidQty})
+	s.CountOrder(btc, nil, 0, engine.ErrBusy)
+	s.CountOrder(btc, nil, 0, engine.ErrClosed)
+	s.CountOrder(btc, nil, 0, engine.ErrLogFailed)
+	s.CountOrder(btc, nil, 0, nil)                      // answered by the order its client_id names
+	s.CountOrder(btc, nil, 0, engine.ErrOrderFinished)  // the same, forgotten
+	s.CountOrder(btc, nil, 0, engine.ErrClientIDReused) // refused
+	s.CountOrder("NOPE", accepted, 0, nil)
+	s.CountOrder("NOPE", nil, 0, engine.ErrClosed)
 	s.CountCancel(id, canceled, none, nil)
 	s.CountCancel(id, nil, none, engine.ErrUnknownOrder)
 	s.CountCancel(id, nil, filled, engine.ErrOrderFinished)
@@ -96,6 +95,6 @@ func BenchmarkCountOrder(b *testing.B) {
 	events := []book.Event{{Kind: book.EventAccepted}, {Kind: book.EventTrade}, {Kind: book.EventTrade}}
 	b.ReportAllocs()
 	for b.Loop() {
-		s.CountOrder(btc, events, nil)
+		s.CountOrder(btc, events, 2, nil)
 	}
 }

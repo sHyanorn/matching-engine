@@ -58,6 +58,10 @@ func engineStatus(err error) (int, string) {
 		return http.StatusConflict, "amend_stale"
 	case errors.Is(err, engine.ErrWouldTrade):
 		return http.StatusConflict, "would_trade"
+	case errors.Is(err, engine.ErrStopReached):
+		return http.StatusConflict, "stop_reached"
+	case errors.Is(err, engine.ErrAmendMismatch):
+		return http.StatusConflict, "amend_mismatch"
 	case errors.Is(err, engine.ErrClientIDReused):
 		return http.StatusConflict, "client_id_reused"
 	case errors.Is(err, engine.ErrHalted):
