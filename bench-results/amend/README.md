@@ -17,3 +17,10 @@ and what does an amend cost beside a cancel and a new order?
 - If after is slower by more than 2%, the cause is looked for in the code, and changed code runs all rounds again. A smaller loss is published as one.
 - A run that loadgen calls invalid takes its round out of the load test. With more than 5 such rounds the load test has no figure.
 - An amend has no line to meet: `BenchmarkAmend` runs three times a round, on after, and each way to change an order is compared with the cancel and the new order of the same round.
+
+### The core once more, fixed before its run
+
+The 20 rounds show no difference in the core, but their intervals reach from -8% to +9%, so they cannot tell a small loss. `core.sh` can: it holds the book of before, of after and of before again in one program, which applies the flow with each by turns, 50 times, and is linked 20 times with another layout (the method of `../self-trade`).
+
+- The figure is the mean over the links of the median ratio to before, with its 95% bootstrap interval over the links, at sd=5 and at sd=50.
+- The rule is the one above: a difference shows if the interval of after leaves out 1 and its mean lies outside the interval of same, and the cause of a loss above 2% is looked for in the code.
