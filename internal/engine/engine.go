@@ -390,6 +390,7 @@ type Engine struct {
 	allowSelfTrade bool
 	snaps          *snapshotter
 	followers      followers
+	feeder         feeder
 	guard          *guard
 	rounds         *rounds // that all logs share, or nil (D110)
 	logger         *slog.Logger
@@ -440,6 +441,7 @@ func New(cfg Config) (*Engine, error) {
 		dataDir:  cfg.DataDir,
 
 		stopClock:      make(chan struct{}),
+		feeder:         feeder{wake: make(chan struct{}, 1)},
 		allowSelfTrade: cfg.AllowSelfTrade,
 	}
 	// A failed start removes the logs and segments it created, which hold
@@ -493,6 +495,7 @@ func New(cfg Config) (*Engine, error) {
 		return fail(fmt.Errorf("engine: the data directory's order IDs hold the symbol in %d bits, as v0.1.0 made them, "+
 			"so it serves at most %d symbols; %d configured: use a new data directory for more", e.layout, e.layout.maxSymbols(), n))
 	}
+	e.feeder.e = e
 	if e.guard, err = loadGuard(e, cfg.DataDir, cfg.Logger); err != nil {
 		return fail(err)
 	}
@@ -517,7 +520,7 @@ func New(cfg Config) (*Engine, error) {
 		if err != nil {
 			return fail(err)
 		}
-		m.snaps, m.followers = e.snaps, &e.followers
+		m.snaps, m.followers, m.feeder = e.snaps, &e.followers, &e.feeder
 		e.snaps.opened(i, covered, segs)
 		path := segPath(cfg.DataDir, s, 1)
 		if isNew := isNew[path]; isNew && hasState {
@@ -587,6 +590,7 @@ func New(cfg Config) (*Engine, error) {
 		}()
 	}
 	e.wg.Go(func() { e.watchClock(cfg.clocks) })
+	e.wg.Go(e.feeder.run)
 	e.snaps.start()
 	if err := e.guard.finish(); err != nil {
 		return nil, errors.Join(err, e.Close())

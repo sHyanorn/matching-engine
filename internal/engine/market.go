@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/sHyanorn/matching-engine/book"
@@ -80,6 +81,12 @@ type market struct {
 	snaps      *snapshotter // told of every sealed segment
 	openOrders atomic.Int64 // len(orders.open) after the last batch, for other goroutines
 	followers  *followers   // the engine's
+	feeder     *feeder      // the engine's
+	fed        position     // up to where copies has the trades and finished orders
+	copies     struct {
+		sync.Mutex
+		fed
+	}
 
 	closeErr error // set by shutdown, read by Engine.Close after run returns
 }
@@ -213,6 +220,7 @@ func (m *market) run(core *spin.Lease) {
 	defer core.Release()
 	defer m.shutdown()
 	m.log.start()
+	m.fed = m.newest()
 	spinning := core.Pin()
 	for {
 		r, open := m.next(spinning)
@@ -334,7 +342,7 @@ func (m *market) process(batch []request) {
 				resp.err = unsynced
 				if now := m.halted.Load(); now != was {
 					m.publish(Update{Symbol: m.symbol, Halted: now, Resumed: !now})
-					m.tellAllFollowers()
+					m.wakeFollowers()
 				}
 				break
 			}
@@ -352,7 +360,6 @@ func (m *market) process(batch []request) {
 			}
 			resp.err = unsynced
 			m.publish(Update{Symbol: m.symbol, Events: resp.events, FirstTrade: resp.firstTrade})
-			m.tellFollowers(resp.status)
 		case reqHalted, reqBadPrice, reqBadQty:
 			resp.err = m.refusal(r.kind)
 		case reqRetry, reqReused:
@@ -378,6 +385,7 @@ func (m *market) process(batch []request) {
 		m.touched[i] = nil
 	}
 	m.touched = m.touched[:0]
+	m.feedFollowers()
 	m.log.rotate()
 }
 

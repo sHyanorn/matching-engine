@@ -73,27 +73,56 @@ type News struct {
 }
 
 // Follower tells one account's events, on every symbol, in order within
-// each. It holds none of them: the symbols do, and it asks a symbol that has
-// new ones. One that is read slowly therefore costs a symbol nothing, and
-// loses events once the symbol no longer holds them. Next is for one
-// goroutine at a time.
+// each. The feeder brings it the new ones. Those it lacks, as when its reader
+// was away or is slow, it looks up in the trades and finished orders that the
+// symbol holds, and loses them only once the symbol no longer does. So a slow
+// reader costs a symbol no more than that. Next is for one goroutine at a
+// time.
 type Follower struct {
 	e       *Engine
 	account Account
-	places  map[*market]Place // of the last event told; absent before the first
-	halted  map[*market]bool  // as last told
-	unknown []string          // symbols of after that the engine does not serve
+	told    map[*market]told // absent before the account's first event there
+	halted  map[*market]bool // as last told
+	unknown []string         // symbols of after that the engine does not serve
 	walk    walk
+	taken   []liveEvent // from live, to be told now
+	next    int         // of taken
 	room    []AccountEvent
 
 	mu   sync.Mutex
-	due  map[*market]struct{} // that may have something new
-	wake chan struct{}        // holds a token once due is no longer empty
+	due  map[*market]struct{} // to look up what follows the last event told, or whether it is halted
+	live []liveEvent          // new ones; those of a symbol follow each other, but may begin after a gap if it is due
+	wake chan struct{}        // holds a token if due or live may not be empty
+
+	batch []liveEvent // the feeder's, for live
 
 	guarded bool // its account's orders are canceled if it breaks (D132)
 	end     sync.Mutex
 	ended   bool
 }
+
+// told is how far a Follower has told the events on one symbol: the place of
+// the last one, and up to which trade and finished order it has looked, which
+// may be before what the feeder brings.
+type told struct {
+	place Place
+	position
+}
+
+// position is a place among the trades and finished orders of a symbol: the
+// ID of the trade after it and the number of the finished order after it.
+type position struct{ trade, end uint64 }
+
+// liveEvent is an event that the feeder brings, without its place.
+type liveEvent struct {
+	m        *market
+	position // of its trade or finished order; the other field is 0
+	AccountEvent
+}
+
+// maxLive is how many events the feeder leaves with a Follower at most. One
+// that falls further behind looks them up.
+const maxLive = 1024
 
 // followPage is how many events Next returns at most.
 const followPage = 64
@@ -111,12 +140,12 @@ var lookEntries = 4096
 func (e *Engine) Follow(ctx context.Context, a Account, after map[string]Place, cancelOnBreak bool) (*Follower, error) {
 	f := &Follower{
 		e: e, account: a, room: make([]AccountEvent, 0, followPage), wake: make(chan struct{}, 1),
-		places: map[*market]Place{}, halted: map[*market]bool{}, due: map[*market]struct{}{},
+		told: map[*market]told{}, halted: map[*market]bool{}, due: map[*market]struct{}{},
 	}
 	e.followers.add(f) // first, so that nothing after the places read here is missed
 	for symbol, p := range after {
 		if m, ok := e.bySymbol[symbol]; ok {
-			f.places[m] = p
+			f.told[m] = told{place: p}
 		} else {
 			f.unknown = append(f.unknown, symbol)
 		}
@@ -126,16 +155,16 @@ func (e *Engine) Follow(ctx context.Context, a Account, after map[string]Place, 
 			f.halted[m] = true
 		}
 		if after != nil {
-			f.notify(m)
+			f.due[m] = struct{}{}
 			continue
 		}
-		p, err := read(ctx, e, m, func() Place { return m.orders.place(a) })
+		now, err := read(ctx, e, m, func() told { return told{m.orders.place(a), m.newest()} })
 		if err != nil {
 			e.followers.remove(f)
 			return nil, err
 		}
-		if p.N > 0 {
-			f.places[m] = p
+		if now.place.N > 0 {
+			f.told[m] = now
 		}
 	}
 	if cancelOnBreak {
@@ -151,9 +180,9 @@ func (e *Engine) Follow(ctx context.Context, a Account, after map[string]Place, 
 // Places returns the place of the last event told on each symbol, and the
 // symbols last told to be halted. Call it before the first Next.
 func (f *Follower) Places() (places map[string]Place, halted []string) {
-	places = make(map[string]Place, len(f.places))
-	for m, p := range f.places {
-		places[m.symbol] = p
+	places = make(map[string]Place, len(f.told))
+	for m, t := range f.told {
+		places[m.symbol] = t.place
 	}
 	for m := range f.halted {
 		halted = append(halted, m.symbol)
@@ -195,28 +224,51 @@ func (f *Follower) Broke() {
 	}
 }
 
-// notify has the next call of Next look at m. It never waits for a reader.
-func (f *Follower) notify(m *market) {
+// lookUp has f look up what is new on each of ms. It never waits for a
+// reader.
+func (f *Follower) lookUp(ms ...*market) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.due) == 0 {
-		select {
-		case f.wake <- struct{}{}:
-		default:
-		}
+	for _, m := range ms {
+		f.due[m] = struct{}{}
 	}
-	f.due[m] = struct{}{}
+	f.signal()
 }
 
-// pick returns a symbol that may have something new, or nil.
-func (f *Follower) pick() *market {
+// bring gives f new events. It never waits for a reader: one that has not
+// taken the last maxLive looks them up instead.
+func (f *Follower) bring(evs []liveEvent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.live = append(f.live, evs...); len(f.live) > maxLive {
+		for i := range f.live {
+			f.due[f.live[i].m] = struct{}{}
+		}
+		f.live = nil
+	}
+	f.signal()
+}
+
+func (f *Follower) signal() {
+	select {
+	case f.wake <- struct{}{}:
+	default:
+	}
+}
+
+// work finds something for Next to do: a walk on a symbol that is due, before
+// any event that came after the gap there, or live events.
+func (f *Follower) work() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for m := range f.due {
 		delete(f.due, m)
-		return m
+		f.walk = walk{m: m}
+		return true
 	}
-	return nil
+	clear(f.taken) // for the garbage collector
+	f.taken, f.live, f.next = f.live, f.taken[:0], 0
+	return len(f.taken) > 0
 }
 
 // Next waits for the next news. Once ctx has ended, or the engine has
@@ -228,56 +280,92 @@ func (f *Follower) Next(ctx context.Context) (News, error) {
 		return News{Symbol: symbol, Lost: ErrUnknownSymbol}, nil
 	}
 	for {
-		if f.walk.m == nil {
-			if f.walk = (walk{m: f.pick()}); f.walk.m == nil {
-				select {
-				case <-f.wake:
-				case <-f.e.stopClock:
-					return News{}, ErrClosed
-				case <-ctx.Done():
-					return News{}, ctx.Err()
-				}
-				continue
-			}
-		}
-		type look struct {
-			walk   walk
-			events []AccountEvent
-			lost   error
-			last   Place
-			halted bool
-		}
-		w, a, from, room := f.walk, f.account, f.places[f.walk.m], f.room[:0]
-		l, err := read(ctx, f.e, w.m, func() (l look) {
-			l.last, l.halted, l.walk = w.m.orders.place(a), w.m.halted.Load(), w
-			l.events, l.lost = l.walk.look(a, from, room)
-			return l
-		})
-		if err != nil {
-			return News{}, err
-		}
-		m := w.m
-		n := News{Symbol: m.symbol, Events: l.events}
-		f.walk = l.walk
+		var n News
 		switch {
-		case l.lost != nil:
-			n.Lost, n.Place = l.lost, l.last
-			f.places[m] = l.last
-			f.walk = walk{}
-		case len(l.events) > 0:
-			f.places[m] = l.events[len(l.events)-1].Place
-		}
-		if f.walk.m == nil && l.halted != f.halted[m] {
-			n.Halted, n.Resumed = l.halted, !l.halted
-			f.halted[m] = l.halted
-			if !l.halted {
-				delete(f.halted, m)
+		case f.next < len(f.taken):
+			n = f.tellLive()
+		case f.walk.m != nil:
+			var err error
+			if n, err = f.goOn(ctx); err != nil {
+				return News{}, err
+			}
+		case !f.work():
+			select {
+			case <-f.wake:
+			case <-f.e.stopClock:
+				return News{}, ErrClosed
+			case <-ctx.Done():
+				return News{}, ctx.Err()
 			}
 		}
 		if len(n.Events) > 0 || n.Lost != nil || n.Halted || n.Resumed {
 			return n, nil
 		}
 	}
+}
+
+// tellLive returns the next events of f.taken that are of one symbol, without
+// those that a walk has told.
+func (f *Follower) tellLive() News {
+	m := f.taken[f.next].m
+	t := f.told[m]
+	evs := f.room[:0]
+	for ; f.next < len(f.taken) && f.taken[f.next].m == m && len(evs) < cap(evs); f.next++ {
+		ev := &f.taken[f.next]
+		if (ev.trade == 0 || ev.trade >= t.trade) && (ev.end == 0 || ev.end >= t.end) {
+			t.place = t.place.next(ev.Timestamp)
+			evs = append(evs, ev.AccountEvent)
+			evs[len(evs)-1].Place = t.place
+		}
+	}
+	if len(evs) > 0 {
+		f.told[m] = t
+	}
+	return News{Symbol: m.symbol, Events: evs}
+}
+
+// goOn goes on with the walk and returns what it found.
+func (f *Follower) goOn(ctx context.Context) (News, error) {
+	type look struct {
+		walk   walk
+		events []AccountEvent
+		lost   error
+		now    told // of the account's last event
+		halted bool
+	}
+	w, a, from, room := f.walk, f.account, f.told[f.walk.m].place, f.room[:0]
+	l, err := read(ctx, f.e, w.m, func() (l look) {
+		l.now, l.halted, l.walk = told{w.m.orders.place(a), w.m.newest()}, w.m.halted.Load(), w
+		l.events, l.lost = l.walk.look(a, from, room)
+		return l
+	})
+	if err != nil {
+		return News{}, err
+	}
+	m := w.m
+	n := News{Symbol: m.symbol, Events: l.events}
+	f.walk = l.walk
+	if l.lost != nil {
+		n.Lost, n.Place = l.lost, l.now.place
+		f.walk = walk{}
+	} else if len(l.events) > 0 {
+		f.told[m] = told{place: l.events[len(l.events)-1].Place}
+	}
+	if f.walk.m != nil {
+		return n, nil
+	}
+	f.told[m] = l.now // the walk has told everything up to it, or there is a gap up to it
+	if l.now.place.N == 0 {
+		delete(f.told, m)
+	}
+	if l.halted != f.halted[m] {
+		n.Halted, n.Resumed = l.halted, !l.halted
+		f.halted[m] = l.halted
+		if !l.halted {
+			delete(f.halted, m)
+		}
+	}
+	return n, nil
 }
 
 // walk finds an account's events after a place in the trades and finished
@@ -290,10 +378,9 @@ type walk struct {
 	m       *market // nil once the walk is over
 	started bool
 	forward bool
-	half    bool   // trade was between two orders of the account, and its first fill is told
-	trade   uint64 // the ID of the trade after the position
-	end     uint64 // the number of the finished order after it
-	at      Place  // of the account's event before it
+	half    bool  // trade was between two orders of the account, and its first fill is told
+	at      Place // of the account's event before the position
+	position
 }
 
 // look goes on with w, for account a after place from. It appends to room,
@@ -310,7 +397,7 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 		if from.N >= last.N {
 			return nil, ErrUnknownPlace
 		}
-		w.started, w.trade, w.end, w.at = true, tape.last+1, t.finished+1, last
+		w.started, w.position, w.at = true, w.m.newest(), last
 	}
 	budget := lookEntries
 	for gone := max(tape.gone, t.gone); !w.forward; budget-- {
@@ -364,11 +451,11 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 		case tr != nil && (end == nil || tr.Seq <= end.seq):
 			w.trade++
 			if tr.TakerAccount == a && !w.half {
-				tell(tr.Timestamp).Fill = Fill{TradeID: tr.ID, Order: tr.Taker, Side: tr.TakerSide, Price: tr.Price, Qty: tr.Qty, Filled: tr.TakerFilled}
+				tell(tr.Timestamp).Fill = tr.takerFill()
 			}
 			w.half = false
 			if tr.MakerAccount == a {
-				tell(tr.Timestamp).Fill = Fill{TradeID: tr.ID, Order: tr.Maker, Side: tr.TakerSide.Opposite(), Price: tr.Price, Qty: tr.Qty, Filled: tr.MakerFilled, Maker: true}
+				tell(tr.Timestamp).Fill = tr.makerFill()
 			}
 		case end != nil:
 			w.end++
@@ -382,6 +469,17 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 	}
 	return room, nil
 }
+
+func (t *Trade) takerFill() Fill {
+	return Fill{TradeID: t.ID, Order: t.Taker, Side: t.TakerSide, Price: t.Price, Qty: t.Qty, Filled: t.TakerFilled}
+}
+
+func (t *Trade) makerFill() Fill {
+	return Fill{TradeID: t.ID, Order: t.Maker, Side: t.TakerSide.Opposite(), Price: t.Price, Qty: t.Qty, Filled: t.MakerFilled, Maker: true}
+}
+
+// newest returns the position after everything.
+func (m *market) newest() position { return position{m.tape.last + 1, m.orders.finished + 1} }
 
 // at returns the trade with ID id, or nil if it is not held.
 func (t *tradeTape) at(id uint64) *Trade {
@@ -421,8 +519,8 @@ func (t *orderTracker) place(a Account) Place {
 	return Place{}
 }
 
-// followers are the Followers of an engine by account. The symbols read them
-// with every command that makes an event, so a change replaces the map.
+// followers are the Followers of an engine by account. The symbols look with
+// every batch whether there are any, so a change replaces the map.
 type followers struct {
 	mu sync.Mutex
 	by atomic.Pointer[map[Account][]*Follower] // nil while there are none
@@ -455,32 +553,171 @@ func (fs *followers) change(a Account, to func([]*Follower) []*Follower) {
 	fs.by.Store(&by)
 }
 
-// tellFollowers wakes the followers of each account that the command just
-// applied gave an event: the makers of its trades, and the owner of the
-// order it concerns, whose status is st.
-func (m *market) tellFollowers(st OrderStatus) {
-	by := m.followers.by.Load()
-	if by == nil {
+// feeder brings the followers what is new, for all of them at once, so that
+// a symbol does the same little work however many there are. While there are
+// some, a symbol copies its new trades and finished orders after each batch,
+// and the feeder takes the copies from there.
+type feeder struct {
+	e    *Engine
+	mu   sync.Mutex
+	due  []*market     // whose copies are to be taken
+	wake chan struct{} // holds a token once due is no longer empty
+}
+
+// maxFed is how many copies a symbol keeps for the feeder at most. The rest
+// waits among its trades and finished orders.
+const maxFed = 4096
+
+// fed are copies of a symbol's new trades and finished orders.
+type fed struct {
+	from   position
+	trades []Trade
+	ends   []endedOrder
+	order  []bool // true: the next of trades, false: the next of ends
+	gap    bool   // some that came before are no longer held
+	more   bool   // some that come after are not copied yet
+}
+
+type endedOrder struct {
+	OrderStatus
+	ts int64
+}
+
+// feedFollowers is called after each batch. What came before the first
+// follower did is for nobody.
+func (m *market) feedFollowers() {
+	newest := m.newest()
+	if m.followers.by.Load() == nil {
+		m.fed = newest
+	}
+	if m.fed == newest {
 		return
 	}
-	if m.firstTrade != 0 || st.Finished() {
-		for _, f := range (*by)[st.Account] {
-			f.notify(m)
-		}
-	}
-	for i := range m.orders.makers {
-		for _, f := range (*by)[m.orders.makers[i].account] {
-			f.notify(m)
-		}
+	m.copies.Lock()
+	c := &m.copies.fed
+	first := len(c.order) == 0
+	m.feed(c)
+	m.copies.Unlock()
+	if first {
+		m.feeder.add(m)
 	}
 }
 
-// tellAllFollowers wakes every follower, for a halt or its end.
-func (m *market) tellAllFollowers() {
+// feed adds to c what it has room for, and moves m.fed behind it.
+func (m *market) feed(c *fed) {
+	t, tape := m.orders, &m.tape
+	if m.fed.trade < tape.oldest() || m.fed.end+uint64(len(t.ring)) <= t.finished {
+		// The feeder has not come for a long time. Whoever follows an account
+		// that had events in the gap is told so when it looks them up.
+		*c = fed{trades: c.trades[:0], ends: c.ends[:0], order: c.order[:0], gap: true}
+		m.fed = position{max(m.fed.trade, tape.oldest()), max(m.fed.end, t.finished-uint64(len(t.ring))+1)}
+	}
+	if len(c.order) == 0 {
+		c.from = m.fed
+	}
+	for len(c.order) < maxFed {
+		tr, end := tape.at(m.fed.trade), t.endAt(m.fed.end)
+		if tr == nil && end == nil {
+			break
+		}
+		trade := tr != nil && (end == nil || tr.Seq <= end.seq)
+		c.order = append(c.order, trade)
+		if trade {
+			c.trades = append(c.trades, *tr)
+			m.fed.trade++
+		} else {
+			c.ends = append(c.ends, endedOrder{t.ring[t.slot(m.fed.end)], end.ts})
+			m.fed.end++
+		}
+	}
+	c.more = m.fed != m.newest()
+}
+
+func (d *feeder) add(m *market) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.due = append(d.due, m); len(d.due) == 1 {
+		d.wake <- struct{}{}
+	}
+}
+
+// run brings what is new until the engine closes.
+func (d *feeder) run() {
+	var due []*market
+	var c fed
+	for {
+		select {
+		case <-d.wake:
+		case <-d.e.stopClock:
+			return
+		}
+		d.mu.Lock()
+		due, d.due = d.due, due[:0]
+		d.mu.Unlock()
+		for _, m := range due {
+			c = fed{trades: c.trades[:0], ends: c.ends[:0], order: c.order[:0]}
+			m.copies.Lock()
+			c, m.copies.fed = m.copies.fed, c
+			m.copies.Unlock()
+			d.bring(m, &c)
+			if c.more {
+				// A request, whatever it is, has the symbol copy the rest.
+				if _, err := read(context.Background(), d.e, m, func() struct{} { return struct{}{} }); err != nil {
+					return // the engine closes
+				}
+			}
+		}
+		clear(due)
+	}
+}
+
+// bring gives each follower those events in c that are its account's.
+func (d *feeder) bring(m *market, c *fed) {
+	now := d.e.followers.by.Load()
+	if now == nil {
+		return
+	}
+	if c.gap {
+		m.wakeFollowers()
+	}
+	var got []*Follower
+	give := func(a Account, ev liveEvent) {
+		for _, f := range (*now)[a] {
+			if len(f.batch) == 0 {
+				got = append(got, f)
+			}
+			f.batch = append(f.batch, ev)
+		}
+	}
+	at := c.from
+	for _, trade := range c.order {
+		if trade {
+			tr := &c.trades[at.trade-c.from.trade]
+			ev := liveEvent{m: m, position: position{trade: at.trade}, AccountEvent: AccountEvent{Timestamp: tr.Timestamp}}
+			ev.Fill = tr.takerFill()
+			give(tr.TakerAccount, ev)
+			ev.Fill = tr.makerFill()
+			give(tr.MakerAccount, ev)
+			at.trade++
+			continue
+		}
+		o := &c.ends[at.end-c.from.end]
+		give(o.Account, liveEvent{m: m, position: position{end: at.end}, AccountEvent: AccountEvent{Timestamp: o.ts, Order: o.OrderStatus}})
+		at.end++
+	}
+	for _, f := range got {
+		f.bring(f.batch)
+		clear(f.batch)
+		f.batch = f.batch[:0]
+	}
+}
+
+// wakeFollowers has every follower look at m, for a halt, its end or a gap.
+func (m *market) wakeFollowers() {
 	if by := m.followers.by.Load(); by != nil {
 		for _, list := range *by {
 			for _, f := range list {
-				f.notify(m)
+				f.lookUp(m)
 			}
 		}
 	}

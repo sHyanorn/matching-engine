@@ -338,13 +338,13 @@ func TestPlaceOfALostHistory(t *testing.T) {
 }
 
 // TestFollowerThatDoesNotRead: 20,000 trades go on while a follower of their
-// maker does not read, and then it gets what the symbol still holds, or is
-// told that some are gone.
+// maker does not read, and one of their taker gets them all. Then the first
+// gets what the symbol still holds, or is told that some are gone.
 func TestFollowerThatDoesNotRead(t *testing.T) {
 	for _, held := range []int{100, 50_000} {
 		e := newTestEngine(t, Config{Symbols: []string{"A"}, Trades: held, History: held})
 		place1(t, e, 1, "A", book.Sell, 100, 1_000_000)
-		f := follow(t, e, 1, nil, false)
+		f, reads := follow(t, e, 1, nil, false), follow(t, e, 2, nil, false)
 		const trades = 20_000
 		done := make(chan struct{})
 		go func() {
@@ -362,6 +362,10 @@ func TestFollowerThatDoesNotRead(t *testing.T) {
 		case <-done:
 		case <-time.After(30 * time.Second):
 			t.Fatal("the symbol waits for a follower that does not read")
+		}
+		for last := uint64(0); held > trades && last < 2*trades; { // each order trades and ends
+			evs := next(t, reads).Events
+			last = evs[len(evs)-1].Place.N
 		}
 		if held < trades {
 			if n := next(t, f); !errors.Is(n.Lost, ErrEventsDropped) || n.Place.N != trades {
@@ -462,5 +466,46 @@ func TestOpensV040(t *testing.T) {
 	}
 	if snaps, err := filepath.Glob(filepath.Join(dir, "BTC-USD.*.snap")); err != nil || len(snaps) != 1 || filepath.Base(snaps[0]) == "BTC-USD.00000000000000ee.snap" {
 		t.Errorf("snapshots %v, %v; want a new one", snaps, err)
+	}
+}
+
+// TestFollowSweep: one order trades with 5,000 of ten accounts, which is more
+// than a symbol copies for the feeder at once, and nothing comes after it.
+// The follower of each account is told of every fill and every end. If the
+// symbol holds fewer, it is told that they are gone.
+func TestFollowSweep(t *testing.T) {
+	const makers, each = 10, 500
+	for _, held := range []int{100, 50_000} {
+		e := newTestEngine(t, Config{Symbols: []string{"A"}, Trades: held, History: held})
+		var followers []*Follower
+		for i := range makers {
+			followers = append(followers, follow(t, e, Account(1+i), nil, false))
+		}
+		for i := range makers * each {
+			place1(t, e, Account(1+i/each), "A", book.Sell, 100, 1)
+		}
+		place1(t, e, 100, "A", book.Buy, 100, makers*each)
+		for i, f := range followers {
+			for got := uint64(0); got < 2*each; {
+				n := next(t, f)
+				if held < each {
+					if !errors.Is(n.Lost, ErrEventsDropped) || n.Place.N != 2*each {
+						t.Fatalf("holding %d, account %d: %+v, want a gap up to event %d", held, i+1, n, 2*each)
+					}
+					break
+				}
+				for _, ev := range n.Events {
+					if got++; ev.Place.N != got || (ev.Fill.TradeID != 0) == (got%2 == 0) {
+						t.Fatalf("account %d: event %d is %+v, want fills and ends in turn", i+1, got, ev)
+					}
+				}
+			}
+		}
+		for i, f := range followers { // only now, as every request has the symbol copy more
+			nothing(t, f)
+			if places, _ := follow(t, e, Account(1+i), nil, false).Places(); places["A"] != f.told[e.markets[0]].place {
+				t.Errorf("holding %d, account %d is told up to %+v, the engine is at %+v", held, i+1, f.told[e.markets[0]].place, places["A"])
+			}
+		}
 	}
 }
