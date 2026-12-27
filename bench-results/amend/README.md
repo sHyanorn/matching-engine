@@ -29,3 +29,7 @@ The 20 rounds show no difference in the core, but their intervals reach from -8%
 
 - The figure is the mean over the links of the median ratio to before, with its 95% bootstrap interval over the links, at sd=5 and at sd=50.
 - The rule is the one above: a difference shows if the interval of after leaves out 1 and its mean lies outside the interval of same, and the cause of a loss above 2% is looked for in the code.
+
+### With the account stream, fixed before its run
+
+The stream of an account's own orders and fills (D130 to D133) was merged after these runs. `run.sh` and `core.sh` run once more, over the same rounds and links and by the same rules. Before is f0b6a6c again, and after is the merged commit that `merged/env.txt` names. No stream is open: what 1,000 of them cost is D134's question.
