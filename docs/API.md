@@ -298,13 +298,14 @@ A key the engine does not have gets `401`, and without a key the subscription ge
 { "type": "halted", "channel": "orders", "symbol": "ACME" }
 ```
 
+- `subscribing`: comes before `subscribed` if you have events on more than 256 symbols, or if more than 256 are halted. It has some of them, in the same fields `after` and `halted_symbols`. Put those of all these messages and of `subscribed` together. Only with `subscribed` do you have them all and are subscribed.
 - `events`: 1 to 64 of your events on one symbol, in the order in which they happened. They come together if they happened together, or while you were behind.
 - `fill`: one of your orders traded. `side` is the side of your order, and `maker` is true if it was resting. `filled_qty` is how much of the order is filled with this fill, what traded before an [amend](#patch-v1ordersid) included. `trade_id` is the number of the trade on the other routes too.
 - `order`: one of your orders has ended, filled, canceled or rejected, whoever ended it. An amend to no more than has traded ends it too, `canceled` with the reason `amended`. `order` is its last [status](#order-status), and `ts` the time at which it ended.
 - `reset`: some of your events on this symbol cannot be told. [Read your orders again](#following-without-missing-or-doubling-a-fill).
 - `halted` and `resumed`: the operator has halted a symbol or let it trade again. `halted_symbols` in `subscribed` names those that are halted then.
 
-Skip a message or an event of a type you do not know, and keep the `place` of the message if it has one.
+No message on this channel has over 32,768 bytes, the usual limit of some WebSocket libraries. Skip a message or an event of a type you do not know, and keep the `place` of the message if it has one.
 
 What became of a request that opens or changes an order is in its answer. If that is lost, send the request again or read the order by its ID.
 
@@ -316,17 +317,20 @@ What became of a request that opens or changes an order is in its answer. If tha
 
 You then get what you missed, each event once, and after that what is new. The events of one symbol come in order, and those of two symbols in any order. Leave out a symbol you have no place of. Without `after` the stream begins now, and `subscribed` gives your places. Such a message can have up to 1 MB. A bad `after` gets an `error` with the code `invalid_after`.
 
-You are told of a fill as soon as an order that trades is answered: once the command is in the log, and before the disk has it. A killed engine loses nothing of it. If [the machine crashes](REFERENCE.md#after-a-crash), the last fills can be undone, and you get a `reset` when you come back.
+You are told of a fill as soon as an order that trades is answered: once the command is in the log, and before the disk has it. A killed engine loses nothing of it. If [the machine crashes](REFERENCE.md#after-a-crash), the last fills can be undone, and you get a `reset` when you come back. An open order that had no event yet can be lost as well, and then nothing tells you. So read your open orders once after any break.
 
 ### Following without missing or doubling a fill
 
 1. **At the first start** subscribe without `after`, keep the places of `subscribed`, then read [`GET /v1/orders`](#get-v1orderssymbolbtc-usdlimit100), every page. Note the `filled_qty` of each order.
 2. **With each `fill`** set the filled quantity of the order to its `filled_qty`, if that is higher than what you have. Never add `qty`: the list can already hold a fill that reaches you later. **With each `order`** the order has ended, and its `filled_qty` is the last word.
 3. Keep the `place` of a message together with what you made of all its events.
-4. **After a break** subscribe with all your places in `after`, and go on with step 2.
-5. **After a `reset`** keep its `place`, or none for that symbol if it has none. Read your open orders of that symbol, as in step 1, and take each `filled_qty` as it stands there, also if you had a higher one. Then read each order that you hold as open and that is not in the list with [`GET /v1/orders/{id}`](#get-v1ordersid).
+4. **After a break** subscribe with all your places in `after`. After `subscribed` read your open orders once, and each order that you hold as open and that is not in the list with [`GET /v1/orders/{id}`](#get-v1ordersid). If it has ended, the stream tells you of it. Go on with step 2.
+5. **After a `reset`** keep its `place`, or none for that symbol if it has none. Read your open orders of that symbol, as in step 1, and take each `filled_qty` as it stands there, also if you had a higher one. Then read each order that you hold as open and that is not in the list by its ID.
 
-**If that gets `404`, the engine can no longer say what became of the order.** Ask the operator, who has the trades. After a long break the symbol has forgotten an order that ended: at 700 orders a second that end, after 2.4 minutes. After `unknown_place` the order itself can be lost.
+**If an order gets `404`,** the engine does not know it any more:
+
+- **With a `reset` for `dropped`** the order has ended, and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Ask the operator, who has the trades.
+- **Otherwise** the machine crashed or a backup was restored, and the order is lost. Send it again with its `client_id` if you still want it.
 
 | `reason` of a `reset` | What happened |
 |---|---|
@@ -334,13 +338,19 @@ You are told of a fill as soon as an order that trades is answered: once the com
 | `unknown_place` | You were told of events that the engine does not have: the machine crashed, or a backup was restored |
 | `unknown_symbol` | The engine does not serve this symbol. Drop its place |
 
-**If you read slowly** you fall behind, and nobody else does. A connection that takes no message for 10 s is closed, as on the other channels. The server pings every 5 s, which WebSocket libraries answer by themselves while you read. Without an answer for 10 s it closes the connection. Come back with your places. You can open several streams, and each gets everything.
+**If you read slowly** you fall behind, and nobody else does. Your events wait in the engine. If you stay slower than they come, you get a `reset` for `dropped` in the end, as after a long break.
+
+- **The engine sends at most 16 messages ahead** of what you have read. If you do not get through them within 10 s, it closes the connection. So if a message takes you more than half a second, read it at once and work on it elsewhere. Come back with your places.
+- **It finds that out by pings,** every 5 s and after every eighth message. WebSocket libraries answer them by themselves while you read.
+- **Follow the other channels on a connection of their own.** There a client that falls behind is closed, and that would end this stream too.
+
+You can open several streams, and each gets everything.
 
 ### Cancel on disconnect
 
 With `"cancel_on_disconnect": true` in the `subscribe` for `orders`, all open orders of your account, on every symbol, are canceled when the stream breaks ([D132](DECISIONS.md)). It is in force once `subscribed` has the same field.
 
-- **A break** is every end of the connection without an `unsubscribe` before it: you close it, it is cut, the network carries nothing for 10 to 15 s, you read too slowly, or the server shuts down.
+- **A break** is every end of the connection without an `unsubscribe` before it: you close it, it is cut, the network carries nothing for 10 to 15 s, you take longer than 10 s for [what was sent ahead](#following-without-missing-or-doubling-a-fill), or the server shuts down.
 - **To leave your orders open,** unsubscribe from `orders`, wait for `unsubscribed`, then close.
 - **With several streams** that asked for it, the last one to break cancels. A connection that the network dropped without a word counts until the pings find it.
 - **If the engine is stopped or killed,** the next start cancels the orders before it takes a new one.
@@ -351,7 +361,13 @@ If the engine cannot put your wish on disk, you get an `error` in place of `subs
 
 ### An example client
 
-This program prints each fill and each end of an order, and goes on where it stopped, whichever breaks: the program, the network or the engine. It keeps its state in `state.json`. Stopped after it printed the lines of a message and before it kept the place, it prints them again. If your program must not do that, keep the place in one transaction with what you made of the event. A test runs it against the engine ([`stream_example_test.go`](../cmd/engine/stream_example_test.go)).
+This program prints each fill and each end of an order, and goes on where it stopped, whichever breaks: the program, the network or the engine. It keeps its state in `state.json`.
+
+- Stopped after it printed the lines of a message and before it kept the place, it prints them again. If your program must not do that, keep the place in one transaction with what you made of the event.
+- Stopped while it reads the open orders for the first time, it begins again at the next start. An order that it printed as open and that ended in between then has no line for its end.
+- It works on each message before it reads the next. If yours takes longer, read in one goroutine and work in another.
+
+A test runs it against the engine ([`stream_example_test.go`](../cmd/engine/stream_example_test.go)).
 
 ```go
 // Run it with: ENGINE=127.0.0.1:8080 KEY=your-key go run client.go
@@ -363,6 +379,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -436,7 +453,6 @@ func follow(s *state) error {
 		return err
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(1 << 20)
 	subscribe := map[string]any{"op": "subscribe", "channels": []string{"orders"}}
 	if s.Places != nil {
 		subscribe["after"] = s.Places
@@ -448,6 +464,7 @@ func follow(s *state) error {
 	if err := conn.Write(ctx, websocket.MessageText, data); err != nil {
 		return err
 	}
+	places := map[string]string{} // where a first start begins
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
@@ -458,14 +475,19 @@ func follow(s *state) error {
 			return err // the connection was cut in the middle of a message
 		}
 		switch m.Type {
-		case "subscribed":
-			if s.Places == nil {
-				s.Places = m.After
-				if err := s.readOrders(""); err != nil {
-					s.Places = nil // begin again
-					return err
-				}
+		case "subscribing", "subscribed":
+			maps.Copy(places, m.After)
+			if m.Type == "subscribing" {
+				continue // the rest follows
+			}
+			if s.Places != nil {
+				err = s.readOrders("", true)
+			} else if err = s.readOrders("", false); err == nil {
+				s.Places = places
 				fmt.Println("following")
+			}
+			if err != nil {
+				return err
 			}
 		case "events":
 			for _, e := range m.Events {
@@ -473,7 +495,7 @@ func follow(s *state) error {
 			}
 		case "reset":
 			fmt.Printf("%s: %s, reading the orders\n", m.Symbol, m.Reason)
-			if err := s.readOrders(m.Symbol); err != nil {
+			if err := s.readOrders(m.Symbol, false); err != nil {
 				return err // the same place gets the same reset
 			}
 			delete(s.Places, m.Symbol)
@@ -504,9 +526,11 @@ func (s *state) take(symbol string, e event) {
 }
 
 // readOrders reads the open orders of symbol, or of all if it is empty, and
-// looks up those that were open and no longer are.
-func (s *state) readOrders(symbol string) error {
-	open := map[uint64]order{}
+// looks up those that were open and no longer are. After a break that the
+// stream goes on from, it tells of what happened, and readOrders only finds
+// orders that the engine does not know any more.
+func (s *state) readOrders(symbol string, goesOn bool) error {
+	open := map[uint64]bool{}
 	for next := ""; ; {
 		var page struct {
 			Orders []order
@@ -523,31 +547,33 @@ func (s *state) readOrders(symbol string) error {
 			return err
 		}
 		for _, o := range page.Orders {
-			open[o.OrderID] = o
-			fmt.Printf("order %d is open, %d filled\n", o.OrderID, o.FilledQty)
+			open[o.OrderID] = true
+			if !goesOn {
+				s.Open[o.OrderID] = o // now, as the next page may not come
+				fmt.Printf("order %d is open, %d filled\n", o.OrderID, o.FilledQty)
+			}
 		}
 		if next = page.Next; next == "" {
 			break
 		}
 	}
 	for id, was := range s.Open {
-		if _, is := open[id]; is || (symbol != "" && was.Symbol != symbol) {
+		if open[id] || (symbol != "" && was.Symbol != symbol) {
 			continue
 		}
 		var o order
 		found, err := get(fmt.Sprintf("/v1/orders/%d", id), &o)
-		if err != nil {
+		switch {
+		case err != nil:
 			return err
-		}
-		if found {
+		case !found:
+			fmt.Printf("order %d is not known any more\n", id)
+		case goesOn:
+			continue
+		default:
 			fmt.Printf("order %d is %s, %d filled\n", id, o.Status, o.FilledQty)
-		} else {
-			fmt.Printf("order %d: ask the operator how it ended\n", id)
 		}
 		delete(s.Open, id)
-	}
-	for id, o := range open {
-		s.Open[id] = o
 	}
 	return nil
 }

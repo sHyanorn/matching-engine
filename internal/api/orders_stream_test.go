@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
@@ -246,6 +249,288 @@ func TestOrdersChannelErrors(t *testing.T) {
 			t.Errorf("%s: %s, want the code %q", c.msg, raw, c.code)
 		}
 	}
+}
+
+// endAtOnce places the orders numbered from up to to, of account 1, that end
+// as they arrive, an event each. Their client_ids are as long as they can be,
+// and nothing but characters that JSON writes in 6 bytes.
+func (e *testEnv) endAtOnce(t *testing.T, from, to int) {
+	t.Helper()
+	for i := from; i < to; i++ {
+		id := strings.NewReplacer("0", "<", "1", ">").Replace(fmt.Sprintf("%064b", i))
+		o := engine.NewOrder{Account: 1, Symbol: btc, Side: book.Buy, Type: book.Limit, TIF: book.IOC, Price: book.MaxPrice, Qty: book.MaxQty, ClientID: id}
+		if _, err := e.eng.PlaceOrder(t.Context(), o); err != nil {
+			t.Error(err)
+			return
+		}
+	}
+}
+
+// TestOrdersChannelMessageSize: a message has at most 32,768 bytes, whatever
+// is in its events. They come each once and in order, and with the place of
+// the last one in it. Shorter ones come more than 60 in a message.
+func TestOrdersChannelMessageSize(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	const events = 200
+	env.endAtOnce(t, 0, events)
+	first := env.place(t, limitOrder("buy", 1, 1)).Order.OrderID
+	for range 64 {
+		env.cancel(t, env.place(t, limitOrder("buy", 1, 1)).Order.OrderID)
+	}
+	conn, _ := env.own(t, env.key, `,"after":{}`)
+	conn.SetReadLimit(1 << 20)
+	last, long, full := uint64(0), 0, 0
+	for told := 0; told < events+64; {
+		m, raw := readOwn(t, conn)
+		if len(raw) > 32<<10 {
+			t.Errorf("a message of %d events has %d bytes", len(m.Events), len(raw))
+		}
+		long, full = max(long, len(raw)), max(full, len(m.Events))
+		for _, e := range m.Events {
+			if e.Order.OrderID <= last || e.Order.OrderID == first {
+				t.Fatalf("told of order %d after %d", e.Order.OrderID, last)
+			}
+			last = e.Order.OrderID
+		}
+		if told += len(m.Events); !strings.HasPrefix(m.Place, fmt.Sprintf("%d:", told)) {
+			t.Fatalf("after %d events the place is %s", told, m.Place)
+		}
+	}
+	if long < 16<<10 || full <= 60 {
+		t.Errorf("the longest message has %d bytes and the one with the most %d events; want over 16,384 and 60", long, full)
+	}
+}
+
+// TestOrdersChannelCatchUp: a client comes back for more megabytes than the
+// network holds, and does not read for a while. It is not closed, so its open
+// order stays, and it gets every event once.
+func TestOrdersChannelCatchUp(t *testing.T) {
+	const events = 15_000 // 9 MB
+	env := newEnv(t, envConfig{})
+	env.place(t, limitOrder("buy", 1, 1))
+	env.endAtOnce(t, 0, events)
+	conn, _ := env.own(t, env.key, `,"after":{},"cancel_on_disconnect":true`)
+	conn.SetReadLimit(1 << 20)         // their size is for another test
+	time.Sleep(500 * time.Millisecond) // less than the write timeout
+	for told := 0; told < events; {
+		m, _ := readOwn(t, conn)
+		if told += len(m.Events); !strings.HasPrefix(m.Place, fmt.Sprintf("%d:", told)) {
+			t.Fatalf("after %d events the place is %s", told, m.Place)
+		}
+	}
+	if n := env.openCount(t, env.key); n != 1 {
+		t.Errorf("%d orders open, want the one that rested before", n)
+	}
+}
+
+// follows is a client that checks that no event is missing or comes twice.
+type follows struct {
+	place  string // the last one
+	events uint64 // up to it
+	resets int
+}
+
+// take fails t unless m goes on where the last message ended, or says that
+// events were dropped.
+func (f *follows) take(t *testing.T, m ownMsg) {
+	t.Helper()
+	n, _, _ := strings.Cut(m.Place, ":")
+	events, err := strconv.ParseUint(n, 10, 64)
+	switch {
+	case m.Type == "events" && err == nil && events == f.events+uint64(len(m.Events)):
+	case m.Type == "reset" && err == nil && events > f.events && m.Reason == "dropped":
+		f.resets++
+	default:
+		t.Fatalf("after event %d: %s with %d events, the place %q and the reason %q", f.events, m.Type, len(m.Events), m.Place, m.Reason)
+	}
+	f.place, f.events = m.Place, events
+}
+
+// TestOrdersChannelSlowReader: a client that takes a message every 20 ms is
+// slower than its events come. It is told so with a reset once the engine no
+// longer holds them, and misses none without one. For several write timeouts
+// it is not closed, and its open order stays.
+func TestOrdersChannelSlowReader(t *testing.T) {
+	const timeout = time.Second
+	env := newEnv(t, envConfig{writeTimeout: timeout, history: 5000, trades: 5000})
+	env.place(t, limitOrder("buy", 1, 1))
+	conn, _ := env.own(t, env.key, `,"cancel_on_disconnect":true`)
+	stop := make(chan struct{})
+	var trading sync.WaitGroup
+	trading.Go(func() {
+		for n := 0; ; n += 100 {
+			select {
+			case <-stop:
+				return
+			case <-time.After(5 * time.Millisecond):
+				env.endAtOnce(t, n, n+100)
+			}
+		}
+	})
+	defer trading.Wait()
+	defer close(stop)
+	var f follows
+	for begun := time.Now(); time.Since(begun) < 4*timeout || f.resets == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Since(begun) > 3*waitFor {
+			t.Fatalf("no reset after %d events", f.events)
+		}
+		m, _ := readOwn(t, conn)
+		f.take(t, m)
+	}
+	if n := env.openCount(t, env.key); n != 1 {
+		t.Errorf("%d orders open, want the one that rested before", n)
+	}
+}
+
+// TestOrdersChannelNobodyReads: a client that is behind and takes nothing is
+// closed after the write timeout, and its open order is canceled.
+func TestOrdersChannelNobodyReads(t *testing.T) {
+	const timeout = 500 * time.Millisecond
+	env := newEnv(t, envConfig{writeTimeout: timeout})
+	env.place(t, limitOrder("buy", 1, 1))
+	env.endAtOnce(t, 0, 5000)
+	env.own(t, env.key, `,"after":{},"cancel_on_disconnect":true`)
+	begun := time.Now()
+	for env.openCount(t, env.key) == 1 {
+		if time.Since(begun) > waitFor {
+			t.Fatal("the order of a client that does not read stays open")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if took := time.Since(begun); took < timeout*9/10 || took > 4*timeout {
+		t.Errorf("canceled after %v, want at least %v and not much more", took, timeout)
+	}
+}
+
+// TestOrdersChannelEndsWhileBehind: a client that is behind unsubscribes and
+// subscribes again on one connection, or cuts it, while pings are on their
+// way. It gets each event once. One that has unsubscribed need not answer
+// them.
+func TestOrdersChannelEndsWhileBehind(t *testing.T) {
+	const timeout, events = 300 * time.Millisecond, 20_000
+	env := newEnv(t, envConfig{writeTimeout: timeout})
+	env.endAtOnce(t, 0, events)
+	r := rand.New(rand.NewPCG(6, 13))
+	var f follows
+	var conn *websocket.Conn
+	for ends := 0; f.events < events; ends++ {
+		after := fmt.Sprintf(`"after":{%q:%q}`, btc, f.place)
+		if f.place == "" {
+			after = `"after":{}`
+		}
+		if conn == nil {
+			conn, _ = env.own(t, env.key, ","+after)
+		} else {
+			writeMsg(t, conn, `{"op":"subscribe","channels":["orders"],`+after+`}`)
+			if m, raw := readOwn(t, conn); m.Type != "subscribed" {
+				t.Fatalf("subscribing again: %s", raw)
+			}
+		}
+		for n := r.IntN(30); n > 0 && f.events < events; n-- {
+			m, _ := readOwn(t, conn)
+			f.take(t, m)
+		}
+		if ends%3 == 0 {
+			_ = conn.CloseNow()
+			conn = nil
+			continue
+		}
+		writeMsg(t, conn, `{"op":"unsubscribe","channels":["orders"]}`)
+		if ends == 1 {
+			time.Sleep(2 * timeout) // it reads nothing, so no ping is answered
+		}
+		for m, _ := readOwn(t, conn); m.Type != "unsubscribed"; m, _ = readOwn(t, conn) {
+			f.take(t, m)
+		}
+	}
+	if f.resets > 0 {
+		t.Errorf("%d resets, and the engine holds all", f.resets)
+	}
+}
+
+// TestOrdersChannelManySymbols: a client with events on 1,200 symbols, 300 of
+// them halted, is told its places in several messages before subscribed, none
+// over 32,768 bytes. If its connection breaks before subscribed it begins
+// again. With all these places it goes on after a break and misses nothing.
+func TestOrdersChannelManySymbols(t *testing.T) {
+	var symbols []string
+	for i := range 1200 {
+		symbols = append(symbols, fmt.Sprintf("S%031d", i))
+	}
+	env := newEnv(t, envConfig{symbols: symbols, noSelfTrade: true})
+	var halting sync.WaitGroup // side by side, as each waits for the disk
+	for i, s := range symbols {
+		o := engine.NewOrder{Account: 1, Symbol: s, Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 2}
+		if _, err := env.eng.PlaceOrder(t.Context(), o); err != nil {
+			t.Fatal(err)
+		}
+		o.Account, o.Side, o.Qty = 2, book.Buy, 1
+		if _, err := env.eng.PlaceOrder(t.Context(), o); err != nil {
+			t.Fatal(err)
+		}
+		if i%4 == 0 {
+			halting.Go(func() {
+				if err := env.eng.Halt(t.Context(), s, true); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+	}
+	halting.Wait()
+	subscribe := func(after string) *websocket.Conn { // refuses a message over 32,768 bytes
+		conn, _, err := env.dialAs(t.Context(), env.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetReadLimit(32 << 10)
+		writeMsg(t, conn, `{"op":"subscribe","channels":["orders"]`+after+`}`)
+		return conn
+	}
+	cut := subscribe("")
+	if m, raw := readOwn(t, cut); m.Type != "subscribing" {
+		t.Fatalf("the first of several messages: %s", raw)
+	}
+	_ = cut.CloseNow()
+	conn := subscribe("")
+	places, halted := map[string]string{}, 0
+	for m := (ownMsg{}); m.Type != "subscribed"; {
+		m, _ = readOwn(t, conn)
+		maps.Copy(places, m.After)
+		halted += len(m.HaltedSymbols)
+	}
+	_ = conn.CloseNow()
+	if len(places) != len(symbols) || halted != 300 {
+		t.Fatalf("%d places and %d halted symbols, want 1,200 and 300", len(places), halted)
+	}
+	for _, i := range []int{1, 1199} { // two that are not halted
+		o := engine.NewOrder{Account: 2, Symbol: symbols[i], Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}
+		if _, err := env.eng.PlaceOrder(t.Context(), o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := json.Marshal(places)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn = subscribe(`,"after":` + string(b))
+	told := map[string]int{}
+	for len(told) < 2 {
+		m, raw := readOwn(t, conn)
+		switch m.Type {
+		case "subscribing", "subscribed":
+			if m.After != nil {
+				t.Errorf("a client that brought its places is told others: %s", raw)
+			}
+			continue
+		}
+		f := follows{events: 1}
+		f.take(t, m)
+		told[m.Symbol] += len(m.Events) // the second fill, and the end of the order
+	}
+	if told[symbols[1]] != 2 || told[symbols[1199]] != 2 {
+		t.Errorf("told of %v, want two events each on the two symbols that traded", told)
+	}
+	_ = conn.CloseNow()
 }
 
 // TestCancelOnDisconnect: the open orders of an account go when its last
