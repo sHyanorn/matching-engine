@@ -73,7 +73,7 @@ func (m *restingModel) record(c Command, evs []Event) error {
 			// A user cancel removes a resting order; an IOC remainder never
 			// rested, so deleting it is a no-op.
 			delete(m.orders, e.OrderID)
-		case EventRejected, EventDequeued:
+		case EventRejected, EventDequeued, EventParked, EventTriggered:
 		}
 	}
 	return nil
@@ -116,7 +116,7 @@ func (lg ledger) record(evs []Event) error {
 			lg[e.MakerID].Traded += e.Qty
 		case EventCanceled:
 			lg[e.OrderID].Canceled += e.Qty
-		case EventRejected, EventRested, EventDequeued:
+		case EventRejected, EventRested, EventDequeued, EventParked, EventTriggered:
 		}
 	}
 	return nil

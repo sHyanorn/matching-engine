@@ -32,13 +32,13 @@ func (s OrderState) String() string {
 // order, why.
 type OrderStatus struct {
 	book.Order
-	Amends   uint32 // the number of the last amend that was done, or that the book refused (D126)
-	Symbol   string
-	ClientID string
-	State    OrderState
-	Reason   book.Reason
+	Amends uint32 // the number of the last amend that was done, or that the book refused (D126)
+	State  OrderState
+	Reason book.Reason
 	// AmendRefused says that the book refused amend number Amends.
 	AmendRefused bool
+	Symbol       string
+	ClientID     string
 }
 
 // Account returns the account that placed the order, which is its owner in the
@@ -241,7 +241,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			}
 			st, _ := t.lookup(c.OrderID)
 			return st
-		case book.EventAccepted:
+		case book.EventAccepted, book.EventParked, book.EventTriggered:
 		}
 	}
 	if taker != nil && taker.State == 0 { // traded in full, never rested

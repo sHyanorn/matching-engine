@@ -76,7 +76,7 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 			}
 			tell(st.Account(), e, AccountEvent{Order: st})
 			delete(o.resting, e.OrderID)
-		case book.EventAccepted:
+		case book.EventAccepted, book.EventParked, book.EventTriggered:
 		}
 	}
 	if len(evs) > 0 && st.State == StateFilled {
