@@ -177,7 +177,7 @@ func orderOutcome(res engine.Result, err error) outcome {
 		return retried
 	case errors.Is(err, engine.ErrBusy):
 		return busy
-	case errors.Is(err, engine.ErrClientIDReused):
+	case errors.Is(err, engine.ErrClientIDReused), errors.Is(err, engine.ErrTooManyStops):
 		return invalid
 	case errors.Is(err, engine.ErrHalted):
 		return halted

@@ -24,6 +24,7 @@ const (
 	reqBadPrice                    // one with a price outside the symbol's limits: refuse it
 	reqBadStop                     // the same for its stop price
 	reqBadQty                      // the same for its quantity
+	reqTooMany                     // a stop order of an account that has the most it can have: refuse it
 	reqRead                        // run read
 )
 
@@ -82,6 +83,7 @@ type market struct {
 	names      symbolNames
 	halted     atomic.Bool // takes no new orders (D093); written by the goroutine only
 	limits     Limits
+	maxStops   int
 	counter    uint64       // highest order-ID counter of a new order replayed on startup
 	snaps      *snapshotter // told of every sealed segment
 	openOrders atomic.Int64 // how many orders rested after the last batch, for other goroutines
@@ -106,6 +108,7 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 	return &market{
 		symbol:   symbol,
 		limits:   limits,
+		maxStops: cfg.MaxStops,
 		index:    index,
 		layout:   layout,
 		in:       make(chan request, cfg.QueueSize),
@@ -307,6 +310,9 @@ func (m *market) process(batch []request) {
 		r.cmd.Timestamp = m.clock()
 		if r.cmd.Kind == book.CommandNewOrder {
 			r.kind = m.admit(r.cmd, halted)
+			if r.kind == reqCommand && r.cmd.StopPrice != 0 && m.stopsFull(r.account, batch[:i]) {
+				r.kind = reqTooMany
+			}
 			// Also for one refused: a retry must find the order that was
 			// placed before the halt or under other limits.
 			if r.clientID != "" {
@@ -379,7 +385,7 @@ func (m *market) process(batch []request) {
 			}
 			m.publish(Update{Symbol: m.symbol, Events: resp.events, FirstTrade: resp.firstTrade})
 			resp.events = resp.events[:m.orders.own]
-		case reqAsAsked, reqHalted, reqBadPrice, reqBadStop, reqBadQty:
+		case reqAsAsked, reqHalted, reqBadPrice, reqBadStop, reqBadQty, reqTooMany:
 			resp = m.notLogged(r)
 		case reqRetry, reqReused:
 			resp = m.retry(r)

@@ -58,6 +58,11 @@ func TestStopReplies(t *testing.T) {
 			t.Errorf("a stop order that is %s: %s", tif, got)
 		}
 	}
+	for tif, code := range map[string]string{"gtc": "market_gtc", "post_only": "market_gtc", "fok": "invalid_tif"} {
+		if got := do("POST", "/v1/orders", fmt.Sprintf(`{"symbol":"BTC-USD","side":"buy","type":"market","tif":%q,"stop_price":105,"qty":5}`, tif)); !strings.HasPrefix(got, `400 {"error":{"code":"`+code+`"`) {
+			t.Errorf("a stop-market order that is %s: %s", tif, got)
+		}
+	}
 	if got := do("POST", "/v1/orders", `{"symbol":"BTC-USD","side":"buy","type":"limit","price":106,"stop_price":-1,"qty":5}`); !strings.HasPrefix(got, `400 {"error":{"code":"invalid_stop_price"`) {
 		t.Errorf("a stop price below 0: %s", got)
 	}
@@ -83,6 +88,20 @@ func TestStopReplies(t *testing.T) {
 	expect("a cancel", do("DELETE", path, ""),
 		fmt.Sprintf(`200 {"order":%s,"events":[{"seq":18,"ts":T,"type":"canceled","order_id":%d,"side":"buy","price":106,"qty":4,"reason":"user_cancel","level_side":"buy","level_qty":0,"level_orders":0}]}`,
 			status(3, "limit", "gtc", 106, 104, 4, 0, 0, 4, "canceled", "user_cancel"), id(3)))
+}
+
+// TestTooManyStops: the answer to one stop order more than an account can have
+// parked, and how it is counted.
+func TestTooManyStops(t *testing.T) {
+	env := newEnv(t, envConfig{maxStops: 1})
+	env.place(t, marketOrder("buy", 1).with("stop_price", 105))
+	want := `409 {"error":{"code":"too_many_stops","message":"engine: too many stop orders: the account has the most that it can have parked on BTC-USD, 1"}}`
+	if got := env.as(t, env.key, "POST", "/v1/orders", marketOrder("buy", 1).with("stop_price", 106).body()); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if n := env.metrics(t).value("matching_engine_orders_total", "symbol", btc, "result", "invalid"); n != 1 {
+		t.Errorf("%v orders are counted as invalid, want 1", n)
+	}
 }
 
 // hidden is what differs between two runs of the same requests on /metrics: the
