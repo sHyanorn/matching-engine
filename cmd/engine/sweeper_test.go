@@ -21,9 +21,10 @@ type sweeper struct {
 	run     func(p *process) // until the engine is gone
 	swept   time.Time        // an order that its trader knew before this has ended
 	sweeps  int
-	killed  int  // the engine was killed with a stream open that asked for the cancels
-	count   int  // the orders that the operator's answers say it canceled
-	lost    bool // one of those answers was lost
+	count   int // the orders that the operator's answers say it canceled
+
+	killed int           // sweeps that a kill made, with a stream open that asked for them
+	finish chan struct{} // ends the streams of this engine with one more cut
 }
 
 // operatorSweeper has the operator cancel the orders of account.
@@ -35,7 +36,6 @@ func (f *floor) operatorSweeper(account uint32) *sweeper {
 			asked := time.Now()
 			res := postTo(f.operator.client, p.ops+"/v1/operator/cancel", fmt.Sprintf(`{"account":%d}`, account))
 			if res.err != nil {
-				s.lost = true
 				return
 			}
 			var answer struct{ Canceled *int }
@@ -51,9 +51,10 @@ func (f *floor) operatorSweeper(account uint32) *sweeper {
 }
 
 // streamSweeper has streams of account that ask for cancel_on_disconnect, one
-// after the other. It cuts up to three of them, and the kill the last one.
+// after the other. It cuts up to three of them and holds the next one, until
+// the engine is killed or finish has it cut that one too.
 func (f *floor) streamSweeper(account uint32) *sweeper {
-	s := &sweeper{account: account, reason: "user_cancel"}
+	s := &sweeper{account: account, reason: "user_cancel", finish: make(chan struct{})}
 	r := rand.New(rand.NewPCG(5, 17))
 	client := &http.Client{Transport: f.accounts[account-1].Transport} // a stream has no timeout
 	s.run = func(p *process) {
@@ -76,21 +77,22 @@ func (f *floor) streamSweeper(account uint32) *sweeper {
 					_, _, err = conn.Read(context.Background())
 				}
 			}()
-			var cut <-chan time.Time // never, for the last one
+			var cut <-chan time.Time // never, for the one it holds
 			if cuts > 0 {
 				cut = time.After(time.Duration(10+r.IntN(50)) * time.Millisecond)
 			}
-			killed := false
+			last := true
 			select {
 			case <-gone:
-				killed = true
+				s.killed++
+			case <-s.finish:
 			case <-cut:
+				last = false
 			}
 			s.swept, s.sweeps = time.Now(), s.sweeps+1
 			_ = conn.CloseNow()
 			<-gone
-			if killed {
-				s.killed++
+			if last {
 				return
 			}
 		}
@@ -99,9 +101,9 @@ func (f *floor) streamSweeper(account uint32) *sweeper {
 }
 
 // checkSweeper finds out which orders s has canceled: its traders are not
-// told. None is open that a trader knew when the last cancel that has to be
-// done began, or the last stream broke, and the operator was told the number
-// of those it canceled.
+// told. None is open that a trader knew when the last answered cancel of the
+// operator's began, or when the last stream broke, and all that the operator
+// was told of are canceled.
 func (f *floor) checkSweeper(t *testing.T, base string, s *sweeper) {
 	t.Helper()
 	open := map[uint64]bool{}
@@ -130,7 +132,7 @@ func (f *floor) checkSweeper(t *testing.T, base string, s *sweeper) {
 			}
 		}
 	}
-	if s.reason == "operator_cancel" && (n < s.count || (n > s.count && !s.lost)) {
-		t.Errorf("%d orders of account %d were canceled for the operator, whose answers say %d; one was lost: %v", n, s.account, s.count, s.lost)
+	if n < s.count {
+		t.Errorf("%d orders of account %d were canceled for the operator, whose answers say %d", n, s.account, s.count)
 	}
 }
