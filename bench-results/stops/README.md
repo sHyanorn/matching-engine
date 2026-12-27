@@ -7,7 +7,8 @@ The run is from 2026-12-27, of 3a7c540 beside 7c320c8. **The line failed.**
 - **Without stop orders it held in the core and in the load test,** whose line looks at the p50 alone. It failed in the engine's benchmarks, where a program in the same process sends one command after the other: they take 2.1 to 6.9% longer.
 - **With 100,000 stop orders parked it held in the load test alone.** The core takes 3.3 and 7.8% longer, and the engine's benchmarks 13 to 29%.
 - **With 100,000 orders beside the load, parked or resting, the slowest answers over HTTP take about twice as long.** That is the garbage collector ([below](#the-tail-over-http)).
-- **One trade that reaches 10,000 stop orders holds up its symbol for 5 ms, or for 10 ms if each of them trades.** With 100,000 it is 94 and 159 ms, and with 1,000,000 it is 1.3 and 2.1 s. That is with 500 for each account, as D143 allows, on 2ff5b6c ([`many-2ff5b6c.txt`](many-2ff5b6c.txt), which `many.py` reads). With all of one account 3a7c540 took 4 and 9 ms for 10,000, and 85 and 132 ms for 100,000.
+- **One trade that reaches 10,000 stop orders holds up its symbol for 5 ms, or for 10 ms if each of them trades.** With 100,000 it is 94 and 159 ms, and with 1,000,000 it is 1.3 and 2.1 s. That is with 500 for each account, as D143 allows, on 2ff5b6c ([`many-2ff5b6c.txt`](many-2ff5b6c.txt), which `many.py` reads). With all of one account 3a7c540 took 4 and 9 ms for 10,000, and 85 and 132 ms for 100,000. All of this is inside the engine.
+- **Over HTTP on a slower machine 1,000,000 took 1.9 s in one run where they rest, and 3.2 to 3.7 s in six where each trades.** A reader measured it, and [`over-http.txt`](over-http.txt) has the figures and how they were made. The benchmark on that machine takes 1.7 to 2.0 s and 2.6 to 3.6 s. Why HTTP takes longer was not found.
 
 **The cause:**
 
