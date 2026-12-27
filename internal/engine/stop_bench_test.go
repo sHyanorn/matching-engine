@@ -12,14 +12,14 @@ import (
 // BenchmarkTriggers measures how long one trade that reaches the stop prices
 // of all parked orders holds up its symbol: from the order that makes it to
 // the answer to another one that is sent after it. The buy orders stand at
-// 1,000 stop prices. They are stop-limit orders that all rest, or stop-market
-// orders that each trade with an order of its own.
+// 1,000 stop prices, 500 of each account (D143). They are stop-limit orders
+// that all rest, or stop-market orders that each trade with an order of its own.
 func BenchmarkTriggers(b *testing.B) {
 	const top = 1_000 // the highest stop price
 	limit := func(a engine.Account, s book.Side, tif book.TIF, p book.Price) engine.NewOrder {
 		return engine.NewOrder{Account: a, Symbol: benchSymbol, Side: s, Type: book.Limit, TIF: tif, Price: p, Qty: 1}
 	}
-	for _, n := range []int{10_000, 100_000} {
+	for _, n := range []int{10_000, 100_000, 1_000_000} {
 		for _, trades := range []bool{false, true} {
 			b.Run(fmt.Sprintf("stops=%d/trade=%t", n, trades), func(b *testing.B) {
 				for range b.N {
@@ -32,7 +32,7 @@ func BenchmarkTriggers(b *testing.B) {
 					}
 					place(limit(2, book.Sell, book.GTC, top+1))
 					for i := range n {
-						stop := limit(1, book.Buy, book.GTC, top)
+						stop := limit(engine.Account(4+i/engine.DefaultMaxStops), book.Buy, book.GTC, top)
 						if trades {
 							stop.Type, stop.TIF, stop.Price = book.Market, book.IOC, 0
 							place(limit(2, book.Sell, book.GTC, top+2))
