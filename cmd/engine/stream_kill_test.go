@@ -120,8 +120,11 @@ func (s *ownStream) read(ctx context.Context, addr string) bool {
 		}
 		var m struct {
 			Type, Symbol, Place string
-			ownFill
-			Order orderStatus
+			Events              []struct {
+				Type string
+				ownFill
+				Order orderStatus
+			}
 		}
 		if err := json.Unmarshal(data, &m); err != nil {
 			// The library gives a message that was cut where one of its reads
@@ -134,17 +137,21 @@ func (s *ownStream) read(ctx context.Context, addr string) bool {
 		switch m.Type {
 		case "subscribed", "halted", "resumed":
 			continue
-		case "fill":
-			s.fills[m.Symbol] = append(s.fills[m.Symbol], m.ownFill)
-		case "order":
-			if _, twice := s.ends[m.Order.OrderID]; twice {
-				s.failed = "an order ended twice: " + string(data)
+		case "events":
+			for _, e := range m.Events {
+				if e.Type == "fill" {
+					s.fills[m.Symbol] = append(s.fills[m.Symbol], e.ownFill)
+					continue
+				}
+				if _, twice := s.ends[e.Order.OrderID]; twice || e.Type != "order" {
+					s.failed = "an order ended twice, or an unknown event: " + string(data)
+				}
+				s.ends[e.Order.OrderID] = e.Order
 			}
-			s.ends[m.Order.OrderID] = m.Order
 		default:
 			s.failed = "unexpected: " + string(data)
 		}
-		if number(m.Place) != number(s.places[m.Symbol])+1 {
+		if number(m.Place) != number(s.places[m.Symbol])+uint64(len(m.Events)) {
 			s.failed = fmt.Sprintf("%s follows the place %q", data, s.places[m.Symbol])
 		}
 		s.places[m.Symbol] = m.Place
@@ -183,7 +190,10 @@ func streamAcrossKills(t *testing.T, idle []string) {
 	for _, c := range f.accounts {
 		s := &ownStream{client: &http.Client{Transport: asKey{&http.Transport{DisableKeepAlives: true}, c.Transport.(asKey).key}}, places: map[string]string{}, fills: map[string][]ownFill{}, ends: map[uint64]orderStatus{}}
 		streams = append(streams, s)
-		reading.Go(func() { s.follow(ctx, network) })
+		reading.Go(func() {
+			s.follow(ctx, network)
+			stop() // if it has failed, so that nobody waits for its cuts
+		})
 	}
 	defer reading.Wait()
 	defer stop()
@@ -202,7 +212,7 @@ func streamAcrossKills(t *testing.T, idle []string) {
 		cut := network.cuts.Load() + 10
 		_, wait := f.run(t, p)
 		time.Sleep(time.Duration(100+r.IntN(300)) * time.Millisecond)
-		for deadline := time.Now().Add(waitFor); network.cuts.Load() < cut; time.Sleep(time.Millisecond) {
+		for deadline := time.Now().Add(waitFor); network.cuts.Load() < cut && ctx.Err() == nil; time.Sleep(time.Millisecond) {
 			if time.Now().After(deadline) {
 				t.Fatalf("the network was cut %d times, want %d", network.cuts.Load(), cut)
 			}

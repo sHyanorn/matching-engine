@@ -20,22 +20,12 @@ import (
 
 // ownMsg is a message of the channel orders, or an error.
 type ownMsg struct {
-	Type    string `json:"type"`
-	Channel string `json:"channel"`
-	Symbol  string `json:"symbol"`
-	Place   string `json:"place"`
-
-	TradeID   uint64 `json:"trade_id"`
-	OrderID   uint64 `json:"order_id"`
-	Side      string `json:"side"`
-	Price     int64  `json:"price"`
-	Qty       int64  `json:"qty"`
-	FilledQty int64  `json:"filled_qty"`
-	Maker     bool   `json:"maker"`
-	TS        int64  `json:"ts"`
-
-	Order  orderStatus `json:"order"`
-	Reason string      `json:"reason"`
+	Type    string     `json:"type"`
+	Channel string     `json:"channel"`
+	Symbol  string     `json:"symbol"`
+	Place   string     `json:"place"`
+	Events  []ownEvent `json:"events"`
+	Reason  string     `json:"reason"`
 
 	After              map[string]string `json:"after"`
 	HaltedSymbols      []string          `json:"halted_symbols"`
@@ -43,6 +33,19 @@ type ownMsg struct {
 
 	Code    string `json:"code"`
 	Message string `json:"message"`
+}
+
+type ownEvent struct {
+	Type      string      `json:"type"`
+	TradeID   uint64      `json:"trade_id"`
+	OrderID   uint64      `json:"order_id"`
+	Side      string      `json:"side"`
+	Price     int64       `json:"price"`
+	Qty       int64       `json:"qty"`
+	FilledQty int64       `json:"filled_qty"`
+	Maker     bool        `json:"maker"`
+	Order     orderStatus `json:"order"`
+	TS        int64       `json:"ts"`
 }
 
 // dialAs opens a WebSocket connection that presents key.
@@ -103,56 +106,47 @@ func TestOrdersChannelMessages(t *testing.T) {
 		t.Errorf("subscribed %+v, want nothing but the channel", ack)
 	}
 	taker, _ := env.own(t, env.other, "")
-	sell := env.place(t, limitOrder("sell", 100, 5).with("client_id", "m-1")).Order
-	buy := env.postAs(t, env.other, limitOrder("buy", 100, 2)).Order
-	env.cancel(t, sell.OrderID)
-	if res := env.operator(t, http.MethodPost, "/v1/operator/halt", `{"symbol":"ETH-USD"}`); res.status != http.StatusOK {
-		t.Fatalf("halt: %d %s", res.status, res.body)
-	}
-	if res := env.operator(t, http.MethodPost, "/v1/operator/resume", `{"symbol":"ETH-USD"}`); res.status != http.StatusOK {
-		t.Fatalf("resume: %d %s", res.status, res.body)
-	}
-	ts := baseTS + 1000 // of the first command, and each later one 1000 more
-	place := func(n int, times ...int64) string {
+	place := func(times ...int64) string {
 		sum := uint64(0)
 		for _, at := range times {
 			sum += uint64(at)
 		}
-		return fmt.Sprintf("%d:%d", n, sum)
+		return fmt.Sprintf("%d:%d", len(times), sum)
 	}
-	first := sell.TS
-	if first != ts {
-		ts = first
-	}
-	for _, c := range []struct {
-		who  string
-		conn *websocket.Conn
-		want []string
-	}{
-		{"the maker", maker, []string{
-			fmt.Sprintf(`{"type":"fill","channel":"orders","symbol":"BTC-USD","place":%q,"trade_id":1,"order_id":%d,"side":"sell","price":100,"qty":2,"filled_qty":2,"maker":true,"ts":%d}`, place(1, ts+1000), sell.OrderID, ts+1000),
-			fmt.Sprintf(`{"type":"order","channel":"orders","symbol":"BTC-USD","place":%q,"order":{"order_id":%d,"symbol":"BTC-USD","client_id":"m-1","side":"sell","type":"limit","tif":"gtc","price":100,"qty":5,"filled_qty":2,"remaining_qty":0,"status":"canceled","reason":"user_cancel","ts":%d},"ts":%d}`, place(2, ts+1000, ts+2000), sell.OrderID, ts, ts+2000),
-			`{"type":"halted","channel":"orders","symbol":"ETH-USD"}`,
-			`{"type":"resumed","channel":"orders","symbol":"ETH-USD"}`,
-		}},
-		{"the taker", taker, []string{
-			fmt.Sprintf(`{"type":"fill","channel":"orders","symbol":"BTC-USD","place":%q,"trade_id":1,"order_id":%d,"side":"buy","price":100,"qty":2,"filled_qty":2,"maker":false,"ts":%d}`, place(1, ts+1000), buy.OrderID, ts+1000),
-			fmt.Sprintf(`{"type":"order","channel":"orders","symbol":"BTC-USD","place":%q,"order":{"order_id":%d,"symbol":"BTC-USD","client_id":"","side":"buy","type":"limit","tif":"gtc","price":100,"qty":2,"filled_qty":2,"remaining_qty":0,"status":"filled","reason":"","ts":%d},"ts":%d}`, place(2, ts+1000, ts+1000), buy.OrderID, ts+1000, ts+1000),
-			`{"type":"halted","channel":"orders","symbol":"ETH-USD"}`,
-			`{"type":"resumed","channel":"orders","symbol":"ETH-USD"}`,
-		}},
-	} {
-		for i, want := range c.want {
-			if _, got := readOwn(t, c.conn); got != want {
-				t.Errorf("message %d to %s\n got %s\nwant %s", i+1, c.who, got, want)
-			}
+	// Each is read before the next is caused, or two could come as one.
+	expect := func(who string, conn *websocket.Conn, want string) {
+		t.Helper()
+		if _, got := readOwn(t, conn); got != want {
+			t.Errorf("a message to the %s\n got %s\nwant %s", who, got, want)
 		}
+	}
+	sell := env.place(t, limitOrder("sell", 100, 5).with("client_id", "m-1")).Order
+	ts := sell.TS // each later command is 1000 behind the one before
+	buy := env.postAs(t, env.other, limitOrder("buy", 100, 2)).Order
+	expect("maker", maker, fmt.Sprintf(`{"type":"events","channel":"orders","symbol":"BTC-USD","place":%q,"events":[`+
+		`{"type":"fill","trade_id":1,"order_id":%d,"side":"sell","price":100,"qty":2,"filled_qty":2,"maker":true,"ts":%d}]}`,
+		place(ts+1000), sell.OrderID, ts+1000))
+	expect("taker", taker, fmt.Sprintf(`{"type":"events","channel":"orders","symbol":"BTC-USD","place":%q,"events":[`+
+		`{"type":"fill","trade_id":1,"order_id":%d,"side":"buy","price":100,"qty":2,"filled_qty":2,"maker":false,"ts":%d},`+
+		`{"type":"order","order":{"order_id":%d,"symbol":"BTC-USD","client_id":"","side":"buy","type":"limit","tif":"gtc","price":100,"qty":2,"filled_qty":2,"remaining_qty":0,"status":"filled","reason":"","ts":%d},"ts":%d}]}`,
+		place(ts+1000, ts+1000), buy.OrderID, ts+1000, buy.OrderID, ts+1000, ts+1000))
+	env.cancel(t, sell.OrderID)
+	expect("maker", maker, fmt.Sprintf(`{"type":"events","channel":"orders","symbol":"BTC-USD","place":%q,"events":[`+
+		`{"type":"order","order":{"order_id":%d,"symbol":"BTC-USD","client_id":"m-1","side":"sell","type":"limit","tif":"gtc","price":100,"qty":5,"filled_qty":2,"remaining_qty":0,"status":"canceled","reason":"user_cancel","ts":%d},"ts":%d}]}`,
+		place(ts+1000, ts+2000), sell.OrderID, ts, ts+2000))
+	for _, c := range []struct{ path, told string }{{"halt", "halted"}, {"resume", "resumed"}} {
+		if res := env.operator(t, http.MethodPost, "/v1/operator/"+c.path, `{"symbol":"ETH-USD"}`); res.status != http.StatusOK {
+			t.Fatalf("%s: %d %s", c.path, res.status, res.body)
+		}
+		want := fmt.Sprintf(`{"type":%q,"channel":"orders","symbol":"ETH-USD"}`, c.told)
+		expect("maker", maker, want)
+		expect("taker", taker, want)
 	}
 
 	// Who begins now is told where that is, and who comes back with a place
 	// the engine does not know is told where to go on.
 	now, ack := env.own(t, env.key, "")
-	if want := place(2, ts+1000, ts+2000); len(ack.After) != 1 || ack.After[btc] != want {
+	if want := place(ts+1000, ts+2000); len(ack.After) != 1 || ack.After[btc] != want {
 		t.Errorf("subscribed gives the places %v, want %s", ack.After, want)
 	}
 	writeMsg(t, now, `{"op":"unsubscribe","channels":["orders"]}`)
@@ -160,11 +154,11 @@ func TestOrdersChannelMessages(t *testing.T) {
 		t.Errorf("after unsubscribe: %s", got)
 	}
 	back, _ := env.own(t, env.key, `,"after":{"BTC-USD":"2:7"}`)
-	if _, got := readOwn(t, back); got != fmt.Sprintf(`{"type":"reset","channel":"orders","symbol":"BTC-USD","place":%q,"reason":"unknown_place"}`, place(2, ts+1000, ts+2000)) {
+	if _, got := readOwn(t, back); got != fmt.Sprintf(`{"type":"reset","channel":"orders","symbol":"BTC-USD","place":%q,"reason":"unknown_place"}`, place(ts+1000, ts+2000)) {
 		t.Errorf("back with another history: %s", got)
 	}
 	back, _ = env.own(t, env.key, `,"after":{"ETH-USD":"2:7"}`)
-	for range 3 { // two events of BTC-USD, and the reset, in either order
+	for range 2 { // the events of BTC-USD, and the reset, in either order
 		if m, got := readOwn(t, back); m.Type == "reset" && got != `{"type":"reset","channel":"orders","symbol":"ETH-USD","reason":"unknown_place"}` {
 			t.Errorf("back with a place on a symbol without events: %s", got)
 		}
@@ -403,11 +397,15 @@ func TestPositionAfterResets(t *testing.T) {
 			case "reset":
 				resets++
 				c.catchUp(t, env)
-			case "fill":
-				c.set(m.OrderID, m.Side, m.FilledQty, false)
-				said[m.TradeID] = m.FilledQty
-			case "order":
-				c.learn(m.Order)
+			case "events":
+				for _, e := range m.Events {
+					if e.Type == "order" {
+						c.learn(e.Order)
+						continue
+					}
+					c.set(e.OrderID, e.Side, e.FilledQty, false)
+					said[e.TradeID] = e.FilledQty
+				}
 			}
 			if until(m) {
 				return
@@ -420,9 +418,7 @@ func TestPositionAfterResets(t *testing.T) {
 			fields = `,"after":{"BTC-USD":"3:3"}` // of another history
 		}
 		follow(fields, func(m ownMsg) bool {
-			if m.Type == "fill" || m.Type == "order" {
-				more--
-			}
+			more -= len(m.Events)
 			return more < 0
 		})
 	}
