@@ -104,10 +104,23 @@ How long one trade that reaches many [stop orders](API.md#stop-orders) holds up 
 
 | Stop orders reached | They rest | Each trades with an order of its own |
 |---|---|---|
-| 10,000 | 4 ms | 9 ms |
-| 100,000 | 85 ms | 132 ms |
+| 10,000 | 5 ms | 10 ms |
+| 100,000 | 94 ms | 159 ms |
+| 1,000,000 | 1.3 s | 2.1 s |
 
-A stream without stop orders runs as before over HTTP and in the core, also over HTTP with 100,000 of them parked. A program that sends one command after the other to the engine in its own process waits 2.1 to 6.9% longer, over the line of 2% set before, and 10% with 100,000 orders open when each run also had its global variables in other places. With 100,000 parked it waits 13 to 29% longer, about as with 100,000 other open orders, and the core takes 3.3 to 7.8% longer ([D139](DECISIONS.md)).
+An account can have 500 on a symbol, unless the operator allows more ([D143](DECISIONS.md)), so 1,000,000 take 2,000 accounts.
+
+Over HTTP at 10,000 requests/s, from an order to the push of its trade, medians of 20 rounds:
+
+| Beside the load | p50 | p99 | p99.9 | Longest |
+|---|---|---|---|---|
+| nothing | 0.20 ms | 1.49 ms | 2.36 ms | 3.88 ms |
+| 100,000 stop orders | 0.20 ms | 1.55 ms | 5.46 ms | 8.30 ms |
+| 100,000 orders in the book | 0.20 ms | 1.56 ms | 5.39 ms | 7.81 ms |
+
+The slowest answers wait for Go's garbage collector, which goes through all orders that the engine holds, of whichever kind.
+
+A stream without stop orders runs as before over HTTP and in the core. A program that sends one command after the other to the engine in its own process waits 2.1 to 6.9% longer, over the line of 2% set before, and 10% with 100,000 orders open when each run also had its global variables in other places. With 100,000 parked it waits 13 to 29% longer, about as with 100,000 other open orders, and the core takes 3.3 to 7.8% longer ([D139](DECISIONS.md)).
 
 ## Many keys and streams of accounts
 

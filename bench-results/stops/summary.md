@@ -12,13 +12,6 @@
 
 Void rounds of the load test: none
 
-| Stop orders that one trade reaches | They | Runs | The symbol is held up for | Range |
-|---|---|---|---|---|
-| 10,000 | rest | 20 | 4 ms | 3 to 7 ms |
-| 10,000 | trade, one order each | 20 | 9 ms | 8 to 12 ms |
-| 100,000 | rest | 20 | 85 ms | 66 to 128 ms |
-| 100,000 | trade, one order each | 20 | 132 ms | 122 to 167 ms |
-
 | The cause: benchmark | CPUs | After to before | Wide to before | Narrow to after | Parked to after | Resting to before |
 |---|---|---|---|---|---|---|
 | PlaceOrder | 4 | 1.040 (0.978 to 1.098), 0.858 to 1.333 | 1.011 (0.925 to 1.044), 0.812 to 1.182 | 1.004 (0.897 to 1.046), 0.715 to 1.321 | 1.099 (1.007 to 1.194), 0.790 to 1.416 | 1.118 (1.051 to 1.198), 0.824 to 1.284 |
@@ -30,3 +23,10 @@ Void rounds of the load test: none
 | PlaceOrder | 1, no collector | 1.014 (0.975 to 1.027), 0.917 to 1.166 | 1.010 (0.981 to 1.018), 0.886 to 1.175 | 1.001 (0.974 to 1.028), 0.847 to 1.203 | 1.052 (1.038 to 1.090), 0.907 to 1.207 | 1.089 (1.049 to 1.110), 0.924 to 1.349 |
 | RestAndCancel/open=0 | 1, no collector | 0.991 (0.973 to 1.013), 0.860 to 1.071 | 0.990 (0.976 to 1.016), 0.835 to 1.102 | 1.009 (0.985 to 1.027), 0.955 to 1.106 | 1.105 (1.091 to 1.153), 1.035 to 1.255 | 1.175 (1.146 to 1.180), 1.013 to 1.365 |
 | RestAndCancel/open=100000 | 1, no collector | 1.019 (0.989 to 1.033), 0.815 to 1.122 | 0.990 (0.943 to 1.035), 0.750 to 1.106 | 0.988 (0.967 to 1.012), 0.872 to 1.138 | 1.003 (0.978 to 1.065), 0.922 to 1.186 | 0.990 (0.962 to 1.026), 0.837 to 1.137 |
+
+| Stop orders that one trade reaches | They | Runs | The symbol is held up for | Range |
+|---|---|---|---|---|
+| 10,000 | rest | 20 | 4 ms | 3 to 7 ms |
+| 10,000 | trade, one order each | 20 | 9 ms | 8 to 12 ms |
+| 100,000 | rest | 20 | 85 ms | 66 to 128 ms |
+| 100,000 | trade, one order each | 20 | 132 ms | 122 to 167 ms |

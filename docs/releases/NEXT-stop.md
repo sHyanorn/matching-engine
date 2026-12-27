@@ -35,8 +35,8 @@ The package `book` has `Command.StopPrice`, `EventParked`, `EventTriggered`, `Ev
 
 ## Speed
 
-- **Over HTTP** no difference shows, also with 100,000 stop orders parked.
-- **One trade that reaches many stop orders holds up its symbol:** 4 to 9 ms for 10,000 of them, and 85 to 132 ms for 100,000.
+- **Over HTTP** no difference shows without stop orders. With 100,000 of them parked the median stays at 0.20 ms, and of 1,000 trades the slowest is told after 5.5 ms in place of 2.4. 100,000 orders in the book do the same: Go's garbage collector goes through all of them.
+- **One trade that reaches many stop orders holds up its symbol:** 5 to 10 ms for 10,000 of them, 94 to 159 ms for 100,000, and 1.3 to 2.1 s for 1,000,000, which take 2,000 accounts at 500 each.
 - **One command after the other, without HTTP,** takes 2.1 to 6.9% longer than without this version's changes, and 10% with 100,000 orders open when measured in a better way. That is above the 2% set as the limit before the measurement. With 100,000 stop orders parked it takes 13 to 29% longer, about as with as many other open orders ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/stops/README.md)).
 
 ## Upgrading

@@ -64,7 +64,7 @@ flowchart LR
 | `-queue-size` | 4,096, above 256 symbols 1,048,576 divided among them | Requests that can wait for one symbol |
 | `-allow-self-trade` | off | Lets an account's orders trade with each other, for a load test or a simulation with one key. Without it a new order [stops at one of its own account](API.md#orders-of-one-account) |
 | `-trades` | 100,000, above 64 symbols 6,400,000 divided among them | How many trades each symbol holds, for clients and for the operator after a break ([how many you need](API.md#the-operator)) |
-| `-max-stops` | 500 | How many [stop orders](API.md#stop-orders) an account can have parked on each symbol. A lower number leaves those that are parked ([D143](DECISIONS.md)) |
+| `-max-stops` | 500 | How many [stop orders](API.md#stop-orders) an account can have parked on each symbol. A lower number leaves those that are parked ([D143](DECISIONS.md)). One trade can reach those of all accounts, and [holds the symbol up](BENCHMARKS.md#stop-orders) meanwhile |
 | `-operator-addr` | off | Address of [the operator's routes](API.md#the-operator). Needs a key of the operator's in `-keys` |
 | `-shutdown-timeout` | `10s` | How long a shutdown waits for requests in flight |
 | `-oe-addr` | off | Address of the [binary order entry](API.md#binary-order-entry-oe1), for at most 256 symbols |
