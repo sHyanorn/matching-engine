@@ -239,11 +239,6 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			taker.Remaining, taker.RestedSeq, taker.State = e.Qty, e.Seq, StateOpen
 			t.rest(taker)
 		case book.EventParked:
-			if taker.State == StateParked { // an amend has it wait behind the others
-				t.leave(taker)
-			} else {
-				t.parked++
-			}
 			taker.Remaining, taker.RestedSeq, taker.State = e.Qty, e.Seq, StateParked
 			t.rest(taker)
 		case book.EventTriggered:
@@ -251,7 +246,6 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			t.filled(taker, &evs[i-1])
 			taker = t.open[e.OrderID]
 			t.leave(taker)
-			t.parked--
 			taker.State = 0
 			l := t.list(taker.Account())
 			l.place = l.place.next(e.Timestamp)
@@ -260,6 +254,11 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			taker.Price, taker.Qty, taker.Remaining = e.Price, e.Qty, e.Remaining()
 			if taker.State == StateParked {
 				taker.StopPrice = e.StopPrice()
+				if e.Requeued() { // it waits behind the others
+					t.leave(taker)
+					taker.RestedSeq = e.Seq
+					t.rest(taker)
+				}
 			}
 			t.amended(taker, nil)
 		case book.EventDequeued:
@@ -272,7 +271,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 					t.amended(taker, nil)
 				}
 				if taker.State == StateParked {
-					t.parked--
+					t.leave(taker) // while it says so
 				}
 				taker.State, taker.Reason = StateCanceled, e.Reason
 				t.finish(taker, ending{e.Seq, e.Timestamp})
@@ -322,13 +321,23 @@ func (t *orderTracker) amended(s *openOrder, refused *amendRefusal) {
 // rest adds s, which has come to rest or is parked, to the open orders.
 func (t *orderTracker) rest(s *openOrder) {
 	t.open[s.ID] = s
-	t.list(s.Account()).add(s)
+	l := t.list(s.Account())
+	l.add(s)
+	if s.State == StateParked {
+		t.parked++
+		l.parked++
+	}
 }
 
 // leave takes s out of the open orders.
 func (t *orderTracker) leave(s *openOrder) {
 	delete(t.open, s.ID)
-	s.block.list.remove(s)
+	l := s.block.list
+	l.remove(s)
+	if s.State == StateParked {
+		t.parked--
+		l.parked--
+	}
 }
 
 // list returns the list of a's open orders, and makes one if there is none.

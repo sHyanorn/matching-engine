@@ -83,6 +83,9 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 			taker.Price, taker.Qty, taker.Remaining = e.Price, e.Qty, e.Remaining()
 			if taker.State == StateParked {
 				taker.StopPrice = e.StopPrice()
+				if e.Requeued() {
+					taker.RestedSeq = e.Seq
+				}
 			}
 			taker.Amends, taker.AmendRefused = taker.Amends+1, false
 		case book.EventDequeued:
@@ -194,6 +197,103 @@ func TestWalk(t *testing.T) {
 	}
 	if whole < 500 || dropped < 100 || triggered < 500 {
 		t.Fatalf("%d walks got everything, %d met a gap, and all together told %d triggers, want many of each", whole, dropped, triggered)
+	}
+}
+
+// TestTriggersNoLongerHeld: a symbol that remembers four triggers has six stop
+// orders triggered that then rest, so that triggers are dropped and nothing
+// else is. Whoever needs a dropped one is told so, from every place, from the
+// symbol itself and from its snapshot, while a walk is under way, and by the
+// feeder.
+func TestTriggersNoLongerHeld(t *testing.T) {
+	defer func(n int) { lookEntries = n }(lookEntries)
+	const history = 4
+	m, model := testMarket(history), newOwnModel()
+	counter := uint64(0)
+	send := func(m *market, model *ownModel, a Account, c book.Command) {
+		t.Helper()
+		if c.Kind == book.CommandNewOrder {
+			counter++
+			c.OrderID, c.Type, c.TIF, c.Owner = makeOrderID(counter, 3), book.Limit, book.GTC, uint32(a)
+		}
+		c.Timestamp = int64(m.book.LastSeq())
+		got, applied := step(m, logRecord{cmd: c, account: a})
+		if !applied {
+			t.Fatalf("%+v was not applied", c)
+		}
+		if model != nil {
+			model.add(got.events, got.status)
+		}
+	}
+	// trigger parks n orders of account 1 and has a trade of two others reach
+	// them.
+	trigger := func(m *market, model *ownModel, n int, price book.Price) {
+		t.Helper()
+		for range n {
+			send(m, model, 1, book.Command{Kind: book.CommandNewOrder, Side: book.Buy, Price: 5, StopPrice: price, Qty: 1})
+		}
+		send(m, model, 2, book.Command{Kind: book.CommandNewOrder, Side: book.Sell, Price: price, Qty: 1})
+		send(m, model, 3, book.Command{Kind: book.CommandNewOrder, Side: book.Buy, Price: price, Qty: 1})
+	}
+	// An older event, which is still held: the end of an order.
+	send(m, model, 1, book.Command{Kind: book.CommandNewOrder, Side: book.Buy, Price: 5, Qty: 1})
+	send(m, model, 1, book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(counter, 3)})
+	m.fed = m.newest()
+	trigger(m, model, 6, 100)
+	all := model.events[1]
+	if len(all) != 7 || m.orders.gone != 0 || m.tape.gone != 0 || m.orders.triggers.gone == 0 {
+		t.Fatalf("%d events, and those up to Seq %d, %d and %d are gone; want 7, and triggers alone gone", len(all), m.orders.gone, m.tape.gone, m.orders.triggers.gone)
+	}
+
+	for name, m := range map[string]*market{"live": m, "restored": restored(t, snapshotOf(t, m, 1), history)} {
+		for n := range len(all) + 1 {
+			from := Place{}
+			if n > 0 {
+				from = all[n-1].Place
+			}
+			w := walk{m: m}
+			got, err := w.look(1, from, make([]AccountEvent, 0, 20))
+			if n < 3 { // the first two triggers are gone
+				if !errors.Is(err, ErrEventsDropped) {
+					t.Errorf("%s, after event %d: %v, %v; want ErrEventsDropped", name, n, got, err)
+				}
+			} else if err != nil || !slices.Equal(got, all[n:]) {
+				t.Errorf("%s, after event %d: %v, %s", name, n, err, firstDifference(got, all[n:]))
+			}
+		}
+	}
+
+	var c fed
+	if m.feed(&c); !c.gap || len(c.triggers) != history || m.fed != m.newest() {
+		t.Errorf("the feeder gets %d triggers up to %+v, a gap: %v; want the last four after a gap", len(c.triggers), m.fed, c.gap)
+	}
+
+	// Four more are triggered after so many looks of a walk that began when
+	// nothing was dropped.
+	lookEntries = 2
+	for looks := range 12 {
+		m, model := testMarket(history), newOwnModel()
+		trigger(m, model, history, 100)
+		w, from, told := walk{m: m}, Place{}, 0
+		for i := 0; w.m != nil; i++ {
+			if i == looks {
+				trigger(m, model, history, 200)
+			}
+			got, err := w.look(1, from, make([]AccountEvent, 0, 3))
+			if errors.Is(err, ErrEventsDropped) && i >= looks {
+				told = -1
+				break
+			}
+			if err != nil || !slices.Equal(got, model.events[1][told:told+len(got)]) {
+				t.Fatalf("%d looks, then more triggers: %v, %v after %d events", looks, got, err, told)
+			}
+			if told += len(got); told > 0 {
+				from = model.events[1][told-1].Place
+			}
+		}
+		if told >= 0 && told != len(model.events[1]) {
+			t.Errorf("%d looks, then more triggers: the walk ends after %d of %d events and says nothing", looks, told, len(model.events[1]))
+		}
 	}
 }
 

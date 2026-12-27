@@ -40,7 +40,6 @@
 //	           |  Canceled(X, amended)
 //	           |  Amended(X)
 //	           |  Amended(X) Dequeued(X) Trade(taker=X)* [ Rested(X) | Canceled(X, self_trade) ] stops
-//	           |  Amended(X) Parked(X)
 //	any other X:  Rejected(X, invalid_command)
 //	stops:        ( Triggered(Y) Trade(taker=Y)* [ Rested(Y) | Canceled(Y, ioc_remainder or self_trade) ] )*
 //
@@ -88,8 +87,8 @@
 //
 // An amend of a parked order names its stop price, its limit price if it is
 // not a Market order, and its quantity. With less quantity and the same prices
-// it keeps its place at its stop price, and otherwise it is parked behind the
-// others there. An amend that names a stop price for an order in the book, or
+// it keeps its place at its stop price, and otherwise it goes behind the
+// others there, in one Amended event. An amend that names a stop price for an order in the book, or
 // none for a parked one, is Rejected(amend_mismatch).
 //
 // With N orders in the book and S parked before it, a command has at most

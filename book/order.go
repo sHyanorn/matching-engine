@@ -208,8 +208,9 @@ type Order struct {
 	Remaining Qty    // quantity still open; > 0 while the order rests
 	Timestamp int64  // Command.Timestamp of the order's new-order command
 
-	// RestedSeq is the Seq of the EventRested or EventParked that gave the
-	// order its current queue position, or 0 if it has none. It strictly
+	// RestedSeq is the Seq of the EventRested, the EventParked or, for a parked
+	// order, the EventAmended that gave it its current queue position, or 0 if
+	// it has none. It strictly
 	// increases from head to tail of every level, so CheckInvariants can
 	// verify time priority, and a snapshot restore keeps it.
 	RestedSeq uint64

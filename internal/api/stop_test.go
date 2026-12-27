@@ -67,8 +67,7 @@ func TestStopReplies(t *testing.T) {
 		fmt.Sprintf(`200 {"order":%s,"events":[{"seq":8,"ts":T,"type":"amended","order_id":%d,"side":"buy","price":106,"stop_price":105,"qty":4,"remaining_qty":4,"requeued":false}]}`,
 			status(3, "limit", "gtc", 106, 105, 4, 0, 4, 1, "parked", ""), id(3)))
 	expect("another stop price", do("PATCH", path, `{"price":106,"stop_price":104,"qty":4,"amend":2}`),
-		fmt.Sprintf(`200 {"order":%s,"events":[{"seq":9,"ts":T,"type":"amended","order_id":%d,"side":"buy","price":106,"stop_price":104,"qty":4,"remaining_qty":4,"requeued":true},`+
-			`{"seq":10,"ts":T,"type":"parked","order_id":%[2]d,"side":"buy","price":106,"stop_price":104,"qty":4}]}`,
+		fmt.Sprintf(`200 {"order":%s,"events":[{"seq":9,"ts":T,"type":"amended","order_id":%d,"side":"buy","price":106,"stop_price":104,"qty":4,"remaining_qty":4,"requeued":true}]}`,
 			status(3, "limit", "gtc", 106, 104, 4, 0, 4, 2, "parked", ""), id(3)))
 	expect("a stop price that is reached", do("PATCH", path, `{"price":106,"stop_price":99,"qty":4,"amend":3}`),
 		fmt.Sprintf(`409 {"error":{"code":"stop_reached","message":"engine: the last trade has reached that stop price, it was at 100: amend 3 of order %d is refused, and the next number is 4"}}`, id(3)))
@@ -82,12 +81,14 @@ func TestStopReplies(t *testing.T) {
 	trade(104) // two events of the first order, then the second order fills, and triggers it
 	expect("the order after a trade at its stop price", do("GET", path, ""), "200 "+status(3, "limit", "gtc", 106, 104, 4, 0, 4, 4, "open", ""))
 	expect("a cancel", do("DELETE", path, ""),
-		fmt.Sprintf(`200 {"order":%s,"events":[{"seq":19,"ts":T,"type":"canceled","order_id":%d,"side":"buy","price":106,"qty":4,"reason":"user_cancel","level_side":"buy","level_qty":0,"level_orders":0}]}`,
+		fmt.Sprintf(`200 {"order":%s,"events":[{"seq":18,"ts":T,"type":"canceled","order_id":%d,"side":"buy","price":106,"qty":4,"reason":"user_cancel","level_side":"buy","level_qty":0,"level_orders":0}]}`,
 			status(3, "limit", "gtc", 106, 104, 4, 0, 0, 4, "canceled", "user_cancel"), id(3)))
 }
 
 // hidden is what differs between two runs of the same requests on /metrics: the
-// times, and the size of the files, which docs/API.md speaks of.
+// times, and the size of the files. A stop order's record is 8 bytes longer than
+// that of the other order, so data_dir_bytes does tell them apart, and D138 and
+// docs/API.md say so.
 var hidden = regexp.MustCompile(`_seconds|_bytes`)
 
 // TestParkedOrderLooksLikeNothing: an account parks an order in one engine, and

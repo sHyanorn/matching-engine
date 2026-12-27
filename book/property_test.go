@@ -295,7 +295,7 @@ func TestPropertyRandomCommands(t *testing.T) {
 			switch {
 			case last.Reason == ReasonStopReached:
 				refusedAmend++
-			case last.Kind == EventParked:
+			case last.StopPrice() != 0 && last.Requeued():
 				requeuedParked++
 			case last.Kind == EventAmended && last.StopPrice() != 0:
 				keptParked++
