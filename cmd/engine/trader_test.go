@@ -13,13 +13,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
-// The traders of the kill tests send crossing orders, amends and cancels while the
-// engine is killed and restarted, and keep what its answers told them.
+// The traders of the kill tests send crossing orders, amends and cancels while
+// the engine is killed and restarted, and keep what its answers told them.
 // check then compares all of it with the restarted engine: every trade,
 // every order and every level.
 
@@ -30,7 +31,8 @@ type sentOrder struct {
 	price, qty         int64 // as its last amend left them
 
 	id       uint64
-	thrown   uint64 // the order's ID in an answer the trader threw away
+	known    time.Time // when the trader learned the ID
+	thrown   uint64    // the order's ID in an answer the trader threw away
 	canceled bool
 	reason   string // why, if it is not its owner's cancel
 	amends   uint32
@@ -98,11 +100,20 @@ type trader struct {
 // placed notes the ID of o and whether it was canceled at once, from the
 // answer to its order: the first one, or one that came later, without events.
 func (w *trader) placed(o *sentOrder, r orderReply) {
-	o.id, o.reason = r.Order.OrderID, r.Order.Reason
+	o.id, o.known, o.reason = r.Order.OrderID, time.Now(), r.Order.Reason
 	o.canceled = o.reason != ""
 	w.orders = append(w.orders, o)
 	if !w.tell(o, r) {
 		o.events, o.open = 1, true // accepted
+		o.sweptSince()
+	}
+}
+
+// sweptSince counts the cancel of o by a sweeper, which came after the events
+// of an answer that was lost.
+func (o *sentOrder) sweptSince() {
+	if o.reason == "operator_cancel" || o.reason == "user_cancel" {
+		o.events++
 	}
 }
 
@@ -132,11 +143,13 @@ func (w *trader) changed(o *sentOrder, a lostAmend, r orderReply) {
 	o.canceled = o.reason != ""
 	switch {
 	case told:
+		return
 	case kept, o.reason == "amended":
 		o.events++
 	default:
 		o.events, o.open = o.events+2, true // amended and dequeued
 	}
+	o.sweptSince()
 }
 
 func sendAmend(c *http.Client, base string, o *sentOrder) outcome {
@@ -284,7 +297,7 @@ func (w *trader) settle(t *testing.T, base string) {
 			var got orderStatus
 			decode(t, getOrder(t, w.client, base, o.id), &got)
 			if got.Status == "canceled" && !o.canceled {
-				o.canceled = true
+				o.canceled, o.reason = true, got.Reason
 				o.events++
 			}
 		default:
@@ -303,6 +316,7 @@ type floor struct {
 	tape     map[string][]fill // every trade of each symbol
 	byID     map[uint64]*sentOrder
 	operator *collector
+	sweepers []*sweeper
 	halted   int // symbols found halted after a restart
 	stopped  int // orders in byID that stopped at one of their own account
 	partly   int // those of them that had traded before
@@ -373,6 +387,9 @@ func (f *floor) run(t *testing.T, p *process) (acks *atomic.Int64, wait func()) 
 		})
 		wg.Go(func() { f.operator.haltOnAndOff(p.ops, f.symbols, i) })
 	}
+	for _, s := range f.sweepers {
+		wg.Go(func() { s.run(p) })
+	}
 	return acks, func() {
 		t.Helper()
 		waitGroup(t, &wg, "traders")
@@ -425,6 +442,9 @@ func (f *floor) check(t *testing.T, p *process) {
 		f.checkTrades(t, base, symbol)
 	}
 	f.checkOperator(t, p)
+	for _, s := range f.sweepers {
+		f.checkSweeper(t, base, s)
+	}
 	if len(f.byID) != orders {
 		t.Fatalf("%d orders have %d IDs", orders, len(f.byID))
 	}

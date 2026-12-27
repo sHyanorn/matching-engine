@@ -161,86 +161,56 @@ func number(place string) uint64 {
 	return v
 }
 
-// TestStreamAcrossKills: three accounts trade while the engine is killed six
-// times and the network of their streams cut again and again. A program that
-// has only the stream of one account then holds that account's side of every
-// trade the operator has, each once and in order, and no other, and the end
-// of each of its orders that is no longer open. At last the stream of one
-// account asks for its orders to be canceled, and the engine is killed: the
-// next start has canceled them, and no other's.
-func TestStreamAcrossKills(t *testing.T) { eachWay(t, streamAcrossKills) }
-
-func streamAcrossKills(t *testing.T, idle []string) {
-	const kills = 6
-	bin := buildEngine(t)
-	dir := t.TempDir()
-	f, flags := newFloor(t, 12, idle, "BTC-USD", "ETH-USD")
-	flags = append(flags, "-segment-size", "16384") // snapshots all the time
-	network := newBadNetwork(t)
-	ctx, stop := context.WithCancel(t.Context())
-	var streams []*ownStream
+// followAll has a program follow each account's stream over network until
+// stop is called, which returns once they have ended.
+func (f *floor) followAll(t *testing.T, network *badNetwork) (streams []*ownStream, stop func()) {
+	ctx, cancel := context.WithCancel(t.Context())
 	var reading sync.WaitGroup
 	for _, c := range f.accounts {
 		s := &ownStream{client: &http.Client{Transport: asKey{&http.Transport{DisableKeepAlives: true}, c.Transport.(asKey).key}}, places: map[string]string{}, fills: map[string][]ownFill{}, ends: map[uint64]orderStatus{}}
 		streams = append(streams, s)
 		reading.Go(func() { s.follow(ctx, network) })
 	}
-	defer reading.Wait()
-	defer stop()
-	start := func() *process {
-		p := startProcess(t, bin, dir, flags...)
-		addr := strings.TrimPrefix(p.base, "http://")
-		network.to.Store(&addr)
-		f.settle(t, p)
-		return p
+	stop = func() {
+		cancel()
+		reading.Wait()
 	}
-	r := rand.New(rand.NewPCG(11, 12))
-	p := start()
-	for range kills {
-		_, wait := f.run(t, p)
-		time.Sleep(time.Duration(100+r.IntN(300)) * time.Millisecond)
-		p.kill(t)
-		wait()
-		p = start()
-	}
-	f.check(t, p)
-	stop()
-	reading.Wait()
+	t.Cleanup(stop)
+	return streams, stop
+}
 
-	// Nobody trades any more. What the engine says of each account now is
-	// where its stream must end.
-	url := "ws" + strings.TrimPrefix(p.base, "http") + "/v1/stream"
-	subscribe := func(s *ownStream, fields string) (conn *websocket.Conn, places map[string]string) {
-		conn, _, err := websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPClient: s.client})
+// checkStreams has each stream read what it lacks, now that nobody trades any
+// more, and compares what it told with the operator's trades and the orders
+// that check knows. It returns how often they subscribed.
+func (f *floor) checkStreams(t *testing.T, p *process, network *badNetwork, streams []*ownStream) (joins int) {
+	t.Helper()
+	for i, s := range streams {
+		// Where the engine says the account is now, its stream must end.
+		conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(p.base, "http")+"/v1/stream", &websocket.DialOptions{HTTPClient: s.client})
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = conn.CloseNow() })
 		var data []byte
 		var ack struct{ After map[string]string }
-		if err = conn.Write(t.Context(), websocket.MessageText, []byte(`{"op":"subscribe","channels":["orders"]`+fields+`}`)); err == nil {
+		if err = conn.Write(t.Context(), websocket.MessageText, []byte(`{"op":"subscribe","channels":["orders"]}`)); err == nil {
 			_, data, err = conn.Read(t.Context())
 		}
 		if err == nil {
 			err = json.Unmarshal(data, &ack)
 		}
+		_ = conn.CloseNow()
 		if err != nil {
 			t.Fatal(err)
 		}
-		return conn, ack.After
-	}
-	for i, s := range streams {
-		_, places := subscribe(s, "")
-		for deadline := time.Now().Add(waitFor); !maps.Equal(s.places, places) && s.failed == "" && time.Now().Before(deadline); {
+		for deadline := time.Now().Add(waitFor); !maps.Equal(s.places, ack.After) && s.failed == "" && time.Now().Before(deadline); {
 			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 			s.read(ctx, network.ln.Addr().String())
 			cancel()
 		}
-		if !maps.Equal(s.places, places) {
-			t.Errorf("account %d: the stream ends at %v, the engine is at %v", i+1, s.places, places)
+		if !maps.Equal(s.places, ack.After) {
+			t.Errorf("account %d: the stream ends at %v, the engine is at %v", i+1, s.places, ack.After)
 		}
 	}
-	joins := 0
 	for i, s := range streams {
 		joins += s.joins
 		if s.failed != "" {
@@ -278,25 +248,5 @@ func streamAcrossKills(t *testing.T, idle []string) {
 			t.Errorf("account %d was told of the ends of %d orders, %d have ended", account, len(s.ends), ended)
 		}
 	}
-	if n := network.cuts.Load(); n < 50 {
-		t.Errorf("%d cuts, want more", n)
-	}
-	t.Logf("%d kills, %d connections cut, %d subscriptions, %d orders", kills, network.cuts.Load(), joins, len(f.byID))
-
-	var open [3]int
-	for i, c := range f.accounts {
-		open[i] = len(listOrders(t, c, p.base))
-	}
-	subscribe(streams[0], `,"cancel_on_disconnect":true`)
-	p.kill(t)
-	p = startProcess(t, bin, dir, flags...)
-	for i, c := range f.accounts {
-		want := open[i]
-		if i == 0 {
-			want = 0
-		}
-		if n := len(listOrders(t, c, p.base)); n != want || open[i] == 0 {
-			t.Errorf("account %d: %d orders open after the kill, %d before; want %d", i+1, n, open[i], want)
-		}
-	}
+	return joins
 }

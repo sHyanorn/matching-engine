@@ -415,26 +415,40 @@ func TestAmendsWithinABatch(t *testing.T) {
 }
 
 // TestCancelOpenFindsAmendedOrders: an amend that queues an order again puts
-// it behind orders placed after the operator's cancel was called, and it is
-// canceled all the same (D128).
+// it behind orders placed after the operator's cancel was called, or after
+// the account's last stream broke, and it is canceled all the same (D128,
+// D132).
 func TestCancelOpenFindsAmendedOrders(t *testing.T) {
-	ctx := context.Background()
 	const early = cancelPage + 10
+	t.Run("operator", func(t *testing.T) {
+		cancelsAmended(t, early, func(e *Engine) func() {
+			return func() {
+				if n, err := e.CancelOpen(context.Background(), 1, "A"); err != nil || n != early {
+					t.Errorf("%d canceled, %v; want the %d open before", n, err, early)
+				}
+			}
+		})
+	})
+	t.Run("broken stream", func(t *testing.T) {
+		cancelsAmended(t, early, func(e *Engine) func() { return follow(t, e, 1, nil, true).Broke })
+	})
+}
+
+func cancelsAmended(t *testing.T, early int, begin func(e *Engine) (cancel func())) {
+	ctx := context.Background()
 	g := testclock.New(nil)
 	r := newAmendRig(t, Config{Clock: g.Now})
 	t.Cleanup(g.ReleaseAll)
+	cancel := begin(r.e)
 	var ids []book.OrderID
 	for range early {
 		ids = append(ids, r.place(of(1, limitOrder("A", book.Buy, 100, 1))))
 	}
 	stalled, release := g.Stall()
-	got := make(chan int, 1)
+	done := make(chan struct{})
 	go func() {
-		n, err := r.e.CancelOpen(ctx, 1, "A")
-		if err != nil {
-			t.Error(err)
-		}
-		got <- n
+		defer close(done)
+		cancel()
 	}()
 	<-stalled // on the first cancel, with the first page read
 	replies := make(cancelReplies, 2)
@@ -446,9 +460,7 @@ func TestCancelOpenFindsAmendedOrders(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	if n := <-got; n != early {
-		t.Errorf("%d canceled, want the %d open before", n, early)
-	}
+	<-done
 	for range 2 {
 		if rep := <-replies; rep.Err != nil || len(rep.Events) == 0 {
 			t.Errorf("%+v", rep)
