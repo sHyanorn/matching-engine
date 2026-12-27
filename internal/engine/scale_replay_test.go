@@ -181,6 +181,7 @@ func dumpMarket(m *market) []byte {
 	for _, s := range t.ring {
 		b = appendStatus(b, s)
 	}
+	b = fmt.Append(b, t.refused) // in the order of the keys
 	b = binary.LittleEndian.AppendUint64(b, uint64(m.names.now))
 	b = binary.LittleEndian.AppendUint64(b, m.tape.last)
 	b = binary.LittleEndian.AppendUint32(b, uint32(cap(m.tape.ring)))
@@ -200,6 +201,7 @@ func appendStatus(b []byte, s OrderStatus) []byte {
 	b = appendOrder(b, s.Order)
 	b = binary.LittleEndian.AppendUint32(b, uint32(s.Account))
 	b = binary.LittleEndian.AppendUint32(b, s.Amends)
+	b = appendBool(b, s.AmendRefused)
 	b = append(b, byte(len(s.Symbol)))
 	b = append(b, s.Symbol...)
 	b = append(b, byte(len(s.ClientID)))

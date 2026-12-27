@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -435,17 +437,20 @@ func (m *market) asAsked(r *request, before []request) bool {
 }
 
 // notLogged answers r, a new order that is refused, or an amend that is
-// refused or asks for what its order has. An amend that was done before is no
-// new one, so it is not refused. Its status comes with the log's failure, if
-// any, as for a retry (D123).
+// refused or asks for what its order has. An amend that was done or refused
+// by the book before is no new one, and gets the answer it got. The status
+// comes with the log's failure, if any, as for a retry (D123).
 func (m *market) notLogged(r *request) response {
 	if r.cmd.Kind == book.CommandAmend {
 		st, todo, err := m.orders.amendable(r.cmd, r.account, r.amend)
 		if !todo && err == nil {
 			return response{status: st, err: m.log.err()}
 		}
-		if r.kind == reqAsAsked {
-			return response{status: st, err: err} // it finished within the batch
+		if r.kind == reqAsAsked { // it finished within the batch
+			return response{status: st, err: err}
+		}
+		if errors.Is(err, ErrWouldTrade) {
+			return response{err: cmp.Or(m.log.err(), err)}
 		}
 	}
 	return response{err: m.refusal(r.kind)}
@@ -499,7 +504,7 @@ func (m *market) apply(rec logRecord, n *name) (OrderStatus, error) {
 		m.orders.ended = m.orders.ended[:0]
 	}
 	if c.Kind == book.CommandAmend && m.out[0].Kind == book.EventRejected {
-		return st, ErrWouldTrade
+		return st, wouldTrade(st)
 	}
 	return st, nil
 }

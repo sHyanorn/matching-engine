@@ -63,13 +63,16 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 		case book.EventAmended:
 			r := *o.resting[e.OrderID]
 			r.Price, r.Qty, r.Remaining = e.Price, e.Qty, e.Remaining()
-			r.Amends++
+			r.Amends, r.AmendRefused = r.Amends+1, false
 			o.resting[e.OrderID] = &r
 		case book.EventDequeued:
 			delete(o.resting, e.OrderID)
 		case book.EventCanceled, book.EventRejected:
-			if st.State == StateOpen {
-				continue // an amend was refused, and its order stays as it was
+			if st.State == StateOpen { // an amend was refused, and its order stays
+				r := *o.resting[e.OrderID]
+				r.Amends, r.AmendRefused = r.Amends+1, true
+				o.resting[e.OrderID] = &r
+				continue
 			}
 			tell(st.Account, e, AccountEvent{Order: st})
 			delete(o.resting, e.OrderID)

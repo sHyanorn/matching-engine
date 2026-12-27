@@ -75,7 +75,7 @@ type InvalidError struct {
 func (e *InvalidError) Error() string {
 	msg := "engine: invalid command: " + e.Reason.String()
 	if e.Reason == book.ReasonInvalidPrice {
-		msg += fmt.Sprintf(": the price is %d to %d ticks for a limit order, and 0 or left out for a market order", e.Limits.MinPrice, e.Limits.MaxPrice)
+		msg += fmt.Sprintf(": the price is %d to %d ticks for a limit order and an amend, and 0 or left out for a market order", e.Limits.MinPrice, e.Limits.MaxPrice)
 	}
 	if e.Reason == book.ReasonInvalidQty {
 		msg += fmt.Sprintf(": the quantity is %d to %d lots", e.Limits.MinQty, e.Limits.MaxQty)
@@ -742,10 +742,11 @@ type Amend struct {
 // already is not done twice: AmendOrder returns the order's status and no
 // events, as it does for one that asks for the price and quantity the order
 // has. Both are not logged, and are answered also while the symbol is
-// halted. Any other number than the next returns ErrAmendStale. An amend that
-// would make a post_only order trade returns ErrWouldTrade. After an error the
-// order is as it was, and the number is still the next one, unless the log
-// has failed.
+// halted. An amend that would make a post_only order trade returns
+// ErrWouldTrade and uses its number up: sent again it is refused again, also
+// when it would no longer trade. Any other number than the next returns
+// ErrAmendStale. After an error the order is as it was, unless the log has
+// failed, and except after ErrWouldTrade the number is still the next one.
 func (e *Engine) AmendOrder(ctx context.Context, a Amend) (Result, error) {
 	m, cmd, err := e.prepareAmend(a)
 	if err != nil {

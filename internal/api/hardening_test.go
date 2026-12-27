@@ -50,8 +50,8 @@ func TestRangeErrorsNameTheLimit(t *testing.T) {
 		code    string
 		message string
 	}{
-		{limitOrder("buy", 1_000_000_001, 1), "invalid_price", "engine: invalid command: invalid_price: the price is 1 to 1000000000 ticks for a limit order, and 0 or left out for a market order"},
-		{marketOrder("buy", 1).with("price", 5), "invalid_price", "engine: invalid command: invalid_price: the price is 1 to 1000000000 ticks for a limit order, and 0 or left out for a market order"},
+		{limitOrder("buy", 1_000_000_001, 1), "invalid_price", "engine: invalid command: invalid_price: the price is 1 to 1000000000 ticks for a limit order and an amend, and 0 or left out for a market order"},
+		{marketOrder("buy", 1).with("price", 5), "invalid_price", "engine: invalid command: invalid_price: the price is 1 to 1000000000 ticks for a limit order and an amend, and 0 or left out for a market order"},
 		{limitOrder("buy", 100, 1_000_000_001), "invalid_qty", "engine: invalid command: invalid_qty: the quantity is 1 to 1000000000 lots"},
 		{limitOrder("buy", 100, 0), "invalid_qty", "engine: invalid command: invalid_qty: the quantity is 1 to 1000000000 lots"},
 	} {

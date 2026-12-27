@@ -222,6 +222,79 @@ func TestAmendSentAgain(t *testing.T) {
 	again("after it filled the order", Amend{1, id, 95, 5, 1})
 }
 
+// TestRefusedAmendSentAgain: an amend that would trade is held up on its way,
+// and the copy sent after it is refused. When the market has moved away the
+// first one arrives, and is refused too, so that the client's last answer
+// holds: at once, in a halt, after a replay and after a restart from a
+// snapshot (D126). The refused number with other values is stale, the next one
+// is done, and after the order has ended every number finds it finished.
+func TestRefusedAmendSentAgain(t *testing.T) {
+	ctx := context.Background()
+	r := newAmendRig(t, Config{SegmentSize: minSegmentSize([]string{"A"}) + 10*minRecordSize})
+	post := of(1, limitOrder("A", book.Buy, 95, 5))
+	post.TIF, post.ClientID = book.PostOnly, "p"
+	id := r.place(post)
+	r.amend(Amend{1, id, 96, 5, 1})
+	refused := func(when string, a Amend, why error, next string) {
+		t.Helper()
+		before, _, _ := r.e.Order(ctx, id)
+		res, err := r.e.AmendOrder(ctx, a)
+		if !errors.Is(err, why) || !strings.HasSuffix(err.Error(), next) || len(tradesOf([]Result{res})) > 0 {
+			t.Errorf("%s: %+v: %+v, %v; want %v, with %q", when, a, res, err, why, next)
+		}
+		if after, _, _ := r.e.Order(ctx, id); after != before {
+			t.Errorf("%s: %+v left %+v, want %+v", when, a, after, before)
+		}
+	}
+	ask := r.place(of(2, limitOrder("A", book.Sell, 105, 5)))
+	late := Amend{1, id, 105, 5, 2}
+	const next = "the next number is 3"
+	if _, err := r.e.AmendOrder(ctx, late); !errors.Is(err, ErrWouldTrade) || !strings.HasSuffix(err.Error(), next) {
+		t.Fatalf("to a price that trades: %v, want %v", err, ErrWouldTrade)
+	}
+	if _, err := r.e.CancelOrder(ctx, 2, ask); err != nil {
+		t.Fatal(err)
+	}
+	refused("at once", late, ErrWouldTrade, next)
+	refused("the number with another quantity", Amend{1, id, 105, 4, 2}, ErrAmendStale, "the next is 3")
+	refused("the number with what the order has", Amend{1, id, 96, 5, 2}, ErrAmendStale, "the next is 3")
+	if err := r.e.Halt(ctx, "A", true); err != nil {
+		t.Fatal(err)
+	}
+	refused("in a halt", late, ErrWouldTrade, next)
+	if err := r.e.Halt(ctx, "A", false); err != nil {
+		t.Fatal(err)
+	}
+	r.restart(func(*Config) {})
+	refused("after a replay", late, ErrWouldTrade, next)
+	for range 12 { // seals the segment
+		r.place(of(4, limitOrder("A", book.Buy, 1, 1)))
+	}
+	waitSnapshots(t, r.e)
+	r.restart(func(*Config) {})
+	if r.e.snaps.state[0].covered == 0 {
+		t.Fatal("no snapshot")
+	}
+	refused("after a restart from a snapshot", late, ErrWouldTrade, next)
+
+	if res := r.amend(Amend{1, id, 97, 5, 3}); len(res.Events) != 3 || res.Status.Amends != 3 {
+		t.Errorf("the next amend: %+v", res)
+	}
+	refused("after the next one", late, ErrAmendStale, "the next is 4")
+	r.place(of(2, limitOrder("A", book.Sell, 105, 5)))
+	if _, err := r.e.AmendOrder(ctx, Amend{1, id, 105, 5, 4}); !errors.Is(err, ErrWouldTrade) {
+		t.Fatal(err)
+	}
+	if _, err := r.e.CancelOrder(ctx, 1, id); err != nil {
+		t.Fatal(err)
+	}
+	refused("after the order ended", Amend{1, id, 105, 5, 4}, ErrOrderFinished, "")
+	refused("after the order ended, what it had", Amend{1, id, 97, 5, 4}, ErrOrderFinished, "")
+	if n := len(r.e.markets[0].orders.refused); n != 0 {
+		t.Errorf("%d refused amends are remembered, and no order is open that had one", n)
+	}
+}
+
 // TestAmendUnderOtherLimits: a restart under limits that no order and no
 // amend of the log meets, with a snapshot and without, leaves every order as
 // its last amend did, in its place, and holds only the amends that come after
@@ -392,6 +465,43 @@ func TestAmendsWithinABatch(t *testing.T) {
 		t.Errorf("the order is %+v", st)
 	}
 
+	// So do a refused one, its copy and the next.
+	post := of(1, limitOrder("A", book.Buy, 95, 5))
+	post.TIF = book.PostOnly
+	only := r.place(post)
+	r.place(of(2, limitOrder("A", book.Sell, 105, 5)))
+	stalled, release = g.Stall()
+	if _, err := r.e.SendOrder(replies, 0, limitOrder("A", book.Buy, 1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	<-stalled
+	refusal := []struct {
+		a      Amend
+		want   error
+		events int
+	}{
+		{Amend{1, only, 105, 5, 1}, ErrWouldTrade, 1},
+		{Amend{1, only, 105, 5, 1}, ErrWouldTrade, 0},
+		{Amend{1, only, 96, 5, 1}, ErrAmendStale, 0},
+		{Amend{1, only, 96, 5, 2}, nil, 3},
+		{Amend{1, only, 105, 5, 1}, ErrAmendStale, 0},
+	}
+	for _, s := range refusal {
+		if err := r.e.SendAmend(replies, 0, s.a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release()
+	<-replies
+	for i, s := range refusal {
+		if got := <-replies; !errors.Is(got.Err, s.want) || len(got.Events) != s.events {
+			t.Errorf("amend %d, %+v: %d events, %v; want %d, %v", i, s.a, len(got.Events), got.Err, s.events, s.want)
+		}
+	}
+	if _, err := r.e.CancelOrder(context.Background(), 1, only); err != nil {
+		t.Fatal(err)
+	}
+
 	// None of a batch that asks only for what the order has is logged.
 	stalled, release = g.Stall()
 	if _, err := r.e.SendOrder(replies, 0, limitOrder("A", book.Buy, 1, 1)); err != nil {
@@ -409,7 +519,7 @@ func TestAmendsWithinABatch(t *testing.T) {
 			t.Error(got.Err)
 		}
 	}
-	if want := fmt.Sprintf(" %d records", 1+1+len(steps)+1); !strings.HasSuffix(r.state(id), want) {
+	if want := fmt.Sprintf(" %d records", 1+1+len(steps)+2+1+len(refusal)+1+1); !strings.HasSuffix(r.state(id), want) {
 		t.Errorf("%s; want%s", r.state(id), want)
 	}
 }

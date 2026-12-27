@@ -98,10 +98,11 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 				a.Account += 10 // a stranger
 			}
 			res, err = e.AmendOrder(ctx, a)
-			if err == nil && len(res.Events) > 0 {
+			if len(res.Events) > 0 { // done, or refused by the book
 				g.amends[a.OrderID]++
-				if again, err := e.AmendOrder(ctx, a); r.IntN(4) == 0 && (err != nil || len(again.Events) > 0 || again.Status != res.Status) {
-					return results, fmt.Errorf("%s: amend %+v sent again: %+v, %w; the first time %+v", g.symbol, a, again, err, res)
+				again, errAgain := e.AmendOrder(ctx, a)
+				if errors.Is(errAgain, ErrWouldTrade) != errors.Is(err, ErrWouldTrade) || len(again.Events) > 0 || (err == nil && (errAgain != nil || again.Status != res.Status)) {
+					return results, fmt.Errorf("%s: amend %+v sent again: %+v, %w; the first time %+v, %w", g.symbol, a, again, errAgain, res, err)
 				}
 			}
 		default:
