@@ -48,14 +48,14 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 		case book.EventTrade:
 			o.trades++
 			filled += e.Qty
-			tell(st.Account, e, AccountEvent{Fill: Fill{o.trades, e.OrderID, e.Side, e.Price, e.Qty, filled, false}})
+			tell(st.Account(), e, AccountEvent{Fill: Fill{o.trades, e.OrderID, e.Side, e.Price, e.Qty, filled, false}})
 			m := o.resting[e.MakerID]
 			m.Filled += e.Qty
 			m.Remaining -= e.Qty
-			tell(m.Account, e, AccountEvent{Fill: Fill{o.trades, e.MakerID, m.Side, e.Price, e.Qty, m.Filled, true}})
+			tell(m.Account(), e, AccountEvent{Fill: Fill{o.trades, e.MakerID, m.Side, e.Price, e.Qty, m.Filled, true}})
 			if m.Remaining == 0 {
 				m.State = StateFilled
-				tell(m.Account, e, AccountEvent{Order: *m})
+				tell(m.Account(), e, AccountEvent{Order: *m})
 				delete(o.resting, e.MakerID)
 			}
 		case book.EventRested:
@@ -74,13 +74,13 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 				o.resting[e.OrderID] = &r
 				continue
 			}
-			tell(st.Account, e, AccountEvent{Order: st})
+			tell(st.Account(), e, AccountEvent{Order: st})
 			delete(o.resting, e.OrderID)
 		case book.EventAccepted:
 		}
 	}
 	if len(evs) > 0 && st.State == StateFilled {
-		tell(st.Account, evs[len(evs)-1], AccountEvent{Order: st})
+		tell(st.Account(), evs[len(evs)-1], AccountEvent{Order: st})
 	}
 }
 

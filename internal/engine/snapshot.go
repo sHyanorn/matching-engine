@@ -123,7 +123,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 			return nil, fmt.Errorf("engine: snapshot of %s: order %d rests in the book as %+v, its status is %+v", m.symbol, o.ID, o, s)
 		}
 		dst = appendSnapOrder(dst, o)
-		dst = appendClient(dst, s.Account, s.ClientID)
+		dst = appendClient(dst, s.Account(), s.ClientID)
 		dst = le.AppendUint32(dst, s.Amends)
 		if s.Amends > 0 && s.name != nil {
 			dst = le.AppendUint64(dst, uint64(s.name.price))
@@ -141,7 +141,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	for _, s := range t.ring {
 		dst = appendSnapOrder(dst, s.Order)
 		dst = append(dst, byte(s.State), byte(s.Reason))
-		dst = appendClient(dst, s.Account, s.ClientID)
+		dst = appendClient(dst, s.Account(), s.ClientID)
 		dst = le.AppendUint32(dst, s.Amends)
 		dst = appendBool(dst, s.AmendRefused)
 	}
@@ -319,7 +319,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		}
 		o.Owner = uint32(a)
 		resting[i] = o
-		open[i] = &openOrder{OrderStatus: OrderStatus{Order: o, Account: a, Symbol: m.symbol, ClientID: id, State: StateOpen}}
+		open[i] = &openOrder{OrderStatus: OrderStatus{Order: o, Symbol: m.symbol, ClientID: id, State: StateOpen}}
 		if version > 3 {
 			open[i].Amends = r.u32()
 		}
@@ -349,13 +349,14 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		s := &ring[i]
 		s.Order = r.order()
 		s.State, s.Reason = OrderState(r.u8()), book.Reason(r.u8())
-		if s.Account, s.ClientID, err = r.client(); err != nil {
+		a, id, err := r.client()
+		if err != nil {
 			return bad("%v", err)
 		}
+		s.Owner, s.Symbol, s.ClientID = uint32(a), m.symbol, id
 		if version > 3 {
 			s.Amends, s.AmendRefused = r.u32(), r.bool()
 		}
-		s.Symbol, s.Owner = m.symbol, uint32(s.Account)
 		if s.State < StateFilled || s.State > StateRejected || !ours(s.ID) {
 			return bad("finished order %d in state %v is not one of this symbol's up to counter %d", s.ID, s.State, counter)
 		}
@@ -437,7 +438,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			if o.name != nil {
 				placed.Price, placed.Qty = o.name.price, o.name.qty
 			}
-			o.name = m.names.table.take(o.Account, o.ClientID, placed)
+			o.name = m.names.table.take(o.Account(), o.ClientID, placed)
 		}
 		t.rest(o)
 	}
@@ -474,7 +475,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			taker, known := t.lookup(tr.Taker)
 			maker, both := t.lookup(tr.Maker)
 			if known && both {
-				tr.TakerAccount, tr.MakerAccount = taker.Account, maker.Account
+				tr.TakerAccount, tr.MakerAccount = taker.Account(), maker.Account()
 			}
 		}
 	}

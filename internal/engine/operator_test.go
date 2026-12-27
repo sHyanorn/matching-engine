@@ -48,7 +48,7 @@ func TestSettledTradesHaveBothAccounts(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, r := range results {
-				owner[r.OrderID] = r.Status.Account
+				owner[r.OrderID] = r.Status.Account()
 			}
 			for _, tr := range tradesOf(results) {
 				tr.TakerAccount, tr.MakerAccount = owner[tr.Taker], owner[tr.Maker]
@@ -613,7 +613,7 @@ func TestCancelOpen(t *testing.T) {
 		}
 		var kept []OrderStatus
 		for _, o := range before {
-			if (c.account != 0 && o.Account != c.account) || (c.symbol != "" && o.Symbol != c.symbol) {
+			if (c.account != 0 && o.Account() != c.account) || (c.symbol != "" && o.Symbol != c.symbol) {
 				kept = append(kept, o)
 				continue
 			}
