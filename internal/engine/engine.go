@@ -47,6 +47,9 @@ var (
 	// does not fit its order (D136). The order stays as it was.
 	ErrStopReached   = errors.New("engine: the last trade has reached that stop price")
 	ErrAmendMismatch = errors.New("engine: a parked order takes an amend with a stop price, and with a price only if it is a limit order; any other order takes one with a price and no stop price")
+	// ErrTooManyStops is returned for a new stop order of an account that has
+	// Config.MaxStops parked on the symbol (D143). Nothing was applied.
+	ErrTooManyStops = errors.New("engine: too many stop orders")
 	// ErrHalted is returned for a new order or an amend on a symbol the
 	// operator has halted (D093). Nothing was applied.
 	ErrHalted = errors.New("engine: the symbol is halted and takes no new orders, only cancels")
@@ -158,6 +161,11 @@ type Config struct {
 	// taken as they come.
 	Trades int
 
+	// MaxStops is how many parked stop orders an account can have on each
+	// symbol. A new one above that gets ErrTooManyStops (D143). The default is
+	// DefaultMaxStops.
+	MaxStops int
+
 	// Limits bounds the new orders of the symbols it names. A symbol
 	// without an entry has NoLimits (D094).
 	Limits map[string]Limits
@@ -238,6 +246,9 @@ func (t tracer) step(op, path string, err error) error {
 
 // DefaultSyncInterval is the default of Config.SyncInterval.
 const DefaultSyncInterval = 10 * time.Millisecond
+
+// DefaultMaxStops is the default of Config.MaxStops.
+const DefaultMaxStops = 500
 
 // The defaults of QueueSize and History keep the engine-wide totals of 256
 // symbols when there are more, and that of Trades the total of 64 (D067,
@@ -320,6 +331,12 @@ func (c *Config) normalize() error {
 	}
 	if c.Trades == 0 {
 		c.Trades = defaultTrades(len(c.Symbols))
+	}
+	if c.MaxStops < 0 {
+		return fmt.Errorf("engine: negative MaxStops %d", c.MaxStops)
+	}
+	if c.MaxStops == 0 {
+		c.MaxStops = DefaultMaxStops
 	}
 	if c.ClientIDRetention < 0 {
 		return fmt.Errorf("engine: negative ClientIDRetention %v", c.ClientIDRetention)

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/testclock"
 )
 
 // stopOrder is a stop-limit order, or with price 0 a stop-market one.
@@ -264,4 +266,101 @@ func TestAnswerAfterManyTriggers(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestMaxStops: an account has three stop orders parked on each symbol at
+// most (D143). The next one is refused and leaves nothing behind, its
+// client_id included. Amends and orders sent again are not counted, and a
+// cancel or a trigger makes room.
+func TestMaxStops(t *testing.T) {
+	ctx := context.Background()
+	g := testclock.New(nil)
+	r := newAmendRig(t, Config{MaxStops: 3, Clock: g.Now})
+	t.Cleanup(g.ReleaseAll)
+	stop := func(a Account, symbol string, price book.Price, name string) NewOrder {
+		o := of(a, stopOrder(symbol, book.Buy, price, 0, 1))
+		o.ClientID = name
+		return o
+	}
+	first := r.place(stop(1, "A", 101, "first"))
+	other := r.place(stop(1, "A", 102, ""))
+	r.place(stop(1, "A", 103, ""))
+	r.place(stop(2, "A", 101, ""))
+	before := r.state(first)
+	full := func(when, name string) {
+		t.Helper()
+		if res, err := r.e.PlaceOrder(ctx, stop(1, "A", 104, name)); !errors.Is(err, ErrTooManyStops) || len(res.Events) != 0 {
+			t.Errorf("%s: %+v, %v; want ErrTooManyStops", when, res, err)
+		}
+	}
+	full("with three", "again")
+	if now := r.state(first); now != before {
+		t.Errorf("the refused one left %s, want %s", now, before)
+	}
+	if res, err := r.e.PlaceOrder(ctx, stop(1, "A", 101, "first")); err != nil || res.OrderID != first {
+		t.Errorf("the first one sent again: %+v, %v", res, err)
+	}
+	r.amend(Amend{1, first, 0, 2, 1, 150})
+	r.place(of(1, limitOrder("A", book.Buy, 1, 1))) // no stop order
+	if _, err := r.e.CancelOrder(ctx, 1, other); err != nil {
+		t.Fatal(err)
+	}
+	if id := r.place(stop(1, "A", 104, "again")); id == 0 {
+		t.Error("the client_id of the refused one is taken")
+	}
+	full("after a cancel and a new one", "")
+
+	// Five in one batch, after an amend, and after a trade that triggers the two
+	// at 103 and 104.
+	r.place(of(3, limitOrder("A", book.Sell, 104, 1)))
+	r.place(of(4, limitOrder("A", book.Buy, 104, 1)))
+	stalled, release := g.Stall()
+	replies := make(cancelReplies, 20)
+	if _, err := r.e.SendOrder(replies, 0, of(5, limitOrder("A", book.Buy, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	<-stalled
+	if err := r.e.SendAmend(replies, 0, Amend{1, first, 0, 2, 2, 151}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 5 {
+		for _, a := range []Account{1, 5} {
+			if _, err := r.e.SendOrder(replies, 0, stop(a, "A", book.Price(110+i), "")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	release()
+	<-replies
+	if got := <-replies; got.Err != nil {
+		t.Error(got.Err)
+	}
+	taken := map[Account][]bool{}
+	for i := range 10 {
+		got, a := <-replies, []Account{1, 5}[i%2]
+		if got.Err != nil && !errors.Is(got.Err, ErrTooManyStops) {
+			t.Error(got.Err)
+		}
+		taken[a] = append(taken[a], got.Err == nil)
+	}
+	if want := map[Account][]bool{1: {true, true, false, false, false}, 5: {true, true, true, false, false}}; !maps.EqualFunc(taken, want, slices.Equal) {
+		t.Errorf("in one batch the engine takes %v, want %v", taken, want)
+	}
+
+	// A lower limit leaves what is parked.
+	r.restart(func(c *Config) { c.MaxStops = 2 })
+	open, _, err := r.e.OpenOrders(ctx, 1, "A", "", 0, 100)
+	if err != nil || len(open) != 4 {
+		t.Errorf("%d orders of account 1 are open after the restart, %v; want its three stop orders and the other one", len(open), err)
+	}
+	full("after a restart with a lower limit", "")
+	for range 2 {
+		open, _, _ = r.e.OpenOrders(ctx, 1, "A", "", 0, 100)
+		i := slices.IndexFunc(open, func(o OrderStatus) bool { return o.State == StateParked })
+		if _, err := r.e.CancelOrder(ctx, 1, open[i].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.place(stop(1, "A", 120, ""))
+	full("with the lower limit reached again", "")
 }
