@@ -12,6 +12,8 @@
 #
 # All three without a second argument. A run whose file is there is not made
 # again, so the script goes on where it was stopped. summary.py reads OUT.
+# With GOFLAGS=-ldflags=-funcalign=64 in the environment every function of each
+# program begins at a multiple of 64 bytes (README.md says why).
 set -euo pipefail
 
 mkdir -p "$1"
@@ -42,6 +44,7 @@ head -1 "$bin/secret" > "$bin/key"
 {
 	echo "commit: $(git -C "$root" rev-parse HEAD)$([ -z "$(git -C "$root" status --porcelain -- . ':!bench-results')" ] || echo ' (modified)')"
 	echo "go: $(go version)"
+	echo "flags: $(go env GOFLAGS)"
 	echo "os: $(uname -srm)"
 	echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'), $(nproc) logical CPUs"
 	echo "file system: $(df -PT "$bin" | awk 'NR==2 {print $2}')"

@@ -54,8 +54,8 @@ func keygen(args []string, stdout io.Writer) error {
 	listed, err := lists(*keysPath, account, key)
 	switch {
 	case err == nil && !listed && !isNew:
-		err = fmt.Errorf("%s holds a key that %s does not list. If its line was taken out, the key must stay out: "+
-			"delete %s, and keygen makes a new key. To list this key all the same, add the line that keygen prints without -keys", keyPath, *keysPath, keyPath)
+		err = fmt.Errorf("%s holds a key that %s does not list, so it may have leaked or be easy to guess. "+
+			"Delete %s, and keygen makes a new key", keyPath, *keysPath, keyPath)
 	case err == nil && !listed:
 		err = addLine(*keysPath, line)
 	}

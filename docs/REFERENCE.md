@@ -83,7 +83,7 @@ One engine at a time can use a data directory ([D028](DECISIONS.md)). It holds:
 | `SYMBOL.<number>.snap` | The newest snapshot, named by the records it covers |
 | `SYMBOL.next` | The next segment, made ahead |
 | `ids` | The highest order ID reserved |
-| `disconnect` | The accounts whose open orders the next start cancels, because their stream [asked for it](API.md#cancel-on-disconnect) and was open when the engine ended. It is there once an account has asked |
+| `disconnect` | The accounts whose open orders the next start cancels, because their stream [asked for it](API.md#cancel-on-disconnect) and was open when the engine ended, or broke just before. Then it also says up to which order. It is there once an account has asked |
 
 - The size of a symbol's files has no fixed bound. The snapshot grows with the open orders and the `client_id`s still held. While snapshots fail, every segment is kept. A segment can grow past its size until the next one is ready.
 - Building a snapshot applies the commands of the segment a second time. At full load that takes processor time from the engine, and requests wait longer while it runs ([figures](BENCHMARKS.md#with-segments-and-snapshots)).

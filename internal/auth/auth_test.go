@@ -138,7 +138,7 @@ func TestLine(t *testing.T) {
 }
 
 func BenchmarkAccount(b *testing.B) {
-	for _, n := range []int{1, 10, 100} {
+	for _, n := range []int{1, 1000, 10_000} {
 		var sb strings.Builder
 		var last Key
 		for i := 0; i < n; i++ {

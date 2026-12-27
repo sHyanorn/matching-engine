@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"time"
 )
 
 // The order-ID counter is reserved in blocks recorded in <DataDir>/ids
@@ -49,13 +51,20 @@ func (s idStore) store(high uint64) error {
 	return replaceFile(s.path, data)
 }
 
-// replaceFile durably gives the file at path the contents data.
+// replaceFile durably gives the file at path the contents data. Windows
+// refuses that while somebody has the file open, as a backup has for a moment.
+// So there it tries again for about 100 ms.
 func replaceFile(path string, data []byte) error {
 	tmp := path + ".tmp"
 	if err := writeFileSync(tmp, data); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	err := os.Rename(tmp, path)
+	for wait := time.Millisecond; err != nil && runtime.GOOS == "windows" && wait < 100*time.Millisecond; wait *= 2 {
+		time.Sleep(wait)
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
 		return err
 	}
 	return syncDir(filepath.Dir(path))

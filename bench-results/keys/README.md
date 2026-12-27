@@ -8,6 +8,12 @@ gives the order of the cost only: about 0.1 µs with one key, 0.3 µs with
 10 and 2.4 µs with 100, growing with the number of keys because every hash
 is compared. No allocation.
 
+`lookup.txt`: the same benchmark with 1, 1,000 and 10,000 keys, before and
+after the lookup of [D142](../../docs/DECISIONS.md), in ten rounds in turns
+(`lookup.sh OUT 10`). The medians before are 0.086, 9.8 and 97.6 µs, and
+after 0.086, 0.091 and 0.091 µs. It ran on 2026-12-27 on a cloud container
+with 4 CPUs (Intel Xeon @ 2.30GHz).
+
 ## Deliberate breaks
 
 Each diff in `checks/` applies to commit b6e218f and breaks one property
