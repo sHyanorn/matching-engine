@@ -101,8 +101,18 @@ func TestParkedOrderLooksLikeNothing(t *testing.T) {
 	} {
 		env := newEnv(t, envConfig{noSelfTrade: true})
 		conn := env.dial(t)
-		writeMsg(t, conn, `{"op":"subscribe","channels":["trades:BTC-USD","book:BTC-USD"]}`)
 		note := func(what, got string) { seen[name] = append(seen[name], what+": "+got) }
+		read := func(n int) {
+			for range n {
+				_, data, err := conn.Read(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				note("pushed", string(data))
+			}
+		}
+		writeMsg(t, conn, `{"op":"subscribe","channels":["trades:BTC-USD","book:BTC-USD"]}`)
+		read(3) // two acknowledgements and a snapshot
 		do := func(method, path, body string) { note(method+" "+path, env.as(t, env.other, method, path, body)) }
 		do("POST", "/v1/orders", `{"symbol":"BTC-USD","side":"sell","type":"limit","price":100,"qty":5}`)
 		do("POST", "/v1/orders", `{"symbol":"ETH-USD","side":"sell","type":"limit","price":100,"qty":5}`)
@@ -115,16 +125,7 @@ func TestParkedOrderLooksLikeNothing(t *testing.T) {
 		do("GET", "/v1/books/BTC-USD", "")
 		do("POST", "/v1/orders", `{"symbol":"BTC-USD","side":"buy","type":"limit","price":99,"qty":5,"client_id":"x"}`)
 		do("GET", "/v1/trades/BTC-USD", "")
-		var pushed []string
-		for range 5 { // two acknowledgements, a snapshot and two deltas
-			_, data, err := conn.Read(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			pushed = append(pushed, string(data))
-		}
-		slices.Sort(pushed) // the two channels have no order between them
-		note("pushed", strings.Join(pushed, "\n"))
+		read(2) // a delta for each of the two orders that rest
 		do("GET", "/healthz", "")
 		res := env.do(t, "GET", "/metrics", "")
 		for line := range strings.SplitSeq(string(res.body), "\n") {
