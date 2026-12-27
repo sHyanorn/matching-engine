@@ -18,9 +18,9 @@ import (
 // ServerOptions configures a Server. A zero duration or size takes the
 // value docs/API.md gives.
 type ServerOptions struct {
-	Engine  Commands     // takes the sessions' orders and cancels; nil: none are served
+	Engine  Commands     // takes the sessions' orders, amends and cancels; nil: none are served
 	Keys    *auth.Keys   // the keys a Login may present (D060); nil: every Login is refused
-	Counts  Counts       // is told of the orders and cancels answered; nil: none are counted
+	Counts  Counts       // is told of the orders, amends and cancels answered; nil: none are counted
 	Symbols []string     // the engine's symbols, in index order
 	Logger  *slog.Logger // nil: no logging
 
@@ -46,10 +46,11 @@ type ServerOptions struct {
 type Commands interface {
 	SendOrder(s engine.Sink, tag uint64, o engine.NewOrder) (book.OrderID, error)
 	SendCancel(s engine.Sink, tag uint64, account engine.Account, id book.OrderID) error
+	SendAmend(s engine.Sink, tag uint64, a engine.Amend) error
 	SymbolOf(id book.OrderID) (string, bool)
 }
 
-// Counts is told of each NewOrder and Cancel the sessions answer, but for
+// Counts is told of each NewOrder, Amend and Cancel the sessions answer, but for
 // a NewOrder for a symbol that does not exist, with the events and the
 // error the answer came from: once, when the answer is made and before its
 // Done is queued, so a client that has read a Done finds its command
@@ -59,6 +60,7 @@ type Commands interface {
 type Counts interface {
 	CountOrder(symbol string, events []book.Event, err error)
 	CountCancel(id book.OrderID, events []book.Event, status engine.OrderStatus, err error)
+	CountAmend(id book.OrderID, events []book.Event, status engine.OrderStatus, err error)
 }
 
 // Server serves OE1 sessions.
@@ -353,6 +355,8 @@ func (c *conn) handle(t Type, body []byte) error {
 		return c.newOrder(DecodeNewOrder(body))
 	case TypeCancel:
 		return c.cancel(DecodeCancel(body))
+	case TypeAmend:
+		return c.amend(DecodeAmend(body))
 	case TypePing:
 		p := DecodePing(body)
 		if ok, err := c.admit(p.ClientSeq, 0, 0, 0); !ok {

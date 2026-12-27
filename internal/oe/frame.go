@@ -18,7 +18,7 @@ import (
 // Type is a frame's type byte.
 type Type byte
 
-// The frame types. Sent by the client: Login, NewOrder, Cancel, Ping,
+// The frame types. Sent by the client: Login, NewOrder, Cancel, Amend, Ping,
 // Heartbeat and Logout; by the server: LoginAccepted, LoginRejected,
 // Symbol, Event, Done, Pong, Heartbeat and EndOfSession. LoginV1 is the
 // Login of version 1, which had no key; the server answers it with
@@ -28,6 +28,7 @@ const (
 	TypeLoginV1       Type = 'L'
 	TypeNewOrder      Type = 'N'
 	TypeCancel        Type = 'C'
+	TypeAmend         Type = 'R'
 	TypePing          Type = 'P'
 	TypeHeartbeat     Type = 'H'
 	TypeLogout        Type = 'O'
@@ -55,6 +56,8 @@ func bodySize(t Type) (int, bool) {
 		return 28, true // a Ping is the size of a NewOrder
 	case TypeCancel:
 		return 16, true
+	case TypeAmend:
+		return 36, true
 	case TypeLoginAccepted:
 		return 24, true
 	case TypeLoginRejected:

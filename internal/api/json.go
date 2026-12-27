@@ -18,6 +18,13 @@ type orderRequest struct {
 	ClientID string `json:"client_id"`
 }
 
+// amendRequest is an engine.Amend of the order the path names.
+type amendRequest struct {
+	Price int64  `json:"price"`
+	Qty   int64  `json:"qty"`
+	Amend uint32 `json:"amend"`
+}
+
 type orderJSON struct {
 	OrderID      book.OrderID `json:"order_id"`
 	Symbol       string       `json:"symbol"`
@@ -29,6 +36,7 @@ type orderJSON struct {
 	Qty          int64        `json:"qty"`
 	FilledQty    int64        `json:"filled_qty"`
 	RemainingQty int64        `json:"remaining_qty"`
+	Amends       uint32       `json:"amends"`
 	Status       string       `json:"status"`
 	Reason       string       `json:"reason"`
 	TS           int64        `json:"ts"`
@@ -45,7 +53,15 @@ type eventJSON struct {
 	Price   int64        `json:"price,omitempty"`
 	Qty     int64        `json:"qty,omitempty"`
 	Reason  string       `json:"reason,omitempty"`
+	*eventAmend
 	*eventLevel
+}
+
+// eventAmend is what only an amended event has. It is embedded by pointer, as
+// eventLevel is.
+type eventAmend struct {
+	RemainingQty int64 `json:"remaining_qty"`
+	Requeued     bool  `json:"requeued"`
 }
 
 // eventLevel is the level an event changed. It is embedded by pointer, so
@@ -144,7 +160,7 @@ func toOrderJSON(s engine.OrderStatus) orderJSON {
 		OrderID: s.ID, Symbol: s.Symbol, ClientID: s.ClientID,
 		Side: s.Side.String(), Type: s.Type.String(), TIF: s.TIF.String(),
 		Price: int64(s.Price), Qty: int64(s.Qty),
-		FilledQty: int64(s.Filled), RemainingQty: int64(s.Remaining),
+		FilledQty: int64(s.Filled), RemainingQty: int64(s.Remaining), Amends: s.Amends,
 		Status: s.State.String(), Reason: reasonName(s.Reason), TS: s.Timestamp,
 	}
 }
@@ -158,9 +174,14 @@ func toEventsJSON(evs []book.Event, firstTrade uint64) []eventJSON {
 			Seq: e.Seq, TS: e.Timestamp, Type: e.Kind.String(), OrderID: e.OrderID, MakerID: e.MakerID,
 			Side: sideName(e.Side), Price: int64(e.Price), Qty: int64(e.Qty), Reason: reasonName(e.Reason),
 		}
-		if e.Kind == book.EventTrade {
+		switch e.Kind {
+		case book.EventTrade:
 			out[i].TradeID = trade
 			trade++
+		case book.EventAmended:
+			out[i].MakerID = 0
+			out[i].eventAmend = &eventAmend{RemainingQty: int64(e.Remaining()), Requeued: e.Requeued()}
+		default:
 		}
 		if e.LevelSide.Valid() {
 			out[i].eventLevel = &eventLevel{LevelSide: e.LevelSide.String(), LevelQty: int64(e.LevelQty), LevelOrders: e.LevelOrders}

@@ -65,7 +65,7 @@ type model struct {
 	src      opSource
 	buf      []byte
 	last     uint64            // the last client_seq sent and taken
-	kind     map[uint64]byte   // 'N', 'C' or 'P', by client_seq
+	kind     map[uint64]byte   // 'N', 'C', 'R' or 'P', by client_seq
 	answered map[uint64]int    // Done frames seen, by client_seq
 	seen     map[uint64]bool   // client_seqs the engine took
 	issued   []book.OrderID    // IDs the fake engine gave
@@ -120,7 +120,7 @@ func (m *model) check() []frame {
 				m.fatalf("Event with server_seq %d, want %d", f.ServerSeq, m.nextSeq)
 			}
 			m.nextSeq++
-			if m.kind[f.ClientSeq] != 'N' && m.kind[f.ClientSeq] != 'C' || m.answered[f.ClientSeq] != 0 || (m.open != 0 && m.open != f.ClientSeq) {
+			if k := m.kind[f.ClientSeq]; k == 0 || k == 'P' || m.answered[f.ClientSeq] != 0 || (m.open != 0 && m.open != f.ClientSeq) {
 				m.fatalf("Event %+v for a command that is not open", f)
 			}
 			m.open = f.ClientSeq
@@ -129,7 +129,7 @@ func (m *model) check() []frame {
 				m.fatalf("Done with server_seq %d, want %d", f.ServerSeq, m.nextSeq)
 			}
 			m.nextSeq++
-			if m.kind[f.ClientSeq] != 'N' && m.kind[f.ClientSeq] != 'C' || (m.open != 0 && m.open != f.ClientSeq) {
+			if k := m.kind[f.ClientSeq]; k == 0 || k == 'P' || (m.open != 0 && m.open != f.ClientSeq) {
 				m.fatalf("Done %+v for a command that is not open", f)
 			}
 			m.answered[f.ClientSeq]++
@@ -178,20 +178,23 @@ func (m *model) answer(n int) {
 	m.fe.answer(n)
 }
 
-// command sends a NewOrder or Cancel with the next client_seq and checks
-// how it was taken.
-func (m *model) command(cancel bool, symbol uint8, id book.OrderID) {
+// command sends a NewOrder, Cancel or Amend, by its kind, with the next
+// client_seq and checks how it was taken.
+func (m *model) command(kind byte, symbol uint8, id book.OrderID) {
 	seq := m.last + 1
 	before := m.fe.taken()
 	var f frame = NewOrder{ClientSeq: seq, Symbol: symbol, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}
-	m.kind[seq] = 'N'
-	if cancel {
-		f, m.kind[seq] = Cancel{ClientSeq: seq, OrderID: id}, 'C'
+	m.kind[seq] = kind
+	c := counted{id: id, err: engine.ErrBusy}
+	switch kind {
+	case 'C':
+		f, c.kind = Cancel{ClientSeq: seq, OrderID: id}, book.CommandCancel
+	case 'R':
+		f, c.kind = Amend{ClientSeq: seq, OrderID: id, Price: 99, Qty: 3, Number: 1}, book.CommandAmend
 	}
 	_, refused := m.refuse[seq]
-	if refused && (cancel || int(symbol) < len(testSymbols)) { // an unknown symbol is answered first, and not counted
-		c := counted{cancel: cancel, id: id, err: engine.ErrBusy}
-		if !cancel {
+	if refused && (kind != 'N' || int(symbol) < len(testSymbols)) { // an unknown symbol is answered first, and not counted
+		if kind == 'N' {
 			c.symbol = testSymbols[symbol]
 		}
 		m.counts = append(m.counts, c)
@@ -202,7 +205,7 @@ func (m *model) command(cancel bool, symbol uint8, id book.OrderID) {
 	m.last = seq
 	fs := m.check()
 	switch {
-	case !cancel && int(symbol) >= len(testSymbols):
+	case kind == 'N' && int(symbol) >= len(testSymbols):
 		if len(fs) != 1 || fs[0] != (Done{ServerSeq: m.nextSeq - 1, ClientSeq: seq, Status: StatusUnknownSymbol}) || m.fe.taken() != before {
 			m.fatalf("unknown symbol %d: frames %+v, %d commands taken", symbol, fs, m.fe.taken()-before)
 		}
@@ -215,7 +218,7 @@ func (m *model) command(cancel bool, symbol uint8, id book.OrderID) {
 			m.fatalf("command %d: frames %+v, %d commands taken, want none and 1", seq, fs, m.fe.taken()-before)
 		}
 		m.seen[seq] = true
-		if !cancel {
+		if kind == 'N' {
 			m.issued = append(m.issued, book.OrderID(m.fe.nextID))
 		}
 	}
@@ -252,13 +255,13 @@ func runModel(t *testing.T, src opSource) {
 			if src.intn(8) == 0 {
 				m.refuse[m.last+1] = "busy"
 			}
-			m.command(false, sym, 0)
+			m.command('N', sym, 0)
 		case op == 3 && m.c != nil && m.room():
-			id := book.OrderID(src.intn(3)) // 0 is never an ID; the rest may be unknown
+			id := book.OrderID(1 + src.intn(3)) // may be unknown
 			if len(m.issued) > 0 && src.intn(2) == 0 {
 				id = m.issued[src.intn(len(m.issued))]
 			}
-			m.command(true, 0, id)
+			m.command("CR"[src.intn(2)], 0, id)
 		case op == 4 && m.c != nil:
 			m.last++
 			m.kind[m.last] = 'P'
@@ -283,11 +286,13 @@ func runModel(t *testing.T, src opSource) {
 			seq := 1 + uint64(src.intn(int(m.last)))
 			before := m.fe.taken()
 			var f frame = NewOrder{ClientSeq: seq, Symbol: 0, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}
-			switch src.intn(3) {
+			switch src.intn(4) {
 			case 1:
 				f = Cancel{ClientSeq: seq, OrderID: 1}
 			case 2:
 				f = Ping{ClientSeq: seq}
+			case 3:
+				f = Amend{ClientSeq: seq, OrderID: 1, Price: 99, Qty: 3, Number: 1}
 			}
 			if err := m.send(f); err != nil {
 				m.fatalf("resend of %d: %v", seq, err)
@@ -308,7 +313,7 @@ func runModel(t *testing.T, src opSource) {
 			m.resume()
 		case op == 8 && m.c != nil: // fill every place
 			for m.room() {
-				m.command(false, 0, 0)
+				m.command('N', 0, 0)
 			}
 		case op == 9 && m.c != nil && src.intn(16) == 0: // a number that skips one ends the connection
 			skip := NewOrder{ClientSeq: m.last + 2, Symbol: 0, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}

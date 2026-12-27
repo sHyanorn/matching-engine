@@ -24,7 +24,10 @@ const (
 	maxPage      = 1000
 )
 
-var orderFields = jsonNames(orderRequest{})
+var (
+	orderFields = jsonNames(orderRequest{})
+	amendFields = jsonNames(amendRequest{})
+)
 
 func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
 	var req orderRequest
@@ -69,13 +72,42 @@ func (s *Server) cancelOrder(w http.ResponseWriter, r *http.Request, account eng
 	}
 	out := cancelOutcome(res, err)
 	s.countCancel(id, out)
+	s.writeOutcome(w, id, out, res, err)
+}
+
+func (s *Server) amendOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
+	id, ok := pathOrderID(w, r)
+	if !ok {
+		return
+	}
+	var req amendRequest
+	if !decodeBody(w, r, &req, amendFields) {
+		return
+	}
+	var res engine.Result
+	err := engine.ErrClosed
+	if !s.stopping.Load() { // see BeginShutdown
+		res, err = s.eng.AmendOrder(r.Context(), engine.Amend{
+			Account: account, OrderID: id, Price: book.Price(req.Price), Qty: book.Qty(req.Qty), Number: req.Amend,
+		})
+		extendWriteDeadline(w, r)
+	}
+	out := amendOutcome(res, err)
+	s.countAmend(id, out, res.Events)
+	s.writeOutcome(w, id, out, res, err)
+}
+
+// writeOutcome answers a cancel or an amend of order id that ended with out.
+func (s *Server) writeOutcome(w http.ResponseWriter, id book.OrderID, out outcome, res engine.Result, err error) {
 	switch out {
 	case finished:
 		writeError(w, http.StatusConflict, "order_finished", fmt.Sprintf("order %d is %v", id, res.Status.State))
 	case unknown:
-		// The same answer for any order the account cannot cancel, so it
+		// The same answer for any order the account cannot change, so it
 		// shows nothing about other accounts' orders (D061).
 		writeError(w, http.StatusNotFound, "unknown_order", fmt.Sprintf("order %d is unknown", id))
+	case rejected:
+		s.writeEngineError(w, err) // the order is as it was
 	default:
 		s.writeResult(w, res, err)
 	}
@@ -105,27 +137,29 @@ func (s *Server) writeResult(w http.ResponseWriter, res engine.Result, err error
 	}
 }
 
-// outcome is how a command ended. Its metric label and, for a cancel, its
-// HTTP status both follow from it, so neither hangs on the other's
+// outcome is how a command ended. Its metric label and, for a cancel or an
+// amend, its HTTP status both follow from it, so neither hangs on the other's
 // spelling.
 type outcome uint8
 
 const (
-	applied  outcome = iota + 1 // the book accepted the order, or canceled it
-	rejected                    // the book rejected the new order
-	finished                    // the order to cancel had already finished
-	unknown                     // the engine does not know the order to cancel
-	invalid                     // the new order failed validation
+	applied  outcome = iota + 1 // the book accepted the order, or amended or canceled it
+	rejected                    // the book rejected the new order or the amend
+	finished                    // the order to amend or cancel had already finished
+	unknown                     // the engine does not know the order to amend or cancel
+	stale                       // the amend's number is not the next
+	invalid                     // the new order or the amend failed validation
 	busy                        // the symbol's queue was full
-	halted                      // the operator has halted the symbol of the new order
-	retried                     // the client_id names an earlier order, which answers the new one
+	halted                      // the operator has halted the symbol of the new order or the amend
+	retried                     // the client_id names an earlier order, which answers the new one, or the order is as the amend asks
 	failed                      // anything else: shutdown, a log failure, a bug
 )
 
-// The result labels of matching_engine_orders_total and
-// matching_engine_cancels_total.
+// The result labels of matching_engine_orders_total,
+// matching_engine_amends_total and matching_engine_cancels_total.
 var (
 	orderLabels  = map[outcome]string{applied: "accepted", rejected: "rejected", invalid: "invalid", busy: "busy", halted: "halted", retried: "retried", failed: "failed"}
+	amendLabels  = map[outcome]string{applied: "amended", rejected: "rejected", finished: "finished", unknown: "unknown", stale: "stale", invalid: "invalid", busy: "busy", halted: "halted", retried: "retried", failed: "failed"}
 	cancelLabels = map[outcome]string{applied: "canceled", unknown: "unknown", finished: "finished", busy: "busy", failed: "failed"}
 )
 
@@ -174,6 +208,23 @@ func cancelOutcome(res engine.Result, err error) outcome {
 	}
 }
 
+// amendOutcome classifies an amend. Only one that is the next of the
+// account's own resting order, and asks for something new, reaches the book
+// (D126).
+func amendOutcome(res engine.Result, err error) outcome {
+	switch {
+	case errors.Is(err, engine.ErrWouldTrade):
+		return rejected
+	case errors.Is(err, engine.ErrAmendStale):
+		return stale
+	case errors.Is(err, engine.ErrOrderFinished):
+		return finished
+	case errors.Is(err, engine.ErrUnknownOrder):
+		return unknown
+	}
+	return orderOutcome(res, err)
+}
+
 // CountOrder counts a new order for symbol that ended with events and err,
 // and the trades among the events. REST requests and OE1 commands are both
 // counted here, so a result means the same over either. An order for a
@@ -189,14 +240,33 @@ func (s *Server) countOrder(symbol string, res engine.Result, err error) {
 		return
 	}
 	c.orders[orderOutcome(res, err)].Inc()
+	c.countTrades(res.Events)
+}
+
+func (c *symbolCounters) countTrades(events []book.Event) {
 	trades := 0
-	for _, e := range res.Events {
+	for _, e := range events {
 		if e.Kind == book.EventTrade {
 			trades++
 		}
 	}
 	if trades > 0 {
 		c.trades.Add(float64(trades))
+	}
+}
+
+// CountAmend counts an amend of order id that ended with events, the order's
+// status and err, and the trades among the events, as CountOrder counts an
+// order. As with a cancel, an ID the engine has not issued is not counted.
+func (s *Server) CountAmend(id book.OrderID, events []book.Event, status engine.OrderStatus, err error) {
+	s.countAmend(id, amendOutcome(engine.Result{Events: events, Status: status}, err), events)
+}
+
+func (s *Server) countAmend(id book.OrderID, out outcome, events []book.Event) {
+	if symbol, issued := s.eng.SymbolOf(id); issued {
+		c := s.metrics.symbols[symbol]
+		c.amends[out].Inc()
+		c.countTrades(events)
 	}
 }
 

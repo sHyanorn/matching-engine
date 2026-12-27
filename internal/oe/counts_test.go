@@ -12,11 +12,11 @@ import (
 
 // counted is one command a recorder was told of.
 type counted struct {
-	cancel bool
+	kind   book.CommandKind   // 0 for a new order
 	symbol string             // of an order
-	id     book.OrderID       // of a cancel
+	id     book.OrderID       // of a cancel or an amend
 	events int                // how many
-	status engine.OrderStatus // of a cancel
+	status engine.OrderStatus // of a cancel or an amend
 	err    error
 	next   uint64 // the session's next server_seq when it was counted
 }
@@ -43,7 +43,11 @@ func (r *recorder) CountOrder(symbol string, events []book.Event, err error) {
 }
 
 func (r *recorder) CountCancel(id book.OrderID, events []book.Event, status engine.OrderStatus, err error) {
-	r.add(counted{cancel: true, id: id, events: len(events), status: status, err: err})
+	r.add(counted{kind: book.CommandCancel, id: id, events: len(events), status: status, err: err})
+}
+
+func (r *recorder) CountAmend(id book.OrderID, events []book.Event, status engine.OrderStatus, err error) {
+	r.add(counted{kind: book.CommandAmend, id: id, events: len(events), status: status, err: err})
 }
 
 // take returns what was counted since the last call.
@@ -58,8 +62,8 @@ func (r *recorder) take() []counted {
 // countedReply is how the reply r to a command is counted; symbol is an
 // order's.
 func countedReply(symbol string, r engine.Reply) counted {
-	if r.Kind == book.CommandCancel {
-		return counted{cancel: true, id: r.OrderID, events: len(r.Events), status: r.Status, err: r.Err}
+	if r.Kind != book.CommandNewOrder {
+		return counted{kind: r.Kind, id: r.OrderID, events: len(r.Events), status: r.Status, err: r.Err}
 	}
 	return counted{symbol: symbol, events: len(r.Events), err: r.Err}
 }
@@ -153,9 +157,9 @@ func TestEveryAnswerIsCountedOnce(t *testing.T) {
 
 	refuse(engine.ErrBusy)
 	expect("a busy order", StatusBusy, []counted{{symbol: "ETH-USD", err: engine.ErrBusy}}, buyOrder(4))
-	expect("a busy cancel", StatusBusy, []counted{{cancel: true, id: 1, err: engine.ErrBusy}}, Cancel{ClientSeq: 5, OrderID: 1})
+	expect("a busy cancel", StatusBusy, []counted{{kind: book.CommandCancel, id: 1, err: engine.ErrBusy}}, Cancel{ClientSeq: 5, OrderID: 1})
 	refuse(engine.ErrUnknownOrder)
-	expect("a cancel of an ID not issued", StatusUnknownOrder, []counted{{cancel: true, id: 77, err: engine.ErrUnknownOrder}}, Cancel{ClientSeq: 6, OrderID: 77})
+	expect("a cancel of an ID not issued", StatusUnknownOrder, []counted{{kind: book.CommandCancel, id: 77, err: engine.ErrUnknownOrder}}, Cancel{ClientSeq: 6, OrderID: 77})
 	refuse(engine.ErrClosed)
 	expect("an order to a closed engine", StatusShuttingDown, []counted{{symbol: "ETH-USD", err: engine.ErrClosed}}, buyOrder(7))
 
@@ -180,7 +184,7 @@ func TestEveryAnswerIsCountedOnce(t *testing.T) {
 	c.ss.beginDrainLocked(drainShutdown)
 	c.ss.mu.Unlock()
 	expect("an order at shutdown", StatusShuttingDown, []counted{{symbol: "ETH-USD", err: engine.ErrClosed}}, buyOrder(9))
-	expect("a cancel at shutdown", StatusShuttingDown, []counted{{cancel: true, id: 1, err: engine.ErrClosed}}, Cancel{ClientSeq: 10, OrderID: 1})
+	expect("a cancel at shutdown", StatusShuttingDown, []counted{{kind: book.CommandCancel, id: 1, err: engine.ErrClosed}}, Cancel{ClientSeq: 10, OrderID: 1})
 	expect("an unknown symbol at shutdown", StatusShuttingDown, nil, unknownSymbol(11))
 }
 

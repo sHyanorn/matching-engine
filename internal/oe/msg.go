@@ -38,6 +38,8 @@ const (
 	StatusBusy             Status = 9  // 503 busy
 	StatusShuttingDown     Status = 10 // 503 shutting_down
 	StatusHalted           Status = 11 // 409 halted
+	StatusAmendStale       Status = 12 // 409 amend_stale
+	StatusWouldTrade       Status = 13 // 409 would_trade
 )
 
 var statusNames = [...]string{
@@ -52,6 +54,8 @@ var statusNames = [...]string{
 	StatusBusy:             "busy",
 	StatusShuttingDown:     "shutting_down",
 	StatusHalted:           "halted",
+	StatusAmendStale:       "amend_stale",
+	StatusWouldTrade:       "would_trade",
 }
 
 func (s Status) String() string { return name(statusNames[:], s, "Status") }
@@ -176,6 +180,31 @@ func DecodeCancel(b []byte) Cancel {
 	return Cancel{ClientSeq: le.Uint64(b), OrderID: book.OrderID(le.Uint64(b[8:]))}
 }
 
+// Amend is PATCH /v1/orders/{id}. Number is its amend.
+type Amend struct {
+	ClientSeq uint64
+	OrderID   book.OrderID
+	Price     book.Price
+	Qty       book.Qty
+	Number    uint32
+}
+
+func (m Amend) Append(dst []byte) []byte {
+	dst = header(dst, TypeAmend)
+	dst = le.AppendUint64(dst, m.ClientSeq)
+	dst = le.AppendUint64(dst, uint64(m.OrderID))
+	dst = le.AppendUint64(dst, uint64(m.Price))
+	dst = le.AppendUint64(dst, uint64(m.Qty))
+	return le.AppendUint32(dst, m.Number)
+}
+
+func DecodeAmend(b []byte) Amend {
+	return Amend{
+		ClientSeq: le.Uint64(b), OrderID: book.OrderID(le.Uint64(b[8:])),
+		Price: book.Price(le.Uint64(b[16:])), Qty: book.Qty(le.Uint64(b[24:])), Number: le.Uint32(b[32:]),
+	}
+}
+
 // Ping asks for a Pong. It is the size of a NewOrder, its body padded with
 // zeros.
 type Ping struct{ ClientSeq uint64 }
@@ -248,7 +277,8 @@ func DecodeSymbol(b []byte) Symbol {
 }
 
 // Event is one event of the client's own command, its fields in the order
-// of book.Event.
+// of book.Event. In an amended event the maker's ID is the order's remaining
+// quantity (book.Event.Remaining).
 type Event struct {
 	ServerSeq uint64
 	ClientSeq uint64

@@ -3,6 +3,7 @@ package oe
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -47,14 +48,16 @@ type fakeCall struct {
 	sink    engine.Sink
 	tag     uint64
 	cancel  bool
+	amend   engine.Amend // OrderID 0 if it is not an amend
 	order   engine.NewOrder
 	account engine.Account // of a cancel
-	id      book.OrderID   // the new order's, or the one the cancel named
+	id      book.OrderID   // the new order's, or the one the cancel or the amend named
 }
 
 // fakeEngine takes commands and answers them as the test says: at once, or,
 // with hold set, when answer is called, as the engine's goroutine would
-// answer a batch. A new order rests, and a cancel cancels.
+// answer a batch. A new order rests, a cancel cancels, and an amend keeps its
+// order's place.
 type fakeEngine struct {
 	mu      sync.Mutex
 	calls   []fakeCall // every command taken, in order
@@ -67,7 +70,7 @@ type fakeEngine struct {
 
 func (f *fakeEngine) take(c fakeCall) (book.OrderID, error) {
 	f.mu.Lock()
-	if !c.cancel {
+	if !c.cancel && c.amend.OrderID == 0 {
 		f.nextID++
 		c.id = book.OrderID(f.nextID)
 		f.symbols = append(f.symbols, c.order.Symbol)
@@ -97,6 +100,11 @@ func (f *fakeEngine) SendOrder(s engine.Sink, tag uint64, o engine.NewOrder) (bo
 
 func (f *fakeEngine) SendCancel(s engine.Sink, tag uint64, account engine.Account, id book.OrderID) error {
 	_, err := f.take(fakeCall{sink: s, tag: tag, cancel: true, account: account, id: id})
+	return err
+}
+
+func (f *fakeEngine) SendAmend(s engine.Sink, tag uint64, a engine.Amend) error {
+	_, err := f.take(fakeCall{sink: s, tag: tag, amend: a, id: a.OrderID})
 	return err
 }
 
@@ -143,9 +151,16 @@ func (f *fakeEngine) taken() int {
 	return len(f.calls)
 }
 
-// fakeReply is the reply to c: two events and an open order, or one event
-// and a canceled one.
+// fakeReply is the reply to c: two events and an open order, one event and an
+// amended order, or one event and a canceled one.
 func fakeReply(c fakeCall) engine.Reply {
+	if a := c.amend; a.OrderID != 0 {
+		return engine.Reply{
+			Kind: book.CommandAmend, OrderID: c.id,
+			Events: []book.Event{{Seq: uint64(c.id), Kind: book.EventAmended, OrderID: c.id, MakerID: 3, Price: a.Price, Qty: a.Qty, LevelSide: book.Buy, LevelQty: 3}},
+			Status: engine.OrderStatus{Order: book.Order{ID: c.id}, Amends: a.Number, State: engine.StateOpen},
+		}
+	}
 	if c.cancel {
 		return engine.Reply{
 			Kind: book.CommandCancel, OrderID: c.id,
@@ -228,6 +243,22 @@ func TestDoneMapping(t *testing.T) {
 			Done{Status: StatusOrderFinished, OrderID: 7}, false},
 		{"cancel of an order the account cannot cancel is 404", engine.Reply{Kind: book.CommandCancel, OrderID: 7, Err: engine.ErrUnknownOrder},
 			Done{Status: StatusUnknownOrder, OrderID: 7}, false},
+		{"amend", engine.Reply{Kind: book.CommandAmend, OrderID: 7, Events: ev(book.EventAmended, 0), Status: st(engine.StateOpen, 0)},
+			Done{Status: StatusOK, OrderID: 7, State: engine.StateOpen}, true},
+		{"amend that ends its order", engine.Reply{Kind: book.CommandAmend, OrderID: 7, Events: ev(book.EventCanceled, book.ReasonAmended), Status: st(engine.StateCanceled, book.ReasonAmended)},
+			Done{Status: StatusOK, Reason: book.ReasonAmended, OrderID: 7, State: engine.StateCanceled}, true},
+		{"amend sent again is 200 without events", engine.Reply{Kind: book.CommandAmend, OrderID: 7, Status: st(engine.StateOpen, 0)},
+			Done{Status: StatusOK, OrderID: 7, State: engine.StateOpen}, true},
+		{"amend with another number than the next is 409", engine.Reply{Kind: book.CommandAmend, OrderID: 7, Err: fmt.Errorf("%w: x", engine.ErrAmendStale)},
+			Done{Status: StatusAmendStale, OrderID: 7}, false},
+		{"amend that would make a post-only order trade is 409", engine.Reply{Kind: book.CommandAmend, OrderID: 7, Events: ev(book.EventRejected, book.ReasonWouldTrade), Status: st(engine.StateOpen, 0), Err: engine.ErrWouldTrade},
+			Done{Status: StatusWouldTrade, OrderID: 7}, false},
+		{"amend of a finished order", engine.Reply{Kind: book.CommandAmend, OrderID: 7, Status: st(engine.StateFilled, 0), Err: engine.ErrOrderFinished},
+			Done{Status: StatusOrderFinished, OrderID: 7}, false},
+		{"amend in a halt", engine.Reply{Kind: book.CommandAmend, OrderID: 7, Err: engine.ErrHalted},
+			Done{Status: StatusHalted, OrderID: 7}, false},
+		{"log failed, an amend done before", engine.Reply{Kind: book.CommandAmend, OrderID: 7, Status: st(engine.StateOpen, 0), Err: logFailed},
+			Done{Status: StatusLogFailedApplied, OrderID: 7, State: engine.StateOpen}, true},
 		{"log failed, applied", engine.Reply{Kind: book.CommandNewOrder, OrderID: 7, Events: ev(book.EventRested, 0), Status: st(engine.StateOpen, 0), Err: logFailed},
 			Done{Status: StatusLogFailedApplied, OrderID: 7, State: engine.StateOpen}, true},
 		{"log failed, applied, a cancel", engine.Reply{Kind: book.CommandCancel, OrderID: 7, Events: ev(book.EventCanceled, book.ReasonUserCancel), Status: st(engine.StateCanceled, book.ReasonUserCancel), Err: logFailed},
@@ -552,6 +583,12 @@ func (e *echoEngine) SendOrder(s engine.Sink, tag uint64, o engine.NewOrder) (bo
 
 func (e *echoEngine) SendCancel(s engine.Sink, tag uint64, _ engine.Account, id book.OrderID) error {
 	s.Reply(tag, engine.Reply{Kind: book.CommandCancel, OrderID: id, Events: e.events[:1], Status: engine.OrderStatus{State: engine.StateCanceled}})
+	s.Flush()
+	return nil
+}
+
+func (e *echoEngine) SendAmend(s engine.Sink, tag uint64, a engine.Amend) error {
+	s.Reply(tag, engine.Reply{Kind: book.CommandAmend, OrderID: a.OrderID, Events: e.events[:1], Status: engine.OrderStatus{State: engine.StateOpen}})
 	s.Flush()
 	return nil
 }

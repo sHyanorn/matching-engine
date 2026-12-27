@@ -20,12 +20,12 @@ type metrics struct {
 	wsClosed *prometheus.CounterVec
 }
 
-// symbolCounters are one symbol's series of the orders, cancels and trades
-// counters, resolved once so that counting a command looks up no labels.
-// orders and cancels are indexed by outcome.
+// symbolCounters are one symbol's series of the orders, amends, cancels and
+// trades counters, resolved once so that counting a command looks up no
+// labels. orders, amends and cancels are indexed by outcome.
 type symbolCounters struct {
-	orders, cancels [failed + 1]prometheus.Counter
-	trades          prometheus.Counter
+	orders, amends, cancels [failed + 1]prometheus.Counter
+	trades                  prometheus.Counter
 }
 
 // durationBuckets are the buckets of every duration histogram: 50µs to
@@ -35,6 +35,9 @@ var durationBuckets = prometheus.ExponentialBuckets(0.00005, 2, 16)
 func newMetrics(eng *engine.Engine, fsync *FsyncTimes, version string) *metrics {
 	orders := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "matching_engine_orders_total", Help: "New orders by outcome.",
+	}, []string{"symbol", "result"})
+	amends := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "matching_engine_amends_total", Help: "Amends of orders by outcome.",
 	}, []string{"symbol", "result"})
 	cancels := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "matching_engine_cancels_total", Help: "Cancel requests by outcome.",
@@ -56,7 +59,7 @@ func newMetrics(eng *engine.Engine, fsync *FsyncTimes, version string) *metrics 
 			Name: "matching_engine_ws_disconnects_total", Help: "Closed WebSocket connections by cause.",
 		}, []string{"reason"}),
 	}
-	m.reg.MustRegister(orders, cancels, trades, m.latency, m.streams, m.wsClosed,
+	m.reg.MustRegister(orders, amends, cancels, trades, m.latency, m.streams, m.wsClosed,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "matching_engine_order_ids_failed", Help: "1 while reserving order IDs fails; new orders then fail.",
@@ -103,6 +106,9 @@ func newMetrics(eng *engine.Engine, fsync *FsyncTimes, version string) *metrics 
 		c := &symbolCounters{trades: trades.WithLabelValues(s)}
 		for out, r := range orderLabels {
 			c.orders[out] = orders.WithLabelValues(s, r)
+		}
+		for out, r := range amendLabels {
+			c.amends[out] = amends.WithLabelValues(s, r)
 		}
 		for out, r := range cancelLabels {
 			c.cancels[out] = cancels.WithLabelValues(s, r)
