@@ -155,7 +155,7 @@ func (e *Engine) Follow(ctx context.Context, a Account, after map[string]Place, 
 			f.halted[m] = true
 		}
 		if after != nil {
-			f.due[m] = struct{}{}
+			f.lookUp(m) // not without the lock, as a halt has f look too
 			continue
 		}
 		now, err := read(ctx, e, m, func() told { return told{m.orders.place(a), m.newest()} })

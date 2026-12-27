@@ -462,6 +462,33 @@ func TestFollowV040(t *testing.T) {
 	}
 }
 
+// TestFollowDuringHalts: accounts come back with their places while symbols
+// are halted and resumed, which has every follower look at them, also one that
+// Follow is still making.
+func TestFollowDuringHalts(t *testing.T) {
+	var symbols []string
+	for i := range 30 {
+		symbols = append(symbols, fmt.Sprint("S", i))
+	}
+	e := newTestEngine(t, Config{Symbols: symbols})
+	done := make(chan struct{})
+	defer func() { <-done }()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go func() {
+		defer close(done)
+		for i := 0; ctx.Err() == nil; i++ {
+			if err := e.Halt(context.Background(), symbols[i%len(symbols)], i/len(symbols)%2 == 0); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	for range 2000 {
+		follow(t, e, 1, map[string]Place{}, false).Broke()
+	}
+}
+
 // TestFollowSweep: one order trades with 5,000 of ten accounts, which is more
 // than a symbol copies for the feeder at once, and nothing comes after it.
 // The follower of each account is told of every fill and every end. If the
