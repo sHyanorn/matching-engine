@@ -8,10 +8,14 @@ import (
 
 // plainBook is the book of the package documentation in its plainest form, to
 // compare the real one with event by event: the resting orders in one slice,
-// oldest first, which every command reads from the start.
+// oldest first, which every command reads from the start, and the parked ones
+// in another.
 type plainBook struct {
-	orders []Order
-	seq    uint64
+	orders  []Order
+	stops   []Order
+	reached map[OrderID]bool // of stops, since the command began
+	last    Price            // of the last trade, 0 before the first
+	seq     uint64
 }
 
 // apply returns the events of c.
@@ -31,6 +35,10 @@ func (p *plainBook) apply(c Command) (evs []Event) {
 		e.Side, e.Price, e.LevelSide = o.Side, o.Price, o.Side
 		if e.Kind == EventTrade {
 			e.Side = o.Side.Opposite()
+			p.last = e.Price
+			for _, s := range p.stops {
+				p.reached[s.ID] = p.reached[s.ID] || reaches(e.Price, s)
+			}
 		}
 		for _, r := range p.orders {
 			if r.Side == o.Side && r.Price == o.Price {
@@ -40,17 +48,35 @@ func (p *plainBook) apply(c Command) (evs []Event) {
 		}
 		emit(e)
 	}
+	// park puts o behind the parked orders.
+	park := func(o Order) {
+		o.RestedSeq = p.seq + 1
+		p.stops = append(p.stops, o)
+		emit(Event{Kind: EventParked, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Qty, LevelQty: Qty(o.StopPrice)})
+	}
+	stopReached := Event{Kind: EventRejected, OrderID: c.OrderID, Price: p.last, Reason: ReasonStopReached}
 	if r := c.Validate(); r != ReasonNone {
 		return reject(r)
 	}
+	p.reached = map[OrderID]bool{}
 	at := slices.IndexFunc(p.orders, func(o Order) bool { return o.ID == c.OrderID })
+	parked := slices.IndexFunc(p.stops, func(o Order) bool { return o.ID == c.OrderID })
 	if c.Kind == CommandNewOrder {
-		if at >= 0 {
+		if at >= 0 || parked >= 0 {
 			return reject(ReasonDuplicateOrderID)
 		}
 		o := Order{
 			ID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF, Owner: c.Owner, Price: c.Price,
-			Qty: c.Qty, Remaining: c.Qty, Timestamp: c.Timestamp,
+			Qty: c.Qty, Remaining: c.Qty, Timestamp: c.Timestamp, StopPrice: c.StopPrice,
+		}
+		if o.StopPrice != 0 {
+			if reaches(p.last, o) {
+				emit(stopReached)
+				return evs
+			}
+			emit(Event{Kind: EventAccepted, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Qty})
+			park(o)
+			return evs
 		}
 		makers, own, why := p.makers(o, c.AllowSelfTrade)
 		if why != ReasonNone {
@@ -58,14 +84,45 @@ func (p *plainBook) apply(c Command) (evs []Event) {
 		}
 		emit(Event{Kind: EventAccepted, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Qty})
 		p.trade(o, makers, own, emit, emitAt)
+		p.trigger(c.AllowSelfTrade, emit, emitAt)
 		return evs
 	}
 
+	why := map[CommandKind]Reason{CommandCancel: ReasonUserCancel, CommandOperatorCancel: ReasonOperatorCancel, CommandAmend: ReasonAmended}[c.Kind]
+	if parked >= 0 {
+		o := p.stops[parked]
+		if c.Kind != CommandAmend {
+			p.stops = slices.Delete(p.stops, parked, parked+1)
+			emit(Event{Kind: EventCanceled, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Qty, Reason: why})
+			return evs
+		}
+		n := o
+		n.Price, n.StopPrice, n.Qty, n.Remaining = c.Price, c.StopPrice, c.Qty, c.Qty
+		switch {
+		case c.StopPrice == 0, o.Type == Market && c.Price != 0, o.Type == Limit && c.Price == 0:
+			return reject(ReasonAmendMismatch)
+		case n == o:
+			return nil
+		case reaches(p.last, n):
+			emit(stopReached)
+			return evs
+		}
+		emit(Event{Kind: EventAmended, OrderID: o.ID, MakerID: OrderID(n.Qty), Side: o.Side, Price: n.Price, Qty: n.Qty, LevelQty: Qty(n.StopPrice)})
+		if n.Price == o.Price && n.StopPrice == o.StopPrice && n.Qty < o.Qty { // it keeps its place
+			p.stops[parked] = n
+			return evs
+		}
+		p.stops = slices.Delete(p.stops, parked, parked+1)
+		park(n)
+		return evs
+	}
 	if at < 0 {
 		return reject(ReasonUnknownOrder)
 	}
+	if c.StopPrice != 0 {
+		return reject(ReasonAmendMismatch)
+	}
 	o := p.orders[at]
-	why := map[CommandKind]Reason{CommandCancel: ReasonUserCancel, CommandOperatorCancel: ReasonOperatorCancel, CommandAmend: ReasonAmended}[c.Kind]
 	if c.Kind == CommandAmend && c.Qty > o.Filled {
 		n := o
 		n.Price, n.Qty, n.Remaining = c.Price, c.Qty, c.Qty-o.Filled
@@ -86,11 +143,52 @@ func (p *plainBook) apply(c Command) (evs []Event) {
 		p.orders = slices.Delete(p.orders, at, at+1)
 		emitAt(o, Event{Kind: EventDequeued, OrderID: o.ID, Qty: o.Remaining})
 		p.trade(n, makers, own, emit, emitAt)
+		p.trigger(c.AllowSelfTrade, emit, emitAt)
 		return evs
 	}
 	p.orders = slices.Delete(p.orders, at, at+1)
 	emitAt(o, Event{Kind: EventCanceled, OrderID: o.ID, Qty: o.Remaining, Reason: why})
 	return evs
+}
+
+// reaches reports whether a trade at price last reaches the stop price of o. A
+// last of 0 is no trade.
+func reaches(last Price, o Order) bool {
+	return last != 0 && (o.Side == Buy && last >= o.StopPrice || o.Side == Sell && last <= o.StopPrice)
+}
+
+// trigger triggers the parked orders that a trade of the command has reached,
+// a buy and a sell in turns, and those that the trades of these reach.
+func (p *plainBook) trigger(allow bool, emit func(Event), emitAt func(Order, Event)) {
+	// next returns the index in stops of the order of side that goes first, or
+	// -1 if none is reached. The oldest comes first in stops.
+	next := func(side Side) int {
+		first := -1
+		for i, o := range p.stops {
+			if o.Side != side || !p.reached[o.ID] {
+				continue
+			}
+			if first < 0 || side == Buy && o.StopPrice < p.stops[first].StopPrice || side == Sell && o.StopPrice > p.stops[first].StopPrice {
+				first = i
+			}
+		}
+		return first
+	}
+	for side := Buy; ; side = side.Opposite() {
+		i := next(side)
+		if i < 0 {
+			side = side.Opposite()
+			i = next(side)
+		}
+		if i < 0 {
+			return
+		}
+		o := p.stops[i]
+		p.stops = slices.Delete(p.stops, i, i+1)
+		emit(Event{Kind: EventTriggered, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Qty, LevelQty: Qty(o.StopPrice)})
+		makers, own, _ := p.makers(o, allow) // neither FOK nor PostOnly, so never refused
+		p.trade(o, makers, own, emit, emitAt)
+	}
 }
 
 // makers returns the orders that o, which does not rest, may trade with: the

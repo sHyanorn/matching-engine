@@ -29,6 +29,7 @@ func TestCommandValidate(t *testing.T) {
 	// Well-formed commands; each failing case changes one thing.
 	limit := Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: GTC, Price: 100, Qty: 10, Timestamp: 42}
 	market := Command{Kind: CommandNewOrder, OrderID: 2, Side: Sell, Type: Market, TIF: IOC, Qty: 5}
+	stop := Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: GTC, Price: 100, StopPrice: 99, Qty: 10}
 	cancel := Command{Kind: CommandCancel, OrderID: 1, Timestamp: 43}
 	amend := Command{Kind: CommandAmend, OrderID: 1, Price: 100, Qty: 10, Timestamp: 44}
 	with := func(c Command, edit func(*Command)) Command {
@@ -53,6 +54,9 @@ func TestCommandValidate(t *testing.T) {
 		{"market ioc", market, ReasonNone},
 		{"market fok", with(market, func(c *Command) { c.TIF = FOK }), ReasonNone},
 		{"market buy at max qty", with(market, func(c *Command) { c.Side, c.Qty = Buy, MaxQty }), ReasonNone},
+		{"stop-limit", stop, ReasonNone},
+		{"stop price at max", with(stop, func(c *Command) { c.StopPrice = MaxPrice }), ReasonNone},
+		{"stop-market", with(market, func(c *Command) { c.StopPrice = 100 }), ReasonNone},
 		{"cancel", cancel, ReasonNone},
 		{"cancel with zero timestamp", with(cancel, func(c *Command) { c.Timestamp = 0 }), ReasonNone},
 
@@ -83,6 +87,15 @@ func TestCommandValidate(t *testing.T) {
 		{"market qty zero", with(market, func(c *Command) { c.Qty = 0 }), ReasonInvalidQty},
 		{"market qty above max", with(market, func(c *Command) { c.Qty = MaxQty + 1 }), ReasonInvalidQty},
 
+		{"stop limit ioc", with(stop, func(c *Command) { c.TIF = IOC }), ReasonInvalidTIF},
+		{"stop limit fok", with(stop, func(c *Command) { c.TIF = FOK }), ReasonInvalidTIF},
+		{"stop limit post-only", with(stop, func(c *Command) { c.TIF = PostOnly }), ReasonInvalidTIF},
+		{"stop market fok", with(market, func(c *Command) { c.TIF, c.StopPrice = FOK, 100 }), ReasonInvalidTIF},
+		{"stop market gtc", with(market, func(c *Command) { c.TIF, c.StopPrice = GTC, 100 }), ReasonMarketGTC},
+		{"stop-limit without a limit", with(stop, func(c *Command) { c.Price = 0 }), ReasonInvalidPrice},
+		{"stop price negative", with(stop, func(c *Command) { c.StopPrice = -1 }), ReasonInvalidStopPrice},
+		{"stop price above max", with(stop, func(c *Command) { c.StopPrice = MaxPrice + 1 }), ReasonInvalidStopPrice},
+
 		{"cancel id zero", with(cancel, func(c *Command) { c.OrderID = 0 }), ReasonInvalidOrderID},
 		{"cancel with side", with(cancel, func(c *Command) { c.Side = Buy }), ReasonUnexpectedField},
 		{"cancel with type", with(cancel, func(c *Command) { c.Type = Limit }), ReasonUnexpectedField},
@@ -94,11 +107,17 @@ func TestCommandValidate(t *testing.T) {
 		{"cancel with unknown tif", with(cancel, func(c *Command) { c.TIF = 5 }), ReasonUnexpectedField},
 		{"cancel with an owner", with(cancel, func(c *Command) { c.Owner = 1 }), ReasonUnexpectedField},
 		{"cancel allowed to self-trade", with(cancel, func(c *Command) { c.AllowSelfTrade = true }), ReasonUnexpectedField},
+		{"cancel with a stop price", with(cancel, func(c *Command) { c.StopPrice = 1 }), ReasonUnexpectedField},
 		{"cancel with negative price", with(cancel, func(c *Command) { c.Price = -1 }), ReasonUnexpectedField},
 
 		{"amend", amend, ReasonNone},
 		{"amend at max", with(amend, func(c *Command) { c.Price, c.Qty = MaxPrice, MaxQty }), ReasonNone},
 		{"amend allowed to self-trade", with(amend, func(c *Command) { c.AllowSelfTrade = true }), ReasonNone},
+		{"amend of a stop-limit order", with(amend, func(c *Command) { c.StopPrice = 100 }), ReasonNone},
+		{"amend of a stop-market order", with(amend, func(c *Command) { c.Price, c.StopPrice = 0, MaxPrice }), ReasonNone},
+		{"amend with a negative price and a stop price", with(amend, func(c *Command) { c.Price, c.StopPrice = -1, 100 }), ReasonInvalidPrice},
+		{"amend with a negative stop price", with(amend, func(c *Command) { c.StopPrice = -1 }), ReasonInvalidStopPrice},
+		{"amend with a stop price above max", with(amend, func(c *Command) { c.StopPrice = MaxPrice + 1 }), ReasonInvalidStopPrice},
 		{"amend id zero", with(amend, func(c *Command) { c.OrderID = 0 }), ReasonInvalidOrderID},
 		{"amend with side", with(amend, func(c *Command) { c.Side = Buy }), ReasonUnexpectedField},
 		{"amend with type", with(amend, func(c *Command) { c.Type = Limit }), ReasonUnexpectedField},
@@ -133,6 +152,8 @@ func TestCommandValidatePrecedence(t *testing.T) {
 		{"tif before price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, Price: -1, Qty: -1}, ReasonInvalidTIF},
 		{"market gtc before price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Market, TIF: GTC, Price: 5, Qty: -1}, ReasonMarketGTC},
 		{"price before qty", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: GTC, Qty: -1}, ReasonInvalidPrice},
+		{"tif of a stop order before price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: IOC, StopPrice: -1}, ReasonInvalidTIF},
+		{"qty before stop price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: GTC, Price: 5, StopPrice: -1}, ReasonInvalidQty},
 		{"cancel id before stray field", Command{Kind: CommandCancel, Qty: 1}, ReasonInvalidOrderID},
 	}
 	for _, tt := range tests {
@@ -146,16 +167,17 @@ func TestCommandValidatePrecedence(t *testing.T) {
 
 // statelessReasons is everything Command.Validate may return.
 var statelessReasons = map[Reason]bool{
-	ReasonNone:            true,
-	ReasonInvalidCommand:  true,
-	ReasonInvalidOrderID:  true,
-	ReasonInvalidSide:     true,
-	ReasonInvalidType:     true,
-	ReasonInvalidTIF:      true,
-	ReasonMarketGTC:       true,
-	ReasonInvalidPrice:    true,
-	ReasonInvalidQty:      true,
-	ReasonUnexpectedField: true,
+	ReasonNone:             true,
+	ReasonInvalidCommand:   true,
+	ReasonInvalidOrderID:   true,
+	ReasonInvalidSide:      true,
+	ReasonInvalidType:      true,
+	ReasonInvalidTIF:       true,
+	ReasonMarketGTC:        true,
+	ReasonInvalidPrice:     true,
+	ReasonInvalidQty:       true,
+	ReasonUnexpectedField:  true,
+	ReasonInvalidStopPrice: true,
 }
 
 // FuzzCommandValidate builds a Command straight from fuzz arguments, so every
@@ -178,14 +200,17 @@ func FuzzCommandValidate(f *testing.F) {
 		{Kind: CommandCancel, OrderID: 1, Price: -1},
 		{Kind: CommandCancel, OrderID: 1, TIF: 9},
 		{Kind: CommandAmend, OrderID: 1, Price: MaxPrice, Qty: MaxQty},
+		{Kind: CommandNewOrder, OrderID: 6, Side: Buy, Type: Limit, TIF: GTC, Price: 1, Qty: 1, StopPrice: MaxPrice},
+		{Kind: CommandNewOrder, OrderID: 7, Side: Sell, Type: Market, TIF: IOC, Qty: 1, StopPrice: 1},
+		{Kind: CommandAmend, OrderID: 7, Qty: 1, StopPrice: 2},
 		{},
 	} {
-		f.Add(uint8(c.Kind), uint8(c.Side), uint8(c.Type), uint8(c.TIF), uint64(c.OrderID), int64(c.Price), int64(c.Qty), c.Timestamp)
+		f.Add(uint8(c.Kind), uint8(c.Side), uint8(c.Type), uint8(c.TIF), uint64(c.OrderID), int64(c.Price), int64(c.Qty), int64(c.StopPrice), c.Timestamp)
 	}
-	f.Fuzz(func(t *testing.T, kind, side, typ, tif uint8, id uint64, price, qty, ts int64) {
+	f.Fuzz(func(t *testing.T, kind, side, typ, tif uint8, id uint64, price, qty, stop, ts int64) {
 		c := Command{
 			Kind: CommandKind(kind), Side: Side(side), Type: OrderType(typ), TIF: TIF(tif),
-			OrderID: OrderID(id), Price: Price(price), Qty: Qty(qty), Timestamp: ts,
+			OrderID: OrderID(id), Price: Price(price), Qty: Qty(qty), StopPrice: Price(stop), Timestamp: ts,
 		}
 		r := c.Validate()
 		if again := c.Validate(); again != r {
@@ -207,6 +232,9 @@ func checkAccepted(t *testing.T, c Command) {
 	if c.OrderID == 0 {
 		t.Fatalf("accepted %+v with OrderID 0", c)
 	}
+	if c.StopPrice < 0 || c.StopPrice > MaxPrice {
+		t.Fatalf("accepted %+v with stop price out of range", c)
+	}
 	switch c.Kind {
 	case CommandNewOrder:
 		if !c.Side.Valid() || !c.Type.Valid() || !c.TIF.Valid() {
@@ -225,15 +253,21 @@ func checkAccepted(t *testing.T, c Command) {
 				t.Fatalf("accepted market %+v that has a price or could rest", c)
 			}
 		}
+		if stopLimit := c.Type == Limit && c.TIF == GTC; c.StopPrice != 0 && !stopLimit && (c.Type != Market || c.TIF != IOC) {
+			t.Fatalf("accepted %+v, which cannot have a stop price", c)
+		}
 	case CommandCancel, CommandOperatorCancel:
 		if c != (Command{Kind: c.Kind, OrderID: c.OrderID, Timestamp: c.Timestamp}) {
 			t.Fatalf("accepted cancel %+v with stray fields", c)
 		}
 	case CommandAmend:
-		if c.Price < 1 || c.Price > MaxPrice || c.Qty < 1 || c.Qty > MaxQty {
+		if c.Price < 0 || c.Price > MaxPrice || c.Qty < 1 || c.Qty > MaxQty {
 			t.Fatalf("accepted amend %+v with a price or qty out of range", c)
 		}
-		if c != (Command{Kind: c.Kind, OrderID: c.OrderID, Price: c.Price, Qty: c.Qty, Timestamp: c.Timestamp}) {
+		if c.Price == 0 && c.StopPrice == 0 {
+			t.Fatalf("accepted amend %+v without any price", c)
+		}
+		if c != (Command{Kind: c.Kind, OrderID: c.OrderID, Price: c.Price, Qty: c.Qty, StopPrice: c.StopPrice, Timestamp: c.Timestamp}) {
 			t.Fatalf("accepted amend %+v with stray fields", c)
 		}
 	default:

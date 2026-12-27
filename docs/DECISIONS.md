@@ -908,3 +908,39 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: An engine without streams must not pay for them, and 2% is about what 20 rounds can tell on a cloud VM (D110). 1,000 readers do work of their own on the same CPUs, so their line is lower
 - Update 2026-12-27, the first result: one line failed. With 1,000 streams the load test answers 0.787 of the requests that f0b6a6c does, below 0.90 (`bench-results/account-stream`)
 - Update 2026-12-27, the cause and the second result: Most of the cost is the one stream of the account that trades, which gets every event. Ten rounds cannot tell the cost of the 999 idle ones (0.983) from nothing. Events that come together now share a message (D130), and all 20 rounds ran again: 0.870, still below 0.90. The other three lines held both times. The line stays, and docs/releases names the figure. More than a third of the CPU time that the streams add is that of their client, which runs on the engine's machine
+
+## D135 A stop order is parked beside the book until a trade reaches its price
+- Date: 2026-12-27
+- Decision: A new order can have a stop price. It is then `parked`: no depth shows it and it trades with nobody, until a trade of the symbol is made at its stop price or beyond, at or above it for a buy and at or below it for a sell. Then it is `triggered` and goes on as a new order would. The rules are those of [Eurex T7 15.0](https://www.cashmarket.deutsche-boerse.com/resource/blob/5409264/023659e230f0c441883c6ad093434a91/data/T7_Release_15.0_-_Functional_Reference-Part_1_Version_2.pdf) (4.3) unless another source stands beside them:
+  - `limit` with `gtc` is a stop-limit order, and `market` with `ioc` a stop-market order. No other type and `tif` can have a stop price
+  - The last trade decides when the order arrives. If it has reached the stop price already, the order is rejected with the reason `stop_reached`, and the event names the price of that trade. [CME](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457087412) takes such an order at no other price either. Before the first trade no price is reached
+  - Stops are triggered after the command that trades is done with its own order, also with what of it rests. Every price that the command traded at counts, and the last one is the next command's last trade
+  - They are triggered one by one, a buy and a sell in turns, a buy first. The buy with the lowest stop price goes first, the sell with the highest, and at one stop price the one that was parked first. Each is matched to its end before the next. Those that its trades reach join the others in the same order
+  - All of it is part of the one command that made the first trade, so no command comes in between, and a replay does the same from the log alone. An order is triggered once
+  - A triggered order is the taker. It stops at an order of its own account (D095) if the command that set it off says so, as the engine sets this for all commands alike
+  - A cancel takes a parked order out like any other
+- How many events a command can have: 4, one for each order in the book, and 3 for each parked one. There is no limit on the number of parked orders, as there is none on open ones
+- Rationale: A client that watches the price itself has no protection once its line breaks
+- Alternatives: triggering at once an order whose price is reached when it arrives (it would trade at a price that its owner did not expect, and a mistyped side or price would trade at once); triggering in the middle of a match (the stops would take what the order before them still had to trade with); a command of its own in the log for each triggered order (a crash could leave some without theirs, and other orders would come in between)
+- Limits: A symbol does nothing else while stops are triggered. A stop-market order that finds nobody to trade with is canceled, as a market order is
+
+## D136 An amend fits the order it is for
+- Date: 2026-12-27
+- Decision: An amend of a parked order names its stop price, its limit price if it has one, and its quantity, and can change each of them. Its numbers are those of D126. With less quantity and nothing else changed the order keeps its place among those of its stop price, and otherwise it goes behind them
+  - An amend to a stop price that the last trade has reached is refused with `stop_reached`, as a new order is, and the order stays as it was
+  - An amend with a stop price for an order that is not parked is refused with `amend_mismatch`, and so is one without a stop price for an order that is, one with a limit price for a stop-market order, and one without for a stop-limit order
+  - Both refusals use the number up, as `would_trade` does: a copy that is held up on its way could otherwise be done once the order is triggered or the price has moved
+- Rationale: The order can be triggered while its amend is on the way. An amend that was meant for a parked order must not move one that is in the book, nor the other way round, and the client has to be told which of the two it is
+- Alternatives: an amend without a stop price that leaves the stop price as it is (it would move the limit of an order whose owner may think that it is in the book, and there would be two ways to say the same, which D125 decided against)
+- Limits: A stop-limit order cannot become a stop-market order, or lose its stop price
+
+## D139 What stop orders may cost the others: the rule, fixed before any run
+- Date: 2026-12-27
+- Decision: The commit with stop orders (after) is compared with 7c320c8, the last one without them (before), under orders that have no stop price. Four cases run by turns in 20 rounds on one machine with nothing else running, another one first in each round: before, before once more with another layout of the program (same), after, and after with 100,000 parked stop orders that no price of the load reaches (parked). The loads and the arithmetic are those of [`bench-results/amend`](../bench-results/amend/README.md):
+  - the core: the flow of SPEC §9 at sd=5 and at sd=50, all four books in one program, which is linked 20 times
+  - the engine: `BenchmarkPlaceOrder` and `BenchmarkRestAndCancel`, each command answered before the next, on four CPUs
+  - the load test: `cmd/engine` and `cmd/loadgen` over HTTP at 10,000 requests/s, the p50 from an order to the push of its trade
+- The line: for each load, after and parked each take at most 1.02 times as long as before. The figure is the mean over the links for the core and the median over the rounds for the others, with its 95% interval and its range, and the same of before to itself stands beside it
+- If a line fails, it is published as failed and the cause is looked for once. The line does not move
+- Without a line: how long 10,000 and 100,000 stops that one trade reaches hold up their symbol, for stop-limit orders that rest and for stop-market orders that trade
+- Rationale: Whoever sends no stop orders should not pay for them. 2% is the line of D129 and D134, and about what 20 rounds can tell on a cloud VM (D110)

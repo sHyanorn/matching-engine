@@ -194,6 +194,7 @@ func TestScenarioTables(t *testing.T) {
 		{"self trade", selfTradeScenarios, 10, false},
 		{"amend", amendScenarios, 16, false},
 		{"post-only", postOnlyScenarios, 6, false},
+		{"stop", stopScenarios, 30, false},
 	}
 	for _, tt := range tables {
 		if len(tt.table) < tt.min {
@@ -424,7 +425,7 @@ func (r *scenarioRun) record(c Command, evs []Event) {
 			o.Price, o.Qty = e.Price, e.Qty
 		case EventCanceled:
 			r.entry(e.OrderID).canceled += e.Qty
-		case EventRejected, EventDequeued:
+		case EventRejected, EventDequeued, EventParked, EventTriggered:
 			// Changes no order.
 		}
 	}
