@@ -7,7 +7,7 @@ import (
 
 // TestAmendReplies: the replies to amends that keep the place, that queue the
 // order again, that trade, that change nothing and that end the order, field
-// by field.
+// by field, and what /metrics counts of them.
 func TestAmendReplies(t *testing.T) {
 	env := newEnv(t, envConfig{})
 	ask := env.place(t, limitOrder("sell", 105, 2)).Order.OrderID
@@ -50,6 +50,12 @@ func TestAmendReplies(t *testing.T) {
 	checkEvents(t, r, 11, 0, event{Type: "canceled", OrderID: id, Side: "buy", Price: 105, Qty: 6, Reason: "amended", LevelSide: "buy"})
 	r = env.amend(t, id, 105, 2, 4)
 	status(r, func(*orderStatus) {})
+
+	m := env.metrics(t)
+	if trades, done, again := m.value("matching_engine_trades_total", "symbol", btc), m.value("matching_engine_amends_total", "symbol", btc, "result", "amended"),
+		m.value("matching_engine_amends_total", "symbol", btc, "result", "retried"); trades != 1 || done != 4 || again != 2 {
+		t.Errorf("counted %v trades, %v amends and %v sent again, want 1, 4 and 2", trades, done, again)
+	}
 }
 
 // TestAmendErrors: the errors of an amend. None of them changes the order.
