@@ -1,0 +1,19 @@
+# Amends and post-only orders, before and after (D125 to D128)
+
+Two questions: does a stream without the new commands run as fast as before,
+and what does an amend cost beside a cancel and a new order?
+
+## The rules, fixed before the first run
+
+- Before is f0b6a6c, version 0.4.0. After is the commit that `out/env.txt` names. Both run on one cloud VM with nothing else running, by `run.sh`, in 20 rounds.
+- A round runs three cases by turns: before, after, and same, which is before once more. Same shows how far two runs of one program lie apart. The benchmark programs are linked anew each round with a random layout, as where the linker puts the code moves the time by 1 to 3% (`../self-trade`).
+- In each round a benchmark runs three times for each case, by turns, and the median counts, as other machines on the host can hold one run up. The load test runs once for each case.
+- Three loads, none with an amend or a post-only order:
+  - the core: `BenchmarkApply`, the flow of SPEC §9 at sd=5 and sd=50, on one CPU;
+  - the engine: `BenchmarkPlaceOrder` and `BenchmarkRestAndCancel`, each command answered before the next, on four CPUs;
+  - the load test: `cmd/engine` and `cmd/loadgen` of 0.4.0 at 10,000 requests/s, 2 s of warm-up and 10 s measured, from an order to the push of its trade.
+- The figure is the median over the rounds of the ratio to before in the same round, with its 95% bootstrap interval and its range.
+- A difference shows if the interval of after leaves out 1 and its median lies outside the interval of same. Then the code after is slower or faster by that median. Without both, no difference shows, which is what "within the noise" means here.
+- If after is slower by more than 2%, the cause is looked for in the code, and changed code runs all rounds again. A smaller loss is published as one.
+- A run that loadgen calls invalid takes its round out of the load test. With more than 5 such rounds the load test has no figure.
+- An amend has no line to meet: `BenchmarkAmend` runs three times a round, on after, and each way to change an order is compared with the cancel and the new order of the same round.
