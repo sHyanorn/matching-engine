@@ -27,9 +27,9 @@ var (
 	badCopy    = flag.String("bad-copy", "", "directory on another disk to back the data up to, and to start on")
 )
 
-// badCounts holds, for each symbol, the commands answered with events and the
-// records that counted as on disk.
-type badCounts struct{ Answered, Synced []uint64 }
+// badCounts holds, for each symbol, the commands answered with events, the
+// amends among them and the records that counted as on disk.
+type badCounts struct{ Answered, Amended, Synced []uint64 }
 
 // badConfig returns the configuration of the tests, and skips them if the
 // script does not run them.
@@ -67,14 +67,21 @@ func writeBadCounts(t *testing.T, c badCounts) {
 	}
 }
 
-// placeAll sends an order to every symbol, counts in answered those that took
-// effect and returns how many logs have failed.
-func placeAll(t *testing.T, e *Engine, answered []uint64) (failed int) {
+// placeAll sends an order to every symbol and amends it, counts in c the
+// commands that took effect and returns how many logs have failed.
+func placeAll(t *testing.T, e *Engine, c badCounts) (failed int) {
 	t.Helper()
+	ctx := context.Background()
 	for i, m := range e.markets {
-		r, err := e.PlaceOrder(context.Background(), limitOrder(m.symbol, book.Buy, 100, 1))
+		r, err := e.PlaceOrder(ctx, limitOrder(m.symbol, book.Buy, 100, 1))
 		if len(r.Events) > 0 { // also with ErrLogFailed
-			answered[i]++
+			c.Answered[i]++
+		}
+		if err == nil {
+			if r, err = e.AmendOrder(ctx, Amend{0, r.OrderID, 101, 2, 1}); len(r.Events) > 0 {
+				c.Answered[i]++
+				c.Amended[i]++
+			}
 		}
 		if errors.Is(err, ErrLogFailed) {
 			failed++
@@ -85,8 +92,8 @@ func placeAll(t *testing.T, e *Engine, answered []uint64) (failed int) {
 	return failed
 }
 
-// TestDiskError sends orders to every symbol, has the disk fail and sends
-// more, until each log has failed. It ends as a kill would.
+// TestDiskError sends orders and amends to every symbol, has the disk fail and
+// sends more, until each log has failed. It ends as a kill would.
 func TestDiskError(t *testing.T) {
 	cfg := badConfig(t)
 	e, err := New(cfg)
@@ -94,12 +101,12 @@ func TestDiskError(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := len(cfg.Symbols)
-	c := badCounts{make([]uint64, n), make([]uint64, n)}
+	c := badCounts{make([]uint64, n), make([]uint64, n), make([]uint64, n)}
 	for range 20 {
-		placeAll(t, e, c.Answered)
+		placeAll(t, e, c)
 	}
 	for _, m := range e.markets {
-		waitFor(t, "20 records on disk", func() bool { return m.log.synced.has(20) })
+		waitFor(t, "40 records on disk", func() bool { return m.log.synced.has(40) })
 	}
 	f, err := os.Create(*badFill)
 	if err != nil {
@@ -108,7 +115,7 @@ func TestDiskError(t *testing.T) {
 	if _, err := io.Copy(f, endless{}); err == nil {
 		t.Fatal("the disk does not fill")
 	}
-	for placeAll(t, e, c.Answered) < n {
+	for placeAll(t, e, c) < n {
 	}
 	all, good := uint64(0), uint64(0)
 	for i, m := range e.markets {
@@ -172,10 +179,20 @@ func TestStartAfterDiskError(t *testing.T) {
 			t.Errorf("%s has %d commands, %d were answered with events", m.symbol, m.log.records, c.Answered[i])
 		}
 		all += m.log.records
+		amended := uint64(0)
+		open, _, err := e.OpenOrders(context.Background(), 0, m.symbol, "", 0, int(m.log.records))
+		for _, o := range open {
+			if o.Amends == 1 && o.Price == 101 && o.Qty == 2 {
+				amended++
+			}
+		}
+		if err != nil || amended != c.Amended[i] {
+			t.Errorf("%s has %d amended orders, %v; %d amends were answered with events", m.symbol, amended, err, c.Amended[i])
+		}
 	}
 	if *badCopy == "" {
 		for range 20 {
-			if n := placeAll(t, e, c.Answered); n > 0 {
+			if n := placeAll(t, e, c); n > 0 {
 				t.Fatalf("%d logs failed", n)
 			}
 		}

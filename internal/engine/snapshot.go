@@ -24,10 +24,12 @@ import (
 //	          the log's time i64 | 1 if the symbol is halted, u8
 //	resting:  count u32, then each resting order in queue order
 //	          (book.Book.Orders): order | account u32 |
-//	          client_id length u8 | client_id
+//	          client_id length u8 | client_id | amends u32, then for an
+//	          amended order with a client_id the price i64 | qty i64 it was
+//	          placed with, which a retry repeats
 //	finished: count u32 | next u32, then the ring of finished orders as it
 //	          lies in memory: order | state u8 | reason u8 | account u32 |
-//	          client_id length u8 | client_id
+//	          client_id length u8 | client_id | amends u32
 //	names:    count u32, then the client_id names that finished orders
 //	          still hold, in the order they ended: account u32 |
 //	          client_id length u8 | client_id | order ID u64 | side u8 |
@@ -47,6 +49,9 @@ import (
 //
 // A resting order with a client_id holds its name, so no section lists it.
 //
+// Version 3, of v0.3.0 to v0.4.0, is read too. It has no amends, as there
+// were none.
+//
 // Version 2, of v0.2.0 and v0.2.1, is read too. It does not say whether the
 // symbol is halted, as it never was. Its trades have no accounts:
 // they are those of the trades' orders, or 0 if one of the two is no longer
@@ -60,7 +65,7 @@ import (
 
 const (
 	snapMagic   = "MESNAPSH"
-	snapVersion = 3
+	snapVersion = 4
 
 	snapOrderSize = 3 + 6*8
 	snapNameMin   = 4 + 1 + 1 + 8 + 3 + 8 + 8 // of version 1, with a client_id of one byte
@@ -114,6 +119,11 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 		}
 		dst = appendSnapOrder(dst, o)
 		dst = appendClient(dst, s.Account, s.ClientID)
+		dst = le.AppendUint32(dst, s.Amends)
+		if s.Amends > 0 && s.name != nil {
+			dst = le.AppendUint64(dst, uint64(s.name.price))
+			dst = le.AppendUint64(dst, uint64(s.name.qty))
+		}
 	}
 	dst = le.AppendUint32(dst, uint32(len(t.ring)))
 	dst = le.AppendUint32(dst, uint32(t.next))
@@ -121,6 +131,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 		dst = appendSnapOrder(dst, s.Order)
 		dst = append(dst, byte(s.State), byte(s.Reason))
 		dst = appendClient(dst, s.Account, s.ClientID)
+		dst = le.AppendUint32(dst, s.Amends)
 	}
 	dst = le.AppendUint32(dst, uint32(names))
 	for n := m.names.oldest; n != nil; n = n.later {
@@ -280,6 +291,12 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		o.Owner = uint32(a)
 		resting[i] = o
 		open[i] = &openOrder{OrderStatus: OrderStatus{Order: o, Account: a, Symbol: m.symbol, ClientID: id, State: StateOpen}}
+		if version > 3 {
+			open[i].Amends = r.u32()
+		}
+		if open[i].Amends > 0 && id != "" {
+			open[i].name = &name{price: book.Price(r.u64()), qty: book.Qty(r.u64())} // for the claim below
+		}
 	}
 	bk, err := book.Restore(resting, lastSeq)
 	if err != nil {
@@ -301,6 +318,9 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		s.State, s.Reason = OrderState(r.u8()), book.Reason(r.u8())
 		if s.Account, s.ClientID, err = r.client(); err != nil {
 			return bad("%v", err)
+		}
+		if version > 3 {
+			s.Amends = r.u32()
 		}
 		s.Symbol, s.Owner = m.symbol, uint32(s.Account)
 		if s.State < StateFilled || s.State > StateRejected || !ours(s.ID) {
@@ -374,7 +394,11 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	slices.SortFunc(open, func(a, b *openOrder) int { return cmp.Compare(a.RestedSeq, b.RestedSeq) })
 	for _, o := range open {
 		if o.ClientID != "" {
-			o.name = m.names.table.take(o.Account, o.ClientID, book.Command{OrderID: o.ID, Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty})
+			placed := book.Command{OrderID: o.ID, Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty}
+			if o.name != nil {
+				placed.Price, placed.Qty = o.name.price, o.name.qty
+			}
+			o.name = m.names.table.take(o.Account, o.ClientID, placed)
 		}
 		t.rest(o)
 	}

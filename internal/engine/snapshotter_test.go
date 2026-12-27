@@ -24,12 +24,14 @@ import (
 type orderer interface {
 	PlaceOrder(ctx context.Context, o NewOrder) (Result, error)
 	CancelOrder(ctx context.Context, account Account, id book.OrderID) (Result, error)
+	AmendOrder(ctx context.Context, a Amend) (Result, error)
 }
 
 // traffic makes random requests for one symbol: orders of every type from
 // three accounts, a few invalid, some named by a client_id and some sent
-// again under their name with the same or another quantity, and cancels by
-// the owner, by another account and of orders the symbol does not have.
+// again under their name with the same or another quantity, cancels by the
+// owner, by another account and of orders the symbol does not have, and
+// amends, some of them sent again.
 type traffic struct {
 	symbol string
 	index  int
@@ -38,11 +40,12 @@ type traffic struct {
 	r      *rand.Rand
 	placed []NewOrder
 	ids    []book.OrderID
+	amends map[book.OrderID]uint32 // how often an order was amended
 }
 
 func newTraffic(symbol string, index int, layout idLayout, seed uint64) *traffic {
 	src := rand.NewPCG(seed, 0x51a9)
-	return &traffic{symbol: symbol, index: index, layout: layout, src: src, r: rand.New(src)}
+	return &traffic{symbol: symbol, index: index, layout: layout, src: src, r: rand.New(src), amends: map[book.OrderID]uint32{}}
 }
 
 // clone returns a copy of g that makes the requests g would make next.
@@ -50,7 +53,7 @@ func (g *traffic) clone() *traffic {
 	c := *g
 	src := *g.src
 	c.src, c.r = &src, rand.New(&src)
-	c.placed, c.ids = slices.Clone(g.placed), slices.Clone(g.ids)
+	c.placed, c.ids, c.amends = slices.Clone(g.placed), slices.Clone(g.ids), maps.Clone(g.amends)
 	return &c
 }
 
@@ -80,6 +83,27 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 				o.Qty++
 			}
 			res, err = e.PlaceOrder(ctx, o)
+		case k < 46 && len(g.ids) > 0:
+			// Of a late order, as few of the others are still open.
+			j := len(g.ids) - 1 - r.IntN(min(len(g.ids), 30))
+			o := &g.placed[j]
+			a := Amend{o.Account, g.ids[j], max(1, o.Price), o.Qty, g.amends[g.ids[j]] + 1}
+			if r.IntN(2) == 0 {
+				a.Price = book.Price(995 + r.IntN(11))
+			}
+			if r.IntN(4) > 0 {
+				a.Qty = book.Qty(1 + r.IntN(12))
+			}
+			if r.IntN(12) == 0 {
+				a.Account += 10 // a stranger
+			}
+			res, err = e.AmendOrder(ctx, a)
+			if err == nil && len(res.Events) > 0 {
+				g.amends[a.OrderID]++
+				if again, err := e.AmendOrder(ctx, a); r.IntN(4) == 0 && (err != nil || len(again.Events) > 0 || again.Status != res.Status) {
+					return results, fmt.Errorf("%s: amend %+v sent again: %+v, %w; the first time %+v", g.symbol, a, again, err, res)
+				}
+			}
 		default:
 			o := NewOrder{Account: acct, Symbol: g.symbol, Side: book.Side(1 + r.IntN(2)), Type: book.Limit, TIF: book.GTC,
 				Price: book.Price(995 + r.IntN(11)), Qty: book.Qty(1 + r.IntN(9))}
@@ -94,6 +118,8 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 				o.Type, o.TIF, o.Price = book.Market, book.FOK, 0
 			case 4:
 				o.Qty = 0 // invalid
+			case 5:
+				o.TIF = book.PostOnly
 			}
 			if r.IntN(3) == 0 {
 				o.ClientID = fmt.Sprintf("%s-%d", g.symbol, r.IntN(40))
@@ -106,7 +132,7 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 		var inv *InvalidError
 		switch {
 		case errors.As(err, &inv), errors.Is(err, ErrOrderFinished), errors.Is(err, ErrUnknownOrder), errors.Is(err, ErrClientIDReused):
-		case err != nil:
+		case err != nil && !errors.Is(err, ErrWouldTrade):
 			return results, fmt.Errorf("%s: %w", g.symbol, err)
 		case len(res.Events) > 0:
 			results = append(results, res)
@@ -142,6 +168,10 @@ func (r *replyLog) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 
 func (r *replyLog) CancelOrder(ctx context.Context, account Account, id book.OrderID) (Result, error) {
 	return r.record(r.e.CancelOrder(ctx, account, id))
+}
+
+func (r *replyLog) AmendOrder(ctx context.Context, a Amend) (Result, error) {
+	return r.record(r.e.AmendOrder(ctx, a))
 }
 
 // waitSnapshots waits until e's snapshotter has covered every segment its

@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -17,8 +16,9 @@ const (
 	reqCommand  reqKind = iota + 1 // log cmd, then apply it to the book
 	reqRetry                       // a new order whose client_id another order holds: answer with that one
 	reqReused                      // the same, but the two ask for different things: refuse it
-	reqHalted                      // a new order while the symbol is halted: refuse it
-	reqBadPrice                    // a new order with a price outside the symbol's limits: refuse it
+	reqAsAsked                     // an amend whose order has the price and quantity it asks for: answer with the order
+	reqHalted                      // a new order or an amend while the symbol is halted: refuse it
+	reqBadPrice                    // one with a price outside the symbol's limits: refuse it
 	reqBadQty                      // the same for its quantity
 	reqRead                        // run read
 )
@@ -31,6 +31,7 @@ const (
 type request struct {
 	kind     reqKind
 	account  Account
+	amend    uint32 // the number of an amend
 	cmd      book.Command
 	clientID string
 	name     *name // the client_id's: the order's own, or for a retry the one that holds it
@@ -197,7 +198,7 @@ func (m *market) replay(rec logRecord, onReplay func(symbol string, evs []book.E
 			n = m.names.table.take(rec.account, rec.clientID, c)
 		}
 	}
-	if _, _, err := m.apply(c, rec.account, rec.clientID, n); err == nil && onReplay != nil {
+	if _, err := m.apply(rec, n); onReplay != nil && (err == nil || len(m.out) > 0) {
 		onReplay(m.symbol, slices.Clone(m.out))
 	}
 	return nil
@@ -265,7 +266,8 @@ func (m *market) drain() bool {
 // every request is handled in arrival order, so a query sees the book as the
 // commands before it left it. A new order whose client_id another order of
 // the account holds at that time is not logged (D063, D079), nor is any other
-// while the symbol is halted (D093) or outside its limits (D094). Once every
+// while the symbol is halted (D093) or outside its limits (D094). Nor is an
+// amend that asks for what its order has (D126). Once every
 // reply is out, a full segment is sealed (D072); the snapshotter is told once
 // the seal is durable.
 //
@@ -299,14 +301,19 @@ func (m *market) process(batch []request) {
 					}
 				}
 			}
-			if r.kind != reqCommand {
-				continue
+		}
+		if r.cmd.Kind == book.CommandAmend {
+			if r.kind = m.admit(r.cmd, halted); r.kind == reqCommand && m.asAsked(r, batch[:i]) {
+				r.kind = reqAsAsked
 			}
+		}
+		if r.kind != reqCommand {
+			continue
 		}
 		if changesTrading(r.cmd.Kind) {
 			halted = r.cmd.Kind == commandHalt
 		}
-		m.logBuf = appendRecord(m.logBuf, logRecord{cmd: r.cmd, account: r.account, clientID: r.clientID})
+		m.logBuf = appendRecord(m.logBuf, logRecord{r.cmd, r.account, r.clientID, r.amend})
 		m.recEnds = append(m.recEnds, len(m.logBuf))
 	}
 	logged, unsynced := m.log.write(m.logBuf, m.recEnds)
@@ -326,15 +333,19 @@ func (m *market) process(batch []request) {
 				break
 			}
 			was := m.halted.Load()
-			if resp.status, _, resp.err = m.apply(r.cmd, r.account, r.clientID, r.name); resp.err != nil {
-				break // a cancel that did not reach the book
-			}
+			resp.status, resp.err = m.apply(logRecord{r.cmd, r.account, r.clientID, r.amend}, r.name)
 			if changesTrading(r.cmd.Kind) {
 				resp.err = unsynced
 				if now := m.halted.Load(); now != was {
 					m.publish(Update{Symbol: m.symbol, Halted: now, Resumed: !now})
 				}
 				break
+			}
+			if resp.err == nil {
+				resp.err = unsynced
+			}
+			if len(m.out) == 0 {
+				break // a cancel or an amend that did not reach the book
 			}
 			resp.firstTrade = m.firstTrade
 			if m.firstTrade != 0 && m.traded != nil {
@@ -348,10 +359,9 @@ func (m *market) process(batch []request) {
 				// sink uses the events before it returns.
 				resp.events = slices.Clone(m.out)
 			}
-			resp.err = unsynced
 			m.publish(Update{Symbol: m.symbol, Events: resp.events, FirstTrade: resp.firstTrade})
-		case reqHalted, reqBadPrice, reqBadQty:
-			resp.err = m.refusal(r.kind)
+		case reqAsAsked, reqHalted, reqBadPrice, reqBadQty:
+			resp = m.notLogged(r)
 		case reqRetry, reqReused:
 			resp = m.retry(r)
 		case reqRead:
@@ -397,6 +407,39 @@ func (m *market) retry(r *request) response {
 	return response{id: id, status: st, err: m.log.err()}
 }
 
+// asAsked reports whether r, an amend, asks for what its order has, so that
+// there is nothing to do and to log. An amend of the same order in before,
+// the requests before r in the batch, can change that, and then apply finds
+// out.
+func (m *market) asAsked(r *request, before []request) bool {
+	if _, todo, err := m.orders.amendable(r.cmd, r.account, r.amend); todo || err != nil {
+		return false
+	}
+	for i := range before {
+		if b := &before[i]; b.cmd.Kind == book.CommandAmend && b.cmd.OrderID == r.cmd.OrderID {
+			return false
+		}
+	}
+	return true
+}
+
+// notLogged answers r, a new order that is refused, or an amend that is
+// refused or asks for what its order has. An amend that was done before is no
+// new one, so it is not refused. Its status comes with the log's failure, if
+// any, as for a retry (D123).
+func (m *market) notLogged(r *request) response {
+	if r.cmd.Kind == book.CommandAmend {
+		st, todo, err := m.orders.amendable(r.cmd, r.account, r.amend)
+		if !todo && err == nil {
+			return response{status: st, err: m.log.err()}
+		}
+		if r.kind == reqAsAsked {
+			return response{status: st, err: err} // it finished within the batch
+		}
+	}
+	return response{err: m.refusal(r.kind)}
+}
+
 // depth returns up to n levels of each side, none if n is 0, with the last
 // event and trade.
 func (m *market) depth(n int) Depth {
@@ -407,35 +450,47 @@ func (m *market) depth(n int) Depth {
 	return d
 }
 
-// apply applies one logged command, sent by account, to the book, the order
-// statuses, the trades and the names; n is the name of a new order with a
-// client_id. It leaves the events in m.out and returns the status of the
-// order the command concerns. A cancel reaches the book only if its order
-// rests and account placed it or the operator asks; any other cancel changes
+// apply applies one logged command to the book, the order statuses, the
+// trades and the names; n is the name of a new order with a client_id. It
+// leaves the events in m.out and returns the status of the order the command
+// concerns. A cancel reaches the book only if its order rests and the
+// record's account placed it or the operator asks; any other cancel changes
 // nothing, leaves m.out empty and returns the error from
-// orderTracker.cancelable (D061). Commands are applied here both live and on
-// replay, so replay makes the same decisions from the logged accounts.
-func (m *market) apply(c book.Command, account Account, clientID string, n *name) (OrderStatus, bool, error) {
+// orderTracker.cancelable (D061). So does an amend that is not to be done,
+// with what orderTracker.amendable returns. One that the book refuses returns
+// ErrWouldTrade with its event. Commands are applied here both live and on
+// replay, so replay makes the same decisions from the records and the book
+// alone.
+func (m *market) apply(rec logRecord, n *name) (OrderStatus, error) {
+	c := rec.cmd
 	m.out, m.firstTrade = m.out[:0], 0
 	m.names.advance(c.Timestamp)
-	if changesTrading(c.Kind) {
+	switch c.Kind {
+	case commandHalt, commandResume:
 		m.halted.Store(c.Kind == commandHalt)
-		return OrderStatus{}, false, nil
-	}
-	if c.Kind != book.CommandNewOrder {
-		if st, err := m.orders.cancelable(c, account); err != nil {
-			return st, errors.Is(err, ErrOrderFinished), err
+		return OrderStatus{}, nil
+	case book.CommandNewOrder:
+	case book.CommandAmend:
+		if st, todo, err := m.orders.amendable(c, rec.account, rec.amend); !todo {
+			return st, err
+		}
+	default:
+		if st, err := m.orders.cancelable(c, rec.account); err != nil {
+			return st, err
 		}
 	}
 	m.out = m.book.Apply(c, m.out)
-	st, found := m.orders.track(c, account, clientID, n, m.out)
-	m.firstTrade = m.tape.record(m.out, account, m.orders.makers)
+	st := m.orders.track(c, rec.account, rec.clientID, n, m.out)
+	m.firstTrade = m.tape.record(m.out, rec.account, m.orders.makers)
 	if len(m.orders.ended) > 0 {
 		m.names.end(m.orders.ended)
 		clear(m.orders.ended)
 		m.orders.ended = m.orders.ended[:0]
 	}
-	return st, found, nil
+	if c.Kind == book.CommandAmend && m.out[0].Kind == book.EventRejected {
+		return st, ErrWouldTrade
+	}
+	return st, nil
 }
 
 // shutdown runs when the loop ends: it ends every subscription, then has

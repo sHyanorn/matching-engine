@@ -27,13 +27,17 @@ import (
 //	<symbol>.<first record, 16 lowercase hex digits>.seg holds records:
 //	header:  the same header | first record u64
 //	record:  payload length u32 | payload | CRC-32C of payload u32
-//	payload: kind u8, plus 128 for a new order that must not trade with
-//	         its account's own | side u8 | type u8 | tif u8 | order ID u64 |
-//	         price i64 | qty i64 | timestamp i64 | account u32 |
-//	         client_id length u8 | client_id
+//	payload: kind u8, plus 128 for a new order or an amend that must not
+//	         trade with its account's own | side u8 | type u8 | tif u8 |
+//	         order ID u64 | price i64 | qty i64 | timestamp i64 |
+//	         account u32 | client_id length u8 | client_id
+//
+// An amend has no client_id. In its place, with its length, stands the
+// number of the amend, u32 (D126).
 //
 // The account is the one that placed a new order, or that asked for a
-// cancel (D061), and 0 for the operator's cancel; version 2 added it.
+// cancel or an amend (D061), and 0 for the operator's cancel; version 2
+// added it.
 // Version 3 added the number of low bits of an order ID that hold its
 // symbol's index, 8 or 16 (D065, D066). Up to version 3 a symbol's log was
 // one file, <symbol>.log, holding the header and every record; version 4
@@ -44,7 +48,8 @@ import (
 // three kinds of record: the operator's cancel, and a halt and a resumption
 // of the symbol, which hold a time and nothing else and never reach the book
 // (D093). It also added the 128: every new order of an earlier version could
-// trade with its account's own (D095). A start goes on in a new segment if
+// trade with its account's own (D095). Version 6 added the amend and the tif
+// post_only (D125, D127). A start goes on in a new segment if
 // an earlier version made the last one, and changes neither that one nor a
 // <symbol>.log of version 4 (D092). A log of version 1 or of a later version
 // is refused.
@@ -56,11 +61,12 @@ import (
 
 const (
 	logMagic   = "MECMDLOG"
-	logVersion = 5
+	logVersion = 6
 	segVersion = 4 // the first with segments
 
 	payloadFixed = 4 + 4*8 + 4 + 1 // enums, four 64-bit fields, account, client_id length
 	payloadMax   = payloadFixed + MaxClientIDLen
+	amendSize    = 4 // of an amend's number
 
 	minRecordSize  = 4 + payloadFixed + 4 // a record with no client_id
 	segHeaderFixed = len(logMagic) + 2 + 2 + 1 + 1 + 8
@@ -76,8 +82,8 @@ func minSegmentSize(symbols []string) int64 {
 	return int64(segHeaderFixed + longest + minRecordSize)
 }
 
-// noSelfTrade is added to the kind of a new order that must not trade with
-// its account's own (book.Command.AllowSelfTrade).
+// noSelfTrade is added to the kind of a new order or an amend that must not
+// trade with its account's own (book.Command.AllowSelfTrade).
 const noSelfTrade = 128
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
@@ -90,6 +96,7 @@ type logRecord struct {
 	cmd      book.Command
 	account  Account
 	clientID string
+	amend    uint32 // the number of an amend
 }
 
 // appendHeader appends the header of symbol's log, <symbol>.log.
@@ -199,7 +206,7 @@ func appendRecord(dst []byte, rec logRecord) []byte {
 	dst = append(dst, 0, 0, 0, 0) // payload length, filled in below
 	c := rec.cmd
 	kind := byte(c.Kind)
-	if c.Kind == book.CommandNewOrder && !c.AllowSelfTrade {
+	if (c.Kind == book.CommandNewOrder || c.Kind == book.CommandAmend) && !c.AllowSelfTrade {
 		kind |= noSelfTrade
 	}
 	dst = append(dst, kind, byte(c.Side), byte(c.Type), byte(c.TIF))
@@ -208,8 +215,12 @@ func appendRecord(dst []byte, rec logRecord) []byte {
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.Qty))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.Timestamp))
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(rec.account))
-	dst = append(dst, byte(len(rec.clientID)))
-	dst = append(dst, rec.clientID...)
+	if c.Kind == book.CommandAmend {
+		dst = binary.LittleEndian.AppendUint32(append(dst, amendSize), rec.amend)
+	} else {
+		dst = append(dst, byte(len(rec.clientID)))
+		dst = append(dst, rec.clientID...)
+	}
 	payload := dst[start+4:]
 	binary.LittleEndian.PutUint32(dst[start:], uint32(len(payload)))
 	return binary.LittleEndian.AppendUint32(dst, crc32.Checksum(payload, castagnoli))
@@ -232,9 +243,17 @@ func decodePayload(p []byte) (logRecord, error) {
 		account:  Account(le.Uint32(p[36:])),
 		clientID: string(p[payloadFixed:]),
 	}
-	if kind := rec.cmd.Kind &^ noSelfTrade; kind == book.CommandNewOrder {
+	switch kind := rec.cmd.Kind &^ noSelfTrade; kind {
+	case book.CommandNewOrder:
 		rec.cmd.AllowSelfTrade = rec.cmd.Kind == kind
 		rec.cmd.Kind, rec.cmd.Owner = kind, uint32(rec.account)
+	case book.CommandAmend:
+		if len(p) != payloadFixed+amendSize {
+			return logRecord{}, fmt.Errorf("the number of an amend is %d bytes, want %d", len(p)-payloadFixed, amendSize)
+		}
+		rec.cmd.AllowSelfTrade = rec.cmd.Kind == kind
+		rec.cmd.Kind, rec.amend, rec.clientID = kind, le.Uint32(p[payloadFixed:]), ""
+	default:
 	}
 	return rec, nil
 }

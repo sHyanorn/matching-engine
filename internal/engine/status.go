@@ -1,6 +1,10 @@
 package engine
 
-import "github.com/sHyanorn/matching-engine/book"
+import (
+	"fmt"
+
+	"github.com/sHyanorn/matching-engine/book"
+)
 
 // OrderState is where an order is in its life.
 type OrderState uint8
@@ -29,6 +33,7 @@ func (s OrderState) String() string {
 type OrderStatus struct {
 	book.Order
 	Account  Account
+	Amends   uint32 // how often it has been amended
 	Symbol   string
 	ClientID string
 	State    OrderState
@@ -116,13 +121,35 @@ func (t *orderTracker) cancelable(c book.Command, account Account) (OrderStatus,
 	return OrderStatus{}, ErrUnknownOrder
 }
 
+// amendable reports whether amend c with number n by account is to reach the
+// book, which it does if it is the next one of account's open order and
+// asks for another price or quantity (D126). If not, it returns the order's
+// status and no error for an amend that is done already or asks for what the
+// order has; ErrOrderFinished with the status, or ErrUnknownOrder, as for a
+// cancel; and ErrAmendStale for a number that is not the next.
+func (t *orderTracker) amendable(c book.Command, account Account, n uint32) (st OrderStatus, todo bool, err error) {
+	st, ok := t.lookup(c.OrderID)
+	same := st.Price == c.Price && st.Qty == c.Qty
+	switch {
+	case !ok || st.Account != account:
+		return OrderStatus{}, false, ErrUnknownOrder
+	case n > 0 && n == st.Amends && (same || st.Reason == book.ReasonAmended): // the last one, sent again
+		return st, false, nil
+	case st.Finished():
+		return st, false, ErrOrderFinished
+	case n != st.Amends+1:
+		return OrderStatus{}, false, fmt.Errorf("%w: order %d has had %d, so the next is number %d", ErrAmendStale, st.ID, st.Amends, st.Amends+1)
+	}
+	return st, !same, nil
+}
+
 // track updates the statuses for one applied command, sent by account, and
 // its events; nm is the name of a new order with a client_id. It leaves the
 // names of the orders that finished in t.ended and the makers' accounts in
 // t.makers, and returns the status of the order the command concerns: the
-// new order, or the resting order a cancel removed (D061 lets no other
-// cancel through).
-func (t *orderTracker) track(c book.Command, account Account, clientID string, nm *name, evs []book.Event) (OrderStatus, bool) {
+// new order, or the resting order a cancel removed or an amend is for (D061
+// lets no other through).
+func (t *orderTracker) track(c book.Command, account Account, clientID string, nm *name, evs []book.Event) OrderStatus {
 	t.makers = t.makers[:0]
 	var taker *openOrder
 	if c.Kind == book.CommandNewOrder {
@@ -139,6 +166,8 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			},
 			Account: account, Symbol: t.symbol, ClientID: clientID,
 		}
+	} else {
+		taker = t.open[c.OrderID]
 	}
 	for _, e := range evs {
 		switch e.Kind {
@@ -155,23 +184,31 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 		case book.EventRested:
 			taker.Remaining, taker.RestedSeq, taker.State = e.Qty, e.Seq, StateOpen
 			t.rest(taker)
+		case book.EventAmended:
+			taker.Price, taker.Qty, taker.Remaining = e.Price, e.Qty, e.Remaining()
+			taker.Amends++
+		case book.EventDequeued:
+			// It goes on as a new order would, with no state until it rests.
+			t.leave(taker)
+			taker.State = 0
 		case book.EventCanceled:
-			s := taker
-			if c.Kind != book.CommandNewOrder {
-				s = t.open[e.OrderID]
-			}
-			if s != nil {
-				s.State, s.Reason = StateCanceled, e.Reason
-				t.finish(s)
+			if taker != nil {
+				if e.Reason == book.ReasonAmended {
+					taker.Amends++
+				}
+				taker.State, taker.Reason = StateCanceled, e.Reason
+				t.finish(taker)
 			}
 		case book.EventRejected:
 			// A duplicate shares its ID with a resting order, whose status
-			// must stay; the engine never issues one.
-			if taker != nil && e.Reason != book.ReasonDuplicateOrderID {
+			// must stay; the engine never issues one. So must that of an
+			// order whose amend is refused.
+			if c.Kind == book.CommandNewOrder && e.Reason != book.ReasonDuplicateOrderID {
 				taker.State, taker.Reason = StateRejected, e.Reason
 				t.finish(taker)
 			}
-			return t.lookup(c.OrderID)
+			st, _ := t.lookup(c.OrderID)
+			return st
 		case book.EventAccepted:
 		}
 	}
@@ -179,7 +216,8 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 		taker.State = StateFilled
 		t.finish(taker)
 	}
-	return t.lookup(c.OrderID)
+	st, _ := t.lookup(c.OrderID)
+	return st
 }
 
 // rest adds s, which has come to rest, to the open orders.
@@ -196,13 +234,18 @@ func (t *orderTracker) rest(s *openOrder) {
 	t.recent.add(s)
 }
 
+// leave takes s out of the open orders.
+func (t *orderTracker) leave(s *openOrder) {
+	delete(t.open, s.ID)
+	s.block.list.remove(s)
+}
+
 // finish moves s out of the open orders into the ring of finished ones,
 // and keeps s for a later order. s is left as it is, and is not touched by
 // anyone but the next new order.
 func (t *orderTracker) finish(s *openOrder) {
 	if s.block != nil {
-		delete(t.open, s.ID)
-		s.block.list.remove(s)
+		t.leave(s)
 	}
 	if s.name != nil {
 		t.ended = append(t.ended, s.name)

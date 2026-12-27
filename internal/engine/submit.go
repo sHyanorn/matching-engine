@@ -6,10 +6,10 @@ import (
 	"github.com/sHyanorn/matching-engine/book"
 )
 
-// Reply is the outcome of a command sent with SendOrder or SendCancel.
-// OrderID, Status and Err are as for [Result] and its error; Err is nil,
-// wraps ErrLogFailed, or, for a cancel that did not reach the book, is
-// ErrUnknownOrder or ErrOrderFinished.
+// Reply is the outcome of a command sent with SendOrder, SendCancel or
+// SendAmend. OrderID, Status and Err are as for [Result] and its error; Err
+// is nil, wraps ErrLogFailed, or, for a cancel or an amend that did not
+// change its order, is one of those CancelOrder and AmendOrder name.
 type Reply struct {
 	Kind    book.CommandKind
 	OrderID book.OrderID
@@ -76,6 +76,19 @@ func (e *Engine) prepareCancel(id book.OrderID) (*market, book.Command, error) {
 	return m, cmd, nil
 }
 
+// prepareAmend checks amend a and finds its order's market.
+func (e *Engine) prepareAmend(a Amend) (*market, book.Command, error) {
+	cmd := book.Command{Kind: book.CommandAmend, OrderID: a.OrderID, AllowSelfTrade: e.allowSelfTrade, Price: a.Price, Qty: a.Qty}
+	m, ok := e.marketOf(a.OrderID)
+	if !ok {
+		return nil, cmd, ErrUnknownOrder
+	}
+	if r := cmd.Validate(); r != book.ReasonNone {
+		return nil, cmd, &InvalidError{Reason: r, Limits: m.limits}
+	}
+	return m, cmd, nil
+}
+
 // SendOrder is PlaceOrder without the wait: it assigns the order's ID,
 // validates the order and queues it, and returns the ID. The reply, with
 // tag, goes to s once the order has been applied. An error returned here
@@ -98,6 +111,15 @@ func (e *Engine) SendCancel(s Sink, tag uint64, account Account, id book.OrderID
 		return err
 	}
 	return e.enqueue(m, request{kind: reqCommand, cmd: cmd, account: account, sink: s, tag: tag})
+}
+
+// SendAmend is AmendOrder without the wait, as SendOrder is for PlaceOrder.
+func (e *Engine) SendAmend(s Sink, tag uint64, a Amend) error {
+	m, cmd, err := e.prepareAmend(a)
+	if err != nil {
+		return err
+	}
+	return e.enqueue(m, request{kind: reqCommand, cmd: cmd, account: a.Account, amend: a.Number, sink: s, tag: tag})
 }
 
 // enqueue puts r on m's queue without waiting. It holds the read lock while
