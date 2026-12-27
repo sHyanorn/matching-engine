@@ -16,7 +16,7 @@ Orders can be amended, orders can be sent that only rest, and an account gets it
 
 ## Post-only orders
 
-An order with `"tif": "post_only"` rests or is rejected with the reason `would_trade`. It never trades on arrival. An amend that would make it trade gets `409 would_trade` and leaves it as it was.
+An order with `"tif": "post_only"` rests or is rejected with the reason `would_trade`. It never trades on arrival. An amend that would make it trade gets `409 would_trade`, uses its number up and leaves the order as it was.
 
 ## Your own fills on one stream
 
@@ -27,6 +27,7 @@ The channel `orders` of `/v1/stream` tells an account every fill of its orders a
 ## Fixed
 
 - **The operator's cancel of an account on every symbol** also canceled orders that were placed after the request, on a symbol that it had not come to yet. Now they stay, as the API said.
+- **Sending again after `halted` or `busy`.** The API did not say that an earlier copy without an answer can still arrive and be done. [It does now](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#what-an-answer-says): send again with the same `client_id`.
 
 ## What clients can meet
 

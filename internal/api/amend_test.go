@@ -86,6 +86,8 @@ func TestAmendErrors(t *testing.T) {
 		{"an order never issued", orderPath(999 << 16), amendBody(101, 4, 1), http.StatusNotFound, "unknown_order"},
 		{"a finished order", orderPath(done), amendBody(101, 4, 1), http.StatusConflict, "order_finished"},
 		{"a post-only order to a price that trades", orderPath(post), amendBody(105, 5, 1), http.StatusConflict, "would_trade"},
+		{"the same again", orderPath(post), amendBody(105, 5, 1), http.StatusConflict, "would_trade"},
+		{"its number with another price", orderPath(post), amendBody(101, 5, 1), http.StatusConflict, "amend_stale"},
 	} {
 		t.Run(tc.name, func(t *testing.T) { expectError(t, env.do(t, "PATCH", tc.path, tc.body), tc.status, tc.code) })
 	}
@@ -95,7 +97,7 @@ func TestAmendErrors(t *testing.T) {
 	checkLevels(t, "asks", after.Asks, book.Asks)
 	m := env.metrics(t)
 	for result, want := range map[string]float64{
-		"amended": 1, "rejected": 1, "stale": 3, "invalid": 2, "finished": 1, "unknown": 0, "retried": 0, "halted": 0, "busy": 0, "failed": 0,
+		"amended": 1, "rejected": 2, "stale": 4, "invalid": 2, "finished": 1, "unknown": 0, "retried": 0, "halted": 0, "busy": 0, "failed": 0,
 	} {
 		if got := m.value("matching_engine_amends_total", "symbol", btc, "result", result); got != want {
 			t.Errorf("%v amends counted as %s, want %v", got, result, want)

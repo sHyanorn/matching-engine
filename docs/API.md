@@ -36,11 +36,11 @@ Every error has the same shape:
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `unknown_trade`, `not_found` | No such symbol, order, trade or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
-| 409 | `order_finished`, `client_id_reused`, `amend_stale`, `would_trade`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders and no amends; nothing was applied. `amend_stale` and `would_trade`: [the amend](#patch-v1ordersid) is not the next of its order, or would make a `post_only` order trade; nothing was applied |
+| 409 | `order_finished`, `client_id_reused`, `amend_stale`, `would_trade`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders and no amends; nothing was applied. `amend_stale` and `would_trade`: [the amend](#patch-v1ordersid) is not the next of its order, or would make a `post_only` order trade; nothing was applied. Before you send again after `halted`, read [what an answer says](#what-an-answer-says) |
 | 410 | `trades_dropped`, with `oldest_trade_id` in the error | Some of the trades asked for are no longer held |
 | 413 | `body_too_large` | The request body is over 4 KB |
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
-| 503 | `busy` (with `Retry-After: 1`), `shutting_down` | Try again later; nothing was applied |
+| 503 | `busy` (with `Retry-After: 1`), `shutting_down` | Try again later, [with the same request](#what-an-answer-says); nothing was applied |
 
 Where the system limits open files, the engine holds only as many network connections, over REST, the operator's port, WebSocket, OE1 and pprof together, as its symbols leave room for, and at least 32 ([D072](DECISIONS.md)). It closes any more as it accepts them, before it reads or writes a byte. The client's connect succeeds, and then its request ends in a connection reset or an end of stream, with no status, no WebSocket handshake and no `LoginRejected`. Nothing was applied, and a new connection is served once another has closed.
 
@@ -83,6 +83,13 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 
 **A retry after that time places a new order.** `-client-id-retention` sets another time, and 0 keeps every `client_id` for ever. The time is that of the engine's command log, so a server clock that jumps ahead ends it early.
 
+##### What an answer says
+
+**An answer speaks only for the request that it answers.** If you sent a request twice and had no answer to the first one, that one can still be on its way when the second gets `409 halted` or `503 busy`. It can arrive later, and is then done. So:
+
+- **A new order:** if you still want one, send it with the same `client_id`, also if its price or quantity is another now. Then only one is placed. A copy that comes later gets the status of that order if it asks for the same, and otherwise `409 client_id_reused`. If you want none, place one with the same `client_id` that cannot trade, `post_only` and far from the market, and cancel it.
+- **An amend:** send the one that you want now with the same number, or cancel the order. A copy that comes later gets `409 amend_stale` or `409 order_finished`.
+
 #### Orders of one account
 
 An account does not trade with itself ([D095](DECISIONS.md)). A new order trades with the orders ahead in price and time as usual. When the next one is an order of the same account, whichever key placed it, what is left of the new order is canceled:
@@ -117,10 +124,13 @@ Gives an open order another price, another quantity or both, in one step ([D125]
 | No more than has traded | Ends, whatever the price: `canceled` with the reason `amended` |
 | The price and quantity it has | Stays as it is, and `events` is empty |
 
-A refused amend changes nothing, and its number is still the next:
+A refused amend changes nothing. One gets its number used up:
+
+- `409 would_trade`: the order is `post_only`, and the price would make it trade. The same amend sent again gets the same answer, also once the price would no longer reach the other side. The message says which number is the next.
+
+After the others the number is still the next:
 
 - `409 amend_stale`: the number is not the next. The message says which one is.
-- `409 would_trade`: the order is `post_only`, and the price would make it trade.
 - `400 invalid_price`, `400 invalid_qty` and `409 halted`: as for a new order.
 - `409 order_finished` and `404 unknown_order`: as for a cancel.
 
@@ -134,10 +144,10 @@ PATCH /v1/orders/65536 {"price": 6500100, "qty": 120, "amend": 1}   200
 ```
 
 - If the first one arrived, the second gets the order's status now, with `"amends": 1` and `"events": []`. What traded in between is in `filled_qty`.
-- If it did not, the second one is done now, and its events are in the answer.
+- If it did not, the second one is done or refused now, and its events are in the answer.
 - If the order has ended without this amend, it gets `409 order_finished`.
 
-A copy that comes late, after your next amend, gets `409 amend_stale` and does nothing. If you have lost count, read `amends` from `GET /v1/orders/{id}` and go on with the number after it.
+A copy that comes late, after your next amend, gets `409 amend_stale` and does nothing. After `halted` or `busy` a copy that comes late [can still be done](#what-an-answer-says). If you have lost count, read `amends` from `GET /v1/orders/{id}` and go on with the number after it.
 
 ### `GET /v1/orders?symbol=BTC-USD&limit=100`
 
@@ -172,8 +182,8 @@ A page of 100 holds up the matching of its symbol for about 4 µs and a page of 
   "status": "open", "reason": "", "ts": 1730000000000000000 }
 ```
 
-- `price`, `qty`: as the last amend left them, if there is one. An amend that ends the order leaves both as they were.
-- `amends`: how often the order has been amended. The next amend has the number after it.
+- `price`, `qty`: as the last amend left them, if there is one. An amend to no more than has traded ends the order and leaves both as they were.
+- `amends`: the number of the last amend that was done or got `would_trade`, 0 before the first. The next amend has the number after it.
 - `status`: `open` (resting, possibly partly filled), `filled`, `canceled` (by the user or the operator, by an amend to no more than has traded, the unfilled part of an IOC or market order, or what was left of an order that reached one of its own account) or `rejected`.
 - `reason`: why it was canceled or rejected (`user_cancel`, `operator_cancel`, `amended`, `ioc_remainder`, `self_trade`, `fok_unfillable`, `would_trade`), otherwise empty.
 - `remaining_qty`: what is still resting; 0 once the order has finished.
@@ -627,7 +637,7 @@ Cancels open orders, whoever placed them ([D092](DECISIONS.md)):
 
 While a symbol is halted:
 
-- **New orders** of every type and **amends** get `409 halted`. Nothing is applied, and the `client_id` of an order stays free. A retry of an order placed or amended before the halt still gets that order.
+- **New orders** of every type and **amends** get `409 halted`. Nothing is applied, and the `client_id` of an order stays free: use [the same one](#what-an-answer-says) when you send again. A retry of an order placed or amended before the halt still gets that order.
 - **Cancels** go through, the operator's too.
 - **`/healthz`** stays `ok` and names the symbol: `{"status":"ok","halted":["ACME"]}`. The book has `"halted": true`, and the stream says `halted` and later `resumed`.
 - **A restart** leaves it halted, and the start log names it.

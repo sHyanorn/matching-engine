@@ -93,9 +93,11 @@ func parityCommands(n int) []parityCommand {
 		order(1, buy, market, book.PostOnly, 0, 5),   // market_gtc
 		amendOf(26, 60, 4, 1), amendOf(26, 60, 4, 1), // the second finds it done
 		amendOf(26, 60, 4, 7), amendOf(26, 60, 9, 0), // neither is the next
-		amendOf(26, 61, 9, 2), // queues again
-		amendOf(26, 70, 9, 3), // would trade
-		amendOf(26, 0, 9, 3), amendOf(26, int64(book.MaxPrice)+1, 9, 3), amendOf(26, 61, 0, 3), amendOf(26, 61, int64(book.MaxQty)+1, 3),
+		amendOf(26, 61, 9, 2),                        // queues again
+		amendOf(26, 70, 9, 3), amendOf(26, 70, 9, 3), // would trade, and is refused again
+		amendOf(26, 60, 9, 3), // the number is used up
+		amendOf(26, 0, 9, 4), amendOf(26, int64(book.MaxPrice)+1, 9, 4), amendOf(26, 61, 0, 4), amendOf(26, 61, int64(book.MaxQty)+1, 4),
+		amendOf(26, 62, 9, 4),
 		amendOf(0, 105, 9, 1), // canceled before
 		parityCommand{amend: true, target: -1, id: book.OrderID(1<<20)<<16 | 5, price: 1, qty: 1, number: 1},
 	)

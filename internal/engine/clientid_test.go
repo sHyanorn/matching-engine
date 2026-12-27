@@ -154,6 +154,41 @@ func TestRetryInOneRun(t *testing.T) {
 	}
 }
 
+// TestLateCopyOfARefusedOrder: an order is held up on its way, and the copy
+// sent after it is refused by a halt. The client then sends an order with the
+// same client_id, the same one or another. When the first one arrives after
+// that, it places nothing.
+func TestLateCopyOfARefusedOrder(t *testing.T) {
+	ctx := context.Background()
+	for _, price := range []book.Price{100, 101} {
+		e := newTestEngine(t, Config{Symbols: []string{"A"}})
+		late := limitOrder("A", book.Sell, 100, 5)
+		late.Account, late.ClientID = 1, "c-1"
+		if err := e.Halt(ctx, "A", true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.PlaceOrder(ctx, late); !errors.Is(err, ErrHalted) {
+			t.Fatalf("in a halt: %v", err)
+		}
+		if err := e.Halt(ctx, "A", false); err != nil {
+			t.Fatal(err)
+		}
+		now := late
+		now.Price = price
+		placed, err := e.PlaceOrder(ctx, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := e.PlaceOrder(ctx, late)
+		if same := price == late.Price; len(res.Events) > 0 || (same && (err != nil || res.OrderID != placed.OrderID)) || (!same && !errors.Is(err, ErrClientIDReused)) {
+			t.Errorf("the late copy after one at %d: %+v, %v", price, res, err)
+		}
+		if open, _, err := e.OpenOrders(ctx, 1, "A", "", 0, 10); err != nil || len(open) != 1 || open[0].Price != price {
+			t.Errorf("open orders %+v, %v; want the one at %d", open, err, price)
+		}
+	}
+}
+
 // TestClientIDReusedForAnotherOrder: a client_id that names an order cannot
 // name another one, in any symbol and after a restart; the attempt changes
 // nothing.

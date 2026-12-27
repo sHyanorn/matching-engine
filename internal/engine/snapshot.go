@@ -24,12 +24,14 @@ import (
 //	          the log's time i64 | 1 if the symbol is halted, u8
 //	resting:  count u32, then each resting order in queue order
 //	          (book.Book.Orders): order | account u32 |
-//	          client_id length u8 | client_id | amends u32, then for an
-//	          amended order with a client_id the price i64 | qty i64 it was
-//	          placed with, which a retry repeats
+//	          client_id length u8 | client_id | amends u32, then if that
+//	          is not 0 and it has a client_id the price i64 | qty i64 it was
+//	          placed with, which a retry repeats | 1 if the last amend was
+//	          refused, u8, then the price i64 | qty i64 that one asked for
 //	finished: count u32 | next u32, then the ring of finished orders as it
 //	          lies in memory: order | state u8 | reason u8 | account u32 |
-//	          client_id length u8 | client_id | amends u32
+//	          client_id length u8 | client_id | amends u32 | 1 if the last
+//	          amend was refused, u8
 //	names:    count u32, then the client_id names that finished orders
 //	          still hold, in the order they ended: account u32 |
 //	          client_id length u8 | client_id | order ID u64 | side u8 |
@@ -105,11 +107,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	dst = le.AppendUint64(dst, m.book.LastSeq())
 	dst = le.AppendUint64(dst, m.tape.last)
 	dst = le.AppendUint64(dst, uint64(m.names.now))
-	halted := byte(0)
-	if m.halted.Load() {
-		halted = 1
-	}
-	dst = append(dst, halted)
+	dst = appendBool(dst, m.halted.Load())
 
 	if m.names.undated != nil {
 		return nil, fmt.Errorf("engine: snapshot of %s: no record yet dates the ends of %d client_ids", m.symbol, len(m.names.undated))
@@ -131,6 +129,12 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 			dst = le.AppendUint64(dst, uint64(s.name.price))
 			dst = le.AppendUint64(dst, uint64(s.name.qty))
 		}
+		dst = appendBool(dst, s.AmendRefused)
+		if s.AmendRefused {
+			w := t.refused[o.ID]
+			dst = le.AppendUint64(dst, uint64(w.price))
+			dst = le.AppendUint64(dst, uint64(w.qty))
+		}
 	}
 	dst = le.AppendUint32(dst, uint32(len(t.ring)))
 	dst = le.AppendUint32(dst, uint32(t.next))
@@ -139,6 +143,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 		dst = append(dst, byte(s.State), byte(s.Reason))
 		dst = appendClient(dst, s.Account, s.ClientID)
 		dst = le.AppendUint32(dst, s.Amends)
+		dst = appendBool(dst, s.AmendRefused)
 	}
 	dst = le.AppendUint32(dst, uint32(names))
 	for n := m.names.oldest; n != nil; n = n.later {
@@ -173,6 +178,13 @@ func appendSnapOrder(dst []byte, o book.Order) []byte {
 	return dst
 }
 
+func appendBool(dst []byte, b bool) []byte {
+	if b {
+		return append(dst, 1)
+	}
+	return append(dst, 0)
+}
+
 func appendClient(dst []byte, a Account, clientID string) []byte {
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(a))
 	dst = append(dst, byte(len(clientID)))
@@ -200,6 +212,14 @@ func (r *snapReader) u8() uint8   { return r.bytes(1)[0] }
 func (r *snapReader) u16() uint16 { return binary.LittleEndian.Uint16(r.bytes(2)) }
 func (r *snapReader) u32() uint32 { return binary.LittleEndian.Uint32(r.bytes(4)) }
 func (r *snapReader) u64() uint64 { return binary.LittleEndian.Uint64(r.bytes(8)) }
+
+// bool reads a byte that is 0 or 1. Any other is damage, as a snapshot that
+// ends too early is.
+func (r *snapReader) bool() bool {
+	b := r.u8()
+	r.short = r.short || b > 1
+	return b == 1
+}
 
 // count reads a count of entries of at least size bytes each, and refuses
 // one the bytes left cannot hold, before anything is allocated for it.
@@ -286,6 +306,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	}
 	resting := make([]book.Order, n)
 	open := make([]*openOrder, n)
+	refused := make(map[book.OrderID]wanted)
 	for i := range resting {
 		o := r.order()
 		o.Remaining = o.Qty - o.Filled
@@ -304,6 +325,10 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		}
 		if open[i].Amends > 0 && id != "" {
 			open[i].name = &name{price: book.Price(r.u64()), qty: book.Qty(r.u64())} // for the claim below
+		}
+		if version > 3 && r.bool() {
+			open[i].AmendRefused = true
+			refused[o.ID] = wanted{book.Price(r.u64()), book.Qty(r.u64())}
 		}
 	}
 	bk, err := book.Restore(resting, lastSeq)
@@ -328,7 +353,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			return bad("%v", err)
 		}
 		if version > 3 {
-			s.Amends = r.u32()
+			s.Amends, s.AmendRefused = r.u32(), r.bool()
 		}
 		s.Symbol, s.Owner = m.symbol, uint32(s.Account)
 		if s.State < StateFilled || s.State > StateRejected || !ours(s.ID) {
@@ -416,6 +441,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		}
 		t.rest(o)
 	}
+	t.refused = refused
 	if history != t.history {
 		// Oldest first, then the newest that fit.
 		ring = slices.Concat(ring[next:], ring[:next])
