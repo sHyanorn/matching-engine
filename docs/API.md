@@ -345,7 +345,7 @@ With `"cancel_on_disconnect": true` in the `subscribe` for `orders`, all open or
 - **With several streams** that asked for it, the last one to break cancels. A connection that the network dropped without a word counts until the pings find it.
 - **If the engine is stopped or killed,** the next start cancels the orders before it takes a new one.
 - The orders end with the reason `user_cancel`, as if you had canceled them. When you come back with your places, you are told of each.
-- An order that reaches the engine after the break stays open, so stop sending first.
+- An order that reaches the engine after the break stays open, so stop sending first. It stays open too if the engine is killed before it has canceled the others. Only if the kill comes while the engine writes the break to disk, usually some milliseconds, the next start cancels all.
 
 If the engine cannot put your wish on disk, you get an `error` in place of `subscribed`, and nothing is canceled.
 

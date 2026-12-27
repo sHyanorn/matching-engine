@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/testclock"
 )
 
 // openOf returns how many orders of account a are open on every symbol.
@@ -189,15 +190,207 @@ func TestGuardFileCannotBeWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	place1(t, e, 9, "A", book.Sell, 12, 1)
-	if n := next(t, asked); len(n.Events) != 2 || len(e.guard.streams) != 1 {
-		t.Fatalf("after the failures: %+v, and %v streams that asked, want those of account 1", n, e.guard.streams)
+	if n := next(t, asked); len(n.Events) != 2 || len(e.guard.accounts) != 1 {
+		t.Fatalf("after the failures: %+v, and %v is known of accounts, want account 1 alone", n, e.guard.accounts)
 	}
-	asked.Broke()
-	if n := openOf(t, e, 1); n != 0 {
-		t.Fatalf("%d orders open after the stream broke", n)
+
+	// Another stream asks, and before it is refused the one that has asked
+	// breaks. That was the last one.
+	if err := os.Mkdir(inTheWay, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	list, err := loadGuard(e, dir, nil)
-	if err != nil || len(list.listed) != 0 {
-		t.Fatalf("the file names %v, %v; want nobody", list, err)
+	e.guard.saving.Lock()
+	refused := make(chan error, 1)
+	go func() {
+		_, err := e.Follow(t.Context(), 1, nil, true)
+		refused <- err
+	}()
+	waitFor(t, "the other stream to ask", func() bool {
+		e.guard.mu.Lock()
+		defer e.guard.mu.Unlock()
+		return e.guard.accounts[1].asking+e.guard.accounts[1].streams == 2
+	})
+	broken := make(chan struct{})
+	go func() {
+		defer close(broken)
+		asked.Broke()
+	}()
+	waitFor(t, "the orders to be canceled", func() bool { return openOf(t, e, 1) == 0 })
+	e.guard.saving.Unlock()
+	if err := <-refused; err == nil {
+		t.Error("a second stream was not refused while the file cannot be written")
 	}
+	<-broken
+	if err := os.Remove(inTheWay); err != nil {
+		t.Fatal(err)
+	}
+	follow(t, e, 1, nil, true).Broke()
+	if list := guardList(t, dir); len(list) != 0 {
+		t.Fatalf("the file names %v, want nobody", list)
+	}
+}
+
+// TestALaterBreakIsKept: when the cancels for a break are done, the file goes
+// on naming an account that has come back and broken again meanwhile.
+func TestALaterBreakIsKept(t *testing.T) {
+	clock := testclock.New(nil)
+	dir := t.TempDir()
+	e := newTestEngine(t, Config{Symbols: []string{"A"}, DataDir: dir, Clock: clock.Now})
+	t.Cleanup(clock.ReleaseAll) // before the engine's cleanup, which waits for A
+	rest(t, e, 1)
+	f := follow(t, e, 1, nil, true)
+	stalled, release := clock.Stall()
+	var breaking sync.WaitGroup
+	breaking.Go(f.Broke)
+	<-stalled // on the first cancel
+	later := e.lastIssued.Load() + 1
+	e.guard.change(1, func(s *guarded) { s.broken = later })
+	release()
+	breaking.Wait()
+	if list := guardList(t, dir); list[1] != later {
+		t.Errorf("the file names %v, want the later break of account 1, up to order %d", list, later)
+	}
+}
+
+// guardList returns what the file in dir says: up to which order ID number a
+// start cancels, by account.
+func guardList(t *testing.T, dir string) map[Account]uint64 {
+	t.Helper()
+	g, err := loadGuard(nil, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := map[Account]uint64{}
+	for a, s := range g.accounts {
+		list[a] = s.last()
+	}
+	return list
+}
+
+// TestStreamsThatEndTogether: two streams of an account that both asked for
+// the cancels end at the same moment, by an unsubscribe or a break. Then
+// nobody follows it any more, and the file must not name it, or the next
+// start cancels its orders. If both unsubscribed they stay open.
+func TestStreamsThatEndTogether(t *testing.T) {
+	dir := t.TempDir()
+	e := newTestEngine(t, Config{Symbols: []string{"A"}, DataDir: dir})
+	leave := func(f *Follower) {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+	// Others take the lock all the time, so that the two get it in turns.
+	stop := make(chan struct{})
+	var others sync.WaitGroup
+	defer others.Wait()
+	defer close(stop)
+	for range 4 {
+		others.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					e.guard.change(9, func(*guarded) {})
+				}
+			}
+		})
+	}
+	for name, second := range map[string]func(*Follower){"both unsubscribe": leave, "one breaks": (*Follower).Broke} {
+		for round := range 100 {
+			place1(t, e, 1, "A", book.Buy, 10, 1)
+			first, other := follow(t, e, 1, nil, true), follow(t, e, 1, nil, true)
+			var ending sync.WaitGroup
+			ending.Go(func() { leave(first) })
+			ending.Go(func() { second(other) })
+			ending.Wait()
+			if list := guardList(t, dir); len(list) != 0 {
+				t.Fatalf("%s, round %d: the file names %v, want nobody", name, round, list)
+			}
+			if name == "both unsubscribe" && openOf(t, e, 1) == 0 {
+				t.Fatalf("%s, round %d: the orders are canceled", name, round)
+			}
+		}
+	}
+}
+
+// TestKillWhileOrdersAreCanceled: an account's stream breaks, and the engine
+// is killed before it has canceled all orders. The next start cancels those
+// from before the break, and no order that the account was answered after it.
+// It is the same if the account has come back meanwhile and unsubscribed, and
+// if it has come back and broken again it is the later break that counts. An
+// engine that lives on does the same.
+func TestKillWhileOrdersAreCanceled(t *testing.T) {
+	clock := testclock.New(nil)
+	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), Clock: clock.Now}
+	e := newTestEngine(t, cfg)
+	t.Cleanup(clock.ReleaseAll) // before the engine's cleanup, which waits for A
+	rest(t, e, 1)
+	first := follow(t, e, 1, nil, true)
+	stalled, release := clock.Stall()
+	var breaking sync.WaitGroup
+	breaking.Go(first.Broke)
+	<-stalled // on the first cancel, on A
+	file := func(what string, up func(uint64) bool) {
+		t.Helper()
+		waitFor(t, "the file to have "+what+" canceled at a start", func() bool { return up(guardList(t, cfg.DataDir)[1]) })
+	}
+	upTo := func(id book.OrderID) func(uint64) bool {
+		return func(last uint64) bool { return last == layout16.counter(id) }
+	}
+	everything := func(last uint64) bool { return last == allOrders }
+	killed := func(when string, want ...book.OrderID) {
+		t.Helper()
+		copied := cfg
+		copied.DataDir, copied.Clock = copyDir(t, cfg.DataDir), nil
+		started, err := New(copied)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := openIDs(t, started, 1); !slices.Equal(got, want) {
+			t.Errorf("killed %s: after the start the orders %d are open, want %d", when, got, want)
+		}
+		mustClose(t, started)
+	}
+
+	before := layout16.orderID(e.lastIssued.Load(), 0)
+	file("the orders up to the break", upTo(before))
+	later := place1(t, e, 1, "B", book.Buy, 10, 1).OrderID
+	killed("after the break", later)
+
+	back := follow(t, e, 1, map[string]Place{}, true) // with places, as without them it asks A
+	file("all orders", everything)
+	killed("after it came back")
+	if err := back.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file("the orders up to the break", upTo(before))
+	killed("after it came back and unsubscribed", later)
+
+	breaking.Go(follow(t, e, 1, map[string]Place{}, true).Broke)
+	file("the orders up to the second break", upTo(later))
+	last := place1(t, e, 1, "B", book.Buy, 10, 1).OrderID
+	killed("after the second break", last)
+
+	release()
+	breaking.Wait()
+	if got := openIDs(t, e, 1); !slices.Equal(got, []book.OrderID{last}) {
+		t.Errorf("the orders %d are open after both breaks, want the one placed after them, %d", got, last)
+	}
+	if list := guardList(t, cfg.DataDir); len(list) != 0 {
+		t.Errorf("the file names %v after the cancels, want nobody", list)
+	}
+}
+
+// openIDs returns the IDs of a's open orders on every symbol.
+func openIDs(t *testing.T, e *Engine, a Account) (ids []book.OrderID) {
+	t.Helper()
+	orders, _, err := e.OpenOrders(t.Context(), a, "", "", 0, 10_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range orders {
+		ids = append(ids, o.ID)
+	}
+	return ids
 }
