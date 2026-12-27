@@ -281,23 +281,24 @@ A key the engine does not have gets `401`, and without a key the subscription ge
 
 ```json
 { "type": "subscribed", "channel": "orders", "after": { "ACME": "17:13091606656000000000" }, "halted_symbols": ["ZETA"] }
-{ "type": "fill", "channel": "orders", "symbol": "ACME", "place": "18:14821606656000000000", "trade_id": 118, "order_id": 65536,
-  "side": "sell", "price": 10000, "qty": 2, "filled_qty": 5, "maker": true, "ts": 1730000000000000000 }
-{ "type": "order", "channel": "orders", "symbol": "ACME", "place": "19:16551606656000000000", "order": { ... order status ... }, "ts": 1730000000000000000 }
+{ "type": "events", "channel": "orders", "symbol": "ACME", "place": "19:16551606656000000000", "events": [
+    { "type": "fill", "trade_id": 118, "order_id": 65536, "side": "sell", "price": 10000, "qty": 2, "filled_qty": 5, "maker": true, "ts": 1730000000000000000 },
+    { "type": "order", "order": { ... order status ... }, "ts": 1730000000000000000 } ] }
 { "type": "reset", "channel": "orders", "symbol": "ACME", "place": "240:9307180540448384000", "reason": "dropped" }
 { "type": "halted", "channel": "orders", "symbol": "ACME" }
 ```
 
+- `events`: 1 to 64 of your events on one symbol, in the order in which they happened. They come together if they happened together, or while you were behind.
 - `fill`: one of your orders traded. `side` is the side of your order, and `maker` is true if it was resting. `filled_qty` is how much of the order is filled with this fill, what traded before an [amend](#patch-v1ordersid) included. `trade_id` is the number of the trade on the other routes too.
 - `order`: one of your orders has ended, filled, canceled or rejected, whoever ended it. An amend to no more than has traded ends it too, `canceled` with the reason `amended`. `order` is its last [status](#order-status), and `ts` the time at which it ended.
 - `reset`: some of your events on this symbol cannot be told. [Read your orders again](#following-without-missing-or-doubling-a-fill).
 - `halted` and `resumed`: the operator has halted a symbol or let it trade again. `halted_symbols` in `subscribed` names those that are halted then.
 
-Skip a message of a type you do not know, and keep its `place` if it has one.
+Skip a message or an event of a type you do not know, and keep the `place` of the message if it has one.
 
 What became of a request that opens or changes an order is in its answer. If that is lost, send the request again or read the order by its ID.
 
-`place` says how far you have come on the symbol. The number before the colon counts your events there from 1, without a gap. Keep the last `place` of each symbol, and pass them all back after a break:
+`place` says how far you have come on the symbol once you have all events of the message. The number before the colon counts your events there from 1, without a gap. Keep the last `place` of each symbol, and pass them all back after a break:
 
 ```json
 { "op": "subscribe", "channels": ["orders"], "after": { "ACME": "18:14821606656000000000", "ZETA": "4:6920000000000000000" } }
@@ -311,7 +312,7 @@ You are told of a fill as soon as an order that trades is answered: once the com
 
 1. **At the first start** subscribe without `after`, keep the places of `subscribed`, then read [`GET /v1/orders`](#get-v1orderssymbolbtc-usdlimit100), every page. Note the `filled_qty` of each order.
 2. **With each `fill`** set the filled quantity of the order to its `filled_qty`, if that is higher than what you have. Never add `qty`: the list can already hold a fill that reaches you later. **With each `order`** the order has ended, and its `filled_qty` is the last word.
-3. Keep the `place` of a message together with what you made of it.
+3. Keep the `place` of a message together with what you made of all its events.
 4. **After a break** subscribe with all your places in `after`, and go on with step 2.
 5. **After a `reset`** keep its `place`, or none for that symbol if it has none. Read your open orders of that symbol, as in step 1, and take each `filled_qty` as it stands there, also if you had a higher one. Then read each order that you hold as open and that is not in the list with [`GET /v1/orders/{id}`](#get-v1ordersid).
 
@@ -340,7 +341,7 @@ If the engine cannot put your wish on disk, you get an `error` in place of `subs
 
 ### An example client
 
-This program prints each fill and each end of an order, and goes on where it stopped, whichever breaks: the program, the network or the engine. It keeps its state in `state.json`. Stopped after it printed a line and before it kept the place, it prints that line again. If your program must not do that, keep the place in one transaction with what you made of the event. A test runs it against the engine ([`stream_example_test.go`](../cmd/engine/stream_example_test.go)).
+This program prints each fill and each end of an order, and goes on where it stopped, whichever breaks: the program, the network or the engine. It keeps its state in `state.json`. Stopped after it printed the lines of a message and before it kept the place, it prints them again. If your program must not do that, keep the place in one transaction with what you made of the event. A test runs it against the engine ([`stream_example_test.go`](../cmd/engine/stream_example_test.go)).
 
 ```go
 // Run it with: ENGINE=127.0.0.1:8080 KEY=your-key go run client.go
@@ -368,12 +369,17 @@ type order struct {
 }
 
 type message struct {
-	Type, Symbol, Place, Reason, Message, Side string
-	After                                      map[string]string
-	OrderID                                    uint64 `json:"order_id"`
-	Price, Qty                                 int64
-	FilledQty                                  int64 `json:"filled_qty"`
-	Order                                      order
+	Type, Symbol, Place, Reason, Message string
+	After                                map[string]string
+	Events                               []event
+}
+
+type event struct {
+	Type, Side string
+	OrderID    uint64 `json:"order_id"`
+	Price, Qty int64
+	FilledQty  int64 `json:"filled_qty"`
+	Order      order
 }
 
 // state is what the program knows: its places, and its open orders.
@@ -451,15 +457,10 @@ func follow(s *state) error {
 				}
 				fmt.Println("following")
 			}
-		case "fill":
-			o := s.Open[m.OrderID]
-			o.OrderID, o.Symbol = m.OrderID, m.Symbol
-			o.FilledQty = max(o.FilledQty, m.FilledQty)
-			s.Open[m.OrderID] = o
-			fmt.Printf("order %d: %s %d at %d, %d filled\n", m.OrderID, m.Side, m.Qty, m.Price, o.FilledQty)
-		case "order":
-			delete(s.Open, m.Order.OrderID)
-			fmt.Printf("order %d is %s, %d filled\n", m.Order.OrderID, m.Order.Status, m.Order.FilledQty)
+		case "events":
+			for _, e := range m.Events {
+				s.take(m.Symbol, e)
+			}
 		case "reset":
 			fmt.Printf("%s: %s, reading the orders\n", m.Symbol, m.Reason)
 			if err := s.readOrders(m.Symbol); err != nil {
@@ -475,6 +476,20 @@ func follow(s *state) error {
 		if err := s.save(); err != nil {
 			return err
 		}
+	}
+}
+
+func (s *state) take(symbol string, e event) {
+	switch e.Type {
+	case "fill":
+		o := s.Open[e.OrderID]
+		o.OrderID, o.Symbol = e.OrderID, symbol
+		o.FilledQty = max(o.FilledQty, e.FilledQty)
+		s.Open[e.OrderID] = o
+		fmt.Printf("order %d: %s %d at %d, %d filled\n", e.OrderID, e.Side, e.Qty, e.Price, o.FilledQty)
+	case "order":
+		delete(s.Open, e.Order.OrderID)
+		fmt.Printf("order %d is %s, %d filled\n", e.Order.OrderID, e.Order.Status, e.Order.FilledQty)
 	}
 }
 

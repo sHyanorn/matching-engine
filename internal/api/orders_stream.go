@@ -26,18 +26,23 @@ const maxKeyedMessage = 1 << 20
 // ordersMessage is a message of the channel orders. An error comes as a
 // serverMessage.
 type ordersMessage struct {
-	Type    string `json:"type"` // subscribed, fill, order, reset, halted or resumed
-	Channel string `json:"channel"`
-	Symbol  string `json:"symbol,omitempty"`
-	Place   string `json:"place,omitempty"`
-	*fillJSON
-	Order  *orderJSON `json:"order,omitempty"`
-	TS     int64      `json:"ts,omitempty"`     // of a fill and an order: when it happened
-	Reason string     `json:"reason,omitempty"` // of a reset
+	Type    string         `json:"type"` // subscribed, events, reset, halted or resumed
+	Channel string         `json:"channel"`
+	Symbol  string         `json:"symbol,omitempty"`
+	Place   string         `json:"place,omitempty"` // after all of Events, or where a reset goes on
+	Events  []ownEventJSON `json:"events,omitempty"`
+	Reason  string         `json:"reason,omitempty"` // of a reset
 	// subscribed
 	After              *map[string]string `json:"after,omitempty"` // a pointer: no places are {}, not omitted
 	HaltedSymbols      []string           `json:"halted_symbols,omitempty"`
 	CancelOnDisconnect bool               `json:"cancel_on_disconnect,omitempty"`
+}
+
+type ownEventJSON struct {
+	Type string `json:"type"` // fill or order
+	*fillJSON
+	Order *orderJSON `json:"order,omitempty"`
+	TS    int64      `json:"ts"`
 }
 
 type fillJSON struct {
@@ -142,24 +147,27 @@ func (st *stream) pumpOrders(ctx context.Context, p *ordersPump) {
 		if err != nil {
 			return
 		}
-		for i := range n.Events {
-			if !st.send(eventMessage(n.Symbol, &n.Events[i])) {
-				return
+		msgs := make([]ordersMessage, 0, 3)
+		if last := len(n.Events) - 1; last >= 0 {
+			// In one message, as most of what an event costs is its message
+			// (D134).
+			msg := ordersMessage{Type: "events", Place: formatPlace(n.Events[last].Place)}
+			for i := range n.Events {
+				msg.Events = append(msg.Events, toOwnEventJSON(&n.Events[i]))
 			}
+			msgs = append(msgs, msg)
 		}
-		msg := ordersMessage{Channel: ordersChannel, Symbol: n.Symbol}
 		if n.Lost != nil {
-			msg.Type, msg.Reason, msg.Place = "reset", resetReason(n.Lost), formatPlace(n.Place)
-			if !st.send(msg) {
-				return
-			}
-			msg.Reason, msg.Place = "", ""
+			msgs = append(msgs, ordersMessage{Type: "reset", Reason: resetReason(n.Lost), Place: formatPlace(n.Place)})
 		}
-		if n.Halted || n.Resumed {
-			msg.Type = "resumed"
-			if n.Halted {
-				msg.Type = "halted"
-			}
+		switch {
+		case n.Halted:
+			msgs = append(msgs, ordersMessage{Type: "halted"})
+		case n.Resumed:
+			msgs = append(msgs, ordersMessage{Type: "resumed"})
+		}
+		for _, msg := range msgs {
+			msg.Channel, msg.Symbol = ordersChannel, n.Symbol
 			if !st.send(msg) {
 				return
 			}
@@ -189,19 +197,15 @@ func (st *stream) pingUntil(ctx context.Context) {
 	}
 }
 
-func eventMessage(symbol string, e *engine.AccountEvent) ordersMessage {
-	msg := ordersMessage{Channel: ordersChannel, Symbol: symbol, Place: formatPlace(e.Place), TS: e.Timestamp}
+func toOwnEventJSON(e *engine.AccountEvent) ownEventJSON {
 	if f := e.Fill; f.TradeID != 0 {
-		msg.Type = "fill"
-		msg.fillJSON = &fillJSON{
+		return ownEventJSON{Type: "fill", TS: e.Timestamp, fillJSON: &fillJSON{
 			TradeID: f.TradeID, OrderID: f.Order, Side: f.Side.String(), Price: int64(f.Price),
 			Qty: int64(f.Qty), FilledQty: int64(f.Filled), Maker: f.Maker,
-		}
-		return msg
+		}}
 	}
 	o := toOrderJSON(e.Order)
-	msg.Type, msg.Order = "order", &o
-	return msg
+	return ownEventJSON{Type: "order", TS: e.Timestamp, Order: &o}
 }
 
 func resetReason(lost error) string {

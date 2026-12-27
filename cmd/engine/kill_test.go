@@ -115,6 +115,9 @@ func (p *process) kill(t *testing.T) {
 		t.Errorf("kill: %v", err)
 	}
 	_ = p.cmd.Wait() // reports the kill
+	if p.cmd.ProcessState.ExitCode() == 2 {
+		t.Error("the engine had crashed before it was killed")
+	}
 }
 
 // exited waits, for waitFor at most, until the process ends by itself, kills
@@ -186,7 +189,7 @@ func killUnderLoad(t *testing.T, idle []string) {
 	stream, operator := f.streamSweeper(1), f.operatorSweeper(2)
 	f.sweepers = []*sweeper{stream, operator}
 	network := newBadNetwork(t)
-	streams, stopStreams := f.followAll(t, network)
+	reading, streams, stopStreams := f.followAll(t, network)
 	start := func() *process {
 		p := startProcess(t, bin, dir, flags...)
 		addr := strings.TrimPrefix(p.base, "http://")
@@ -199,10 +202,11 @@ func killUnderLoad(t *testing.T, idle []string) {
 	p := start()
 	acked, thrown, amends := int64(0), 0, 0 // answers thrown away
 	for kill := range kills {
+		cuts := network.cuts.Load()
 		acks, wait := f.run(t, p)
-		for deadline := time.Now().Add(waitFor); acks.Load() < ackTarget; time.Sleep(time.Millisecond) {
+		for deadline := time.Now().Add(waitFor); acks.Load() < ackTarget || (network.cuts.Load() < cuts+10 && reading.Err() == nil); time.Sleep(time.Millisecond) {
 			if time.Now().After(deadline) {
-				t.Fatalf("only %d orders acknowledged within %v", acks.Load(), waitFor)
+				t.Fatalf("%d orders acknowledged and %d connections cut within %v, want %d and 10", acks.Load(), network.cuts.Load()-cuts, waitFor, ackTarget)
 			}
 		}
 		time.Sleep(time.Duration(r.IntN(200)) * time.Millisecond)
@@ -251,9 +255,6 @@ func killUnderLoad(t *testing.T, idle []string) {
 	}
 	if stream.killed == 0 || stream.sweeps == stream.killed || operator.count < 50 {
 		t.Errorf("%d streams that asked for the cancels broke, %d of them by a kill, want some of both; the operator canceled %d orders, want many", stream.sweeps, stream.killed, operator.count)
-	}
-	if n := network.cuts.Load(); n < 50 {
-		t.Errorf("%d cuts, want more", n)
 	}
 	t.Logf("%d orders acknowledged, %d of the answers thrown away; %d amends, %d answers thrown away; %d and %d trades; %d orders stopped at one of their account, %d of them after a trade; %d streams broke that asked for the cancels, %d by a kill; the operator canceled %d orders in %d requests; %d connections cut, %d subscriptions",
 		acked, thrown, f.amends, amends, len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]), f.stopped, f.partly, stream.sweeps, stream.killed, operator.count, operator.sweeps, network.cuts.Load(), joins)
