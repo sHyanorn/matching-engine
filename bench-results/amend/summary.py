@@ -36,9 +36,11 @@ def judge(after, same):
 
 runs = collections.defaultdict(lambda: collections.defaultdict(dict))  # measure, case, round
 passes = collections.defaultdict(list)
-for name in ("core", "engine", "amend"):
+for name in ("core", "engine", "engine1", "amend"):
+    if not (root / f"{name}.txt").exists():
+        continue  # the first two runs had no engine1
     for m in re.finditer(r"^(\d+) (\w+) Benchmark(\S+?)(?:-\d+)?\s+\d+\s+([\d.]+) ns/op", (root / f"{name}.txt").read_text(), re.M):
-        passes[m[3], m[2], int(m[1])].append(float(m[4]))
+        passes[m[3] + (", one CPU" if name == "engine1" else ""), m[2], int(m[1])].append(float(m[4]))
 for (name, case, r), values in passes.items():
     runs[name, "ns"][case][r] = statistics.median(values)
 void = set()
