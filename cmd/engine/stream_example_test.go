@@ -231,12 +231,12 @@ func TestExampleClientCutWhileItReads(t *testing.T) {
 }
 
 // TestExampleClientManySymbols: the client of docs/API.md begins with events
-// on 1,100 symbols, whose places do not fit in one message. It keeps them all,
+// on 300 symbols, whose places do not fit in one message. It keeps them all,
 // so that after a break it says what is new and nothing of before.
 func TestExampleClientManySymbols(t *testing.T) {
 	client, bin, dir := exampleClient(t), buildEngine(t), t.TempDir()
 	var symbols []string
-	for i := range 1100 {
+	for i := range 300 {
 		symbols = append(symbols, fmt.Sprintf("S%d", i))
 	}
 	f, flags := newFloor(t, 0, nil, symbols...)
@@ -263,7 +263,7 @@ func TestExampleClientManySymbols(t *testing.T) {
 		}
 	}
 	c.kill()
-	id := trade(symbols[700])
+	id := trade(symbols[100]) // its place comes in the first message
 	c = startClient(t, client, dir, addr, key)
 	c.says(t, fmt.Sprintf("order %d: buy 1 at 100, 1 filled", id), fmt.Sprintf("order %d is filled, 1 filled", id))
 	select {

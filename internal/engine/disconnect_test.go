@@ -357,7 +357,11 @@ func TestKillWhileOrdersAreCanceled(t *testing.T) {
 	<-stalled // on the first cancel, on A
 	file := func(what string, up func(uint64) bool) {
 		t.Helper()
-		waitFor(t, "the file to have "+what+" canceled at a start", func() bool { return up(guardList(t, cfg.DataDir)[1]) })
+		waitFor(t, "the file to have "+what+" canceled at a start", func() bool {
+			e.guard.saving.Lock() // Windows lets nobody read a file that is being replaced
+			defer e.guard.saving.Unlock()
+			return up(guardList(t, cfg.DataDir)[1])
+		})
 	}
 	upTo := func(id book.OrderID) func(uint64) bool {
 		return func(last uint64) bool { return last == layout16.counter(id) }
