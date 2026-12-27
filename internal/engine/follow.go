@@ -57,6 +57,14 @@ var (
 	ErrUnknownPlace  = errors.New("engine: no such place in the account's events")
 )
 
+// maxFollowers is how many Followers an account has at most (D134). Each one
+// that is not read holds copies of the account's events.
+const maxFollowers = 16
+
+// ErrTooManyStreams is returned by Follow for an account that has
+// maxFollowers.
+var ErrTooManyStreams = fmt.Errorf("engine: the account has %d streams already", maxFollowers)
+
 // News is what a Follower tells at once about one symbol.
 type News struct {
 	Symbol string
@@ -142,7 +150,9 @@ func (e *Engine) Follow(ctx context.Context, a Account, after map[string]Place, 
 		e: e, account: a, room: make([]AccountEvent, 0, followPage), wake: make(chan struct{}, 1),
 		told: map[*market]told{}, halted: map[*market]bool{}, due: map[*market]struct{}{},
 	}
-	e.followers.add(f) // first, so that nothing after the places read here is missed
+	if !e.followers.add(f) { // first, so that nothing after the places read here is missed
+		return nil, ErrTooManyStreams
+	}
 	for symbol, p := range after {
 		if m, ok := e.bySymbol[symbol]; ok {
 			f.told[m] = told{place: p}
@@ -526,8 +536,15 @@ type followers struct {
 	by atomic.Pointer[map[Account][]*Follower] // nil while there are none
 }
 
-func (fs *followers) add(f *Follower) {
-	fs.change(f.account, func(list []*Follower) []*Follower { return append(slices.Clone(list), f) })
+// add reports whether f's account had room for it.
+func (fs *followers) add(f *Follower) (ok bool) {
+	fs.change(f.account, func(list []*Follower) []*Follower {
+		if ok = len(list) < maxFollowers; ok {
+			list = append(slices.Clone(list), f)
+		}
+		return list
+	})
+	return ok
 }
 
 func (fs *followers) remove(f *Follower) {

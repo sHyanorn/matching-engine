@@ -141,8 +141,7 @@ func (v *venue) trade(clients int, every, d time.Duration) (float64, error) {
 
 // reader reads the stream of an account.
 type reader struct {
-	conn   *websocket.Conn
-	places map[string]string
+	conn *websocket.Conn
 
 	mu     sync.Mutex
 	times  []time.Duration

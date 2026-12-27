@@ -344,7 +344,7 @@ You are told of a fill as soon as an order that trades is answered: once the com
 - **It finds that out by pings,** every 5 s and after every eighth message. WebSocket libraries answer them by themselves while you read.
 - **Follow the other channels on a connection of their own.** There a client that falls behind is closed, and that would end this stream too.
 
-You can open several streams, and each gets everything.
+**An account can have 16 streams,** and each gets everything. One more gets an `error` with the code `too_many_streams`. A connection that the network dropped without a word counts until the pings find it, so try again after 15 s.
 
 ### Cancel on disconnect
 
