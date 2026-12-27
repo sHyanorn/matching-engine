@@ -1,0 +1,14 @@
+| Figure | Streams | Before | Now | Median ratio | Smallest | Largest | Rounds | Line |
+|---|---|---|---|---|---|---|---|---|
+| Commands/s without HTTP | 0 | 863,224 | 856,662 | 0.988 | 0.925 | 1.067 | 20 | 0.98: held |
+| Commands/s without HTTP | 1,000 | 863,224 | 840,284 | 0.979 | 0.913 | 1.039 | 20 | 0.90: held |
+| Requests/s | 0 | 36,026 | 35,732 | 0.999 | 0.849 | 1.151 | 20 | 0.98: held |
+| Requests/s | 1,000 | 36,026 | 30,753 | 0.870 | 0.782 | 0.996 | 20 | 0.90: FAILED |
+| p50 of order to trade push, µs | 0 | 241 | 240 | 1.014 | 0.857 | 1.119 | 20 | none |
+| p50 of order to trade push, µs | 1,000 | 241 | 268 | 1.113 | 1.046 | 1.213 | 20 | none |
+| p99 of order to trade push, µs | 0 | 1,605 | 1,569 | 1.029 | 0.804 | 1.228 | 20 | none |
+| p99 of order to trade push, µs | 1,000 | 1,605 | 2,461 | 1.528 | 1.245 | 2.237 | 20 | none |
+
+rate: 147,368 to 152,814 messages in a run over the 1,000 streams
+
+latency: 55,835 to 56,610 messages in a run over the 1,000 streams

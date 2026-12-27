@@ -44,6 +44,11 @@ A client that uses none of this meets only the first two of these. One that stop
 
 The package `book` has `CommandAmend`, `PostOnly`, `EventAmended`, `EventDequeued`, `Event.Remaining` and `Event.Requeued`. An amend that changes nothing is the first command that has no event.
 
+## Speed
+
+- **Over HTTP, with no stream of an account open,** no difference shows. At full load the engine answers 0.999 times as many requests as v0.4.0.
+- **With 1,000 of these streams open,** one of them that of the account that trades, it answers 0.870 times as many at full load. That is below the 0.90 set as the limit before the measurement. The load generator and the client of the streams took their CPU time from the same 4 CPUs as the engine ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/account-stream/README.md)).
+
 ## Upgrading
 
 **Copy the data directory first.** This version opens that of any earlier release as it is, with its orders and trades. Once it has started there, no earlier release can, whatever was sent since. v0.4.0 then ends with `command log version 6, this engine reads 2 to 5`, or with `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot. It applies nothing and changes nothing. To go back, start it on the copy.
