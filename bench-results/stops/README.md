@@ -4,9 +4,10 @@ Three questions: does a stream of orders without a stop price run as fast as bef
 
 The run is from 2026-12-27, of 3a7c540 beside 7c320c8. **The line failed.**
 
-- **Without stop orders it held in the core and in the load test.** It failed in the engine's benchmarks, where a program in the same process sends one command after the other: they take 2.1 to 6.9% longer.
+- **Without stop orders it held in the core and in the load test,** whose line looks at the p50 alone. It failed in the engine's benchmarks, where a program in the same process sends one command after the other: they take 2.1 to 6.9% longer.
 - **With 100,000 stop orders parked it held in the load test alone.** The core takes 3.3 and 7.8% longer, and the engine's benchmarks 13 to 29%.
-- **One trade that reaches 10,000 stop orders holds up its symbol for 4 ms, or for 9 ms if each of them trades. With 100,000 it is 85 and 132 ms.**
+- **With 100,000 orders beside the load, parked or resting, the slowest answers over HTTP take about twice as long.** That is the garbage collector ([below](#the-tail-over-http)).
+- **One trade that reaches 10,000 stop orders holds up its symbol for 5 ms, or for 10 ms if each of them trades.** With 100,000 it is 94 and 159 ms, and with 1,000,000 it is 1.3 and 2.1 s. That is with 500 for each account, as D143 allows, on 2ff5b6c ([`many-2ff5b6c.txt`](many-2ff5b6c.txt), which `many.py` reads). With all of one account 3a7c540 took 4 and 9 ms for 10,000, and 85 and 132 ms for 100,000.
 
 **The cause:**
 
@@ -28,7 +29,20 @@ All runs are of the case that failed most clearly: an order that rests and a can
 | Does it help to copy commands less? | No: 1.012 (0.990 to 1.036) on one CPU. Taken back | `pointer.txt` |
 | Does a request of 128 bytes help? | Not that it shows: 0.990 (0.973 to 1.007) on four CPUs. Taken back | `request.txt` |
 
-**What this says of the run above.** Its cases were linked with random layouts that left the global variables in place, so in the engine's benchmarks up to 6% can lie in where those were. 1.098 is the better figure for this case. The other two cases were not measured in this way. Over HTTP no difference shows. Not looked at: whether fields that two threads write share a cache line since then.
+**What this says of the run above.** Its cases were linked with random layouts that left the global variables in place, so in the engine's benchmarks up to 6% can lie in where those were. 1.098 is the better figure for this case. The other two cases were not measured in this way. At the p50 over HTTP no difference shows. Not looked at: whether fields that two threads write share a cache line since then.
+
+## The tail over HTTP
+
+A reader found in the files of the registered run what its line does not look at: from an order to the push of its trade 100,000 parked orders take 2.21 times (95%: 2.10 to 2.40) as long at p99.9. `tail.sh` runs the load test on 2ff5b6c with nothing beside the load, with 100,000 orders parked, and with 100,000 resting at the same prices, by the rules in D139. [`tail.md`](tail.md) has the tables.
+
+| At p99.9 | None | Parked | Resting | Parked to none | Parked to resting |
+|---|---|---|---|---|---|
+| 20 rounds ([`tail`](tail)) | 2.36 ms | 5.46 ms | 5.39 ms | 2.24 (2.00 to 2.45) | 1.06 (1.02 to 1.14) |
+| 12 rounds with the collector's trace ([`tail-gc`](tail-gc)) | 2.50 ms | 5.99 ms | 5.72 ms | 2.48 (2.25 to 2.77) | 1.15 (0.89 to 1.29) |
+| 12 rounds without the collector ([`tail-off`](tail-off)) | 1.84 ms | 1.83 ms | 1.89 ms | 0.98 (0.96 to 1.01) | 0.96 (0.89 to 1.01) |
+
+- **The tail is the work of Go's garbage collector.** It goes through every order that the engine holds, and while it does, some answers wait. With 100,000 orders it marks for about 9 ms at a time, and for 2 ms without them. Without the collector no difference shows.
+- **It is the number of orders.** The collector marks no longer for parked orders than for resting ones, 8.9 and 9.4 ms, and the live heap is as large. Whether parked ones are 6% slower than resting ones is not settled: the first run says so, and the interval of the second holds 1.
 
 ## Code kept for speed
 
@@ -44,8 +58,9 @@ The rule and the line of 1.02 are those of [D139](../../docs/DECISIONS.md), whic
 - **The core:** `core.sh BEFORE AFTER 20 OUT/core.txt`. The books of all four in one program, linked 20 times.
 - **The engine and the load test:** `run.sh BEFORE AFTER 20 OUT`. In each of 20 rounds the benchmarks run three times for each case, by turns, and the median counts. The load test runs once for each, at 10,000 requests/s, 2 s of warm-up and 10 s measured. A run that loadgen calls invalid takes its round out of the load test, and with more than 5 such rounds it has no figure.
 - **The engine on one CPU** has no line. On four CPUs a client and the symbol wake each other's threads with each command, and that can hide or make a loss ([`../amend`](../amend/README.md)). On one CPU what is left is the work of the code.
+- `run.sh` and `cause.sh` park 100,000 orders for one account, which no commit after D143 allows without its flag. `tail.sh` sets it.
 - **Many at once:** `go test -run '^$' -bench '^BenchmarkTriggers$' -benchtime 1x -count 20 ./internal/engine > OUT/many.txt`. The time from the order that makes the trade to the answer to an order that another client sends after it.
-- `summary.py OUT` prints the tables.
+- `summary.py OUT` prints the tables, and `many.py FILE` that of many at once.
 - Nothing else runs on the machine. If a line fails, the result is published as failed and the cause is looked for once.
 
 ## The cause, fixed before its run
