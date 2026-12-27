@@ -1,0 +1,6 @@
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkAccounts/streams=1000-4         	       4	1297654143 ns/op	       176.2 behind-ms	    808055 cmds/s	   1257505 events	         0 resets
+PASS
