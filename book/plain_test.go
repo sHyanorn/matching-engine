@@ -2,6 +2,7 @@ package book
 
 import (
 	"cmp"
+	"math/rand/v2"
 	"slices"
 	"testing"
 )
@@ -256,13 +257,13 @@ func (p *plainBook) trade(o Order, makers []Order, own bool, emit func(Event), e
 	}
 }
 
-// check compares the resting orders of b with p's.
+// check compares the resting and parked orders of b with p's.
 func (p *plainBook) check(t *testing.T, b *Book) {
 	t.Helper()
-	if n := b.orders.len(); n != len(p.orders) {
-		t.Fatalf("%d orders rest, %d in the plain book", n, len(p.orders))
+	if n, stops := b.orders.len(), b.stops.index.len(); n != len(p.orders) || stops != len(p.stops) {
+		t.Fatalf("%d orders rest and %d are parked, %d and %d in the plain book", n, stops, len(p.orders), len(p.stops))
 	}
-	for _, want := range p.orders {
+	for _, want := range slices.Concat(p.orders, p.stops) {
 		if o, ok := b.Order(want.ID); !ok || o != want {
 			t.Fatalf("order %+v, %v; in the plain book %+v", o, ok, want)
 		}
@@ -271,20 +272,50 @@ func (p *plainBook) check(t *testing.T, b *Book) {
 
 // TestAgainstPlainBook applies random commands of seven owners and of nobody
 // to a book and to a plainBook, and compares every event, and at the end every
-// resting order. TestPropertyRandomCommands requires that such commands reach
-// every type of order and every reason; FuzzBook compares the two as well.
+// order. TestPropertyRandomCommands requires that such commands reach
+// every type of order and every reason; FuzzBook compares the two as well. The
+// commands of random fuzz inputs are there for the turns of buys and sells:
+// their few prices make one command trigger both.
 func TestAgainstPlainBook(t *testing.T) {
-	n := 20_000
+	n, inputs := 20_000, 1_000
 	if testing.Short() {
-		n = 2_000
+		n, inputs = 2_000, 200
 	}
-	for seed := range uint64(5) {
+	commands, triggered, turns := 0, 0, 0
+	compare := func(name string, seed int, cmds []Command) {
 		b, plain := New(), &plainBook{}
-		for i, c := range genCommands(100+seed, n) {
-			if got, want := b.Apply(c, nil), plain.apply(c); !slices.Equal(got, want) {
-				t.Fatalf("seed %d, command %d %+v:%s\nin the plain book:%s", seed, i, c, formatEvents(got), formatEvents(want))
+		for i, c := range cmds {
+			got, want := b.Apply(c, nil), plain.apply(c)
+			if !slices.Equal(got, want) {
+				t.Fatalf("%s %d, command %d %+v:%s\nin the plain book:%s", name, seed, i, c, formatEvents(got), formatEvents(want))
+			}
+			var sides [Sell + 1]int
+			for _, e := range got {
+				if e.Kind == EventTriggered {
+					sides[e.Side]++
+				}
+			}
+			triggered += sides[Buy] + sides[Sell]
+			if min(sides[Buy], sides[Sell]) > 0 && sides[Buy]+sides[Sell] > 2 {
+				turns++
 			}
 		}
 		plain.check(t, b)
+		commands += len(cmds)
 	}
+	for seed := range 5 {
+		compare("seed", seed, genCommands(100+uint64(seed), n))
+	}
+	r := rand.New(rand.NewPCG(135, 1))
+	data := make([]byte, fuzzCommandSize*maxFuzzCommands)
+	for input := range inputs {
+		for i := range data {
+			data[i] = byte(r.Uint32())
+		}
+		compare("input", input, decodeCommands(data))
+	}
+	if turns == 0 {
+		t.Error("no command triggered three orders of both sides")
+	}
+	t.Logf("%d commands compared; %d orders triggered, %d commands triggered three and more of both sides", commands, triggered, turns)
 }
