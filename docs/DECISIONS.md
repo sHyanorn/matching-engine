@@ -178,6 +178,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: Windows opens a directory read-only and cannot flush it, so the engine could not start. The log has one writer, which writes at the end after replay. A machine crash on Windows may lose a log or ID reservation just created or renamed; the guarantees of D016 and D021 hold fully on Linux and macOS. Pebble and RocksDB make the same trade
 - Alternatives: support only Linux and macOS (the engine would not run on a Windows laptop)
 - Update 2026-12-19: the orders of D072 and D074 rest on directory fsyncs too, which Windows skips, so there a machine crash may also lose a segment's name given at a seal, or a snapshot renamed into place before the segments it covers were removed. Their guarantees hold fully on Linux and macOS
+- Update 2026-12-27: Windows refuses to replace a file that somebody has open, with `Access is denied`, also if it was opened as `engine backup` opens it. `ids` (D021) and `disconnect` (D132) are replaced while the engine serves, and a backup reads both. So on Windows the engine tries the rename again for about 100 ms. If another program holds the file for longer, new orders or a subscription are refused, as with any write that fails, and the next one tries again
 
 ## D028 One engine per data directory
 - Date: 2026-11-05

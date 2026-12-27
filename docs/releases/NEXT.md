@@ -30,6 +30,7 @@ The channel `orders` of `/v1/stream` tells an account every fill of its orders a
 
 - **The operator's cancel of an account on every symbol** also canceled orders that were placed after the request, on a symbol that it had not come to yet. Now they stay, as the API said.
 - **Sending again after `halted` or `busy`.** The API did not say that an earlier copy without an answer can still arrive and be done. [It does now](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#what-an-answer-says): send again with the same `client_id`.
+- **On Windows** an order could be refused if the engine reserved new order IDs just as `engine backup` read the file of them. The engine tries again now for about 100 ms.
 
 ## What clients can meet
 
