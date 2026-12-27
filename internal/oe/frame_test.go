@@ -19,7 +19,7 @@ type frame interface{ Append([]byte) []byte }
 // wireSize is each frame type's length on the wire, from the tables in
 // docs/API.md, kept apart from bodySize so that each checks the other.
 var wireSize = map[Type]int{
-	TypeLogin: 53, TypeLoginV1: 21, TypeNewOrder: 31, TypeCancel: 19, TypePing: 31, TypeHeartbeat: 3, TypeLogout: 3,
+	TypeLogin: 53, TypeLoginV1: 21, TypeNewOrder: 31, TypeCancel: 19, TypeAmend: 39, TypePing: 31, TypeHeartbeat: 3, TypeLogout: 3,
 	TypeLoginAccepted: 27, TypeLoginRejected: 4, TypeSymbol: 36, TypeEvent: 83, TypeDone: 30, TypePong: 30,
 	TypeEndOfSession: 3,
 }
@@ -35,6 +35,8 @@ func decode(t Type, body []byte) frame {
 		return DecodeNewOrder(body)
 	case TypeCancel:
 		return DecodeCancel(body)
+	case TypeAmend:
+		return DecodeAmend(body)
 	case TypePing:
 		return DecodePing(body)
 	case TypeHeartbeat:
@@ -78,6 +80,8 @@ var golden = []struct {
 		"1d00 4e 0102030405060708 21 01 02 03 3132333435363738 4142434445464748"},
 	{Cancel{ClientSeq: 0x0807060504030201, OrderID: 0x1817161514131211},
 		"1100 43 0102030405060708 1112131415161718"},
+	{Amend{ClientSeq: 0x0807060504030201, OrderID: 0x1817161514131211, Price: 0x2827262524232221, Qty: 0x3837363534333231, Number: 0x44434241},
+		"2500 52 0102030405060708 1112131415161718 2122232425262728 3132333435363738 41424344"},
 	{Ping{ClientSeq: 0x0807060504030201},
 		"1d00 50 0102030405060708 0000000000000000000000000000000000000000"},
 	{Heartbeat{}, "0100 48"},
@@ -150,6 +154,8 @@ func TestWireValuesArePinned(t *testing.T) {
 		{"StatusBusy", uint8(StatusBusy), 9},
 		{"StatusShuttingDown", uint8(StatusShuttingDown), 10},
 		{"StatusHalted", uint8(StatusHalted), 11},
+		{"StatusAmendStale", uint8(StatusAmendStale), 12},
+		{"StatusWouldTrade", uint8(StatusWouldTrade), 13},
 		{"RejectBadVersion", uint8(RejectBadVersion), 1},
 		{"RejectUnknownSession", uint8(RejectUnknownSession), 2},
 		{"RejectReplayLost", uint8(RejectReplayLost), 3},
@@ -173,7 +179,9 @@ func TestNames(t *testing.T) {
 		{StatusShuttingDown.String(), "shutting_down"},
 		{Status(0).String(), "Status(0)"},
 		{StatusHalted.String(), "halted"},
-		{Status(12).String(), "Status(12)"},
+		{StatusAmendStale.String(), "amend_stale"},
+		{StatusWouldTrade.String(), "would_trade"},
+		{Status(14).String(), "Status(14)"},
 		{RejectBadVersion.String(), "bad_version"},
 		{RejectTooManySessions.String(), "too_many_sessions"},
 		{RejectBadKey.String(), "bad_key"},
@@ -321,6 +329,7 @@ func TestEncodeDecodeAllocateNothing(t *testing.T) {
 		v1     LoginV1
 		order  NewOrder
 		cancel Cancel
+		amend  Amend
 		ping   Ping
 		acc    LoginAccepted
 		rej    LoginRejected
@@ -336,6 +345,7 @@ func TestEncodeDecodeAllocateNothing(t *testing.T) {
 		{"LoginV1", func() { buf = v1.Append(buf[:0]); v1 = DecodeLoginV1(body()) }},
 		{"NewOrder", func() { buf = order.Append(buf[:0]); order = DecodeNewOrder(body()) }},
 		{"Cancel", func() { buf = cancel.Append(buf[:0]); cancel = DecodeCancel(body()) }},
+		{"Amend", func() { buf = amend.Append(buf[:0]); amend = DecodeAmend(body()) }},
 		{"Ping", func() { buf = ping.Append(buf[:0]); ping = DecodePing(body()) }},
 		{"Heartbeat", func() { buf = Heartbeat{}.Append(buf[:0]); body() }},
 		{"Logout", func() { buf = Logout{}.Append(buf[:0]); body() }},

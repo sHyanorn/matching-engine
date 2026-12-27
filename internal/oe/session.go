@@ -12,8 +12,8 @@ import (
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
-// maxTaken is how many NewOrder and Cancel frames a session may have passed
-// to the engine and not yet had answered. At that many its reader stops
+// maxTaken is how many NewOrder, Amend and Cancel frames a session may have
+// passed to the engine and not yet had answered. At that many its reader stops
 // reading, so TCP holds the client back.
 const maxTaken = 1024
 
@@ -144,7 +144,7 @@ func (ss *session) endLocked() {
 // with shutting_down; or the connection is over. A number that skips one
 // is an error. A command, of kind kind, waits for one of the session's
 // maxTaken places first; symbol is the index a NewOrder names and id the
-// order a Cancel names. kind is 0 for a frame that is not a command. The
+// order a Cancel or an Amend names. kind is 0 for a frame that is not a command. The
 // number is taken in the same step as the place, so that a command is
 // either passed to the engine or left for the client to send again.
 func (c *conn) admit(seq uint64, kind book.CommandKind, symbol uint8, id book.OrderID) (bool, error) {
@@ -238,6 +238,22 @@ func (c *conn) cancel(m Cancel) error {
 	return nil
 }
 
+// amend passes an Amend to the engine, or answers it at once.
+func (c *conn) amend(m Amend) error {
+	opts := &c.srv.opts
+	if opts.Engine == nil {
+		return errNoEngine
+	}
+	if ok, err := c.admit(m.ClientSeq, book.CommandAmend, 0, m.OrderID); !ok {
+		return err
+	}
+	a := engine.Amend{Account: c.ss.account, OrderID: m.OrderID, Price: m.Price, Qty: m.Qty, Number: m.Number}
+	if err := opts.Engine.SendAmend(c.ss, m.ClientSeq, a); err != nil {
+		return c.refuse(m.ClientSeq, book.CommandAmend, 0, m.OrderID, err)
+	}
+	return nil
+}
+
 // refuse counts and answers a command that was not queued, for the reason
 // err, and gives back its place. symbol is the index a NewOrder names.
 func (c *conn) refuse(seq uint64, kind book.CommandKind, symbol uint8, id book.OrderID, err error) error {
@@ -261,6 +277,8 @@ func (s *Server) countRefused(kind book.CommandKind, symbol uint8, id book.Order
 	case n == nil:
 	case kind == book.CommandCancel:
 		n.CountCancel(id, nil, engine.OrderStatus{}, err)
+	case kind == book.CommandAmend:
+		n.CountAmend(id, nil, engine.OrderStatus{}, err)
 	case int(symbol) < len(s.opts.Symbols):
 		n.CountOrder(s.opts.Symbols[symbol], nil, err)
 	}
@@ -274,6 +292,8 @@ func (s *Server) countReply(r engine.Reply) {
 	case n == nil:
 	case r.Kind == book.CommandCancel:
 		n.CountCancel(r.OrderID, r.Events, r.Status, r.Err)
+	case r.Kind == book.CommandAmend:
+		n.CountAmend(r.OrderID, r.Events, r.Status, r.Err)
 	default:
 		if symbol, ok := s.opts.Engine.SymbolOf(r.OrderID); ok {
 			n.CountOrder(symbol, r.Events, r.Err)
@@ -350,14 +370,20 @@ func replyDone(r engine.Reply) (Done, bool) {
 	case r.Err != nil && notTaken(r.Err):
 		return refusalDone(r.Kind, r.OrderID, r.Err), false
 	case errors.Is(r.Err, engine.ErrUnknownOrder):
-		// A cancel that did not reach the book (D061): REST answers it with
-		// a status and no events.
+		// A cancel or an amend that did not reach the book (D061): REST
+		// answers it with a status and no events.
 		d.Status = StatusUnknownOrder
+		return d, false
+	case errors.Is(r.Err, engine.ErrAmendStale):
+		d.Status = StatusAmendStale
+		return d, false
+	case errors.Is(r.Err, engine.ErrWouldTrade):
+		d.Status = StatusWouldTrade
 		return d, false
 	case errors.Is(r.Err, engine.ErrOrderFinished):
 		d.Status = StatusOrderFinished
 		return d, false
-	case len(r.Events) == 0 && r.Err == nil: // the engine always answers with events
+	case len(r.Events) == 0 && r.Err == nil && r.Kind != book.CommandAmend: // the engine always answers with events
 		d.Status = StatusInternal
 		return d, false
 	case len(r.Events) == 0 && r.Status.ID == 0 && errors.Is(r.Err, engine.ErrLogFailed):
@@ -377,8 +403,8 @@ func replyDone(r engine.Reply) (Done, bool) {
 	return d, true
 }
 
-// notTaken reports whether err says that the symbol did not take a new order:
-// it is halted, or the order is outside its limits.
+// notTaken reports whether err says that the symbol did not take a new order
+// or an amend: it is halted, or the command is outside its limits.
 func notTaken(err error) bool {
 	var inv *engine.InvalidError
 	return errors.As(err, &inv) || errors.Is(err, engine.ErrHalted)

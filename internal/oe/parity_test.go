@@ -19,12 +19,15 @@ import (
 	"github.com/sHyanorn/matching-engine/internal/flow"
 )
 
-// parityCommand is one command in the forms of both protocols. A cancel
-// names the order of an earlier command by its index, or an ID outright.
+// parityCommand is one command in the forms of both protocols. A cancel or
+// an amend names the order of an earlier command by its index, or an ID
+// outright.
 type parityCommand struct {
 	cancel bool
-	target int          // index of the command whose order to cancel, or -1
-	id     book.OrderID // the ID to cancel when target is -1
+	amend  bool
+	number uint32       // of an amend, whose price and qty are below
+	target int          // index of the command whose order to change, or -1
+	id     book.OrderID // the ID when target is -1
 
 	// A new order, as REST names its fields and as OE1 numbers them.
 	symbol            string
@@ -45,6 +48,10 @@ func order(symIdx uint8, side book.Side, typ book.OrderType, tif book.TIF, price
 func cancelOf(target int) parityCommand { return parityCommand{cancel: true, target: target} }
 
 func cancelID(id book.OrderID) parityCommand { return parityCommand{cancel: true, target: -1, id: id} }
+
+func amendOf(target int, price, qty int64, number uint32) parityCommand {
+	return parityCommand{amend: true, target: target, price: price, qty: qty, number: number}
+}
 
 // parityCommands is a stretch of the SPEC §9 flow on each symbol, with a
 // case of every kind of answer between them.
@@ -81,10 +88,21 @@ func parityCommands(n int) []parityCommand {
 		cancelID(book.OrderID(1<<40)<<16),
 		cancelID(book.OrderID(1<<20)<<16|5), // a symbol index that is not configured
 		cancelID(0),
+		order(1, buy, limit, book.PostOnly, 60, 5), order(1, sell, limit, book.PostOnly, 70, 5),
+		order(1, buy, limit, book.PostOnly, 70, 5),   // would trade
+		order(1, buy, market, book.PostOnly, 0, 5),   // market_gtc
+		amendOf(26, 60, 4, 1), amendOf(26, 60, 4, 1), // the second finds it done
+		amendOf(26, 60, 4, 7), amendOf(26, 60, 9, 0), // neither is the next
+		amendOf(26, 61, 9, 2), // queues again
+		amendOf(26, 70, 9, 3), // would trade
+		amendOf(26, 0, 9, 3), amendOf(26, int64(book.MaxPrice)+1, 9, 3), amendOf(26, 61, 0, 3), amendOf(26, 61, int64(book.MaxQty)+1, 3),
+		amendOf(0, 105, 9, 1), // canceled before
+		parityCommand{amend: true, target: -1, id: book.OrderID(1<<20)<<16 | 5, price: 1, qty: 1, number: 1},
 	)
 	for i, seed := range []uint64{1, 2} {
 		g := flow.New(seed, 3)
 		ids := []int{-1} // by the flow's order number: the index of the command
+		amends := map[int]uint32{}
 		for range n / 2 {
 			op := g.Next()
 			if op.Cancel {
@@ -94,6 +112,16 @@ func parityCommands(n int) []parityCommand {
 			side := sell
 			if op.Buy {
 				side = buy
+			}
+			if j := len(ids) - 5; op.Order%4 == 0 && j > 0 {
+				// The price and quantity of the order are those of another
+				// one, for a late one, and every third amend is sent again.
+				amends[ids[j]]++
+				a := amendOf(ids[j], op.Price, op.Qty, amends[ids[j]])
+				cmds = append(cmds, a)
+				if op.Order%3 == 0 {
+					cmds = append(cmds, a)
+				}
 			}
 			ids = append(ids, len(cmds))
 			cmds = append(cmds, order(uint8(i), side, limit, book.GTC, op.Price, op.Qty))
@@ -127,6 +155,8 @@ type restEvent struct {
 	LevelSide   string       `json:"level_side"`
 	LevelQty    int64        `json:"level_qty"`
 	LevelOrders uint32       `json:"level_orders"`
+	Remaining   int64        `json:"remaining_qty"`
+	Requeued    bool         `json:"requeued"`
 }
 
 func restDo(t *testing.T, h http.Handler, method, path string, body any) restReply {
@@ -166,7 +196,7 @@ func restDo(t *testing.T, h http.Handler, method, path string, body any) restRep
 	return r
 }
 
-// counters returns the samples of the orders, cancels and trades counters
+// counters returns the samples of the orders, amends, cancels and trades counters
 // that h serves on /metrics: each value as it is written, by its series.
 func counters(t *testing.T, h http.Handler) map[string]string {
 	t.Helper()
@@ -178,7 +208,7 @@ func counters(t *testing.T, h http.Handler) map[string]string {
 	samples := map[string]string{}
 	for line := range strings.SplitSeq(w.Body.String(), "\n") {
 		series, value, _ := strings.Cut(line, " ")
-		for _, name := range []string{"matching_engine_orders_total", "matching_engine_cancels_total", "matching_engine_trades_total"} {
+		for _, name := range []string{"matching_engine_orders_total", "matching_engine_amends_total", "matching_engine_cancels_total", "matching_engine_trades_total"} {
 			if strings.HasPrefix(series, name+"{") {
 				samples[series] = value
 			}
@@ -227,7 +257,7 @@ func matchesREST(t *testing.T, allow bool) {
 	var ids []book.OrderID // the order each command made, 0 for none
 	stoppedAfterTrade := 0
 	for i, cmd := range parityCommands(n) {
-		if i > 50 && i%3 == 0 && !cmd.cancel {
+		if i > 60 && i%3 == 0 && cmd.symbol != "" {
 			o := engine.NewOrder{Account: 2, Symbol: cmd.symbol, Side: book.Side(cmd.sideN).Opposite(), Type: book.Limit, TIF: book.GTC, Price: book.Price(cmd.price), Qty: 2}
 			for _, e := range []*engine.Engine{a, b} {
 				if _, err := e.PlaceOrder(t.Context(), o); err != nil {
@@ -240,12 +270,15 @@ func matchesREST(t *testing.T, allow bool) {
 			id = ids[cmd.target]
 		}
 		var rest restReply
-		if cmd.cancel {
+		switch {
+		case cmd.amend:
+			rest = restDo(t, h, http.MethodPatch, fmt.Sprintf("/v1/orders/%d", id), map[string]any{"price": cmd.price, "qty": cmd.qty, "amend": cmd.number})
+		case cmd.cancel:
 			rest = restDo(t, h, http.MethodDelete, fmt.Sprintf("/v1/orders/%d", id), nil)
 			if id == 0 && rest.errMsg != "invalid_order_id" {
 				t.Fatalf("command %d: REST answered a cancel of ID 0 with %+v", i, rest)
 			}
-		} else {
+		default:
 			rest = restDo(t, h, http.MethodPost, "/v1/orders", map[string]any{
 				"symbol": cmd.symbol, "side": cmd.side, "type": cmd.typ, "tif": cmd.tif, "price": cmd.price, "qty": cmd.qty,
 			})
@@ -253,7 +286,10 @@ func matchesREST(t *testing.T, allow bool) {
 
 		seq := uint64(i + 1)
 		var f frame = Cancel{ClientSeq: seq, OrderID: id}
-		if !cmd.cancel {
+		switch {
+		case cmd.amend:
+			f = Amend{ClientSeq: seq, OrderID: id, Price: book.Price(cmd.price), Qty: book.Qty(cmd.qty), Number: cmd.number}
+		case !cmd.cancel:
 			f = NewOrder{ClientSeq: seq, Symbol: cmd.symIdx, Side: book.Side(cmd.sideN), Type: book.OrderType(cmd.typN), TIF: book.TIF(cmd.tifN), Price: book.Price(cmd.price), Qty: book.Qty(cmd.qty)}
 		}
 		c.send(f)
@@ -275,7 +311,7 @@ func matchesREST(t *testing.T, allow bool) {
 		if done.Reason == book.ReasonSelfTrade && len(evs) > 2 {
 			stoppedAfterTrade++
 		}
-		if !cmd.cancel {
+		if !cmd.cancel && !cmd.amend {
 			ids = append(ids, done.OrderID)
 			if rest.code == http.StatusOK && done.OrderID != rest.order.ID {
 				t.Fatalf("command %d: order %d over OE1, %d over REST", i, done.OrderID, rest.order.ID)
@@ -295,6 +331,12 @@ func matchesREST(t *testing.T, allow bool) {
 		`matching_engine_orders_total{result="accepted",symbol="BTC-USD"}`,
 		`matching_engine_orders_total{result="rejected",symbol="BTC-USD"}`,
 		`matching_engine_orders_total{result="invalid",symbol="BTC-USD"}`,
+		`matching_engine_amends_total{result="amended",symbol="BTC-USD"}`,
+		`matching_engine_amends_total{result="retried",symbol="BTC-USD"}`,
+		`matching_engine_amends_total{result="finished",symbol="BTC-USD"}`,
+		`matching_engine_amends_total{result="rejected",symbol="ETH-USD"}`,
+		`matching_engine_amends_total{result="stale",symbol="ETH-USD"}`,
+		`matching_engine_amends_total{result="invalid",symbol="ETH-USD"}`,
 		`matching_engine_cancels_total{result="canceled",symbol="BTC-USD"}`,
 		`matching_engine_cancels_total{result="finished",symbol="BTC-USD"}`,
 		`matching_engine_cancels_total{result="unknown",symbol="ETH-USD"}`,
@@ -341,6 +383,10 @@ func compareReplies(t *testing.T, i int, cmd parityCommand, rest restReply, evs 
 		want = StatusUnknownSymbol
 	case rest.errMsg == "unknown_order":
 		want = StatusUnknownOrder
+	case rest.errMsg == "amend_stale":
+		want = StatusAmendStale
+	case rest.errMsg == "would_trade":
+		want = StatusWouldTrade
 	case rest.code == http.StatusConflict:
 		want = StatusOrderFinished
 	default:
@@ -369,6 +415,9 @@ func compareReplies(t *testing.T, i int, cmd parityCommand, rest restReply, evs 
 		got := restEvent{Seq: e.Seq, TS: e.Timestamp, Type: e.Kind.String(), OrderID: e.OrderID, MakerID: e.MakerID,
 			Side: name(e.Side), Price: int64(e.Price), Qty: int64(e.Qty), Reason: reason(e.Reason),
 			LevelSide: name(e.LevelSide), LevelQty: int64(e.LevelQty), LevelOrders: e.LevelOrders}
+		if e.Kind == book.EventAmended {
+			got.MakerID, got.Remaining, got.Requeued = 0, int64(e.MakerID), e.LevelSide == 0
+		}
 		if got != w {
 			fail("event %d: %+v, REST %+v", k, got, w)
 		}
@@ -381,7 +430,7 @@ func compareReplies(t *testing.T, i int, cmd parityCommand, rest restReply, evs 
 			fail("order %v %q, REST %q %q", done.State, done.Reason, rest.order.Status, rest.order.Reason)
 		}
 	}
-	if want == StatusInvalid && !cmd.cancel && done.OrderID == 0 {
+	if want == StatusInvalid && cmd.symbol != "" && done.OrderID == 0 {
 		fail("an invalid new order has the ID it took, not 0")
 	}
 }

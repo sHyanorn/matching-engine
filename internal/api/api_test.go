@@ -352,6 +352,7 @@ type orderStatus struct {
 	Qty          int64  `json:"qty"`
 	FilledQty    int64  `json:"filled_qty"`
 	RemainingQty int64  `json:"remaining_qty"`
+	Amends       uint32 `json:"amends"`
 	Status       string `json:"status"`
 	Reason       string `json:"reason"`
 	TS           int64  `json:"ts"`
@@ -369,12 +370,15 @@ type event struct {
 	Price       int64  `json:"price"`
 	Qty         int64  `json:"qty"`
 	Reason      string `json:"reason"`
+	Remaining   int64  `json:"remaining_qty"`
+	Requeued    bool   `json:"requeued"`
 	LevelSide   string `json:"level_side"`
 	LevelQty    int64  `json:"level_qty"`
 	LevelOrders uint32 `json:"level_orders"`
 }
 
-// orderReply is the reply to POST /v1/orders and DELETE /v1/orders/{id}.
+// orderReply is the reply to POST /v1/orders, and to PATCH and DELETE
+// /v1/orders/{id}.
 type orderReply struct {
 	Order  orderStatus `json:"order"`
 	Events []event     `json:"events"`
@@ -384,7 +388,7 @@ type orderReply struct {
 
 var orderFields = []string{
 	"order_id", "symbol", "client_id", "side", "type", "tif", "price",
-	"qty", "filled_qty", "remaining_qty", "status", "reason", "ts",
+	"qty", "filled_qty", "remaining_qty", "amends", "status", "reason", "ts",
 }
 
 // checkOrderFields requires every documented order status field;
@@ -423,6 +427,16 @@ func (e *testEnv) place(t *testing.T, o order) orderReply {
 func (e *testEnv) cancel(t *testing.T, id uint64) orderReply {
 	t.Helper()
 	return decodeOrderReply(t, e.do(t, http.MethodDelete, orderPath(id), ""))
+}
+
+// amendBody is the body of an amend.
+func amendBody(price, qty int64, n uint32) string {
+	return fmt.Sprintf(`{"price":%d,"qty":%d,"amend":%d}`, price, qty, n)
+}
+
+func (e *testEnv) amend(t *testing.T, id uint64, price, qty int64, n uint32) orderReply {
+	t.Helper()
+	return decodeOrderReply(t, e.do(t, "PATCH", orderPath(id), amendBody(price, qty, n)))
 }
 
 func (e *testEnv) getOrder(t *testing.T, id uint64) orderStatus {
@@ -506,6 +520,13 @@ func checkEventFields(t *testing.T, i int, raw map[string]json.RawMessage, w eve
 	case "trade":
 		required = append(required, "maker_id", "trade_id", "side", "price", "qty", "level_side", "level_qty", "level_orders")
 	case "rested":
+		required = append(required, "side", "price", "qty", "level_side", "level_qty", "level_orders")
+	case "amended":
+		required = append(required, "side", "price", "qty", "remaining_qty", "requeued")
+		if !w.Requeued {
+			required = append(required, "level_side", "level_qty", "level_orders")
+		}
+	case "dequeued":
 		required = append(required, "side", "price", "qty", "level_side", "level_qty", "level_orders")
 	case "canceled":
 		required = append(required, "side", "qty", "reason")
@@ -1937,6 +1958,7 @@ func TestStreamSnapshotDeltasAndTrades(t *testing.T) {
 	// Each command below changes the book, so each yields one delta naming
 	// every level it changed once, with the level's new total and order
 	// count. After each delta the rebuilt book equals the REST depth.
+	var last uint64 // the last order placed
 	steps := []struct {
 		name    string
 		act     func() orderReply
@@ -1952,8 +1974,17 @@ func TestStreamSnapshotDeltasAndTrades(t *testing.T) {
 			[]change{{"buy", 99, 1, 1}}},
 		{"market sell empties the bids", func() orderReply { return env.place(t, marketOrder("sell", 3)) },
 			[]change{{"buy", 99, 0, 0}}},
-		{"buy trades, then rests", func() orderReply { return env.place(t, limitOrder("buy", 100, 4)) },
-			[]change{{"sell", 100, 0, 0}, {"buy", 100, 2, 1}}},
+		{"buy trades, then rests", func() orderReply {
+			r := env.place(t, limitOrder("buy", 100, 4))
+			last = r.Order.OrderID
+			return r
+		}, []change{{"sell", 100, 0, 0}, {"buy", 100, 2, 1}}},
+		{"amend shrinks a level", func() orderReply { return env.amend(t, last, 100, 3, 1) },
+			[]change{{"buy", 100, 1, 1}}},
+		{"amend moves an order to a new level", func() orderReply { return env.amend(t, last, 101, 6, 2) },
+			[]change{{"buy", 100, 0, 0}, {"buy", 101, 4, 1}}},
+		{"amend trades, then rests", func() orderReply { return env.amend(t, last, 102, 6, 3) },
+			[]change{{"buy", 101, 0, 0}, {"sell", 102, 0, 0}, {"buy", 102, 2, 1}}},
 	}
 	var trades []event
 	lastBookSeq := snap.BookSeq
@@ -1991,8 +2022,8 @@ func TestStreamSnapshotDeltasAndTrades(t *testing.T) {
 	}
 
 	// The trade channel reports every fill of BTC-USD, in order.
-	if len(trades) != 4 {
-		t.Fatalf("%d trades in the replies, want 4", len(trades))
+	if len(trades) != 5 {
+		t.Fatalf("%d trades in the replies, want 5", len(trades))
 	}
 	for _, ev := range trades {
 		checkTrade(t, ws.data(t, tradesBTC), ev)

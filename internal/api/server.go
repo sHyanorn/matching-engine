@@ -23,7 +23,7 @@ import (
 
 // Options configures a Server.
 type Options struct {
-	// Keys are the keys that may place, cancel and look up orders (D060).
+	// Keys are the keys that may place, amend, cancel and look up orders (D060).
 	// Without them every such request is refused.
 	Keys *auth.Keys
 	// SubscriberBuffer is the capacity of each WebSocket channel's engine
@@ -82,6 +82,7 @@ func New(eng *engine.Engine, opts Options) *Server {
 	s.stop, s.endStop = context.WithCancel(context.Background())
 	s.handle(s.mux, "POST /v1/orders", s.authorized(s.placeOrder))
 	s.handle(s.mux, "GET /v1/orders", s.authorized(s.listOrders))
+	s.handle(s.mux, "PATCH /v1/orders/{id}", s.authorized(s.amendOrder))
 	s.handle(s.mux, "DELETE /v1/orders/{id}", s.authorized(s.cancelOrder))
 	s.handle(s.mux, "GET /v1/orders/{id}", s.authorized(s.getOrder))
 	s.handle(s.mux, "GET /v1/books/{symbol}", s.getBook)
@@ -121,7 +122,7 @@ func (e *muxError) WriteHeader(code int) {
 
 func (e *muxError) Write(p []byte) (int, error) { return len(p), nil } // drops the plain-text body
 
-// BeginShutdown makes /healthz answer 503, and new orders, cancels and
+// BeginShutdown makes /healthz answer 503, and new orders, amends, cancels and
 // WebSocket connections 503 shutting_down, so a load balancer stops sending
 // traffic and nothing is applied whose reply could be lost. It ends the
 // requests that wait for a trade. Call it before http.Server.Shutdown: a
