@@ -203,7 +203,7 @@ func (k *Keys) HasOperator() bool {
 
 // Holder returns who holds key, an account or Operator, and false if key is
 // not configured. How long it takes can tell something of the configured
-// hashes at most, and nobody finds a key from its hash (D142).
+// hashes at most, and nobody finds a key that NewKey made from its hash (D142).
 func (k *Keys) Holder(key Key) (engine.Account, bool) {
 	a, ok := k.holders[sha256.Sum256(key[:])]
 	return a, ok
