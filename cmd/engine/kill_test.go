@@ -198,7 +198,7 @@ func killUnderLoad(t *testing.T, idle []string) {
 	r := rand.New(rand.NewPCG(11, 12))
 	p := start()
 	acked, thrown, amends := int64(0), 0, 0 // answers thrown away
-	for range kills {
+	for kill := range kills {
 		acks, wait := f.run(t, p)
 		for deadline := time.Now().Add(waitFor); acks.Load() < ackTarget; time.Sleep(time.Millisecond) {
 			if time.Now().After(deadline) {
@@ -206,6 +206,16 @@ func killUnderLoad(t *testing.T, idle []string) {
 			}
 		}
 		time.Sleep(time.Duration(r.IntN(200)) * time.Millisecond)
+		if kill%2 == 1 {
+			// The next kill comes while the engine cancels for a stream that
+			// has just been cut.
+			select {
+			case stream.finish <- struct{}{}:
+				time.Sleep(time.Duration(r.IntN(4000)) * time.Microsecond)
+			case <-time.After(waitFor):
+				t.Fatal("account 1 has no stream to cut")
+			}
+		}
 		p.kill(t)
 		wait()
 		acked += acks.Load()
