@@ -533,6 +533,44 @@ func TestOrdersChannelManySymbols(t *testing.T) {
 	_ = conn.CloseNow()
 }
 
+// TestTooManyStreams: an account has at most 16 streams of its orders. One
+// more gets an error and changes nothing: no order is canceled when its
+// connection ends. It is let in once another has gone. Other accounts have
+// their own 16.
+func TestTooManyStreams(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	env.place(t, limitOrder("buy", 1, 1))
+	var last *websocket.Conn
+	for range 16 {
+		last, _ = env.own(t, env.key, "")
+	}
+	refused := func() (*websocket.Conn, bool) {
+		conn, _, err := env.dialAs(t.Context(), env.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.CloseNow() })
+		writeMsg(t, conn, `{"op":"subscribe","channels":["orders"],"cancel_on_disconnect":true}`)
+		m, _ := readOwn(t, conn)
+		return conn, m.Type == "error" && m.Code == "too_many_streams"
+	}
+	conn, is := refused()
+	if !is {
+		t.Fatal("a 17th stream is not refused with too_many_streams")
+	}
+	_ = conn.CloseNow()
+	env.own(t, env.other, "")
+	_ = last.CloseNow()
+	for deadline := time.Now().Add(waitFor); is; _, is = refused() {
+		if time.Now().After(deadline) {
+			t.Fatal("no other stream is let in after one has gone")
+		}
+	}
+	if n := env.openCount(t, env.key); n != 1 {
+		t.Errorf("%d orders open, want the one of before", n)
+	}
+}
+
 // TestCancelOnDisconnect: the open orders of an account go when its last
 // stream that asked for it ends, whichever way that is, and stay when the
 // client unsubscribes first. A stream of another account changes nothing.

@@ -465,7 +465,7 @@ func TestFollowerHearsOfHalts(t *testing.T) {
 		}
 	})
 	for range 200 {
-		follow(t, e, 1, map[string]Place{}, false)
+		follow(t, e, 1, map[string]Place{}, false).Broke()
 	}
 }
 
