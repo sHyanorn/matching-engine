@@ -58,7 +58,7 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 	if c.Kind == book.CommandNewOrder {
 		m.counter = max(m.counter, m.layout.counter(c.OrderID))
 	}
-	st, err := m.apply(rec, n)
+	st, err := m.apply(&rec, n)
 	return stepReply{events: slices.Clone(m.out), status: st, found: st.ID != 0, err: fmt.Sprint(err)}, true
 }
 
