@@ -13,7 +13,9 @@ func TestEventKindString(t *testing.T) {
 		{EventRested, "rested"},
 		{EventCanceled, "canceled"},
 		{0, "EventKind(0)"},
-		{6, "EventKind(6)"},
+		{EventAmended, "amended"},
+		{EventDequeued, "dequeued"},
+		{8, "EventKind(8)"},
 		{255, "EventKind(255)"},
 	}
 	for _, tt := range tests {

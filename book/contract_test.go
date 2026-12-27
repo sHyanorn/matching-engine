@@ -19,6 +19,7 @@ func TestWireValuesArePinned(t *testing.T) {
 		{"CommandNewOrder", uint8(CommandNewOrder), 1},
 		{"CommandCancel", uint8(CommandCancel), 2},
 		{"CommandOperatorCancel", uint8(CommandOperatorCancel), 3},
+		{"CommandAmend", uint8(CommandAmend), 4},
 		{"Buy", uint8(Buy), 1},
 		{"Sell", uint8(Sell), 2},
 		{"Limit", uint8(Limit), 1},
@@ -26,11 +27,14 @@ func TestWireValuesArePinned(t *testing.T) {
 		{"GTC", uint8(GTC), 1},
 		{"IOC", uint8(IOC), 2},
 		{"FOK", uint8(FOK), 3},
+		{"PostOnly", uint8(PostOnly), 4},
 		{"EventAccepted", uint8(EventAccepted), 1},
 		{"EventRejected", uint8(EventRejected), 2},
 		{"EventTrade", uint8(EventTrade), 3},
 		{"EventRested", uint8(EventRested), 4},
 		{"EventCanceled", uint8(EventCanceled), 5},
+		{"EventAmended", uint8(EventAmended), 6},
+		{"EventDequeued", uint8(EventDequeued), 7},
 		{"ReasonNone", uint8(ReasonNone), 0},
 		{"ReasonInvalidCommand", uint8(ReasonInvalidCommand), 1},
 		{"ReasonInvalidOrderID", uint8(ReasonInvalidOrderID), 2},
@@ -48,6 +52,8 @@ func TestWireValuesArePinned(t *testing.T) {
 		{"ReasonIOCRemainder", uint8(ReasonIOCRemainder), 14},
 		{"ReasonOperatorCancel", uint8(ReasonOperatorCancel), 15},
 		{"ReasonSelfTrade", uint8(ReasonSelfTrade), 16},
+		{"ReasonAmended", uint8(ReasonAmended), 17},
+		{"ReasonWouldTrade", uint8(ReasonWouldTrade), 18},
 	}
 	for _, p := range pins {
 		if p.got != p.want {

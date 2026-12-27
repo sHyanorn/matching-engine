@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// plainBook is the book of SPEC §6 and D095 in its plainest form, to compare
-// the real one with event by event: the resting orders in one slice, oldest
-// first, which every command reads from the start.
+// plainBook is the book of the package documentation in its plainest form, to
+// compare the real one with event by event: the resting orders in one slice,
+// oldest first, which every command reads from the start.
 type plainBook struct {
 	orders []Order
 	seq    uint64
@@ -25,106 +25,137 @@ func (p *plainBook) apply(c Command) (evs []Event) {
 		emit(Event{Kind: EventRejected, OrderID: c.OrderID, Reason: r})
 		return evs
 	}
-	// level is the side of o's price level with its quantity and orders now.
-	level := func(o Order) Event {
-		e := Event{LevelSide: o.Side}
+	// emitAt emits e, of order o at its price, with o's level as it is now.
+	// The side of a trade is the taker's, which is not o's.
+	emitAt := func(o Order, e Event) {
+		e.Side, e.Price, e.LevelSide = o.Side, o.Price, o.Side
+		if e.Kind == EventTrade {
+			e.Side = o.Side.Opposite()
+		}
 		for _, r := range p.orders {
 			if r.Side == o.Side && r.Price == o.Price {
 				e.LevelQty += r.Remaining
 				e.LevelOrders++
 			}
 		}
-		return e
+		emit(e)
 	}
 	if r := c.Validate(); r != ReasonNone {
 		return reject(r)
 	}
 	at := slices.IndexFunc(p.orders, func(o Order) bool { return o.ID == c.OrderID })
-	if c.Kind != CommandNewOrder {
-		if at < 0 {
-			return reject(ReasonUnknownOrder)
+	if c.Kind == CommandNewOrder {
+		if at >= 0 {
+			return reject(ReasonDuplicateOrderID)
 		}
-		o := p.orders[at]
-		p.orders = slices.Delete(p.orders, at, at+1)
-		e := level(o)
-		e.Kind, e.OrderID, e.Side, e.Price, e.Qty, e.Reason = EventCanceled, o.ID, o.Side, o.Price, o.Remaining, ReasonUserCancel
-		if c.Kind == CommandOperatorCancel {
-			e.Reason = ReasonOperatorCancel
+		o := Order{
+			ID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF, Owner: c.Owner, Price: c.Price,
+			Qty: c.Qty, Remaining: c.Qty, Timestamp: c.Timestamp,
 		}
-		emit(e)
+		makers, own, why := p.makers(o, c.AllowSelfTrade)
+		if why != ReasonNone {
+			return reject(why)
+		}
+		emit(Event{Kind: EventAccepted, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Qty})
+		p.trade(o, makers, own, emit, emitAt)
 		return evs
 	}
-	if at >= 0 {
-		return reject(ReasonDuplicateOrderID)
-	}
 
-	// The orders c may trade with, the best price first and the oldest first
-	// at each, and those of them before the first that c must not trade with.
-	var makers []Order
+	if at < 0 {
+		return reject(ReasonUnknownOrder)
+	}
+	o := p.orders[at]
+	why := map[CommandKind]Reason{CommandCancel: ReasonUserCancel, CommandOperatorCancel: ReasonOperatorCancel, CommandAmend: ReasonAmended}[c.Kind]
+	if c.Kind == CommandAmend && c.Qty > o.Filled {
+		n := o
+		n.Price, n.Qty, n.Remaining = c.Price, c.Qty, c.Qty-o.Filled
+		amended := Event{Kind: EventAmended, OrderID: o.ID, MakerID: OrderID(n.Remaining), Side: o.Side, Price: n.Price, Qty: n.Qty}
+		switch {
+		case n == o: // nothing changes
+			return nil
+		case n.Price == o.Price && n.Qty < o.Qty: // it keeps its place
+			p.orders[at] = n
+			emitAt(n, amended)
+			return evs
+		}
+		makers, own, why := p.makers(n, c.AllowSelfTrade)
+		if why != ReasonNone {
+			return reject(why)
+		}
+		emit(amended)
+		p.orders = slices.Delete(p.orders, at, at+1)
+		emitAt(o, Event{Kind: EventDequeued, OrderID: o.ID, Qty: o.Remaining})
+		p.trade(n, makers, own, emit, emitAt)
+		return evs
+	}
+	p.orders = slices.Delete(p.orders, at, at+1)
+	emitAt(o, Event{Kind: EventCanceled, OrderID: o.ID, Qty: o.Remaining, Reason: why})
+	return evs
+}
+
+// makers returns the orders that o, which does not rest, may trade with: the
+// best price first, the oldest first at each, and those before the first of
+// its owner's, unless allow. own says that there is one of those. why is the
+// reason o is refused for, if it is.
+func (p *plainBook) makers(o Order, allow bool) (makers []Order, own bool, why Reason) {
 	var crossable, reachable Qty
-	for _, o := range p.orders {
-		if o.Side != c.Side && (c.Type == Market || c.Side == Buy && o.Price <= c.Price || c.Side == Sell && o.Price >= c.Price) {
-			makers = append(makers, o)
-			crossable += o.Remaining
+	for _, r := range p.orders {
+		if r.Side != o.Side && (o.Type == Market || o.Side == Buy && r.Price <= o.Price || o.Side == Sell && r.Price >= o.Price) {
+			makers = append(makers, r)
+			crossable += r.Remaining
 		}
 	}
 	slices.SortStableFunc(makers, func(a, b Order) int {
-		if c.Side == Buy {
+		if o.Side == Buy {
 			return cmp.Compare(a.Price, b.Price)
 		}
 		return cmp.Compare(b.Price, a.Price)
 	})
-	own := slices.IndexFunc(makers, func(o Order) bool { return c.Owner != 0 && !c.AllowSelfTrade && o.Owner == c.Owner })
-	if own >= 0 {
-		makers = makers[:own]
+	if o.TIF == PostOnly && len(makers) > 0 {
+		return nil, false, ReasonWouldTrade
 	}
-	for _, o := range makers {
-		reachable += o.Remaining
+	if i := slices.IndexFunc(makers, func(r Order) bool { return o.Owner != 0 && !allow && r.Owner == o.Owner }); i >= 0 {
+		makers, own = makers[:i], true
+	}
+	for _, r := range makers {
+		reachable += r.Remaining
 	}
 	switch {
-	case c.TIF == FOK && crossable < c.Qty:
-		return reject(ReasonFOKUnfillable)
-	case c.TIF == FOK && reachable < c.Qty:
-		return reject(ReasonSelfTrade)
+	case o.TIF == FOK && crossable < o.Remaining:
+		return nil, false, ReasonFOKUnfillable
+	case o.TIF == FOK && reachable < o.Remaining:
+		return nil, false, ReasonSelfTrade
 	}
+	return makers, own, ReasonNone
+}
 
-	emit(Event{Kind: EventAccepted, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: c.Qty})
-	left := c.Qty
-	for _, o := range makers {
-		if left == 0 {
+// trade trades o with makers in turn. What is left of it then rests, behind
+// every order so far, or is canceled.
+func (p *plainBook) trade(o Order, makers []Order, own bool, emit func(Event), emitAt func(Order, Event)) {
+	for _, m := range makers {
+		if o.Remaining == 0 {
 			break
 		}
-		q := min(left, o.Remaining)
-		left -= q
-		i := slices.IndexFunc(p.orders, func(r Order) bool { return r.ID == o.ID })
+		q := min(o.Remaining, m.Remaining)
+		o.Filled, o.Remaining = o.Filled+q, o.Remaining-q
+		i := slices.IndexFunc(p.orders, func(r Order) bool { return r.ID == m.ID })
 		p.orders[i].Filled += q
 		if p.orders[i].Remaining -= q; p.orders[i].Remaining == 0 {
 			p.orders = slices.Delete(p.orders, i, i+1)
 		}
-		e := level(o)
-		e.Kind, e.OrderID, e.MakerID, e.Side, e.Price, e.Qty = EventTrade, c.OrderID, o.ID, c.Side, o.Price, q
-		emit(e)
+		emitAt(m, Event{Kind: EventTrade, OrderID: o.ID, MakerID: m.ID, Qty: q})
 	}
-	rest := Event{Kind: EventCanceled, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: left}
 	switch {
-	case left == 0:
-	case own >= 0:
-		rest.Reason = ReasonSelfTrade
-		emit(rest)
-	case c.TIF == GTC:
-		o := Order{
-			ID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF, Owner: c.Owner, Price: c.Price,
-			Qty: c.Qty, Filled: c.Qty - left, Remaining: left, Timestamp: c.Timestamp, RestedSeq: p.seq + 1,
-		}
-		p.orders = append(p.orders, o)
-		e := level(o)
-		e.Kind, e.OrderID, e.Side, e.Price, e.Qty = EventRested, o.ID, o.Side, o.Price, left
-		emit(e)
+	case o.Remaining == 0:
+	case own:
+		emit(Event{Kind: EventCanceled, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Remaining, Reason: ReasonSelfTrade})
+	case o.TIF == IOC:
+		emit(Event{Kind: EventCanceled, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Remaining, Reason: ReasonIOCRemainder})
 	default:
-		rest.Reason = ReasonIOCRemainder
-		emit(rest)
+		o.RestedSeq = p.seq + 1
+		p.orders = append(p.orders, o)
+		emitAt(o, Event{Kind: EventRested, OrderID: o.ID, Qty: o.Remaining})
 	}
-	return evs
 }
 
 // check compares the resting orders of b with p's.

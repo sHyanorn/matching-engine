@@ -58,6 +58,8 @@ func (b *Book) Apply(cmd Command, out []Event) []Event {
 		return b.newOrder(out, &cmd)
 	case CommandCancel, CommandOperatorCancel:
 		return b.cancel(out, &cmd)
+	case CommandAmend:
+		return b.amend(out, &cmd)
 	}
 	panic(fmt.Sprintf("book: Validate accepted command kind %d, which Apply does not handle", cmd.Kind)) // see D014
 }
@@ -112,6 +114,9 @@ func (b *Book) newOrder(out []Event, cmd *Command) []Event {
 	if cmd.TIF == FOK && cmd.Owner != 0 && !cmd.AllowSelfTrade && b.meetsOwner(cmd) {
 		return b.reject(out, cmd, ReasonSelfTrade)
 	}
+	if cmd.TIF == PostOnly && b.reaches(cmd) {
+		return b.reject(out, cmd, ReasonWouldTrade)
+	}
 	out = b.emit(out, cmd.Timestamp, Event{
 		Kind: EventAccepted, OrderID: cmd.OrderID, Side: cmd.Side, Price: cmd.Price, Qty: cmd.Qty,
 	})
@@ -121,7 +126,7 @@ func (b *Book) newOrder(out []Event, cmd *Command) []Event {
 	case remaining == 0:
 		// Fully filled: the order's last event was its last Trade.
 		return out
-	case cmd.Type == Limit && cmd.TIF == GTC && !self:
+	case cmd.TIF.rests() && !self:
 		return b.rest(out, cmd, remaining)
 	}
 	// An IOC, a market order (which is always IOC or FOK), or one that
@@ -140,6 +145,12 @@ func (b *Book) newOrder(out []Event, cmd *Command) []Event {
 // market order trades at any price, a limit order at its limit or better.
 func crosses(cmd *Command, p Price) bool {
 	return cmd.Type == Market || cmd.Side.Crosses(cmd.Price, p)
+}
+
+// reaches reports whether the best opposite price is one cmd may trade at.
+func (b *Book) reaches(cmd *Command) bool {
+	best := b.side(cmd.Side.Opposite()).best
+	return best != nil && crosses(cmd, best.price)
 }
 
 // match trades the incoming order cmd against the opposite side, best price
@@ -221,7 +232,7 @@ func (b *Book) meetsOwner(cmd *Command) bool {
 	return false
 }
 
-// rest puts the untraded remainder of a GTC limit order at the tail of its
+// rest puts the untraded remainder of a limit order at the tail of its
 // price level, creating the level if the price is new. match stopped because
 // the opposite best no longer crosses, so the book stays uncrossed.
 func (b *Book) rest(out []Event, cmd *Command, remaining Qty) []Event {
@@ -255,6 +266,63 @@ func (b *Book) cancel(out []Event, cmd *Command) []Event {
 	if cmd.Kind == CommandOperatorCancel {
 		reason = ReasonOperatorCancel
 	}
+	return b.remove(out, o, cmd.Timestamp, EventCanceled, reason)
+}
+
+// amend gives a resting order the price and the total quantity of cmd. With
+// less quantity at its price the order keeps its place. Otherwise it leaves
+// its level, and what is open of it is matched and rests as a new order
+// would, at the time cmd was applied, but with the Timestamp of its own
+// command.
+func (b *Book) amend(out []Event, cmd *Command) []Event {
+	o := b.orders.get(cmd.OrderID)
+	switch {
+	case o == nil:
+		return b.reject(out, cmd, ReasonUnknownOrder)
+	case cmd.Qty <= o.Filled:
+		return b.remove(out, o, cmd.Timestamp, EventCanceled, ReasonAmended)
+	case cmd.Price == o.Price && cmd.Qty == o.Qty:
+		return out
+	}
+	amended := Event{
+		Kind: EventAmended, OrderID: o.ID, MakerID: OrderID(cmd.Qty - o.Filled), Side: o.Side, Price: cmd.Price, Qty: cmd.Qty,
+	}
+	if cmd.Price == o.Price && cmd.Qty < o.Qty {
+		less := o.Qty - cmd.Qty
+		o.Qty -= less
+		o.Remaining -= less
+		o.level.totalQty -= less
+		amended.LevelSide, amended.LevelQty, amended.LevelOrders = o.Side, o.level.totalQty, o.level.count
+		return b.emit(out, cmd.Timestamp, amended)
+	}
+	in := Command{
+		OrderID: o.ID, Side: o.Side, Type: o.Type, TIF: o.TIF, Owner: o.Owner, AllowSelfTrade: cmd.AllowSelfTrade,
+		Price: cmd.Price, Qty: cmd.Qty - o.Filled, Timestamp: cmd.Timestamp,
+	}
+	if in.TIF == PostOnly && b.reaches(&in) {
+		return b.reject(out, cmd, ReasonWouldTrade)
+	}
+	placed := o.Timestamp
+	out = b.emit(out, cmd.Timestamp, amended)
+	out = b.remove(out, o, cmd.Timestamp, EventDequeued, ReasonNone)
+	out, remaining, self := b.match(out, &in)
+	switch {
+	case remaining == 0:
+		return out
+	case self:
+		return b.emit(out, cmd.Timestamp, Event{
+			Kind: EventCanceled, OrderID: in.OrderID, Side: in.Side, Price: in.Price, Qty: remaining, Reason: ReasonSelfTrade,
+		})
+	}
+	in.Qty = cmd.Qty // rest takes what is not left of it as filled
+	out = b.rest(out, &in, remaining)
+	b.orders.get(in.OrderID).Timestamp = placed
+	return out
+}
+
+// remove takes resting order o out of the book, with an event of kind for
+// what was left of it.
+func (b *Book) remove(out []Event, o *orderNode, ts int64, kind EventKind, reason Reason) []Event {
 	level := o.level
 	level.unlinkOrder(o)
 	b.orders.del(o.ID)
@@ -262,8 +330,8 @@ func (b *Book) cancel(out []Event, cmd *Command) []Event {
 	if emptied {
 		b.side(o.Side).remove(level)
 	}
-	out = b.emit(out, cmd.Timestamp, Event{
-		Kind: EventCanceled, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Remaining,
+	out = b.emit(out, ts, Event{
+		Kind: kind, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Remaining,
 		Reason: reason, LevelSide: o.Side, LevelQty: level.totalQty, LevelOrders: level.count,
 	})
 	if emptied {

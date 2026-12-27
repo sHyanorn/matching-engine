@@ -15,11 +15,14 @@ const (
 	// the venue and not by the order's owner. Only the reason of its event
 	// differs.
 	CommandOperatorCancel CommandKind = 3
+	// CommandAmend gives a resting order another price, another quantity or
+	// both.
+	CommandAmend CommandKind = 4
 )
 
-var commandKindNames = [...]string{CommandNewOrder: "new_order", CommandCancel: "cancel", CommandOperatorCancel: "operator_cancel"}
+var commandKindNames = [...]string{CommandNewOrder: "new_order", CommandCancel: "cancel", CommandOperatorCancel: "operator_cancel", CommandAmend: "amend"}
 
-// String returns "new_order", "cancel" or "operator_cancel", or
+// String returns the snake_case name, such as "new_order", or
 // "CommandKind(n)" for an invalid value.
 func (k CommandKind) String() string {
 	return enumString(commandKindNames[:], k, "CommandKind")
@@ -39,13 +42,15 @@ func (k CommandKind) String() string {
 //	CommandNewOrder  new ID   set   set   limit: any          limit: [1, MaxPrice]        [1, MaxQty]
 //	                                      market: IOC or FOK  market: 0
 //	CommandCancel    target   0     0     0                   0                           0
+//	CommandAmend     target   0     0     0                   [1, MaxPrice]               [1, MaxQty]
 //
-// CommandOperatorCancel uses the fields of CommandCancel. Only a new order
-// has an Owner and AllowSelfTrade, and may leave them 0. Every kind uses
-// Timestamp. Every field a Kind does not use must be zero, so each valid
-// command has exactly one representation, and a later feature (amend reusing
-// Price and Qty, say) can give such a field a meaning without changing how
-// old logs replay.
+// CommandOperatorCancel uses the fields of CommandCancel. The Qty of an
+// amend is the order's new quantity in all, what has traded included. Only a
+// new order has an Owner, only it and an amend have AllowSelfTrade, and both
+// fields may be left 0. Every kind uses Timestamp. Every field a Kind does
+// not use must be zero, so each valid command has exactly one
+// representation, and a later feature can give such a field a meaning
+// without changing how old logs replay.
 //
 // Symbol and client_id are deliberately absent: routing (the symbol) belongs
 // to the engine, which records it alongside the Command, and client data to
@@ -62,7 +67,8 @@ type Command struct {
 	// left of it is canceled with [ReasonSelfTrade]. The resting order
 	// stays as it is.
 	Owner uint32
-	// AllowSelfTrade lets the new order trade with its owner's too.
+	// AllowSelfTrade lets the new or amended order trade with its owner's
+	// too.
 	AllowSelfTrade bool
 
 	OrderID OrderID
@@ -81,13 +87,15 @@ type Command struct {
 // is well formed. Checks run in a fixed order, so a command with several
 // problems always gets the same reason:
 //
-//	new order:  kind, order ID, side, type, TIF, market with GTC, price, qty
+//	new order:  kind, order ID, side, type, TIF, market that would rest, price, qty
 //	cancel:     kind, order ID, unexpected field
+//	amend:      kind, order ID, unexpected field, price, qty
 //
 // Validate knows nothing about book state: a valid new order can still be
-// rejected with [ReasonDuplicateOrderID], [ReasonFOKUnfillable] or
-// [ReasonSelfTrade], and a valid cancel with [ReasonUnknownOrder]. The engine
-// calls Validate after it has assigned the OrderID (see [OrderID]) and
+// rejected with [ReasonDuplicateOrderID], [ReasonFOKUnfillable],
+// [ReasonSelfTrade] or [ReasonWouldTrade], a valid cancel with
+// [ReasonUnknownOrder], and a valid amend with either of the last two. The
+// engine calls Validate after it has assigned the OrderID (see [OrderID]) and
 // neither logs nor applies a command that fails, which the API answers with
 // 400. The book calls it again for every command, so the outcome never
 // depends on who called it and arbitrary (fuzz) input is safe.
@@ -97,6 +105,8 @@ func (c Command) Validate() Reason {
 		return c.validateNewOrder()
 	case CommandCancel, CommandOperatorCancel:
 		return c.validateCancel()
+	case CommandAmend:
+		return c.validateAmend()
 	default:
 		return ReasonInvalidCommand
 	}
@@ -112,7 +122,7 @@ func (c Command) validateNewOrder() Reason {
 		return ReasonInvalidType
 	case !c.TIF.Valid():
 		return ReasonInvalidTIF
-	case c.Type == Market && c.TIF == GTC:
+	case c.Type == Market && c.TIF.rests():
 		return ReasonMarketGTC
 	case c.Type == Limit && (c.Price < 1 || c.Price > MaxPrice),
 		c.Type == Market && c.Price != 0:
@@ -130,6 +140,21 @@ func (c Command) validateCancel() Reason {
 		return ReasonInvalidOrderID
 	case c.Side != 0 || c.Type != 0 || c.TIF != 0 || c.Owner != 0 || c.AllowSelfTrade || c.Price != 0 || c.Qty != 0:
 		return ReasonUnexpectedField
+	default:
+		return ReasonNone
+	}
+}
+
+func (c Command) validateAmend() Reason {
+	switch {
+	case c.OrderID == 0:
+		return ReasonInvalidOrderID
+	case c.Side != 0 || c.Type != 0 || c.TIF != 0 || c.Owner != 0:
+		return ReasonUnexpectedField
+	case c.Price < 1 || c.Price > MaxPrice:
+		return ReasonInvalidPrice
+	case c.Qty < 1 || c.Qty > MaxQty:
+		return ReasonInvalidQty
 	default:
 		return ReasonNone
 	}

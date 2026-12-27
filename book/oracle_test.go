@@ -20,42 +20,60 @@ func newRestingModel() *restingModel {
 	return &restingModel{orders: make(map[OrderID]Order)}
 }
 
-// record applies command c's events. A Rested order takes its owner from c,
-// its RestedSeq from the Rested event's own Seq and its Qty from the
+// record applies command c's events. A Rested order takes its owner and TIF
+// from c, its RestedSeq from the Rested event's own Seq and its Qty from the
 // command's Accepted event; trades reduce makers, and a fully filled or
-// canceled order leaves.
+// canceled order leaves. An amended order stays, with what its Amended event
+// says, and takes from its trades and its Rested event as well.
 func (m *restingModel) record(c Command, evs []Event) error {
 	var accepted Event
 	for _, e := range evs {
 		switch e.Kind {
 		case EventAccepted:
 			accepted = e
+		case EventAmended:
+			o, ok := m.orders[e.OrderID]
+			if !ok {
+				return fmt.Errorf("order %d amended, which is not resting", e.OrderID)
+			}
+			o.Price, o.Qty, o.Remaining = e.Price, e.Qty, e.Remaining()
+			m.orders[e.OrderID] = o
 		case EventRested:
+			if o, ok := m.orders[e.OrderID]; ok && c.Kind == CommandAmend {
+				o.RestedSeq = e.Seq
+				m.orders[e.OrderID] = o
+				continue
+			}
 			if accepted.Kind != EventAccepted || accepted.OrderID != e.OrderID {
 				return fmt.Errorf("order %d rested without being accepted", e.OrderID)
 			}
 			m.orders[e.OrderID] = Order{
-				ID: e.OrderID, Side: e.Side, Type: Limit, TIF: GTC, Owner: c.Owner, Price: e.Price,
+				ID: e.OrderID, Side: e.Side, Type: Limit, TIF: c.TIF, Owner: c.Owner, Price: e.Price,
 				Qty: accepted.Qty, Filled: accepted.Qty - e.Qty, Remaining: e.Qty,
 				Timestamp: e.Timestamp, RestedSeq: e.Seq,
 			}
 		case EventTrade:
-			o, ok := m.orders[e.MakerID]
-			if !ok {
+			if _, ok := m.orders[e.MakerID]; !ok {
 				return fmt.Errorf("trade with maker %d, which is not resting", e.MakerID)
 			}
-			o.Filled += e.Qty
-			o.Remaining -= e.Qty
-			if o.Remaining == 0 {
-				delete(m.orders, e.MakerID)
-			} else {
-				m.orders[e.MakerID] = o
+			for _, id := range []OrderID{e.MakerID, e.OrderID} {
+				o, ok := m.orders[id]
+				if !ok {
+					continue // a new order
+				}
+				o.Filled += e.Qty
+				o.Remaining -= e.Qty
+				if o.Remaining == 0 {
+					delete(m.orders, id)
+				} else {
+					m.orders[id] = o
+				}
 			}
 		case EventCanceled:
 			// A user cancel removes a resting order; an IOC remainder never
 			// rested, so deleting it is a no-op.
 			delete(m.orders, e.OrderID)
-		case EventRejected:
+		case EventRejected, EventDequeued:
 		}
 	}
 	return nil
@@ -91,12 +109,14 @@ func (lg ledger) record(evs []Event) error {
 				return fmt.Errorf("order %d (before reuse): accepted %d, traded %d + canceled %d", e.OrderID, q.Accepted, q.Traded, q.Canceled)
 			}
 			lg[e.OrderID] = &orderQty{Accepted: e.Qty}
+		case EventAmended:
+			lg[e.OrderID].Accepted = e.Qty
 		case EventTrade:
 			lg[e.OrderID].Traded += e.Qty
 			lg[e.MakerID].Traded += e.Qty
 		case EventCanceled:
 			lg[e.OrderID].Canceled += e.Qty
-		case EventRejected, EventRested:
+		case EventRejected, EventRested, EventDequeued:
 		}
 	}
 	return nil

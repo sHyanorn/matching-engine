@@ -34,6 +34,11 @@
 //	           |  Accepted(X) Trade(taker=X)* [ Rested(X) | Canceled(X, ioc_remainder or self_trade) ]
 //	cancel X:     Rejected(X)
 //	           |  Canceled(X, user_cancel), or operator_cancel for the operator's cancel
+//	amend X:      none, if X has that price and quantity
+//	           |  Rejected(X)
+//	           |  Canceled(X, amended)
+//	           |  Amended(X)
+//	           |  Amended(X) Dequeued(X) Trade(taker=X)* [ Rested(X) | Canceled(X, self_trade) ]
 //	any other X:  Rejected(X, invalid_command)
 //
 // Rejected means the command changed nothing. After Accepted, trades come
@@ -41,7 +46,18 @@
 // What is left then rests (a GTC limit order) or is canceled (an IOC limit
 // order or a market order); a fully filled order ends with its last Trade. A
 // FOK order that cannot fill in full is Rejected(fok_unfillable) with no
-// Accepted, so it never trades partially (SPEC §6.4).
+// Accepted, so it never trades partially (SPEC §6.4). A PostOnly order that
+// reaches a resting order's price is Rejected(would_trade), whoever owns
+// that order, and rests otherwise.
+//
+// An amend names a price and a total quantity, what has traded included. If
+// the total is not above what has traded, whatever the price, the order is
+// Canceled(amended). With less quantity at the same price it keeps its
+// place. With more quantity or at another price it queues again: it leaves
+// its level, and what is open of the new total goes through matching as a
+// new order would, and rests behind the orders that are there. A PostOnly
+// order that would trade then is Rejected(would_trade) and keeps price,
+// quantity and place.
 //
 // An order that names its owner ([Command.Owner]) does not trade with a
 // resting order of the same owner, unless [Command.AllowSelfTrade] is set.
@@ -56,12 +72,13 @@
 // order X, after the last event of every command (inside a command, a
 // taker's Remaining is not visible in the stream):
 //
-//	Accepted.Qty = Σ Trade.Qty with X as taker or maker
-//	             + Σ Canceled.Qty of X
-//	             + Remaining(X)
+//	Total(X) = Σ Trade.Qty with X as taker or maker
+//	         + Canceled.Qty of X
+//	         + Remaining(X)
 //
-// where Remaining(X) is the order's Remaining while it rests and 0 once it
-// has left the book. Events that change the resting book also carry the new
+// where Total(X) is the Qty of its last Amended event, or of its Accepted
+// without one, and Remaining(X) is the order's Remaining while it rests and 0
+// once it has left the book. Events that change the resting book also carry the new
 // total of the level they changed ([Event.LevelUpdate]), so L2 depth can be
 // followed from the event stream alone.
 //

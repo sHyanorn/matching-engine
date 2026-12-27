@@ -18,6 +18,11 @@ func genCommands(seed uint64, n int) []Command {
 	const mid = 10_000
 	cmds := make([]Command, 0, n)
 	var lastID OrderID
+	live := &plainBook{} // the orders that rest, for amends to name
+	add := func(ts int64, c Command) {
+		cmds = append(cmds, at(ts, c))
+		live.apply(cmds[len(cmds)-1])
+	}
 	recentID := func() OrderID { // an ID near the most recent ones
 		if lastID == 0 {
 			return 1
@@ -33,7 +38,23 @@ func genCommands(seed uint64, n int) []Command {
 			if roll < 5 {
 				c.Kind = CommandOperatorCancel
 			}
-			cmds = append(cmds, at(ts, c))
+			add(ts, c)
+			continue
+		}
+		if roll < 31 && len(live.orders) > 0 { // an amend, half of them at the order's price
+			o := live.orders[r.IntN(len(live.orders))]
+			c := amend(o.ID, o.Price, o.Qty)
+			if r.IntN(2) == 0 {
+				c.Price = Price(mid + int(r.NormFloat64()*8))
+			}
+			if r.IntN(8) > 0 {
+				c.Qty = max(1, min(MaxQty, o.Qty*Qty(r.IntN(16))/10))
+			}
+			if r.IntN(50) == 0 {
+				c.OrderID = recentID()
+			}
+			c.AllowSelfTrade = r.IntN(4) == 0
+			add(ts, c)
 			continue
 		}
 		var id OrderID
@@ -52,7 +73,7 @@ func genCommands(seed uint64, n int) []Command {
 			// extreme prices included, so empty sides and market remainders
 			// recur throughout the run, not only while the book is filling.
 			// It has no owner, so nothing stops it.
-			cmds = append(cmds, at(ts, market(id, side, MaxQty)))
+			add(ts, market(id, side, MaxQty))
 			continue
 		}
 		price := Price(mid + int(r.NormFloat64()*8))
@@ -71,6 +92,9 @@ func genCommands(seed uint64, n int) []Command {
 		switch {
 		case roll < 70:
 			c = limit(id, side, price, qty)
+			if r.IntN(6) == 0 {
+				c.TIF = PostOnly
+			}
 		case roll < 80:
 			c = ioc(id, side, price, qty)
 		case roll < 87:
@@ -106,7 +130,7 @@ func genCommands(seed uint64, n int) []Command {
 		if c.Kind == CommandNewOrder {
 			c.Owner, c.AllowSelfTrade = owner, allow
 		}
-		cmds = append(cmds, at(ts, c))
+		add(ts, c)
 	}
 	return cmds
 }
@@ -147,6 +171,7 @@ func TestPropertyRandomCommands(t *testing.T) {
 	// a long run cannot cover them only near its start.
 	var marketRemainder, marketFOKRejected, fokExact int
 	var selfFOK, selfAfterTrade, selfAtOnce int
+	var unchanged, kept, requeued, amendTrades, amendFilled, amendSelf, amendRefused int
 	var sideEmptied, intoEmptySide [2]int // [first half, second half]
 	// The order index grows when half full (D038); a cancel of an order
 	// still in its old table looks in both tables and leaves a tombstone.
@@ -188,7 +213,28 @@ func TestPropertyRandomCommands(t *testing.T) {
 				marketRemainder++
 			}
 		}
-		if last := evs[len(evs)-1]; last.Reason == ReasonSelfTrade {
+		if c.Kind == CommandAmend && len(evs) == 0 {
+			unchanged++
+			continue // the book is as it was
+		}
+		last := evs[len(evs)-1]
+		if c.Kind == CommandAmend {
+			switch {
+			case last.Reason == ReasonWouldTrade:
+				amendRefused++
+			case evs[0].Kind != EventAmended: // an unknown order, or one that ended
+			case !evs[0].Requeued():
+				kept++
+			case last.Kind == EventTrade:
+				amendFilled++
+			case last.Reason == ReasonSelfTrade:
+				amendSelf++
+			case len(evs) > 3:
+				amendTrades++
+			default:
+				requeued++
+			}
+		} else if last.Reason == ReasonSelfTrade {
 			switch {
 			case last.Kind == EventRejected:
 				selfFOK++
@@ -231,17 +277,17 @@ func TestPropertyRandomCommands(t *testing.T) {
 
 	// The run must have reached everything below, or the generator has
 	// drifted and the test proves less than it claims.
-	for k := EventAccepted; k <= EventCanceled; k++ {
+	for k := EventAccepted; k <= EventDequeued; k++ {
 		if kinds[k] == 0 {
 			t.Errorf("no %v events in %d commands", k, n)
 		}
 	}
-	for r := ReasonInvalidCommand; r <= ReasonSelfTrade; r++ { // every reason
+	for r := ReasonInvalidCommand; r <= ReasonWouldTrade; r++ { // every reason
 		if reasons[r] == 0 {
 			t.Errorf("no %v in %d commands", r, n)
 		}
 	}
-	for _, k := range []orderKind{{Limit, GTC}, {Limit, IOC}, {Limit, FOK}, {Market, IOC}, {Market, FOK}} {
+	for _, k := range []orderKind{{Limit, GTC}, {Limit, IOC}, {Limit, FOK}, {Limit, PostOnly}, {Market, IOC}, {Market, FOK}} {
 		if accepted[k] == 0 {
 			t.Errorf("no accepted %v %v order in %d commands", k.Type, k.TIF, n)
 		}
@@ -269,6 +315,13 @@ func TestPropertyRandomCommands(t *testing.T) {
 		"new order into an empty side (2nd)": intoEmptySide[1],
 		"order index growth":                 indexGrowths,
 		"cancel from the index's old table":  oldTableCancels,
+		"amend that changes nothing":         unchanged,
+		"amend that keeps the place":         kept,
+		"amend that queues again":            requeued,
+		"amend that trades, then rests":      amendTrades,
+		"amend that fills its order":         amendFilled,
+		"amend that meets its owner's order": amendSelf,
+		"amend of a PostOnly order refused":  amendRefused,
 	} {
 		if got == 0 {
 			t.Errorf("path not reached in %d commands: %s", n, name)
@@ -276,6 +329,8 @@ func TestPropertyRandomCommands(t *testing.T) {
 	}
 	t.Logf("%d commands, %d events, %d trades, up to %d resting orders; sides emptied %d+%d times, FOK exact %d, index grown %d times",
 		n, len(stream), kinds[EventTrade], maxResting, sideEmptied[0], sideEmptied[1], fokExact, indexGrowths)
+	t.Logf("amends: %d unchanged, %d kept their place, %d queued again without a trade, %d after some, %d filled, %d ended at their owner's order, %d refused, %d ended by their quantity",
+		unchanged, kept, requeued, amendTrades, amendFilled, amendSelf, amendRefused, reasons[ReasonAmended])
 
 	// Deterministic replay (SPEC §7): the same commands give the same events
 	// and the same book.
