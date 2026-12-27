@@ -135,7 +135,7 @@ func (t *orderTracker) lookup(id book.OrderID) (OrderStatus, bool) {
 // Otherwise it returns the error the cancel gets: ErrOrderFinished, with the
 // status, for account's own finished order that is still in the history, and
 // ErrUnknownOrder for any other, whoever placed it.
-func (t *orderTracker) cancelable(c *book.Command, account Account) (OrderStatus, error) {
+func (t *orderTracker) cancelable(c book.Command, account Account) (OrderStatus, error) {
 	if s, ok := t.open[c.OrderID]; ok && (s.Account() == account || c.Kind == book.CommandOperatorCancel) {
 		return OrderStatus{}, nil
 	}
@@ -152,7 +152,7 @@ func (t *orderTracker) cancelable(c *book.Command, account Account) (OrderStatus
 // asks for what the order has; the error it had for one that the book has
 // refused already; ErrOrderFinished with the status, or ErrUnknownOrder, as for
 // a cancel; and ErrAmendStale for a number that is not the next.
-func (t *orderTracker) amendable(c *book.Command, account Account, n uint32) (st OrderStatus, todo bool, err error) {
+func (t *orderTracker) amendable(c book.Command, account Account, n uint32) (st OrderStatus, todo bool, err error) {
 	st, ok := t.lookup(c.OrderID)
 	// An order that was triggered since its last amend keeps the stop price
 	// that this asked for, but the next one names none.
@@ -198,7 +198,7 @@ func (t *orderTracker) refusedAmend(st OrderStatus) error {
 // order, or the open order a cancel removed or an amend is for (D061 lets no
 // other through). The orders that the command triggers are takers after it, one
 // after the other.
-func (t *orderTracker) track(c *book.Command, account Account, clientID string, nm *name, evs []book.Event) OrderStatus {
+func (t *orderTracker) track(c book.Command, account Account, clientID string, nm *name, evs []book.Event) OrderStatus {
 	t.sides, t.own = t.sides[:0], len(evs)
 	var taker *openOrder
 	if c.Kind == book.CommandNewOrder {

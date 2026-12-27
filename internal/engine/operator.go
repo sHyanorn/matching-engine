@@ -152,7 +152,7 @@ func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account, iss
 				if kind == book.CommandCancel {
 					r.account = account
 				}
-				if err = e.enqueueWait(ctx, m, &r); err != nil {
+				if err = e.enqueueWait(ctx, m, r); err != nil {
 					break
 				}
 				sent++

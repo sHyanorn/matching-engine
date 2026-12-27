@@ -210,7 +210,7 @@ func (m *market) replay(rec logRecord, onReplay func(symbol string, evs []book.E
 			n = m.names.table.take(rec.account, rec.clientID, c)
 		}
 	}
-	if _, err := m.apply(&rec, n); onReplay != nil && (err == nil || len(m.out) > 0) {
+	if _, err := m.apply(rec, n); onReplay != nil && (err == nil || len(m.out) > 0) {
 		onReplay(m.symbol, slices.Clone(m.out))
 	}
 	return nil
@@ -306,7 +306,7 @@ func (m *market) process(batch []request) {
 		}
 		r.cmd.Timestamp = m.clock()
 		if r.cmd.Kind == book.CommandNewOrder {
-			r.kind = m.admit(&r.cmd, halted)
+			r.kind = m.admit(r.cmd, halted)
 			// Also for one refused: a retry must find the order that was
 			// placed before the halt or under other limits.
 			if r.clientID != "" {
@@ -320,7 +320,7 @@ func (m *market) process(batch []request) {
 			}
 		}
 		if r.cmd.Kind == book.CommandAmend {
-			if r.kind = m.admit(&r.cmd, halted); r.kind == reqCommand && m.asAsked(r, batch[:i]) {
+			if r.kind = m.admit(r.cmd, halted); r.kind == reqCommand && m.asAsked(r, batch[:i]) {
 				r.kind = reqAsAsked
 			}
 		}
@@ -350,7 +350,7 @@ func (m *market) process(batch []request) {
 				break
 			}
 			was := m.halted.Load()
-			resp.status, resp.err = m.apply(&logRecord{r.cmd, r.account, r.clientID, r.amend}, r.name)
+			resp.status, resp.err = m.apply(logRecord{r.cmd, r.account, r.clientID, r.amend}, r.name)
 			if changesTrading(r.cmd.Kind) {
 				resp.err = unsynced
 				if now := m.halted.Load(); now != was {
@@ -432,7 +432,7 @@ func (m *market) retry(r *request) response {
 // the requests before r in the batch, can change that, and then apply finds
 // out.
 func (m *market) asAsked(r *request, before []request) bool {
-	if _, todo, err := m.orders.amendable(&r.cmd, r.account, r.amend); todo || err != nil {
+	if _, todo, err := m.orders.amendable(r.cmd, r.account, r.amend); todo || err != nil {
 		return false
 	}
 	for i := range before {
@@ -449,7 +449,7 @@ func (m *market) asAsked(r *request, before []request) bool {
 // comes with the log's failure, if any, as for a retry (D123).
 func (m *market) notLogged(r *request) response {
 	if r.cmd.Kind == book.CommandAmend {
-		st, todo, err := m.orders.amendable(&r.cmd, r.account, r.amend)
+		st, todo, err := m.orders.amendable(r.cmd, r.account, r.amend)
 		if !todo && err == nil {
 			return response{status: st, err: m.log.err()}
 		}
@@ -484,8 +484,8 @@ func (m *market) depth(n int) Depth {
 // the error of its reason with its event. Commands are applied here both live
 // and on replay, so replay makes the same decisions from the records and the
 // book alone.
-func (m *market) apply(rec *logRecord, n *name) (OrderStatus, error) {
-	c := &rec.cmd
+func (m *market) apply(rec logRecord, n *name) (OrderStatus, error) {
+	c := rec.cmd
 	m.out, m.firstTrade = m.out[:0], 0
 	m.names.advance(c.Timestamp)
 	switch c.Kind {
@@ -502,7 +502,7 @@ func (m *market) apply(rec *logRecord, n *name) (OrderStatus, error) {
 			return st, err
 		}
 	}
-	m.out = m.book.Apply(*c, m.out)
+	m.out = m.book.Apply(c, m.out)
 	st := m.orders.track(c, rec.account, rec.clientID, n, m.out)
 	m.firstTrade = m.tape.record(m.out, m.orders.sides)
 	if len(m.orders.ended) > 0 {

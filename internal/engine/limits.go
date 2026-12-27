@@ -34,7 +34,7 @@ func (l Limits) Validate() error {
 // admit returns reqCommand if the symbol takes new order or amend c, and
 // otherwise the kind of request that is refused for the reason it is not
 // taken.
-func (m *market) admit(c *book.Command, halted bool) reqKind {
+func (m *market) admit(c book.Command, halted bool) reqKind {
 	l := &m.limits
 	switch {
 	case halted:
