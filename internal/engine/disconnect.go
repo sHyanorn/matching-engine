@@ -192,9 +192,10 @@ func (g *guard) finish() error {
 // that fails does not keep it from the others, and the first failure is
 // returned.
 func (g *guard) cancel(a Account) (canceled int, err error) {
-	ctx := context.Background() // the engine's end ends it
+	ctx := context.Background()     // the engine's end ends it
+	issued := g.e.lastIssued.Load() // once, as in CancelOpen
 	for _, m := range g.e.markets {
-		n, failed := g.e.cancelOpen(ctx, m, a, book.CommandCancel)
+		n, failed := g.e.cancelOpen(ctx, m, a, issued, book.CommandCancel)
 		canceled += n
 		err = cmp.Or(err, failed)
 	}

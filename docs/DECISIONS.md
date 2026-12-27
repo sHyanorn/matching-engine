@@ -837,9 +837,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D128 The operator's cancel goes by order ID
 - Date: 2026-12-27
-- Decision: `POST /v1/operator/cancel` cancels the open orders with an ID up to the last one issued when it began, and reads each account's list to its end. Until now it stopped at the last Seq the book had at the start (D092)
+- Decision: `POST /v1/operator/cancel` cancels the open orders with an ID up to the last one issued when it began, on every symbol, and reads each account's list to its end. Until now it stopped at the last Seq that a symbol's book had when the cancel came to it (D092). So an order placed after the request, on a symbol that it had not come to yet, was canceled too
 - Rationale: An amend puts an order behind those that were placed after the request, and there the old rule would have left it open. An order gets its ID before it is queued, so every order open at the start has a lower ID than any that is sent later. The cancels for a broken stream (D132) go the same way
-- Checked: TestCancelOpenFindsAmendedOrders, and TestCancelOpenLeavesLaterOrders, as before
+- Checked: TestCancelOpenFindsAmendedOrders, and TestCancelOpenLeavesLaterOrders with an order on each of two symbols
 - Limits: An order that was sent before the request and is applied after it can be canceled too
 
 ## D129 What amends cost a stream without them

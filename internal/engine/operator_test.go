@@ -648,15 +648,18 @@ func TestCancelOpen(t *testing.T) {
 }
 
 // TestCancelOpenLeavesLaterOrders: an order placed after the operator's
-// cancel was called stays, though some of the cancels follow it. Otherwise
-// an account that goes on placing orders could hold the cancel up.
+// cancel was called stays, though some of the cancels follow it, on its symbol
+// and on one that the cancel comes to later. Otherwise an account that goes on
+// placing orders could hold the cancel up.
 func TestCancelOpenLeavesLaterOrders(t *testing.T) {
 	ctx := context.Background()
 	const early = cancelPage + 10
 	g := testclock.New(nil)
-	e := newTestEngine(t, Config{Symbols: []string{"A"}, Clock: g.Now})
+	e := newTestEngine(t, Config{Symbols: []string{"A", "B"}, Clock: g.Now})
 	o := limitOrder("A", book.Buy, 100, 1)
 	o.Account = 1
+	onB := o
+	onB.Symbol = "B"
 	for range early {
 		if _, err := e.PlaceOrder(ctx, o); err != nil {
 			t.Fatal(err)
@@ -669,7 +672,7 @@ func TestCancelOpenLeavesLaterOrders(t *testing.T) {
 	}
 	got := make(chan answer, 1)
 	go func() {
-		n, err := e.CancelOpen(ctx, 1, "A")
+		n, err := e.CancelOpen(ctx, 1, "")
 		got <- answer{n, err}
 	}()
 	<-stalled // on the first cancel
@@ -678,13 +681,17 @@ func TestCancelOpenLeavesLaterOrders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	other, err := e.PlaceOrder(ctx, onB)
+	if err != nil {
+		t.Fatal(err)
+	}
 	release()
 	if a := <-got; a.err != nil || a.n != early {
 		t.Fatalf("%d canceled, %v; want the %d open before", a.n, a.err, early)
 	}
-	open, _, err := e.OpenOrders(ctx, 1, "A", "", 0, 10)
-	if err != nil || len(open) != 1 || open[0].ID != late {
-		t.Fatalf("open orders %+v, %v; want the later one, %d", open, err, late)
+	open, _, err := e.OpenOrders(ctx, 1, "", "", 0, 10)
+	if err != nil || len(open) != 2 || open[0].ID != late || open[1].ID != other.OrderID {
+		t.Fatalf("open orders %+v, %v; want the later ones, %d and %d", open, err, late, other.OrderID)
 	}
 }
 
