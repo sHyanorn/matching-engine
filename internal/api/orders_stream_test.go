@@ -171,6 +171,40 @@ func TestOrdersChannelMessages(t *testing.T) {
 	}
 }
 
+// TestOrdersChannelAmends: what an amended order trades counts from its first
+// fill on, also as the taker of its amend, and an amend to no more than that
+// ends it with the reason amended. A stream that is there and one that comes
+// later tell the same.
+func TestOrdersChannelAmends(t *testing.T) {
+	env := newEnv(t, envConfig{noSelfTrade: true})
+	live, _ := env.own(t, env.key, "")
+	id := env.place(t, limitOrder("sell", 100, 5)).Order.OrderID
+	env.postAs(t, env.other, limitOrder("buy", 100, 2))
+	env.postAs(t, env.other, limitOrder("buy", 98, 3))
+	for i, a := range []string{`{"price":98,"qty":9,"amend":1}`, `{"price":98,"qty":5,"amend":2}`} {
+		if res := env.do(t, "PATCH", orderPath(id), a); res.status != http.StatusOK {
+			t.Fatalf("amend %d: %d %s", i+1, res.status, res.body)
+		}
+	}
+	later, _ := env.own(t, env.key, `,"after":{}`)
+	for name, conn := range map[string]*websocket.Conn{"live": live, "later": later} {
+		for i, want := range []string{
+			`"fill" 1: 2 at 100, 2 filled, maker true`,
+			`"fill" 2: 3 at 98, 5 filled, maker false`,
+			`"order": canceled, "amended", 5 of 9 filled, 0 left, 2 amends`,
+		} {
+			m, raw := readOwn(t, conn)
+			got := fmt.Sprintf("%q %d: %d at %d, %d filled, maker %v", m.Type, m.TradeID, m.Qty, m.Price, m.FilledQty, m.Maker)
+			if o := m.Order; m.Type == "order" {
+				got = fmt.Sprintf("%q: %s, %q, %d of %d filled, %d left, %d amends", m.Type, o.Status, o.Reason, o.FilledQty, o.Qty, o.RemainingQty, o.Amends)
+			}
+			if got != want {
+				t.Errorf("%s, message %d: %s, want %s; it is %s", name, i+1, got, want, raw)
+			}
+		}
+	}
+}
+
 // TestOrdersChannelNeedsAKey: without a key the channel is refused and the
 // others work. A handshake with a key that is not a trading one is refused,
 // the operator's too.

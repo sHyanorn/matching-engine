@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/exec"
@@ -157,55 +158,78 @@ func change(c *http.Client, method, url, body string) outcome {
 	return outcome{status: resp.StatusCode, body: b}
 }
 
-// TestKillUnderLoad kills the engine process while orders that trade with
-// each other, amends and cancels are in flight, on two symbols and from three
-// accounts whose orders stop at their own, restarts it on the same data
-// directory and checks that every acknowledged command survived (D017, D031):
-// every trade, each account's list of open orders, every order and the books,
-// as floor.check says, and every trade with both accounts for an operator who
-// follows them. An order or an amend whose answer was lost is sent again and
-// must not be done twice. It does not cover a machine crash, which can lose the last
-// unsynced interval.
+// TestKillUnderLoad kills the engine process six times while all that changes
+// an order goes on at once, on two symbols: traders of three accounts, whose
+// orders stop at their own, send orders that trade with each other, amends and
+// cancels, the operator halts and resumes the symbols and cancels all orders
+// of account 2, and streams of account 1 that ask for cancel_on_disconnect
+// break. After each restart on the same data directory every acknowledged
+// command has survived (D017, D031): every trade, each account's list of open
+// orders, every order and the books, as floor.check says. An order or an amend
+// whose answer was lost is sent again and must not be done twice, and no order
+// is open that a cancel of all had to reach.
+//
+// Three programs that have only the stream of one account, over a network
+// that is cut again and again, and an operator that follows the trades are
+// compared with that at the end. Each stream told of its account's side of
+// every trade, once and in order, of no other, and of the end of each of its
+// orders. It does not cover a machine crash, which can lose the last unsynced
+// interval.
 func TestKillUnderLoad(t *testing.T) { eachWay(t, killUnderLoad) }
 
 func killUnderLoad(t *testing.T, idle []string) {
-	const ackTarget = 4000 // acknowledged orders before the kill
+	const kills, ackTarget = 6, 1000 // acknowledged orders before each kill, at least
 	bin := buildEngine(t)
 	dir := t.TempDir()
 	f, flags := newFloor(t, 16, idle, "BTC-USD", "ETH-USD")
-	first := startProcess(t, bin, dir, flags...)
-	acks, wait := f.run(t, first)
-	for deadline := time.Now().Add(waitFor); acks.Load() < ackTarget; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("only %d orders acknowledged within %v", acks.Load(), waitFor)
-		}
+	flags = append(flags, "-segment-size", "16384") // snapshots all the time
+	stream, operator := f.streamSweeper(1), f.operatorSweeper(2)
+	f.sweepers = []*sweeper{stream, operator}
+	network := newBadNetwork(t)
+	streams, stopStreams := f.followAll(t, network)
+	start := func() *process {
+		p := startProcess(t, bin, dir, flags...)
+		addr := strings.TrimPrefix(p.base, "http://")
+		network.to.Store(&addr)
+		f.settle(t, p)
+		f.check(t, p)
+		return p
 	}
-	first.kill(t)
-	wait()
-	inFlight, thrown, amends := 0, 0, 0
-	for _, w := range f.traders {
-		for _, o := range w.amended {
-			if o.lost.thrown {
-				amends++
+	r := rand.New(rand.NewPCG(11, 12))
+	p := start()
+	acked, thrown, amends := int64(0), 0, 0 // answers thrown away
+	for range kills {
+		acks, wait := f.run(t, p)
+		for deadline := time.Now().Add(waitFor); acks.Load() < ackTarget; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("only %d orders acknowledged within %v", acks.Load(), waitFor)
 			}
 		}
-		for _, o := range w.unanswered {
-			if o.thrown != 0 {
-				thrown++
+		time.Sleep(time.Duration(r.IntN(200)) * time.Millisecond)
+		p.kill(t)
+		wait()
+		acked += acks.Load()
+		for _, w := range f.traders {
+			for _, o := range w.amended {
+				if o.lost.thrown {
+					amends++
+				}
+			}
+			for _, o := range w.unanswered {
+				if o.thrown != 0 {
+					thrown++
+				}
 			}
 		}
-		if w.cancel != nil || len(w.unanswered)+len(w.amended) > 0 {
-			inFlight++
-		}
+		p = start()
 	}
-	if thrown == 0 || amends == 0 {
-		t.Fatalf("%d answers to orders and %d to amends were thrown away, want some of both", thrown, amends)
-	}
+	f.checkEveryOrder(t, p.base)
+	stopStreams()
+	joins := f.checkStreams(t, p, network, streams)
 
-	second := startProcess(t, bin, dir, flags...)
-	f.settle(t, second)
-	f.check(t, second)
-	f.checkEveryOrder(t, second.base)
+	if thrown == 0 || amends == 0 {
+		t.Errorf("%d answers to orders and %d to amends were thrown away, want some of both", thrown, amends)
+	}
 	if len(f.tape["BTC-USD"]) < 500 || len(f.tape["ETH-USD"]) < 500 {
 		t.Errorf("%d and %d trades, want the orders to trade", len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]))
 	}
@@ -215,6 +239,12 @@ func killUnderLoad(t *testing.T, idle []string) {
 	if f.amends < 100 {
 		t.Errorf("%d amends done, want many", f.amends)
 	}
-	t.Logf("%d orders acknowledged, %d of the answers thrown away, %d traders with a request to repeat, %d and %d trades, %d orders stopped at one of their account, %d of them after a trade; %d amends, %d answers thrown away",
-		acks.Load(), thrown, inFlight, len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]), f.stopped, f.partly, f.amends, amends)
+	if stream.killed == 0 || stream.sweeps == stream.killed || operator.count < 50 {
+		t.Errorf("%d streams that asked for the cancels broke, %d of them by a kill, want some of both; the operator canceled %d orders, want many", stream.sweeps, stream.killed, operator.count)
+	}
+	if n := network.cuts.Load(); n < 50 {
+		t.Errorf("%d cuts, want more", n)
+	}
+	t.Logf("%d orders acknowledged, %d of the answers thrown away; %d amends, %d answers thrown away; %d and %d trades; %d orders stopped at one of their account, %d of them after a trade; %d streams broke that asked for the cancels, %d by a kill; the operator canceled %d orders in %d requests; %d connections cut, %d subscriptions",
+		acked, thrown, f.amends, amends, len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]), f.stopped, f.partly, stream.sweeps, stream.killed, operator.count, operator.sweeps, network.cuts.Load(), joins)
 }
