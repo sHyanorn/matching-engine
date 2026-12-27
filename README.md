@@ -16,11 +16,11 @@ With Docker, this makes keys for accounts 1 and 2 and serves two symbols of your
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.4.0 keygen -keys=/keys/keys 1 /keys/alice.key
+  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys 1 /keys/alice.key
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.4.0 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys 2 /keys/bob.key
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA
+  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA
 until curl -sf localhost:8080/healthz > /dev/null; do sleep 1; done
 mkdir -p keys
 docker cp matching-engine:/keys/alice.key keys/alice.key
@@ -64,6 +64,8 @@ http://localhost:8080 shows the book of the first symbol:
 - **Prices and quantities** are whole numbers from 1 to 1,000,000,000. You choose what one unit is worth.
 - **Symbols** keep their order at every start: add new ones at the end and leave none out.
 - **An account does not trade with itself.** An order that meets one of its own account is [canceled](docs/API.md#orders-of-one-account). To try the engine with one key, start it with `-allow-self-trade`.
+- **To change an open order**, send `PATCH /v1/orders/{id}` with another price, another quantity or both. It keeps its ID and what it has traded, and with less quantity at the same price also its place in the queue ([rules](docs/API.md#patch-v1ordersid)).
+- **To only rest an order**, give it `"tif":"post_only"`. If it would trade at once it is rejected.
 - **Without Docker**, [build it with Go](docs/REFERENCE.md#from-source).
 
 ### Send an order again
