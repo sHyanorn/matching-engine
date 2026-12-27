@@ -9,13 +9,11 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -88,10 +86,10 @@ func Line(a engine.Account, k Key) string {
 // ErrNoKeys reports a keys file that lists no key.
 var ErrNoKeys = errors.New("auth: keys: no key")
 
-// Keys maps the hashes of configured keys to their accounts. It is not
+// Keys maps the hashes of configured keys to who holds them. It is not
 // changed after it is made, so it is safe for concurrent use.
 type Keys struct {
-	entries []entry
+	holders map[[sha256.Size]byte]engine.Account
 }
 
 type entry struct {
@@ -106,7 +104,7 @@ type entry struct {
 // one is removed. A malformed line, a hash listed twice and a file with no
 // key are errors.
 func Parse(r io.Reader) (*Keys, error) {
-	k := &Keys{}
+	k := &Keys{holders: make(map[[sha256.Size]byte]engine.Account)}
 	seen := make(map[[sha256.Size]byte]int)
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
@@ -122,12 +120,12 @@ func Parse(r io.Reader) (*Keys, error) {
 			return nil, fmt.Errorf("auth: keys line %d: the hash of line %d again", n, first)
 		}
 		seen[e.sum] = n
-		k.entries = append(k.entries, e)
+		k.holders[e.sum] = e.account
 	}
 	if err := sc.Err(); err != nil {
 		return nil, fmt.Errorf("auth: keys: %w", err)
 	}
-	if len(k.entries) == 0 {
+	if len(k.holders) == 0 {
 		return nil, ErrNoKeys
 	}
 	return k, nil
@@ -195,22 +193,18 @@ func (k *Keys) IsOperator(key Key) bool {
 
 // HasOperator reports whether a key of the operator's is configured.
 func (k *Keys) HasOperator() bool {
-	return slices.ContainsFunc(k.entries, func(e entry) bool { return e.account == Operator })
+	for _, a := range k.holders {
+		if a == Operator {
+			return true
+		}
+	}
+	return false
 }
 
 // Holder returns who holds key, an account or Operator, and false if key is
-// not configured. It compares the key's hash with every configured hash,
-// each in constant time, and goes through all of them whichever matches, so
-// how long it takes does not depend on the key presented.
+// not configured. How long it takes can tell something of the configured
+// hashes at most, and nobody finds a key from its hash (D142).
 func (k *Keys) Holder(key Key) (engine.Account, bool) {
-	sum := sha256.Sum256(key[:])
-	var account uint32
-	found := 0
-	for i := range k.entries {
-		e := &k.entries[i]
-		eq := subtle.ConstantTimeCompare(sum[:], e.sum[:]) // 1 or 0
-		account |= uint32(e.account) & -uint32(eq)
-		found |= eq
-	}
-	return engine.Account(account), found == 1
+	a, ok := k.holders[sha256.Sum256(key[:])]
+	return a, ok
 }
