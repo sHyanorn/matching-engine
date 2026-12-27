@@ -136,7 +136,12 @@ func (p *process) exited() bool {
 }
 
 func deleteOrder(c *http.Client, base string, id uint64) outcome {
-	req, err := http.NewRequest(http.MethodDelete, orderURL(base, id), nil)
+	return change(c, http.MethodDelete, orderURL(base, id), "")
+}
+
+// change sends a request that is neither GET nor POST.
+func change(c *http.Client, method, url, body string) outcome {
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
 	if err != nil {
 		return outcome{err: err}
 	}
@@ -153,13 +158,13 @@ func deleteOrder(c *http.Client, base string, id uint64) outcome {
 }
 
 // TestKillUnderLoad kills the engine process while orders that trade with
-// each other and cancels are in flight, on two symbols and from three
+// each other, amends and cancels are in flight, on two symbols and from three
 // accounts whose orders stop at their own, restarts it on the same data
 // directory and checks that every acknowledged command survived (D017, D031):
 // every trade, each account's list of open orders, every order and the books,
 // as floor.check says, and every trade with both accounts for an operator who
-// follows them. An order whose answer was lost is sent again and must not be
-// placed twice. It does not cover a machine crash, which can lose the last
+// follows them. An order or an amend whose answer was lost is sent again and
+// must not be done twice. It does not cover a machine crash, which can lose the last
 // unsynced interval.
 func TestKillUnderLoad(t *testing.T) { eachWay(t, killUnderLoad) }
 
@@ -177,19 +182,24 @@ func killUnderLoad(t *testing.T, idle []string) {
 	}
 	first.kill(t)
 	wait()
-	inFlight, thrown := 0, 0
+	inFlight, thrown, amends := 0, 0, 0
 	for _, w := range f.traders {
+		for _, o := range w.amended {
+			if o.lost.thrown {
+				amends++
+			}
+		}
 		for _, o := range w.unanswered {
 			if o.thrown != 0 {
 				thrown++
 			}
 		}
-		if w.cancel != nil || len(w.unanswered) > 0 {
+		if w.cancel != nil || len(w.unanswered)+len(w.amended) > 0 {
 			inFlight++
 		}
 	}
-	if thrown == 0 {
-		t.Fatal("no answer was thrown away")
+	if thrown == 0 || amends == 0 {
+		t.Fatalf("%d answers to orders and %d to amends were thrown away, want some of both", thrown, amends)
 	}
 
 	second := startProcess(t, bin, dir, flags...)
@@ -202,6 +212,9 @@ func killUnderLoad(t *testing.T, idle []string) {
 	if f.partly < 50 || f.stopped < f.partly+50 {
 		t.Errorf("%d orders stopped at one of their account, %d of them after a trade; want many of both", f.stopped, f.partly)
 	}
-	t.Logf("%d orders acknowledged, %d of the answers thrown away, %d traders with a request to repeat, %d and %d trades, %d orders stopped at one of their account, %d of them after a trade",
-		acks.Load(), thrown, inFlight, len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]), f.stopped, f.partly)
+	if f.amends < 100 {
+		t.Errorf("%d amends done, want many", f.amends)
+	}
+	t.Logf("%d orders acknowledged, %d of the answers thrown away, %d traders with a request to repeat, %d and %d trades, %d orders stopped at one of their account, %d of them after a trade; %d amends, %d answers thrown away",
+		acks.Load(), thrown, inFlight, len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]), f.stopped, f.partly, f.amends, amends)
 }
