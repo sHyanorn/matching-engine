@@ -801,3 +801,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - Highest rate: 25,000 requests/s for 0.4.0 and for 0.3.0. On the machine of D100 0.3.0 carried 50,000
   - Restart: 0.203 s after 1M commands and 0.189 s after 105M. D075 passes with a ratio of 1.07
 - Update 2026-12-24: a test in `cmd/engine` changed after the run began. The script still asks for the code of 0df6ba1, so it runs from ef320fa
+
+## D134 What the account stream may cost: the rule, fixed before any run
+- Date: 2026-12-27
+- Decision: The engine with the stream is compared with commit f0b6a6c, the last one without it. Two loads run in 20 rounds each, on one machine with nothing else running. A round runs three cases one after the other: before, now with no stream open, and now with 1,000 open. The order of the three moves by one from round to round
+  - Load test: `cmd/engine` and `cmd/loadgen` over HTTP, one symbol, 60,000 requests/s offered, which is more than the machine takes, 5 s of warmup and 15 s measured. The figure is the requests answered per second. loadgen trades for one account. One of the 1,000 streams is that account's, and the others are of 999 accounts without orders
+  - Full load without HTTP: 1,048,576 commands of the flow of SPEC §9 on one symbol, from 1,000 accounts that trade with each other. The figure is the commands per second from the first one sent to the last answer. With streams, each account has one and a reader that takes its events as they come
+- The lines: for each load, the median over the rounds of the ratio to the run of f0b6a6c in the same round is at least 0.98 with no stream open and at least 0.90 with 1,000. The smallest and the largest ratio stand beside it
+- Without a line: p50 and p99 from an order to its trade push at 10,000 requests/s, the same three cases in 20 rounds
+- A run that stops with an error is void, and so is its round, which runs again. If a line fails, the figures are published as they are, the cause is looked for, and code that changes runs all 20 rounds again. The lines do not move
+- Rationale: An engine without streams must not pay for them, and 2% is about what 20 rounds can tell on a cloud VM (D110). 1,000 readers do work of their own on the same CPUs, so their line is lower
