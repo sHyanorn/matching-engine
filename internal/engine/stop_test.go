@@ -217,3 +217,51 @@ func TestStopLimits(t *testing.T) {
 }
 
 func second(_ Result, err error) error { return err }
+
+// TestAnswerAfterManyTriggers: whoever triggers orders is answered with the
+// status of its own order, however many end after it in the same command. The
+// symbol remembers four. The command is a new order, an amend, or a new order
+// that rests until the first one it triggers fills it. The stop orders after
+// that find nobody, or end an order of another account each.
+func TestAnswerAfterManyTriggers(t *testing.T) {
+	const history = 4
+	ctx := context.Background()
+	for _, way := range []string{"new", "amend", "maker"} {
+		for _, trade := range []bool{false, true} {
+			for n := range 3 * history {
+				e := newTestEngine(t, Config{Symbols: []string{"A"}, History: history})
+				place1(t, e, 2, "A", book.Buy, 100, 1)
+				stop := func(o NewOrder) {
+					t.Helper()
+					if r, err := e.PlaceOrder(ctx, of(1, o)); err != nil || r.Status.State != StateParked {
+						t.Fatal(r, err)
+					}
+				}
+				qty := book.Qty(1)
+				if way == "maker" {
+					stop(stopOrder("A", book.Buy, 100, 0, 1))
+					qty = 2
+				}
+				for range n {
+					if trade {
+						place1(t, e, 2, "A", book.Buy, 99, 1)
+					}
+					stop(stopOrder("A", book.Sell, 100, 0, 1))
+				}
+				var r Result
+				if way == "amend" {
+					id := place1(t, e, 3, "A", book.Sell, 120, 1).OrderID
+					var err error
+					if r, err = e.AmendOrder(ctx, Amend{Account: 3, OrderID: id, Price: 100, Qty: 1, Number: 1}); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					r = place1(t, e, 3, "A", book.Sell, 100, qty)
+				}
+				if st := r.Status; st.ID != r.OrderID || st.State != StateFilled || st.Filled != qty || st.Account() != 3 || st.Symbol != "A" {
+					t.Errorf("%s, %d orders triggered, each trades: %v: the answer has %+v, want order %d filled", way, n, trade, st, r.OrderID)
+				}
+			}
+		}
+	}
+}
