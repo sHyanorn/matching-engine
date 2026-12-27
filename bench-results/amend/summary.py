@@ -28,6 +28,12 @@ def show(c):
     return f"{mid} ({lo} to {hi}) | {least} to {most}"
 
 
+def judge(after, same):
+    if after[0] <= 1 <= after[2] or same[0] <= after[1] <= same[2]:
+        return "no difference shows"
+    return "slower" if after[1] > 1 else "faster"
+
+
 runs = collections.defaultdict(lambda: collections.defaultdict(dict))  # measure, case, round
 passes = collections.defaultdict(list)
 for name in ("core", "engine", "amend"):
@@ -52,9 +58,7 @@ for (name, unit), cases in runs.items():
     rounds = sorted(r for r in cases["before"] if unit == "ns" or r not in void)
     a, b, s = ([cases[c][r] for r in rounds] for c in ("before", "after", "same"))
     ab, same = compare(a, b), compare(a, s)
-    differs = not ab[0] <= 1 <= ab[2] and not same[0] <= ab[1] <= same[2]
-    verdict = ("slower" if ab[1] > 1 else "faster") if differs else "no difference shows"
-    print(f"| {name} | {len(rounds)} | {statistics.median(a):.3g} {unit} | {statistics.median(b):.3g} {unit} | {show(ab)} | {show(same)} | {verdict} |")
+    print(f"| {name} | {len(rounds)} | {statistics.median(a):.3g} {unit} | {statistics.median(b):.3g} {unit} | {show(ab)} | {show(same)} | {judge(ab, same)} |")
 
 print("\n| Open orders | Change | Median | To a cancel and an order (95%) | Its range |")
 print("|---|---|---|---|---|")
@@ -67,3 +71,17 @@ for (name, _), cases in runs.items():
     ratio = "" if way == "cancel+order" else show(compare(a, b))
     print(f"| {opened[5:]} | {way} | {statistics.median(b):.0f} ns | {ratio or ' | '} |")
 print(f"\nVoid rounds of the load test: {sorted(void) or 'none'}")
+
+print("\n| The core in one program | Links | Before | After | After to before (95%) | Its range | Same to before (95%) | Its range | Verdict |")
+print("|---|---|---|---|---|---|---|---|---|")
+links = collections.defaultdict(list)
+for line in (root / "links.txt").read_text().splitlines():
+    f = line.split()
+    links[f[2]].append([float(f[i]) for i in (4, 6, 10, 12)])
+for sd, rows in links.items():
+    before, after, ab, same = zip(*rows)
+    c = []
+    for ratios in (ab, same):
+        means = sorted(statistics.mean(random.choices(ratios, k=len(ratios))) for _ in range(10_000))
+        c.append((means[250], statistics.mean(ratios), means[9749], min(ratios), max(ratios)))
+    print(f"| {sd} | {len(rows)} | {statistics.median(before):.1f} ns | {statistics.median(after):.1f} ns | {show(c[0])} | {show(c[1])} | {judge(*c)} |")
