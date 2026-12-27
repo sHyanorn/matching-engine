@@ -102,6 +102,13 @@ func evAmendedStop(seq uint64, id OrderID, side Side, stop, price Price, qty Qty
 	return Event{Seq: seq, Timestamp: cmdTS, Kind: EventAmended, OrderID: id, MakerID: OrderID(qty), Side: side, Price: price, Qty: qty, LevelQty: Qty(stop)}
 }
 
+// evMovedStop is evAmendedStop for an order that goes behind the others.
+func evMovedStop(seq uint64, id OrderID, side Side, stop, price Price, qty Qty) Event {
+	e := evAmendedStop(seq, id, side, stop, price, qty)
+	e.LevelOrders = 1
+	return e
+}
+
 // evStopReached is the refusal of an order or an amend whose stop price the
 // last trade, at price last, has reached.
 func evStopReached(seq uint64, id OrderID, last Price) Event {
@@ -416,22 +423,22 @@ var stopScenarios = []scenario{
 		name:  "more quantity does not",
 		setup: []Command{stopLimit(1, Buy, 105, 106, 7), stopLimit(2, Buy, 105, 106, 1)},
 		cmd:   amendStop(1, 105, 106, 8),
-		want:  []Event{evAmendedStop(5, 1, Buy, 105, 106, 8), evParked(6, 1, Buy, 105, 106, 8)},
+		want:  []Event{evMovedStop(5, 1, Buy, 105, 106, 8)},
 		wantOrders: map[OrderID]Order{
-			1: {ID: 1, Side: Buy, Type: Limit, TIF: GTC, Price: 106, StopPrice: 105, Qty: 8, Remaining: 8, Timestamp: setupTS(0), RestedSeq: 6},
+			1: {ID: 1, Side: Buy, Type: Limit, TIF: GTC, Price: 106, StopPrice: 105, Qty: 8, Remaining: 8, Timestamp: setupTS(0), RestedSeq: 5},
 		},
 	},
 	{
 		name:  "nor does another limit price, also with less quantity",
 		setup: []Command{stopLimit(1, Buy, 105, 106, 7), stopLimit(2, Buy, 105, 106, 1)},
 		cmd:   amendStop(1, 105, 107, 6),
-		want:  []Event{evAmendedStop(5, 1, Buy, 105, 107, 6), evParked(6, 1, Buy, 105, 107, 6)},
+		want:  []Event{evMovedStop(5, 1, Buy, 105, 107, 6)},
 	},
 	{
 		name:  "another stop price",
 		setup: slices.Concat(lastAt100, []Command{stopMarket(1, Sell, 95, 7)}),
 		cmd:   amendStop(1, 99, 0, 7),
-		want:  []Event{evAmendedStop(7, 1, Sell, 99, 0, 7), evParked(8, 1, Sell, 99, 0, 7)},
+		want:  []Event{evMovedStop(7, 1, Sell, 99, 0, 7)},
 	},
 	{
 		name:  "an amend to the values that a parked order has changes nothing",

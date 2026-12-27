@@ -185,8 +185,7 @@ func toEventsJSON(evs []book.Event, firstTrade uint64) []eventJSON {
 			trade++
 		case book.EventAmended:
 			out[i].MakerID = 0
-			again := e.Requeued() || i+1 < len(evs) && evs[i+1].Kind == book.EventParked
-			out[i].eventAmend = &eventAmend{RemainingQty: int64(e.Remaining()), Requeued: again}
+			out[i].eventAmend = &eventAmend{RemainingQty: int64(e.Remaining()), Requeued: e.Requeued()}
 		case book.EventRejected:
 			out[i].Price, out[i].Last = 0, int64(e.Price)
 		default:

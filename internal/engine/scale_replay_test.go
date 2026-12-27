@@ -137,6 +137,11 @@ func dumpMarket(m *market) []byte {
 	b := binary.LittleEndian.AppendUint64(nil, m.book.LastSeq())
 	b = fmt.Append(b, m.book.LastPrice(), m.orders.parked)
 	b = fmt.Append(b, m.halted.Load())
+	for _, a := range slices.Sorted(maps.Keys(m.orders.accounts)) {
+		if n := m.orders.accounts[a].parked; n != 0 {
+			b = fmt.Append(b, a, n)
+		}
+	}
 	for _, s := range []book.Side{book.Buy, book.Sell} {
 		levels := m.book.Depth(s, 1<<30, nil)
 		b = binary.LittleEndian.AppendUint32(b, uint32(len(levels)))

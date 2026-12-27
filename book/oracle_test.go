@@ -134,6 +134,9 @@ func (m *restingModel) record(c Command, evs []Event) error {
 					return fmt.Errorf("order %d amended, which is not there", e.OrderID)
 				}
 				o.StopPrice = e.StopPrice()
+				if e.Requeued() {
+					o.RestedSeq = e.Seq
+				}
 			}
 			o.Price, o.Qty, o.Remaining = e.Price, e.Qty, e.Remaining()
 			in[e.OrderID] = o

@@ -97,7 +97,7 @@ func TestStopAnswersAgain(t *testing.T) {
 	limit := of(1, limitOrder("A", book.Buy, 50, 5))
 	ids := []book.OrderID{r.place(stop), r.place(market), r.place(limit)}
 	moved := r.amend(Amend{1, ids[0], 121, 6, 1, 111}) // the retry still names what the order was placed with
-	if st := moved.Status; st.State != StateParked || st.Price != 121 || st.StopPrice != 111 || st.Qty != 6 || len(moved.Events) != 2 {
+	if st := moved.Status; st.State != StateParked || st.Price != 121 || st.StopPrice != 111 || st.Qty != 6 || len(moved.Events) != 1 || !moved.Events[0].Requeued() {
 		t.Fatalf("amended: %+v", moved)
 	}
 	refusals := []struct {
