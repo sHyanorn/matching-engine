@@ -27,7 +27,8 @@ def show(ratios, figure):
 
 def row(name, unit, base, ratios, figure):
     held = " and ".join(c for c in ("after", "parked") if figure(ratios[c]) > LINE)
-    print(f"| {name} | {len(ratios['same'])} | {base:.3g} {unit} | {' | '.join(show(ratios[c], figure) for c in ('same', 'after', 'parked'))} | {held + ' over it' if held else 'held'} |")
+    verdict = "none" if name.endswith("one CPU") else held + " over it" if held else "held"
+    print(f"| {name} | {len(ratios['same'])} | {base:.3g} {unit} | {' | '.join(show(ratios[c], figure) for c in ('same', 'after', 'parked'))} | {verdict} |")
 
 
 print("| Load | Rounds | Before | Same to before | After to before | Parked to before | The line, 1.02 |")
