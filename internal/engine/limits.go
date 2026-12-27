@@ -50,9 +50,10 @@ func (m *market) admit(c book.Command, halted bool) reqKind {
 }
 
 // stopsFull reports whether account a has no room for another stop order, which
-// comes after the requests before in its batch. Those of them that are to be
-// parked count, though none is yet. One that they cancel or trigger still
-// counts too.
+// comes after the requests before in its batch. The stop orders among them
+// count, though none is parked yet, also one that will be rejected as its stop
+// price is reached. One that they cancel or trigger still counts too. So an
+// order can be refused here that would have found room a moment later.
 func (m *market) stopsFull(a Account, before []request) bool {
 	n := 0
 	if l := m.orders.accounts[a]; l != nil {
