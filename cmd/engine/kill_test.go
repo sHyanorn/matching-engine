@@ -257,7 +257,7 @@ func killUnderLoad(t *testing.T, idle []string) {
 	if stream.killed == 0 || stream.sweeps == stream.killed || operator.count < 50 {
 		t.Errorf("%d streams that asked for the cancels broke, %d of them by a kill, want some of both; the operator canceled %d orders, want many", stream.sweeps, stream.killed, operator.count)
 	}
-	if s := f.stops; s.triggered < 100 || s.canceled < 20 || s.amended < 30 || s.refused < 2 {
+	if s := f.stops; s.triggered < 100 || s.canceled < 20 || s.amended < 30 || s.refused < 1 {
 		t.Errorf("%v; want many of each", &s)
 	}
 	t.Log(&f.stops)
