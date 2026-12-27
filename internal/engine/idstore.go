@@ -46,12 +46,17 @@ func (s idStore) load() (uint64, error) {
 func (s idStore) store(high uint64) error {
 	data := binary.LittleEndian.AppendUint64(nil, high)
 	data = binary.LittleEndian.AppendUint32(data, crc32.Checksum(data, castagnoli))
-	tmp := s.path + ".tmp"
+	return replaceFile(s.path, data)
+}
+
+// replaceFile durably gives the file at path the contents data.
+func replaceFile(path string, data []byte) error {
+	tmp := path + ".tmp"
 	if err := writeFileSync(tmp, data); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
+	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	return syncDir(filepath.Dir(s.path))
+	return syncDir(filepath.Dir(path))
 }

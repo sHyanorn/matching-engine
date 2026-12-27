@@ -74,16 +74,21 @@ func engineStatus(err error) (int, string) {
 }
 
 // writeEngineError writes err, which the engine returned for a command it
-// did not apply. An unexpected error is logged, and the client gets no
-// detail.
+// did not apply.
 func (s *Server) writeEngineError(w http.ResponseWriter, err error) {
-	status, code := engineStatus(err)
-	msg := err.Error()
+	status, code, msg := s.describe(err)
+	writeError(w, status, code, msg)
+}
+
+// describe returns what a client is told of err. An unexpected error is
+// logged, and the client gets no detail.
+func (s *Server) describe(err error) (status int, code, msg string) {
+	status, code = engineStatus(err)
 	if code == "internal" {
 		s.opts.Logger.Error("request failed", "err", err)
-		msg = "internal error"
+		return status, code, "internal error"
 	}
-	writeError(w, status, code, msg)
+	return status, code, err.Error()
 }
 
 // writeAppliedFailure writes err, a log failure, for a command that took

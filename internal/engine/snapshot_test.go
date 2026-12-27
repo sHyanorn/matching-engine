@@ -343,7 +343,7 @@ func FuzzSnapshotFile(f *testing.F) {
 		}
 		f.Add(snapshotOf(f, m, uint64(n)))
 	}
-	for _, path := range []string{"snapshot1/BTC-USD.0000000000000004.snap", "v021/BTC-USD.000000000000008b.snap"} {
+	for _, path := range []string{"snapshot1/BTC-USD.0000000000000004.snap", "v021/BTC-USD.000000000000008b.snap", "v040/BTC-USD.00000000000000ee.snap"} {
 		b, err := os.ReadFile(filepath.Join("testdata", path))
 		if err != nil {
 			f.Fatal(err)

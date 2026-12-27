@@ -73,9 +73,8 @@ If no answer arrives, send the same request with the same `client_id`. You get t
 ### Learn of a fill
 
 - **The buyer** above reads it in the answer.
-- **The seller**, whose order was waiting, subscribes to `trades:ACME` on the WebSocket `/v1/stream`, where each trade names both order IDs.
+- **The seller**, whose order was waiting, has [a stream of its own fills](docs/API.md#your-own-orders-and-fills) on the WebSocket `/v1/stream`. After a break it goes on where it stopped, and on request it cancels your open orders if it breaks.
 - **At any time**, `GET /v1/orders` lists your open orders with what is filled.
-- **After a broken connection**, [four steps](docs/API.md#reconnecting-without-missing-or-doubling-a-trade) keep you from missing or doubling a trade.
 
 ## When something goes wrong
 

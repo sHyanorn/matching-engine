@@ -1,4 +1,4 @@
-Orders can be amended, and orders can be sent that only rest.
+Orders can be amended, orders can be sent that only rest, and an account gets its own fills on one stream.
 
 ## Amend an order
 
@@ -18,19 +18,31 @@ Orders can be amended, and orders can be sent that only rest.
 
 An order with `"tif": "post_only"` rests or is rejected with the reason `would_trade`. It never trades on arrival. An amend that would make it trade gets `409 would_trade` and leaves it as it was.
 
+## Your own fills on one stream
+
+The channel `orders` of `/v1/stream` tells an account every fill of its orders and the end of each, on every symbol. The handshake takes your key. A client that comes back with its places gets exactly what it missed, also after a restart of the engine, or is told that something is lost and how to get whole again. [The API](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#your-own-orders-and-fills) has a client to start from.
+
+**Cancel on disconnect.** On request the engine cancels all open orders of an account when its stream breaks. If the engine itself stops, the next start does it before it takes an order ([what counts as a break](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#cancel-on-disconnect)).
+
 ## What clients can meet
 
-A client that sends neither meets only the first of these. One that stops on a field, a type or a number it does not know must be changed before you upgrade.
+A client that uses none of this meets only the first two of these. One that stops on a field, a type or a number it does not know must be changed before you upgrade.
 
 - The status of an order has the field `amends`.
+- A key in the handshake of `/v1/stream` must be one the engine has. Until now the header was not looked at. Without the header everything is as it was.
 - The events `amended` and `dequeued`, 6 and 7 on OE1, in the answer to an amend.
 - The reasons `amended` and `would_trade`, 17 and 18 on OE1.
 - `409 amend_stale` and `409 would_trade`, status 12 and 13 on OE1.
 - `GET /v1/orders` can list an order twice if it is amended between two pages. The later one counts.
-- `/metrics` has `matching_engine_amends_total`.
+
+`/metrics` has `matching_engine_amends_total`, and `matching_engine_ws_disconnects_total` has the new `reason` `no_pong`, for a client of the channel `orders` that answered no ping for 10 s.
 
 The package `book` has `CommandAmend`, `PostOnly`, `EventAmended`, `EventDequeued`, `Event.Remaining` and `Event.Requeued`. An amend that changes nothing is the first command that has no event.
 
 ## Upgrading
 
-**Copy the data directory first.** This version opens that of any earlier release as it is, with its orders and trades. Once it has started there, no earlier release can, whether or not an order was amended. v0.4.0 then ends with `command log version 6, this engine reads 2 to 5`, or with `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot. It applies nothing and changes nothing. To go back, start it on the copy.
+**Copy the data directory first.** This version opens that of any earlier release as it is, with its orders and trades. Once it has started there, no earlier release can, whatever was sent since. v0.4.0 then ends with `command log version 6, this engine reads 2 to 5`, or with `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot. It applies nothing and changes nothing. To go back, start it on the copy.
+
+- **Memory:** a finished order takes 157 bytes in place of 141, and a trade 88 in place of 72. With the most that are held, that is 0.5 GB more.
+- **The events of an account** are counted from the last snapshot that the earlier version took.
+- **From now on a restart cancels the orders of accounts whose streams asked for it,** also a restart for an upgrade. The new file `disconnect` in the data directory names them.

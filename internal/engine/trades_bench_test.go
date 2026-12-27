@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"unsafe"
 
 	"github.com/sHyanorn/matching-engine/book"
 )
@@ -17,7 +18,7 @@ func BenchmarkTradesHeld(b *testing.B) {
 	for _, n := range []int{0, 25_000, 100_000, 250_000, 1_000_000} {
 		m := newMarket("A", 0, layout16, Config{History: 1, Trades: max(n, 1)}, newClientIDs(0))
 		m.counter = uint64(2*n + 2)
-		evs, makers := make([]book.Event, 1), []Account{2}
+		evs, makers := make([]book.Event, 1), []maker{{account: 2}}
 		for i := range n {
 			evs[0] = book.Event{Seq: uint64(i + 1), Timestamp: int64(i), Kind: book.EventTrade, Side: book.Buy,
 				OrderID: layout16.orderID(uint64(2*i+1), 0), MakerID: layout16.orderID(uint64(2*i+2), 0), Price: 100, Qty: 1}
@@ -40,7 +41,7 @@ func BenchmarkTradesHeld(b *testing.B) {
 				}
 			}
 			b.ReportMetric(float64(len(snap)), "file-bytes")
-			b.ReportMetric(float64(cap(m.tape.ring)*72), "held-bytes")
+			b.ReportMetric(float64(cap(m.tape.ring))*float64(unsafe.Sizeof(Trade{})), "held-bytes")
 		})
 		b.Run(fmt.Sprintf("trades=%d/restore", n), func(b *testing.B) {
 			for b.Loop() {

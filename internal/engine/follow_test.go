@@ -1,0 +1,504 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/sHyanorn/matching-engine/book"
+)
+
+// ownModel makes each account's events on one symbol out of what the
+// commands were answered, without the trades and the finished orders that
+// the engine reads them from.
+type ownModel struct {
+	resting map[book.OrderID]*OrderStatus
+	events  map[Account][]AccountEvent
+	seqs    map[Account][]uint64 // of the book's events they come from
+	trades  uint64
+}
+
+func newOwnModel() *ownModel {
+	return &ownModel{resting: map[book.OrderID]*OrderStatus{}, events: map[Account][]AccountEvent{}, seqs: map[Account][]uint64{}}
+}
+
+// add takes the events of one command and the status it left its order in.
+func (o *ownModel) add(evs []book.Event, st OrderStatus) {
+	tell := func(a Account, e book.Event, ev AccountEvent) {
+		ev.Timestamp = e.Timestamp
+		ev.Place = Place{1, uint64(e.Timestamp)}
+		if n := len(o.events[a]); n > 0 {
+			last := o.events[a][n-1].Place
+			ev.Place = Place{last.N + 1, last.Sum + uint64(e.Timestamp)}
+		}
+		o.events[a], o.seqs[a] = append(o.events[a], ev), append(o.seqs[a], e.Seq)
+	}
+	filled := book.Qty(0)
+	if r := o.resting[st.ID]; r != nil { // an amend of it can trade
+		filled = r.Filled
+	}
+	for _, e := range evs {
+		switch e.Kind {
+		case book.EventTrade:
+			o.trades++
+			filled += e.Qty
+			tell(st.Account, e, AccountEvent{Fill: Fill{o.trades, e.OrderID, e.Side, e.Price, e.Qty, filled, false}})
+			m := o.resting[e.MakerID]
+			m.Filled += e.Qty
+			m.Remaining -= e.Qty
+			tell(m.Account, e, AccountEvent{Fill: Fill{o.trades, e.MakerID, m.Side, e.Price, e.Qty, m.Filled, true}})
+			if m.Remaining == 0 {
+				m.State = StateFilled
+				tell(m.Account, e, AccountEvent{Order: *m})
+				delete(o.resting, e.MakerID)
+			}
+		case book.EventRested:
+			o.resting[e.OrderID] = &st
+		case book.EventAmended:
+			r := *o.resting[e.OrderID]
+			r.Price, r.Qty, r.Remaining = e.Price, e.Qty, e.Remaining()
+			r.Amends++
+			o.resting[e.OrderID] = &r
+		case book.EventDequeued:
+			delete(o.resting, e.OrderID)
+		case book.EventCanceled, book.EventRejected:
+			if st.State == StateOpen {
+				continue // an amend was refused, and its order stays as it was
+			}
+			tell(st.Account, e, AccountEvent{Order: st})
+			delete(o.resting, e.OrderID)
+		case book.EventAccepted:
+		}
+	}
+	if len(evs) > 0 && st.State == StateFilled {
+		tell(st.Account, evs[len(evs)-1], AccountEvent{Order: st})
+	}
+}
+
+// TestWalk follows accounts from random places through a random stream of
+// orders that also trade with those of their own account, in looks at a few
+// entries each with commands between them. A symbol that holds little loses
+// events, and snapshots under other limits lose more. Whoever comes back gets
+// the events after their place, each once and in order, or is told that some
+// are no longer held, and only if that is so.
+func TestWalk(t *testing.T) {
+	defer func(n int) { lookEntries = n }(lookEntries)
+	lookEntries = 7
+	whole, dropped := 0, 0
+	for seed := range uint64(30) {
+		r := rand.New(rand.NewPCG(seed, 0xf0))
+		m, model := testMarket(20+int(seed)*30), newOwnModel()
+		m.tape.limit = 20 + r.IntN(1000) // so that trades are dropped first, or finished orders
+		recs := marketStream(seed, 6_000)
+		next := 0
+		run := func(n int) {
+			for ; n > 0 && next < len(recs); n, next = n-1, next+1 {
+				if got, applied := step(m, recs[next]); applied {
+					model.add(got.events, got.status)
+				}
+			}
+		}
+		for next < len(recs) {
+			run(r.IntN(100))
+			if r.IntN(10) == 0 {
+				snap, trades := snapshotOf(t, m, 1), m.tape.limit
+				m = testMarket(20 + r.IntN(1000))
+				m.tape.limit = trades
+				if _, err := m.restore(snap); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a := Account(1 + r.IntN(4)) // the last has no orders
+			from := Place{}
+			if all := model.events[a]; len(all) > 0 {
+				if back := r.IntN(min(len(all), 1<<r.IntN(12)) + 1); back < len(all) {
+					from = all[len(all)-1-back].Place
+				}
+			}
+			start := from
+			w := walk{m: m}
+			var got []AccountEvent
+			var err error
+			for w.m != nil && err == nil {
+				var evs []AccountEvent
+				if evs, err = w.look(a, from, make([]AccountEvent, 0, 5)); len(evs) > 0 {
+					from = evs[len(evs)-1].Place
+				}
+				got = append(got, evs...)
+				if err == nil && w.m != nil {
+					run(r.IntN(3))
+					if r.IntN(30) == 0 {
+						run(40) // the place of the walk can be gone after that
+					}
+				}
+			}
+			want := model.events[a][start.N:]
+			switch {
+			case err == nil:
+				whole++
+				if !slices.Equal(got, want) {
+					t.Fatalf("seed %d, account %d from %+v: %s", seed, a, start, firstDifference(got, want))
+				}
+				if p := m.orders.place(a); p != from {
+					t.Fatalf("seed %d, account %d: all told up to %+v, the last is %+v", seed, a, from, p)
+				}
+			case errors.Is(err, ErrEventsDropped):
+				dropped++
+				if !slices.Equal(got, want[:len(got)]) {
+					t.Fatalf("seed %d, account %d from %+v, before the gap: %s", seed, a, start, firstDifference(got, want))
+				}
+				if gone := max(m.orders.gone, m.tape.gone); model.seqs[a][from.N] > gone {
+					t.Fatalf("seed %d, account %d: the event after %+v at Seq %d was called dropped; those up to Seq %d are", seed, a, from, model.seqs[a][from.N], gone)
+				}
+			default:
+				t.Fatalf("seed %d, account %d from %+v: %v", seed, a, start, err)
+			}
+		}
+	}
+	if whole < 500 || dropped < 100 {
+		t.Fatalf("%d walks got everything and %d met a gap, want many of both", whole, dropped)
+	}
+}
+
+func firstDifference(got, want []AccountEvent) string {
+	for i := range min(len(got), len(want)) {
+		if got[i] != want[i] {
+			return fmt.Sprintf("event %d is\n%+v, want\n%+v", i, got[i], want[i])
+		}
+	}
+	return fmt.Sprintf("%d events, want %d", len(got), len(want))
+}
+
+// follow returns a Follower that breaks when the test ends.
+func follow(t *testing.T, e *Engine, a Account, after map[string]Place, cancel bool) *Follower {
+	t.Helper()
+	f, err := e.Follow(t.Context(), a, after, cancel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// next returns f's next news, and fails t if none comes soon.
+func next(t *testing.T, f *Follower) News {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	n, err := f.Next(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// nothing fails t if f has news.
+func nothing(t *testing.T, f *Follower) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if n, err := f.Next(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("news %+v, %v; want none", n, err)
+	}
+}
+
+// TestFollowAcrossRestarts: random traffic on two symbols, with a restart
+// from snapshots after each part. Two followers of each account read while
+// it runs, or some time later, and come back after each restart with the
+// places they had. In the end each has every event of its account once.
+func TestFollowAcrossRestarts(t *testing.T) {
+	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 8 << 10}
+	gens := []*traffic{newTraffic("A", 0, layout16, 1), newTraffic("B", 1, layout16, 2)}
+	models := []*ownModel{newOwnModel(), newOwnModel()}
+	type reader struct {
+		account Account
+		places  map[string]Place
+		got     map[string][]AccountEvent
+	}
+	var readers []*reader
+	for i := range 6 {
+		readers = append(readers, &reader{Account(1 + i%3), map[string]Place{}, map[string][]AccountEvent{}})
+	}
+	for part := range 5 {
+		e, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var followers []*Follower
+		for _, r := range readers {
+			followers = append(followers, follow(t, e, r.account, r.places, false))
+		}
+		read := func(i int) {
+			r := readers[i]
+			for done := false; !done; {
+				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+				n, err := followers[i].Next(ctx)
+				cancel()
+				if done = errors.Is(err, context.DeadlineExceeded); done {
+					break
+				}
+				if err != nil || n.Lost != nil {
+					t.Fatalf("part %d, account %d: %+v, %v", part, r.account, n, err)
+				}
+				r.got[n.Symbol] = append(r.got[n.Symbol], n.Events...)
+				r.places[n.Symbol] = n.Events[len(n.Events)-1].Place
+			}
+		}
+		for range 5 {
+			for i, g := range gens {
+				results, err := g.send(e, 400)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, res := range results {
+					models[i].add(res.Events, res.Status)
+				}
+			}
+			for i := range 3 { // the others only read after the last part
+				read(i)
+			}
+		}
+		if part == 4 {
+			for i := range readers {
+				read(i)
+			}
+		}
+		waitSnapshots(t, e)
+		mustClose(t, e)
+	}
+	for _, r := range readers {
+		for i, s := range cfg.Symbols {
+			if want := models[i].events[r.account]; !slices.Equal(r.got[s], want) || len(want) < 1000 {
+				t.Errorf("account %d on %s: %s", r.account, s, firstDifference(r.got[s], want))
+			}
+		}
+	}
+}
+
+// place1 places a limit order of account a on symbol and returns the result.
+func place1(t *testing.T, e *Engine, a Account, symbol string, side book.Side, price book.Price, qty book.Qty) Result {
+	t.Helper()
+	o := limitOrder(symbol, side, price, qty)
+	o.Account = a
+	r, err := e.PlaceOrder(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// TestPlaceOfALostHistory: an account comes back with a place from events
+// that the engine lost, as after a power cut or in a restored backup, and
+// that others have taken the numbers of since. It is told so, whether it has
+// seen fewer events than there are now, as many or more. A place before the
+// loss still holds.
+func TestPlaceOfALostHistory(t *testing.T) {
+	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill := func(e *Engine, n int) (places []Place) {
+		f := follow(t, e, 1, nil, false)
+		for range n {
+			place1(t, e, 2, "A", book.Buy, 100, 1)
+			places = append(places, next(t, f).Events[0].Place)
+		}
+		return places
+	}
+	place1(t, e, 1, "A", book.Sell, 100, 1000)
+	kept := fill(e, 3)
+	backup := t.TempDir() + "/b"
+	if _, err := Backup(cfg.DataDir, backup); err != nil {
+		t.Fatal(err)
+	}
+	lost := fill(e, 5) // events 4 to 8
+	mustClose(t, e)
+
+	cfg.DataDir = backup
+	if e, err = New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	defer mustClose(t, e)
+	now := fill(e, 3) // events 4 to 6
+	if lost[2].N != now[2].N {
+		t.Fatalf("places %+v and %+v, want the same numbers", lost, now)
+	}
+	for _, p := range lost {
+		f := follow(t, e, 1, map[string]Place{"A": p}, false)
+		if n := next(t, f); !errors.Is(n.Lost, ErrUnknownPlace) || n.Place != now[2] || len(n.Events) > 0 {
+			t.Errorf("from the lost place %+v: %+v, want it unknown, and to go on from %+v", p, n, now[2])
+		}
+		nothing(t, f)
+		f.Broke()
+	}
+	f := follow(t, e, 1, map[string]Place{"A": kept[2]}, false)
+	if n := next(t, f); n.Lost != nil || len(n.Events) != 3 || n.Events[2].Place != now[2] {
+		t.Errorf("from the place before the loss: %+v, want the 3 events after it", n)
+	}
+	// A symbol that is not served, as one moved out of the directory.
+	f = follow(t, e, 1, map[string]Place{"A": now[2], "OLD": now[2]}, false)
+	if n := next(t, f); n.Symbol != "OLD" || !errors.Is(n.Lost, ErrUnknownSymbol) {
+		t.Errorf("a place on a symbol that is gone: %+v", n)
+	}
+	nothing(t, f)
+}
+
+// TestFollowerThatDoesNotRead: 20,000 trades go on while a follower of their
+// maker does not read, and one of their taker gets them all. Then the first
+// gets what the symbol still holds, or is told that some are gone.
+func TestFollowerThatDoesNotRead(t *testing.T) {
+	for _, held := range []int{100, 50_000} {
+		e := newTestEngine(t, Config{Symbols: []string{"A"}, Trades: held, History: held})
+		place1(t, e, 1, "A", book.Sell, 100, 1_000_000)
+		f, reads := follow(t, e, 1, nil, false), follow(t, e, 2, nil, false)
+		const trades = 20_000
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for range trades {
+				o := limitOrder("A", book.Buy, 100, 1)
+				o.Account = 2
+				if _, err := e.PlaceOrder(context.Background(), o); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Fatal("the symbol waits for a follower that does not read")
+		}
+		for last := uint64(0); held > trades && last < 2*trades; { // each order trades and ends
+			evs := next(t, reads).Events
+			last = evs[len(evs)-1].Place.N
+		}
+		if held < trades {
+			if n := next(t, f); !errors.Is(n.Lost, ErrEventsDropped) || n.Place.N != trades {
+				t.Errorf("holding %d: %+v, want a gap, and to go on from event %d", held, n, trades)
+			}
+		} else {
+			for got := uint64(0); got < trades; {
+				for _, ev := range next(t, f).Events {
+					if got++; ev.Place.N != got || ev.Fill.Filled != book.Qty(got) {
+						t.Fatalf("event %d is %+v", got, ev)
+					}
+				}
+			}
+		}
+		nothing(t, f)
+		place1(t, e, 2, "A", book.Buy, 100, 1)
+		if n := next(t, f); n.Lost != nil || len(n.Events) != 1 || n.Events[0].Fill.Filled != trades+1 {
+			t.Errorf("holding %d, the trade after that: %+v", held, n)
+		}
+	}
+}
+
+// TestFollowerHearsOfHalts: a follower is told which symbols are halted, and
+// of each change after that.
+func TestFollowerHearsOfHalts(t *testing.T) {
+	e := newTestEngine(t, Config{Symbols: []string{"A", "B"}})
+	halt := func(symbol string, on bool) {
+		if err := e.Halt(t.Context(), symbol, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	halt("B", true)
+	f := follow(t, e, 1, nil, false)
+	if places, halted := f.Places(); len(places) != 0 || !slices.Equal(halted, []string{"B"}) {
+		t.Fatalf("places %v and halted %v at the start, want none and B", places, halted)
+	}
+	nothing(t, f)
+	halt("A", true)
+	if n := next(t, f); n.Symbol != "A" || !n.Halted || n.Resumed {
+		t.Fatalf("after a halt of A: %+v", n)
+	}
+	halt("B", false)
+	if n := next(t, f); n.Symbol != "B" || n.Halted || !n.Resumed {
+		t.Fatalf("after B was resumed: %+v", n)
+	}
+	halt("A", true) // it is already
+	nothing(t, f)
+}
+
+// TestFollowV040: in a data directory of v0.4.0 an account can follow its
+// events since the snapshot of version 3. They have the same places on every
+// start, also from the snapshots of this version, which the traffic between
+// the starts brings.
+func TestFollowV040(t *testing.T) {
+	dir, _ := sampleDir(t, "v040")
+	gen := newTraffic("BTC-USD", 0, layout16, 9)
+	var first [4][]AccountEvent
+	for start := range 3 {
+		e, err := New(Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for a := Account(1); a <= 3; a++ {
+			n := next(t, follow(t, e, a, map[string]Place{}, false))
+			for n.Symbol != "BTC-USD" {
+				n = next(t, follow(t, e, a, map[string]Place{}, false))
+			}
+			if start == 0 {
+				first[a] = slices.Clone(n.Events)
+			}
+			if len(first[a]) < 3 || len(n.Events) < len(first[a]) || !slices.Equal(n.Events[:len(first[a])], first[a]) || n.Events[0].Place.N != 1 {
+				t.Errorf("start %d: account %d's events %+v, want to begin with the first start's %+v", start, a, n.Events, first[a])
+			}
+		}
+		if _, err := gen.send(e, 300); err != nil {
+			t.Fatal(err)
+		}
+		waitSnapshots(t, e)
+		mustClose(t, e)
+	}
+	if snaps, err := filepath.Glob(filepath.Join(dir, "BTC-USD.*.snap")); err != nil || len(snaps) != 1 || filepath.Base(snaps[0]) == "BTC-USD.00000000000000ee.snap" {
+		t.Errorf("snapshots %v, %v; want a new one", snaps, err)
+	}
+}
+
+// TestFollowSweep: one order trades with 5,000 of ten accounts, which is more
+// than a symbol copies for the feeder at once, and nothing comes after it.
+// The follower of each account is told of every fill and every end. If the
+// symbol holds fewer, it is told that they are gone.
+func TestFollowSweep(t *testing.T) {
+	const makers, each = 10, 500
+	for _, held := range []int{100, 50_000} {
+		e := newTestEngine(t, Config{Symbols: []string{"A"}, Trades: held, History: held})
+		var followers []*Follower
+		for i := range makers {
+			followers = append(followers, follow(t, e, Account(1+i), nil, false))
+		}
+		for i := range makers * each {
+			place1(t, e, Account(1+i/each), "A", book.Sell, 100, 1)
+		}
+		place1(t, e, 100, "A", book.Buy, 100, makers*each)
+		for i, f := range followers {
+			for got := uint64(0); got < 2*each; {
+				n := next(t, f)
+				if held < each {
+					if !errors.Is(n.Lost, ErrEventsDropped) || n.Place.N != 2*each {
+						t.Fatalf("holding %d, account %d: %+v, want a gap up to event %d", held, i+1, n, 2*each)
+					}
+					break
+				}
+				for _, ev := range n.Events {
+					if got++; ev.Place.N != got || (ev.Fill.TradeID != 0) == (got%2 == 0) {
+						t.Fatalf("account %d: event %d is %+v, want fills and ends in turn", i+1, got, ev)
+					}
+				}
+			}
+		}
+		for i, f := range followers { // only now, as every request has the symbol copy more
+			nothing(t, f)
+			if places, _ := follow(t, e, Account(1+i), nil, false).Places(); places["A"] != f.told[e.markets[0]].place {
+				t.Errorf("holding %d, account %d is told up to %+v, the engine is at %+v", held, i+1, f.told[e.markets[0]].place, places["A"])
+			}
+		}
+	}
+}
