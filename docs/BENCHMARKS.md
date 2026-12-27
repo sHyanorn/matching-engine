@@ -93,10 +93,10 @@ Changing one open order through the engine, each command answered before the nex
 
 | Open orders | Amend, keeps its place | Amend, moves | Cancel and new order |
 |---|---|---|---|
-| 1 | 1.9 µs | 2.3 µs | 5.0 µs |
-| 100,000 | 4.5 µs | 6.3 µs | 9.2 µs |
+| 1 | 2.2 µs | 2.7 µs | 5.9 µs |
+| 100,000 | 5.2 µs | 7.6 µs | 10.4 µs |
 
-A stream without amends runs as before over HTTP. The core alone takes 0.9% longer for a command at a spread of 5 ticks, and no difference shows at 50 ([D129](DECISIONS.md)).
+A stream without amends runs as before over HTTP. The core alone takes 0.9% longer for a command at a spread of 5 ticks, and no difference shows at 50. A program that sends one command after the other to the engine in its own process waits 4.0 to 6.0% longer than with 0.4.0, over the line of 2% set before ([D129](DECISIONS.md)).
 
 ## Many symbols
 

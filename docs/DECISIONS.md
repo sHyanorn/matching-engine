@@ -854,6 +854,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - An amend through the engine takes 1.9 µs if the order keeps its place and 2.3 µs if it moves, against 5.0 µs for a cancel and a new order. With 100,000 open orders it is 4.5 and 6.3 µs against 9.2
 - Rationale: The 0.9% are less than 1 ns for a command that takes about 4 µs through the engine and 0.2 ms over HTTP
 - Limits: The VM is shared, and in a single round the two versions of the core lie up to 56% apart. The 20 rounds alone could not have told the 0.9%, so the second method was added after them, with its rule before its run
+- Update 2026-12-27, with the stream of D130 merged: one line failed, in both of two runs. In the engine's benchmarks, where each command is answered before the next is sent, a command takes 4.0 to 6.0% longer than in 0.4.0, and 4.6 to 7.0% in the run before. The line of 2% stays. The same benchmarks on one CPU show no difference, so by the rule set before the run the loss lies in how the client's and the symbol's threads wake each other, and no code was changed for it. The code with amends alone did not have it. The load test and the core are as above, and docs/BENCHMARKS.md has the amends of the last run
 
 ## D130 An account follows its own fills and the ends of its orders on one stream
 - Date: 2026-12-27

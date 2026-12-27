@@ -174,7 +174,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] Post-only orders (D127)
 - [x] The operator's cancel finds orders that an amend has moved (D128)
 - [x] Both commands in the random stream, the fuzz targets, the plain book, the replay tests, the kill tests and the full disk
-- [x] The speed of a stream without them beside v0.4.0, and the cost of an amend (D129, `bench-results/amend`)
+- [x] The speed of a stream without them beside v0.4.0, one line of which failed, and the cost of an amend (D129, `bench-results/amend`)
 
 ## An account's own stream
 - [x] What it may cost, fixed before any run (D134)
