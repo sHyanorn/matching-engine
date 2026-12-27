@@ -100,7 +100,7 @@ A stream without amends runs as before over HTTP. The core alone takes 0.9% long
 
 ## Stop orders
 
-How long one trade that reaches many [stop orders](API.md#stop-orders) holds up its symbol, on a shared cloud VM with 4 vCPUs, the median of 20 runs ([`bench-results/stops`](../bench-results/stops/README.md)):
+How long one trade that reaches many [stop orders](API.md#stop-orders) holds up its symbol, inside the engine and without HTTP, on a shared cloud VM with 4 vCPUs, the median of 20 runs ([`bench-results/stops`](../bench-results/stops/README.md)):
 
 | Stop orders reached | They rest | Each trades with an order of its own |
 |---|---|---|
@@ -108,7 +108,7 @@ How long one trade that reaches many [stop orders](API.md#stop-orders) holds up 
 | 100,000 | 94 ms | 159 ms |
 | 1,000,000 | 1.3 s | 2.1 s |
 
-An account can have 500 on a symbol, unless the operator allows more ([D143](DECISIONS.md)), so 1,000,000 take 2,000 accounts.
+An account can have 500 on a symbol, unless the operator allows more ([D143](DECISIONS.md)), so 1,000,000 take 2,000 accounts. Over HTTP on a slower machine, at 2.10 GHz, these held the symbol up for 1.9 s in one run when they rest, and for 3.2 to 3.7 s in six when each trades ([the reader's figures](../bench-results/stops/over-http.txt)). The engine then took about 2 GB of memory, or 1 GB where they rest, and in two of the seven runs an order on another symbol waited for 0.25 s.
 
 Over HTTP at 10,000 requests/s, from an order to the push of its trade, medians of 20 rounds:
 
