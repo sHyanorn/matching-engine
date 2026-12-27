@@ -81,6 +81,18 @@ func backup(dir, to string, free func(path string) (uint64, bool)) (info BackupI
 	if err := checkSpace(root, symbols, files, to, part, free); err != nil {
 		return info, err
 	}
+	// Before the logs, so that the copy cancels the open orders of every
+	// account that had asked for it when the backup began (D132).
+	list, err := root.ReadFile(guardFile)
+	if err == nil {
+		err = writeFileSync(filepath.Join(part, guardFile), list)
+	}
+	if err == nil {
+		_, err = loadGuard(nil, part, nil)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return info, err
+	}
 	var todo []int
 	for i := range symbols {
 		todo = append(todo, i)

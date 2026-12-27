@@ -175,3 +175,11 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The operator's cancel finds orders that an amend has moved (D128)
 - [x] Both commands in the random stream, the fuzz targets, the plain book, the replay tests, the kill tests and the full disk
 - [x] The speed of a stream without them beside v0.4.0, and the cost of an amend (D129, `bench-results/amend`)
+
+## An account's own stream
+- [x] What it may cost, fixed before any run (D134)
+- [x] Every fill of an account's orders and the end of each, on one stream, live and after a break or a kill (D130, D131)
+- [x] How a client joins or goes on after a `reset` without losing or doubling a fill (D133)
+- [x] Open orders canceled when the stream breaks, also with the engine (D132)
+- [x] docs/API.md with a client that a test runs
+- [ ] The runs of D134 (`bench-results/account-stream`)

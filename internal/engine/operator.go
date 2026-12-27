@@ -102,7 +102,7 @@ func (e *Engine) CancelOpen(ctx context.Context, account Account, symbol string)
 		markets = []*market{m}
 	}
 	for _, m := range markets {
-		n, err := e.cancelOpen(ctx, m, account)
+		n, err := e.cancelOpen(ctx, m, account, book.CommandOperatorCancel)
 		canceled += n
 		if err != nil {
 			return canceled, err
@@ -117,11 +117,12 @@ func (e *Engine) CancelOpen(ctx context.Context, account Account, symbol string)
 	return canceled, nil
 }
 
-// cancelOpen is CancelOpen for one symbol, without the wait for the disk. An
-// order open now has one of the IDs issued so far. An amend can queue it
-// again, so that it comes behind orders placed later, and the list is read to
-// its end (D128).
-func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (canceled int, err error) {
+// cancelOpen is CancelOpen for one symbol, without the wait for the disk.
+// kind is that of its commands: the operator's, or the plain cancel, in the
+// name of account. An order open now has one of the IDs issued so far. An
+// amend can queue it again, so that it comes behind orders placed later, and
+// the list is read to its end (D128).
+func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account, kind book.CommandKind) (canceled int, err error) {
 	last := m.layout.orderID(e.lastIssued.Load(), m.index)
 	accounts := []Account{account}
 	if account == 0 {
@@ -146,8 +147,11 @@ func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (ca
 			sent := 0
 			for _, o := range page {
 				after = o.RestedSeq
-				cmd := book.Command{Kind: book.CommandOperatorCancel, OrderID: o.ID}
-				if err = e.enqueueWait(ctx, m, request{kind: reqCommand, cmd: cmd, sink: replies}); err != nil {
+				r := request{kind: reqCommand, cmd: book.Command{Kind: kind, OrderID: o.ID}, sink: replies}
+				if kind == book.CommandCancel {
+					r.account = account
+				}
+				if err = e.enqueueWait(ctx, m, r); err != nil {
 					break
 				}
 				sent++
@@ -157,7 +161,8 @@ func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (ca
 				if len(r.Events) > 0 {
 					canceled++
 				}
-				if r.Err != nil && !errors.Is(r.Err, ErrUnknownOrder) && err == nil {
+				gone := errors.Is(r.Err, ErrUnknownOrder) || errors.Is(r.Err, ErrOrderFinished)
+				if r.Err != nil && !gone && err == nil {
 					err = r.Err
 				}
 			}

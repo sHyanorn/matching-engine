@@ -26,11 +26,12 @@ func tradesOf(results []Result) []Trade {
 	return trades
 }
 
-// withoutAccounts returns trades as tradesOf does.
+// withoutAccounts returns trades as tradesOf does, without the fills too.
 func withoutAccounts(trades []Trade) []Trade {
 	trades = slices.Clone(trades)
 	for i := range trades {
 		trades[i].TakerAccount, trades[i].MakerAccount = 0, 0
+		trades[i].TakerFilled, trades[i].MakerFilled = 0, 0
 	}
 	return trades
 }

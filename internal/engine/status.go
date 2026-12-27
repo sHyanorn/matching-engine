@@ -64,15 +64,18 @@ type orderTracker struct {
 	symbol   string
 	open     map[book.OrderID]*openOrder
 	accounts map[Account]*openList // the same orders, by account; a list stays once its orders are gone
-	// recent is the list of recentAccount, whose order came to rest last.
+	// recent is the list of recentAccount, the last one that list returned.
 	recent        *openList
 	recentAccount Account
 	ring          []OrderStatus // finished orders, oldest overwritten first once full
 	history       int           // the most finished orders ring holds
 	next          int           // ring index the next finished order goes to
 	index         map[book.OrderID]int
+	ends          []ending     // of the orders in ring, slot by slot
+	finished      uint64       // counts the orders that came to ring, those of a snapshot too
+	gone          uint64       // the Seq that ended the newest order no longer in ring, 0 if none
 	ended         []*name      // of the orders the last command finished
-	makers        []Account    // of the last command's trades, in turn
+	makers        []maker      // of the last command's trades, in turn
 	free          []*openOrder // of finished orders, ready for new ones
 }
 
@@ -90,6 +93,7 @@ func newOrderTracker(symbol string, history, first int) *orderTracker {
 		open:     make(map[book.OrderID]*openOrder),
 		accounts: make(map[Account]*openList),
 		ring:     make([]OrderStatus, 0, first),
+		ends:     make([]ending, 0, first),
 		history:  history,
 		index:    make(map[book.OrderID]int, first),
 	}
@@ -145,10 +149,10 @@ func (t *orderTracker) amendable(c book.Command, account Account, n uint32) (st 
 
 // track updates the statuses for one applied command, sent by account, and
 // its events; nm is the name of a new order with a client_id. It leaves the
-// names of the orders that finished in t.ended and the makers' accounts in
-// t.makers, and returns the status of the order the command concerns: the
-// new order, or the resting order a cancel removed or an amend is for (D061
-// lets no other through).
+// names of the orders that finished in t.ended and the makers in t.makers,
+// and returns the status of the order the command concerns: the new order, or
+// the resting order a cancel removed or an amend is for (D061 lets no other
+// through).
 func (t *orderTracker) track(c book.Command, account Account, clientID string, nm *name, evs []book.Event) OrderStatus {
 	t.makers = t.makers[:0]
 	var taker *openOrder
@@ -174,12 +178,16 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 		case book.EventTrade:
 			taker.Filled += e.Qty
 			m := t.open[e.MakerID]
-			t.makers = append(t.makers, m.Account)
 			m.Filled += e.Qty
+			t.makers = append(t.makers, maker{m.Account, m.Filled, taker.Filled})
+			l := t.list(account)
+			l.place = l.place.next(e.Timestamp)
+			l = m.block.list
+			l.place = l.place.next(e.Timestamp)
 			m.Remaining -= e.Qty
 			if m.Remaining == 0 {
 				m.State = StateFilled
-				t.finish(m)
+				t.finish(m, ending{e.Seq, e.Timestamp})
 			}
 		case book.EventRested:
 			taker.Remaining, taker.RestedSeq, taker.State = e.Qty, e.Seq, StateOpen
@@ -197,7 +205,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 					taker.Amends++
 				}
 				taker.State, taker.Reason = StateCanceled, e.Reason
-				t.finish(taker)
+				t.finish(taker, ending{e.Seq, e.Timestamp})
 			}
 		case book.EventRejected:
 			// A duplicate shares its ID with a resting order, whose status
@@ -205,7 +213,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			// order whose amend is refused.
 			if c.Kind == book.CommandNewOrder && e.Reason != book.ReasonDuplicateOrderID {
 				taker.State, taker.Reason = StateRejected, e.Reason
-				t.finish(taker)
+				t.finish(taker, ending{e.Seq, e.Timestamp})
 			}
 			st, _ := t.lookup(c.OrderID)
 			return st
@@ -214,7 +222,8 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 	}
 	if taker != nil && taker.State == 0 { // traded in full, never rested
 		taker.State = StateFilled
-		t.finish(taker)
+		last := &evs[len(evs)-1]
+		t.finish(taker, ending{last.Seq, last.Timestamp})
 	}
 	st, _ := t.lookup(c.OrderID)
 	return st
@@ -223,15 +232,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 // rest adds s, which has come to rest, to the open orders.
 func (t *orderTracker) rest(s *openOrder) {
 	t.open[s.ID] = s
-	if t.recent == nil || t.recentAccount != s.Account {
-		l := t.accounts[s.Account]
-		if l == nil {
-			l = new(openList)
-			t.accounts[s.Account] = l
-		}
-		t.recent, t.recentAccount = l, s.Account
-	}
-	t.recent.add(s)
+	t.list(s.Account).add(s)
 }
 
 // leave takes s out of the open orders.
@@ -240,13 +241,31 @@ func (t *orderTracker) leave(s *openOrder) {
 	s.block.list.remove(s)
 }
 
-// finish moves s out of the open orders into the ring of finished ones,
-// and keeps s for a later order. s is left as it is, and is not touched by
-// anyone but the next new order.
-func (t *orderTracker) finish(s *openOrder) {
-	if s.block != nil {
-		t.leave(s)
+// list returns the list of a's open orders, and makes one if there is none.
+func (t *orderTracker) list(a Account) *openList {
+	if t.recent == nil || t.recentAccount != a {
+		l := t.accounts[a]
+		if l == nil {
+			l = new(openList)
+			t.accounts[a] = l
+		}
+		t.recent, t.recentAccount = l, a
 	}
+	return t.recent
+}
+
+// finish moves s, which ended as at says, out of the open orders into the
+// ring of finished ones, and keeps s for a later order. s is left as it is,
+// and is not touched by anyone but the next new order.
+func (t *orderTracker) finish(s *openOrder, at ending) {
+	var l *openList
+	if s.block != nil {
+		l = s.block.list
+		t.leave(s)
+	} else {
+		l = t.list(s.Account)
+	}
+	l.place = l.place.next(at.ts)
 	if s.name != nil {
 		t.ended = append(t.ended, s.name)
 		s.name = nil
@@ -254,13 +273,16 @@ func (t *orderTracker) finish(s *openOrder) {
 	s.Remaining = 0
 	if len(t.ring) < t.history {
 		t.ring = append(grown(t.ring, t.history), s.OrderStatus)
+		t.ends = append(grown(t.ends, t.history), at)
 		t.index[s.ID] = len(t.ring) - 1
 	} else {
 		delete(t.index, t.ring[t.next].ID)
-		t.ring[t.next] = s.OrderStatus
+		t.gone = t.ends[t.next].seq
+		t.ring[t.next], t.ends[t.next] = s.OrderStatus, at
 		t.index[s.ID] = t.next
 		t.next = (t.next + 1) % t.history
 	}
+	t.finished++
 	t.free = append(t.free, s)
 }
 

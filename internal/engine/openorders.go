@@ -54,6 +54,7 @@ func (b *openBlock) rests(i int) bool {
 type openList struct {
 	blocks []blockRef // by first; block is nil where it was emptied
 	empty  int        // how many of blocks are nil
+	place  Place      // of the account's last event (D131)
 	spare  *openBlock // the last block emptied, for the next one needed
 }
 
