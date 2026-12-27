@@ -102,7 +102,7 @@ func (e *Engine) SendOrder(s Sink, tag uint64, o NewOrder) (book.OrderID, error)
 	if err != nil {
 		return cmd.OrderID, err
 	}
-	return cmd.OrderID, e.enqueue(m, &request{kind: reqCommand, cmd: cmd, account: o.Account, clientID: o.ClientID, sink: s, tag: tag})
+	return cmd.OrderID, e.enqueue(m, request{kind: reqCommand, cmd: cmd, account: o.Account, clientID: o.ClientID, sink: s, tag: tag})
 }
 
 // SendCancel is CancelOrder without the wait, as SendOrder is for
@@ -112,7 +112,7 @@ func (e *Engine) SendCancel(s Sink, tag uint64, account Account, id book.OrderID
 	if err != nil {
 		return err
 	}
-	return e.enqueue(m, &request{kind: reqCommand, cmd: cmd, account: account, sink: s, tag: tag})
+	return e.enqueue(m, request{kind: reqCommand, cmd: cmd, account: account, sink: s, tag: tag})
 }
 
 // SendAmend is AmendOrder without the wait, as SendOrder is for PlaceOrder.
@@ -121,19 +121,19 @@ func (e *Engine) SendAmend(s Sink, tag uint64, a Amend) error {
 	if err != nil {
 		return err
 	}
-	return e.enqueue(m, &request{kind: reqCommand, cmd: cmd, account: a.Account, amend: a.Number, sink: s, tag: tag})
+	return e.enqueue(m, request{kind: reqCommand, cmd: cmd, account: a.Account, amend: a.Number, sink: s, tag: tag})
 }
 
 // enqueue puts r on m's queue without waiting. It holds the read lock while
 // sending, so Close cannot close the queue under it.
-func (e *Engine) enqueue(m *market, r *request) error {
+func (e *Engine) enqueue(m *market, r request) error {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.closed {
 		return ErrClosed
 	}
 	select {
-	case m.in <- *r:
+	case m.in <- r:
 		return nil
 	default:
 		return ErrBusy
@@ -141,14 +141,14 @@ func (e *Engine) enqueue(m *market, r *request) error {
 }
 
 // enqueueWait puts r on m's queue and waits for room until ctx ends.
-func (e *Engine) enqueueWait(ctx context.Context, m *market, r *request) error {
+func (e *Engine) enqueueWait(ctx context.Context, m *market, r request) error {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.closed {
 		return ErrClosed
 	}
 	select {
-	case m.in <- *r:
+	case m.in <- r:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
