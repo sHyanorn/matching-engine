@@ -48,8 +48,8 @@ The package `book` has `CommandAmend`, `PostOnly`, `EventAmended`, `EventDequeue
 
 ## Speed
 
-- **Over HTTP, with no stream of an account open,** no difference shows. At full load the engine answers 0.999 times as many requests as v0.4.0.
-- **With 1,000 of these streams open,** one of them that of the account that trades, it answers 0.870 times as many at full load. That is below the 0.90 set as the limit before the measurement. The load generator and the client of the streams took their CPU time from the same 4 CPUs as the engine ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/account-stream/README.md)).
+- **With many keys, over HTTP,** the engine answers more. It finds a key in 0.09 µs, however many it has, where v0.4.0 took 9.8 µs with 1,000 keys and 98 µs with 10,000 ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/keys/README.md)). At full load with 1,000 keys it answers 1.367 times as many requests as v0.4.0. With one key the lookup takes as long as before. The engine used to compare the hash of a key with each configured one in constant time, and now looks it up ([why that is safe](https://github.com/sHyanorn/matching-engine/blob/main/docs/DECISIONS.md), D142).
+- **The streams of accounts** cost nothing that shows while none is open. With 1,000 open, one of them that of the account that trades, the engine answers 0.862 times as many requests at full load, both measured with the key lookup of v0.4.0. That is below the 0.90 set as the limit before the measurement. With the new lookup it is 1.201 times as many as v0.4.0. The load generator and the client of the streams took their CPU time from the same 4 CPUs as the engine ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/account-stream/README.md)).
 - **One command after the other, without HTTP,** takes 4.0 to 6.0% longer. That is above the 2% set as the limit before the measurement ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/amend/README.md)).
 
 ## Upgrading
