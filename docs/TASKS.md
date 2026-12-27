@@ -182,7 +182,8 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] How a client joins or goes on after a `reset` without losing or doubling a fill (D133)
 - [x] Open orders canceled when the stream breaks, also with the engine (D132)
 - [x] docs/API.md with a client that a test runs
-- [x] The runs of D134: three of its four lines held (`bench-results/account-stream`)
+- [x] The runs of D134: 1,000 streams cost more than their line over HTTP, and the other three held (`bench-results/account-stream`)
 - [x] A client that reads slowly is not closed and keeps its orders, and no message has over 32,768 bytes (D130)
 - [x] No order that was placed after a break is canceled by the next start, and no account that has unsubscribed (D132)
 - [x] An account has 16 streams at most, with the runs that say why (D134)
+- [x] A key is looked up by its hash, however many there are (D142)
