@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -41,7 +42,7 @@ func TestOpenListMatchesModel(t *testing.T) {
 			continue
 		}
 		after, n := uint64(r.IntN(int(seq)+2)), 1+r.IntN(100)
-		page, more := l.page(make([]OrderStatus, 0, n), after)
+		page, more := l.page(make([]OrderStatus, 0, n), after, math.MaxUint64)
 		var want []OrderStatus
 		for _, o := range model {
 			if o.RestedSeq > after {
@@ -271,7 +272,7 @@ func BenchmarkOpenOrders(b *testing.B) {
 				room := make([]OrderStatus, 0, limit)
 				took, err := read(ctx, e, m, func() time.Duration {
 					start := time.Now()
-					m.orders.accounts[0].page(room, after)
+					m.orders.accounts[0].page(room, after, math.MaxUint64)
 					return time.Since(start)
 				})
 				if err != nil {

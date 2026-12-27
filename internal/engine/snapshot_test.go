@@ -58,22 +58,29 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 	if c.Kind == book.CommandNewOrder {
 		m.counter = max(m.counter, m.layout.counter(c.OrderID))
 	}
-	st, found, err := m.apply(c, rec.account, rec.clientID, n)
-	return stepReply{events: slices.Clone(m.out), status: st, found: found, err: fmt.Sprint(err)}, true
+	st, err := m.apply(rec, n)
+	return stepReply{events: slices.Clone(m.out), status: st, found: st.ID != 0, err: fmt.Sprint(err)}, true
 }
 
 // marketStream returns n random commands for the symbol at index 3: orders
 // of every type from three accounts, some named by a client_id and some
 // sent again with the same name, with the same or other fields, and
 // cancels by the owner, by the operator, by another account and of unknown
-// orders, and halts and resumptions, which hold no logged order up. Every
+// orders, amends by the owner and by another account, some of them sent
+// again, and halts and resumptions, which hold no logged order up. Every
 // other order may trade with those of its own account.
 func marketStream(seed uint64, n int) []logRecord {
 	r := rand.New(rand.NewPCG(seed, 0x5a4))
 	var recs []logRecord
 	var placed []logRecord
 	counter := uint64(0)
-	for len(recs) < n {
+	// The market the commands make, for amends to name what rests and how
+	// often it was amended.
+	made := testMarket(1000)
+	for done := 0; len(recs) < n; {
+		for ; done < len(recs); done++ {
+			step(made, recs[done])
+		}
 		acct := Account(1 + r.IntN(3))
 		switch k := r.IntN(100); {
 		case k < 25 && len(placed) > 0:
@@ -108,6 +115,33 @@ func marketStream(seed uint64, n int) []logRecord {
 				p.cmd.Qty++
 			}
 			recs = append(recs, p)
+		case k < 46 && len(made.orders.open) > 0:
+			// Of an order that rests, or now and then of a finished one.
+			resting := made.book.Orders(nil)
+			st, _ := made.orders.lookup(resting[r.IntN(len(resting))].ID)
+			if len(made.orders.ring) > 0 && r.IntN(8) == 0 {
+				st = made.orders.ring[r.IntN(len(made.orders.ring))]
+			}
+			rec := logRecord{account: st.Account, amend: st.Amends + 1, cmd: book.Command{
+				Kind: book.CommandAmend, OrderID: st.ID, Price: max(1, st.Price), Qty: st.Qty, Timestamp: int64(len(recs)), AllowSelfTrade: r.IntN(2) == 0,
+			}}
+			if r.IntN(2) == 0 {
+				rec.cmd.Price = book.Price(995 + r.IntN(11))
+			}
+			if r.IntN(4) > 0 {
+				rec.cmd.Qty = book.Qty(1 + r.IntN(12))
+			}
+			switch r.IntN(12) {
+			case 0:
+				rec.account += 10
+			case 1:
+				rec.amend = uint32(r.IntN(4))
+			}
+			recs = append(recs, rec)
+			if r.IntN(4) == 0 { // its answer was lost
+				rec.cmd.Timestamp++
+				recs = append(recs, rec)
+			}
 		default:
 			counter++
 			c := book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(counter, 3), Side: book.Side(1 + r.IntN(2)),
@@ -122,6 +156,8 @@ func marketStream(seed uint64, n int) []logRecord {
 				c.Type, c.TIF, c.Price = book.Market, book.IOC, 0
 			case 3:
 				c.Type, c.TIF, c.Price = book.Market, book.FOK, 0
+			case 4:
+				c.TIF = book.PostOnly
 			}
 			rec := logRecord{cmd: c, account: acct}
 			if r.IntN(3) == 0 {
@@ -280,8 +316,8 @@ func TestSnapshotRefusals(t *testing.T) {
 		snap []byte
 		want string
 	}{
-		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 3"},
-		{"version 4", testMarket(100), version(4), "snapshot version 4, this engine reads 1 to 3"},
+		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 4"},
+		{"version 5", testMarket(100), version(5), "snapshot version 5, this engine reads 1 to 4"},
 		{"other symbol", newMarket("B", 3, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `for symbol "A" at index 3`},
 		{"other index", newMarket("A", 4, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `configured "A" at index 4`},
 		{"other ID layout", newMarket("A", 3, layout8, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, "in 16 bits of an order ID"},

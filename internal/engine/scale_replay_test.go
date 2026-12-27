@@ -198,6 +198,7 @@ func appendOrder(b []byte, o book.Order) []byte {
 func appendStatus(b []byte, s OrderStatus) []byte {
 	b = appendOrder(b, s.Order)
 	b = binary.LittleEndian.AppendUint32(b, uint32(s.Account))
+	b = binary.LittleEndian.AppendUint32(b, s.Amends)
 	b = append(b, byte(len(s.Symbol)))
 	b = append(b, s.Symbol...)
 	b = append(b, byte(len(s.ClientID)))

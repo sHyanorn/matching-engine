@@ -23,8 +23,8 @@ import (
 var (
 	ErrUnknownSymbol = errors.New("engine: unknown symbol")
 	ErrUnknownOrder  = errors.New("engine: unknown order")
-	// ErrOrderFinished is returned for a cancel of the caller's own order
-	// that has already finished and is still in the history, and for a new
+	// ErrOrderFinished is returned for a cancel or an amend of the caller's
+	// own order that has already finished and is still in the history, and for a new
 	// order whose client_id names a finished order no longer in it.
 	ErrOrderFinished = errors.New("engine: order finished")
 	ErrClosed        = errors.New("engine: closed")
@@ -36,8 +36,14 @@ var (
 	// client_id name an order with another symbol, side, type, tif, price
 	// or quantity (D063).
 	ErrClientIDReused = errors.New("engine: client_id names an order with other parameters")
-	// ErrHalted is returned for a new order on a symbol the operator has
-	// halted (D093). Nothing was applied.
+	// ErrAmendStale is returned for an amend whose number is not the next of
+	// its order (D126). Nothing was applied.
+	ErrAmendStale = errors.New("engine: not the next amend of the order")
+	// ErrWouldTrade is returned for an amend that would make a post_only
+	// order trade, which stays as it was (D127).
+	ErrWouldTrade = errors.New("engine: the amend would make a post_only order trade")
+	// ErrHalted is returned for a new order or an amend on a symbol the
+	// operator has halted (D093). Nothing was applied.
 	ErrHalted = errors.New("engine: the symbol is halted and takes no new orders, only cancels")
 	// ErrLogFailed reports that a symbol's command log could not be
 	// written or synced. The symbol accepts no more commands. A command
@@ -58,11 +64,11 @@ var (
 const MaxClientIDLen = 64
 
 // InvalidError reports a command that failed [book.Command.Validate], or a
-// new order outside its symbol's limits. The engine answers it without
+// new order or an amend outside its symbol's limits. The engine answers it without
 // logging or applying the command (D009), so it consumes no Seq.
 type InvalidError struct {
 	Reason book.Reason
-	Limits Limits // of the symbol of a new order
+	Limits Limits // of the symbol of a new order or an amend
 }
 
 // Error names the reason, and the range of a price or quantity out of it.
@@ -702,6 +708,39 @@ func (e *Engine) CancelOrder(ctx context.Context, account Account, id book.Order
 	}
 	resp, err := e.send(ctx, m, request{kind: reqCommand, cmd: cmd, account: account}, orBusy)
 	return Result{OrderID: id, Events: resp.events, Status: resp.status}, err
+}
+
+// Amend gives an open order of Account the price Price and the quantity Qty
+// in all, what has traded included. Number counts the order's amends: 1 for
+// the first, and always one more than OrderStatus.Amends.
+type Amend struct {
+	Account Account
+	OrderID book.OrderID
+	Price   book.Price
+	Qty     book.Qty
+	Number  uint32
+}
+
+// AmendOrder submits an amend and waits until it has been handled, with ctx
+// and errors as for PlaceOrder and, for an order that is finished or not the
+// account's, as for CancelOrder. The package book says what becomes of the
+// order's place, and when it trades or ends.
+//
+// The number makes it safe to send an amend again (D126). One that was done
+// already is not done twice: AmendOrder returns the order's status and no
+// events, as it does for one that asks for the price and quantity the order
+// has. Both are not logged, and are answered also while the symbol is
+// halted. Any other number than the next returns ErrAmendStale. An amend that
+// would make a post_only order trade returns ErrWouldTrade. After an error the
+// order is as it was, and the number is still the next one, unless the log
+// has failed.
+func (e *Engine) AmendOrder(ctx context.Context, a Amend) (Result, error) {
+	m, cmd, err := e.prepareAmend(a)
+	if err != nil {
+		return Result{OrderID: a.OrderID}, err
+	}
+	resp, err := e.send(ctx, m, request{kind: reqCommand, cmd: cmd, account: a.Account, amend: a.Number}, orBusy)
+	return Result{OrderID: a.OrderID, Events: resp.events, FirstTrade: resp.firstTrade, Status: resp.status}, err
 }
 
 // Depth is an L2 snapshot of one book: up to the requested number of

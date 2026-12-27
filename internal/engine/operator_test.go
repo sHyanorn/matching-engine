@@ -70,7 +70,8 @@ func TestSettledTradesHaveBothAccounts(t *testing.T) {
 	}
 }
 
-// v021 is what the engine of testdata/v021 said before it stopped.
+// v021 is what the engine of testdata/v021 said before it stopped, and that
+// of testdata/v040.
 type v021 struct {
 	Trades map[string][][7]uint64 // ID, price, qty, taker, maker, their accounts
 	Books  map[string]struct {
@@ -86,21 +87,27 @@ type v021 struct {
 // after it, and SOL-USD never had an order.
 func v021Dir(t *testing.T) (dir string, said v021) {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "v021.json"))
+	return sampleDir(t, "v021")
+}
+
+// sampleDir is a copy of testdata/name, and what name.json says of it.
+func sampleDir(t *testing.T, name string) (dir string, said v021) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(b, &said); err != nil {
 		t.Fatal(err)
 	}
-	return copyDir(t, filepath.Join("testdata", "v021")), said
+	return copyDir(t, filepath.Join("testdata", name)), said
 }
 
 // v021Symbols are the symbols of testdata/v021.
 var v021Symbols = []string{"BTC-USD", "ETH-USD", "SOL-USD"}
 
 // checkV021 compares the books, each account's open orders and every trade
-// with its accounts with what v0.2.1 said.
+// with its accounts with what the engine of the earlier version said.
 func checkV021(t *testing.T, label string, e *Engine, said v021) {
 	t.Helper()
 	ctx := context.Background()
@@ -111,7 +118,7 @@ func checkV021(t *testing.T, label string, e *Engine, said v021) {
 			got = append(got, [7]uint64{tr.ID, uint64(tr.Price), uint64(tr.Qty), uint64(tr.Taker), uint64(tr.Maker), uint64(tr.TakerAccount), uint64(tr.MakerAccount)})
 		}
 		if err != nil || !slices.Equal(got, said.Trades[s]) {
-			t.Errorf("%s: %s has trades %v, %v; v0.2.1 made %v", label, s, got, err, said.Trades[s])
+			t.Errorf("%s: %s has trades %v, %v; it made %v", label, s, got, err, said.Trades[s])
 		}
 		d, err := e.Depth(ctx, s, 1000)
 		levels := func(ls []book.Level) (l [][3]uint64) {
@@ -121,7 +128,7 @@ func checkV021(t *testing.T, label string, e *Engine, said v021) {
 			return l
 		}
 		if want := said.Books[s]; err != nil || d.LastSeq != want.Seq || !slices.Equal(levels(d.Bids), want.Bids) || !slices.Equal(levels(d.Asks), want.Asks) {
-			t.Errorf("%s: %s has the book %+v, %v; v0.2.1 had %+v", label, s, d, err, want)
+			t.Errorf("%s: %s has the book %+v, %v; it had %+v", label, s, d, err, want)
 		}
 	}
 	for a, want := range said.Open {
@@ -131,7 +138,7 @@ func checkV021(t *testing.T, label string, e *Engine, said v021) {
 			got = append(got, [4]any{float64(o.ID), float64(o.Filled), float64(o.Remaining), o.ClientID})
 		}
 		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("%s: account %d has the open orders %v, %v; v0.2.1 had %v", label, a, got, err, want)
+			t.Errorf("%s: account %d has the open orders %v, %v; it had %v", label, a, got, err, want)
 		}
 	}
 }
@@ -140,10 +147,70 @@ func checkV021(t *testing.T, label string, e *Engine, said v021) {
 // v0.2.1 said. The operator gets the trades with both accounts, those of
 // the snapshot too, which holds none. The first start changes no file that
 // holds an order: each symbol goes on in a segment of this version, whose
-// header v0.2.1 refuses, and only SOL-USD's, which holds no record, is
-// replaced by one of the same name.
-func TestOpensV021(t *testing.T) {
-	dir, said := v021Dir(t)
+// header v0.2.1 refuses, and only a segment that holds no record, as that of
+// SOL-USD, is replaced by one of the same name.
+func TestOpensV021(t *testing.T) { opensSample(t, "v021") }
+
+// TestOpensV040 does the same with a data directory of v0.4.0, made as the one
+// of v0.2.1 was. BTC-USD has a snapshot of version 3 and a segment after it,
+// and ETH-USD is halted. The orders of v0.4.0 can then be amended, and one with
+// a client_id still answers to what it was placed with.
+func TestOpensV040(t *testing.T) {
+	ctx := context.Background()
+	cfg := opensSample(t, "v040")
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Halted("BTC-USD") || !e.Halted("ETH-USD") {
+		t.Errorf("halted: BTC-USD %v, ETH-USD %v; want only ETH-USD", e.Halted("BTC-USD"), e.Halted("ETH-USD"))
+	}
+	if err := e.Halt(ctx, "ETH-USD", false); err != nil {
+		t.Fatal(err)
+	}
+	amended := map[book.OrderID]OrderStatus{}
+	for a := Account(1); a <= 3; a++ {
+		open, _, err := e.OpenOrders(ctx, a, "", "", 0, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range open {
+			if o.Amends != 0 {
+				t.Errorf("order %d of v0.4.0 has %d amends", o.ID, o.Amends)
+			}
+			res, err := e.AmendOrder(ctx, Amend{a, o.ID, o.Price, o.Qty + 1, 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			amended[o.ID] = res.Status
+			if o.ClientID == "" {
+				continue
+			}
+			again, err := e.PlaceOrder(ctx, NewOrder{a, o.Symbol, o.Side, o.Type, o.TIF, o.Price, o.Qty, o.ClientID})
+			if err != nil || again.OrderID != o.ID {
+				t.Errorf("%q placed again: order %d, %v; want %d", o.ClientID, again.OrderID, err, o.ID)
+			}
+		}
+	}
+	if len(amended) < 10 {
+		t.Fatalf("%d orders amended", len(amended))
+	}
+	mustClose(t, e)
+	if e, err = New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	defer mustClose(t, e)
+	for id, want := range amended {
+		if st, _, err := e.Order(ctx, id); err != nil || st != want {
+			t.Errorf("after a restart order %d is %+v, %v; want %+v", id, st, err, want)
+		}
+	}
+}
+
+// opensSample is TestOpensV021 for testdata/name. It returns what the engine
+// ran with.
+func opensSample(t *testing.T, name string) Config {
+	dir, said := sampleDir(t, name)
 	before := dirContents(t, dir)
 	cfg := Config{Symbols: v021Symbols, DataDir: dir}
 	keepSegments(&cfg)
@@ -156,9 +223,9 @@ func TestOpensV021(t *testing.T) {
 		mustClose(t, e)
 	}
 	after := dirContents(t, dir)
-	empty := filepath.Base(segPath("", "SOL-USD", 1))
 	for name, b := range before {
-		if name != "ids" && name != empty && after[name] != b {
+		empty := filepath.Ext(name) == ".seg" && len(b) < minRecordSize // only a header
+		if name != "ids" && !empty && after[name] != b {
 			t.Errorf("%s changed", name)
 		}
 	}
@@ -173,6 +240,7 @@ func TestOpensV021(t *testing.T) {
 			t.Errorf("%s: the last segment is %x, want one of version %d with no record", s, got, logVersion)
 		}
 	}
+	return cfg
 }
 
 // TestCrashWhileUpgradingV021: the state a crash leaves after each step of

@@ -3,11 +3,15 @@ package engine
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
+
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // An account's open orders on a symbol are listed in the order they came to
-// rest. RestedSeq gives that order, so a restart does not change it (D077).
+// rest, where an amend that queues an order again counts as well. RestedSeq
+// gives that order, so a restart does not change it (D077).
 // They stand in blocks: adding or removing one takes constant time however
 // many the account has, and a binary search over the blocks finds a page.
 
@@ -109,16 +113,16 @@ func (l *openList) search(seq uint64) int {
 	return i
 }
 
-// page appends to dst, up to its capacity, the orders that came to rest
-// after the event with Seq after, and reports whether the list holds more
-// behind them.
-func (l *openList) page(dst []OrderStatus, after uint64) (page []OrderStatus, more bool) {
+// page appends to dst, up to its capacity, the orders with an ID up to last
+// that came to rest after the event with Seq after, and reports whether the
+// list holds more of them.
+func (l *openList) page(dst []OrderStatus, after uint64, last book.OrderID) (page []OrderStatus, more bool) {
 	for _, r := range l.blocks[max(l.search(after)-1, 0):] { // the block before may reach past after
 		if r.block == nil {
 			continue
 		}
 		for i := range int(r.block.used) {
-			if r.block.slots[i].seq <= after || !r.block.rests(i) {
+			if r.block.slots[i].seq <= after || !r.block.rests(i) || r.block.slots[i].order.ID > last {
 				continue
 			}
 			if len(dst) == cap(dst) {
@@ -139,8 +143,9 @@ func (l *openList) page(dst []OrderStatus, after uint64) (page []OrderStatus, mo
 // Each symbol's part is read between two of its commands, and the parts one
 // after the other, so they are not from one moment. A reader that goes on
 // from the last order of each page gets every order that stays open
-// meanwhile exactly once, whatever else is placed or finishes, and across a
-// restart.
+// meanwhile, whatever else is placed or finishes, and across a restart. It
+// gets each once, but for one that an amend queues again meanwhile, which
+// can come a second time, as it is then.
 func (e *Engine) OpenOrders(ctx context.Context, account Account, symbol, afterSymbol string, afterSeq uint64, limit int) ([]OrderStatus, bool, error) {
 	lo, hi := 0, len(e.markets)
 	if symbol != "" {
@@ -174,7 +179,7 @@ func (e *Engine) OpenOrders(ctx context.Context, account Account, symbol, afterS
 			if l == nil {
 				return result{orders: before}
 			}
-			orders, more := l.page(before, after)
+			orders, more := l.page(before, after, math.MaxUint64)
 			return result{orders, more}
 		})
 		if err != nil {

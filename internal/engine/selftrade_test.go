@@ -137,16 +137,23 @@ func TestV021OrdersDoNotSelfTrade(t *testing.T) {
 	}
 }
 
-// TestSelfTradeMarkInTheLog: the log's kind byte says which new orders must
-// not trade with their account's own, and no other record can say it.
+// TestSelfTradeMarkInTheLog: the log's kind byte says which new orders and
+// amends must not trade with their account's own, and no other record can say
+// it.
 func TestSelfTradeMarkInTheLog(t *testing.T) {
 	order := book.Command{Kind: book.CommandNewOrder, OrderID: 1 << 16, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 1, Qty: 1, Owner: 7}
 	allowed := order
 	allowed.AllowSelfTrade = true
+	amend := book.Command{Kind: book.CommandAmend, OrderID: 1 << 16, Price: 1, Qty: 1}
+	amendAllowed := amend
+	amendAllowed.AllowSelfTrade = true
 	for _, tc := range []struct {
 		rec  logRecord
 		kind byte
-	}{{logRecord{cmd: order, account: 7, clientID: "c"}, 1 + 128}, {logRecord{cmd: allowed, account: 7}, 1}} {
+	}{
+		{logRecord{cmd: order, account: 7, clientID: "c"}, 1 + 128}, {logRecord{cmd: allowed, account: 7}, 1},
+		{logRecord{cmd: amend, account: 7, amend: 3}, 4 + 128}, {logRecord{cmd: amendAllowed, account: 7, amend: 3}, 4},
+	} {
 		payload := appendRecord(nil, tc.rec)
 		payload = payload[4 : len(payload)-4]
 		if got, err := decodePayload(payload); err != nil || got != tc.rec || payload[0] != tc.kind {

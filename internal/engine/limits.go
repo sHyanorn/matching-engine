@@ -6,10 +6,10 @@ import (
 	"github.com/sHyanorn/matching-engine/book"
 )
 
-// Limits bound the new orders of one symbol: the price of a limit order and
-// the quantity of any (D094). They are checked before an order is logged, so
-// a replay takes every logged order, whatever the limits are by then, and
-// an order that rests stays when they change.
+// Limits bound the new orders and the amends of one symbol: the price of a
+// limit order and the quantity of any (D094). They are checked before a
+// command is logged, so a replay takes every logged one, whatever the limits
+// are by then, and an order that rests stays when they change.
 type Limits struct {
 	MinPrice, MaxPrice book.Price
 	MinQty, MaxQty     book.Qty
@@ -30,14 +30,15 @@ func (l Limits) Validate() error {
 	return nil
 }
 
-// admit returns reqCommand if the symbol takes new order c, and otherwise the
-// kind of request that is refused for the reason it is not taken.
+// admit returns reqCommand if the symbol takes new order or amend c, and
+// otherwise the kind of request that is refused for the reason it is not
+// taken.
 func (m *market) admit(c book.Command, halted bool) reqKind {
 	l := &m.limits
 	switch {
 	case halted:
 		return reqHalted
-	case c.Type == book.Limit && (c.Price < l.MinPrice || c.Price > l.MaxPrice):
+	case c.Type != book.Market && (c.Price < l.MinPrice || c.Price > l.MaxPrice):
 		return reqBadPrice
 	case c.Qty < l.MinQty || c.Qty > l.MaxQty:
 		return reqBadQty

@@ -117,29 +117,26 @@ func (e *Engine) CancelOpen(ctx context.Context, account Account, symbol string)
 	return canceled, nil
 }
 
-// cancelOpen is CancelOpen for one symbol, without the wait for the disk.
+// cancelOpen is CancelOpen for one symbol, without the wait for the disk. An
+// order open now has one of the IDs issued so far. An amend can queue it
+// again, so that it comes behind orders placed later, and the list is read to
+// its end (D128).
 func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (canceled int, err error) {
-	type start struct {
-		accounts []Account
-		lastSeq  uint64 // an order open now came to rest by then
-	}
-	now, err := read(ctx, e, m, func() start {
-		s := start{[]Account{account}, m.book.LastSeq()}
-		if account == 0 {
-			s.accounts = slices.Collect(maps.Keys(m.orders.accounts))
+	last := m.layout.orderID(e.lastIssued.Load(), m.index)
+	accounts := []Account{account}
+	if account == 0 {
+		accounts, err = read(ctx, e, m, func() []Account { return slices.Collect(maps.Keys(m.orders.accounts)) })
+		if err != nil {
+			return 0, err
 		}
-		return s
-	})
-	if err != nil {
-		return 0, err
 	}
 	replies := make(cancelReplies, cancelPage)
 	room := make([]OrderStatus, 0, cancelPage)
-	for _, a := range now.accounts {
+	for _, a := range accounts {
 		for after := uint64(0); ; {
 			page, err := read(ctx, e, m, func() (page []OrderStatus) {
 				if l := m.orders.accounts[a]; l != nil {
-					page, _ = l.page(room, after)
+					page, _ = l.page(room, after, last)
 				}
 				return page
 			})
@@ -148,9 +145,7 @@ func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (ca
 			}
 			sent := 0
 			for _, o := range page {
-				if after = o.RestedSeq; after > now.lastSeq {
-					break
-				}
+				after = o.RestedSeq
 				cmd := book.Command{Kind: book.CommandOperatorCancel, OrderID: o.ID}
 				if err = e.enqueueWait(ctx, m, request{kind: reqCommand, cmd: cmd, sink: replies}); err != nil {
 					break
