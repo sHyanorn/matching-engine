@@ -15,9 +15,10 @@ const (
 	StateFilled                         // fully filled
 	StateCanceled                       // canceled by its owner, or the unfilled part of an IOC or market order
 	StateRejected                       // refused by the book (for example fok_unfillable)
+	StateParked                         // waiting for a trade at its stop price (D135)
 )
 
-var stateNames = [...]string{StateOpen: "open", StateFilled: "filled", StateCanceled: "canceled", StateRejected: "rejected"}
+var stateNames = [...]string{StateOpen: "open", StateFilled: "filled", StateCanceled: "canceled", StateRejected: "rejected", StateParked: "parked"}
 
 func (s OrderState) String() string {
 	if int(s) < len(stateNames) && stateNames[s] != "" {
@@ -46,7 +47,7 @@ type OrderStatus struct {
 func (s OrderStatus) Account() Account { return Account(s.Owner) }
 
 // Finished reports whether the order can no longer trade.
-func (s OrderStatus) Finished() bool { return s.State != StateOpen }
+func (s OrderStatus) Finished() bool { return s.State != StateOpen && s.State != StateParked }
 
 // historyBlock is the least size of a symbol's first block of finished
 // orders; each later one doubles it, up to the symbol's limit.
@@ -63,12 +64,13 @@ func firstHistory(n int) int {
 }
 
 // orderTracker follows every order of one market from its events: the
-// resting ones, and the most recently finished ones in a ring buffer
-// (D022). It is owned by the market's goroutine and rebuilt by replay.
+// resting and the parked ones, and the most recently finished ones in a ring
+// buffer (D022). It is owned by the market's goroutine and rebuilt by replay.
 type orderTracker struct {
 	symbol   string
-	open     map[book.OrderID]*openOrder
-	accounts map[Account]*openList // the same orders, by account; a list stays once its orders are gone
+	open     map[book.OrderID]*openOrder // the resting and the parked ones
+	parked   int                         // how many of open are parked
+	accounts map[Account]*openList       // the same orders, by account; a list stays once its orders are gone
 	// recent is the list of recentAccount, the last one that list returned.
 	recent        *openList
 	recentAccount Account
@@ -76,19 +78,23 @@ type orderTracker struct {
 	history       int           // the most finished orders ring holds
 	next          int           // ring index the next finished order goes to
 	index         map[book.OrderID]int
-	refused       map[book.OrderID]wanted // of the open orders with AmendRefused
-	ends          []ending                // of the orders in ring, slot by slot
-	finished      uint64                  // counts the orders that came to ring, those of a snapshot too
-	gone          uint64                  // the Seq that ended the newest order no longer in ring, 0 if none
-	ended         []*name                 // of the orders the last command finished
-	makers        []maker                 // of the last command's trades, in turn
-	free          []*openOrder            // of finished orders, ready for new ones
+	refused       map[book.OrderID]amendRefusal // of the open orders with AmendRefused
+	ends          []ending                      // of the orders in ring, slot by slot
+	finished      uint64                        // counts the orders that came to ring, those of a snapshot too
+	gone          uint64                        // the Seq that ended the newest order no longer in ring, 0 if none
+	ended         []*name                       // of the orders the last command finished
+	sides         []tradeSides                  // of the last command's trades, in turn
+	own           int                           // how many events of the last command come before the first order it triggered
+	free          []*openOrder                  // of finished orders, ready for new ones
+	triggers      triggerRing
 }
 
-// wanted is what an amend asks for.
-type wanted struct {
-	price book.Price
-	qty   book.Qty
+// amendRefusal is an amend that the book refused: what it asked for, and why.
+type amendRefusal struct {
+	price, stop book.Price
+	qty         book.Qty
+	reason      book.Reason
+	last        book.Price // for book.ReasonStopReached, the price of the last trade then
 }
 
 // newOrderTracker returns the tracker of symbol, which remembers history
@@ -108,7 +114,8 @@ func newOrderTracker(symbol string, history, first int) *orderTracker {
 		ends:     make([]ending, 0, first),
 		history:  history,
 		index:    make(map[book.OrderID]int, first),
-		refused:  make(map[book.OrderID]wanted),
+		refused:  make(map[book.OrderID]amendRefusal),
+		triggers: triggerRing{limit: history},
 	}
 }
 
@@ -124,7 +131,7 @@ func (t *orderTracker) lookup(id book.OrderID) (OrderStatus, bool) {
 }
 
 // cancelable reports whether cancel c by account may reach the book: only if
-// the order rests and account placed it (D061) or the operator asks (D092).
+// the order is open and account placed it (D061) or the operator asks (D092).
 // Otherwise it returns the error the cancel gets: ErrOrderFinished, with the
 // status, for account's own finished order that is still in the history, and
 // ErrUnknownOrder for any other, whoever placed it.
@@ -140,43 +147,59 @@ func (t *orderTracker) cancelable(c book.Command, account Account) (OrderStatus,
 
 // amendable reports whether amend c with number n by account is to reach the
 // book, which it does if it is the next one of account's open order and
-// asks for another price or quantity (D126). If not, it returns the order's
-// status and no error for an amend that is done already or asks for what the
-// order has; ErrWouldTrade for one that the book has refused already;
-// ErrOrderFinished with the status, or ErrUnknownOrder, as for a cancel; and
-// ErrAmendStale for a number that is not the next.
+// asks for another price, stop price or quantity (D126, D136). If not, it
+// returns the order's status and no error for an amend that is done already or
+// asks for what the order has; the error it had for one that the book has
+// refused already; ErrOrderFinished with the status, or ErrUnknownOrder, as for
+// a cancel; and ErrAmendStale for a number that is not the next.
 func (t *orderTracker) amendable(c book.Command, account Account, n uint32) (st OrderStatus, todo bool, err error) {
 	st, ok := t.lookup(c.OrderID)
+	// An order that was triggered since its last amend keeps the stop price
+	// that this asked for, but the next one names none.
 	same := st.Price == c.Price && st.Qty == c.Qty
+	fits := c.StopPrice == 0
+	if st.State == StateParked {
+		fits = c.StopPrice == st.StopPrice
+	}
+	r := t.refused[c.OrderID]
 	switch {
 	case !ok || st.Account() != account:
 		return OrderStatus{}, false, ErrUnknownOrder
-	case n > 0 && n == st.Amends && !st.AmendRefused && (same || st.Reason == book.ReasonAmended): // the last one, sent again
+	case n > 0 && n == st.Amends && !st.AmendRefused && (same && (fits || c.StopPrice == st.StopPrice) || st.Reason == book.ReasonAmended): // the last one, sent again
 		return st, false, nil
 	case st.Finished():
 		return st, false, ErrOrderFinished
-	case n == st.Amends && st.AmendRefused && t.refused[c.OrderID] == wanted{c.Price, c.Qty}: // the same, refused
-		return OrderStatus{}, false, wouldTrade(st)
+	case n == st.Amends && st.AmendRefused && r.price == c.Price && r.stop == c.StopPrice && r.qty == c.Qty: // the same, refused
+		return OrderStatus{}, false, t.refusedAmend(st)
 	case n != st.Amends+1:
 		return OrderStatus{}, false, fmt.Errorf("%w: the last number used for order %d is %d, and the next is %d", ErrAmendStale, st.ID, st.Amends, st.Amends+1)
 	}
-	return st, !same, nil
+	return st, !same || !fits, nil
 }
 
-// wouldTrade is the answer to the last amend of the order with status st, which
-// the book refused.
-func wouldTrade(st OrderStatus) error {
-	return fmt.Errorf("%w: amend %d of order %d is refused, and the next number is %d", ErrWouldTrade, st.Amends, st.ID, st.Amends+1)
+// refusedAmend is the answer to the last amend of the order with status st,
+// which the book refused.
+func (t *orderTracker) refusedAmend(st OrderStatus) error {
+	err, detail := ErrWouldTrade, ""
+	switch r := t.refused[st.ID]; r.reason {
+	case book.ReasonStopReached:
+		err, detail = ErrStopReached, fmt.Sprintf(", it was at %d", r.last)
+	case book.ReasonAmendMismatch:
+		err = ErrAmendMismatch
+	default:
+	}
+	return fmt.Errorf("%w%s: amend %d of order %d is refused, and the next number is %d", err, detail, st.Amends, st.ID, st.Amends+1)
 }
 
 // track updates the statuses for one applied command, sent by account, and
 // its events; nm is the name of a new order with a client_id. It leaves the
-// names of the orders that finished in t.ended and the makers in t.makers,
-// and returns the status of the order the command concerns: the new order, or
-// the resting order a cancel removed or an amend is for (D061 lets no other
-// through).
+// names of the orders that finished in t.ended and the two sides of each trade
+// in t.sides, and returns the status of the order the command concerns: the new
+// order, or the open order a cancel removed or an amend is for (D061 lets no
+// other through). The orders that the command triggers are takers after it, one
+// after the other.
 func (t *orderTracker) track(c book.Command, account Account, clientID string, nm *name, evs []book.Event) OrderStatus {
-	t.makers = t.makers[:0]
+	t.sides, t.own = t.sides[:0], len(evs)
 	var taker *openOrder
 	if c.Kind == book.CommandNewOrder {
 		if n := len(t.free); n > 0 {
@@ -188,21 +211,21 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 		taker.OrderStatus = OrderStatus{
 			Order: book.Order{
 				ID: c.OrderID, Side: c.Side, Type: c.Type, TIF: c.TIF, Owner: uint32(account),
-				Price: c.Price, Qty: c.Qty, Timestamp: c.Timestamp,
+				Price: c.Price, Qty: c.Qty, Timestamp: c.Timestamp, StopPrice: c.StopPrice,
 			},
 			Symbol: t.symbol, ClientID: clientID,
 		}
 	} else {
 		taker = t.open[c.OrderID]
 	}
-	for _, e := range evs {
+	for i, e := range evs {
 		switch e.Kind {
 		case book.EventTrade:
 			taker.Filled += e.Qty
 			m := t.open[e.MakerID]
 			m.Filled += e.Qty
-			t.makers = append(t.makers, maker{m.Account(), m.Filled, taker.Filled})
-			l := t.list(account)
+			t.sides = append(t.sides, tradeSides{taker.Account(), m.Account(), taker.Filled, m.Filled})
+			l := t.list(taker.Account())
 			l.place = l.place.next(e.Timestamp)
 			l = m.block.list
 			l.place = l.place.next(e.Timestamp)
@@ -214,8 +237,29 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 		case book.EventRested:
 			taker.Remaining, taker.RestedSeq, taker.State = e.Qty, e.Seq, StateOpen
 			t.rest(taker)
+		case book.EventParked:
+			if taker.State == StateParked { // an amend has it wait behind the others
+				t.leave(taker)
+			} else {
+				t.parked++
+			}
+			taker.Remaining, taker.RestedSeq, taker.State = e.Qty, e.Seq, StateParked
+			t.rest(taker)
+		case book.EventTriggered:
+			t.own = min(t.own, i)
+			t.filled(taker, &evs[i-1])
+			taker = t.open[e.OrderID]
+			t.leave(taker)
+			t.parked--
+			taker.State = 0
+			l := t.list(taker.Account())
+			l.place = l.place.next(e.Timestamp)
+			t.triggers.add(trigger{e.Seq, e.Timestamp, e.OrderID, taker.Account()})
 		case book.EventAmended:
 			taker.Price, taker.Qty, taker.Remaining = e.Price, e.Qty, e.Remaining()
+			if taker.State == StateParked {
+				taker.StopPrice = e.StopPrice()
+			}
 			t.amended(taker, nil)
 		case book.EventDequeued:
 			// It goes on as a new order would, with no state until it rests.
@@ -226,6 +270,9 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 				if e.Reason == book.ReasonAmended {
 					t.amended(taker, nil)
 				}
+				if taker.State == StateParked {
+					t.parked--
+				}
 				taker.State, taker.Reason = StateCanceled, e.Reason
 				t.finish(taker, ending{e.Seq, e.Timestamp})
 			}
@@ -234,28 +281,35 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			// must stay; the engine never issues one. An order whose amend is
 			// refused stays too.
 			if c.Kind == book.CommandAmend {
-				t.amended(taker, &wanted{c.Price, c.Qty})
+				t.amended(taker, &amendRefusal{price: c.Price, stop: c.StopPrice, qty: c.Qty, reason: e.Reason, last: e.Price})
 			} else if c.Kind == book.CommandNewOrder && e.Reason != book.ReasonDuplicateOrderID {
 				taker.State, taker.Reason = StateRejected, e.Reason
 				t.finish(taker, ending{e.Seq, e.Timestamp})
 			}
 			st, _ := t.lookup(c.OrderID)
 			return st
-		case book.EventAccepted, book.EventParked, book.EventTriggered:
+		case book.EventAccepted:
 		}
 	}
-	if taker != nil && taker.State == 0 { // traded in full, never rested
-		taker.State = StateFilled
-		last := &evs[len(evs)-1]
-		t.finish(taker, ending{last.Seq, last.Timestamp})
+	if len(evs) > 0 {
+		t.filled(taker, &evs[len(evs)-1])
 	}
 	st, _ := t.lookup(c.OrderID)
 	return st
 }
 
+// filled finishes taker, whose last event was last, if it has traded in full
+// and never rested.
+func (t *orderTracker) filled(taker *openOrder, last *book.Event) {
+	if taker != nil && taker.State == 0 {
+		taker.State = StateFilled
+		t.finish(taker, ending{last.Seq, last.Timestamp})
+	}
+}
+
 // amended uses the next number of s for an amend that is done, or that the
-// book refused if refused says what it wanted.
-func (t *orderTracker) amended(s *openOrder, refused *wanted) {
+// book refused if refused is not nil.
+func (t *orderTracker) amended(s *openOrder, refused *amendRefusal) {
 	if s.AmendRefused {
 		delete(t.refused, s.ID)
 	}
@@ -265,7 +319,7 @@ func (t *orderTracker) amended(s *openOrder, refused *wanted) {
 	}
 }
 
-// rest adds s, which has come to rest, to the open orders.
+// rest adds s, which has come to rest or is parked, to the open orders.
 func (t *orderTracker) rest(s *openOrder) {
 	t.open[s.ID] = s
 	t.list(s.Account()).add(s)
