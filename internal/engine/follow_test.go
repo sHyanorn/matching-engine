@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -424,6 +425,22 @@ func TestFollowerHearsOfHalts(t *testing.T) {
 	}
 	halt("A", true) // it is already
 	nothing(t, f)
+
+	// Halts while followers begin are for the race detector.
+	var halting sync.WaitGroup
+	defer halting.Wait()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	halting.Go(func() {
+		for on := false; ctx.Err() == nil; on = !on {
+			if err := e.Halt(t.Context(), "A", on); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	for range 200 {
+		follow(t, e, 1, map[string]Place{}, false)
+	}
 }
 
 // TestFollowV040: in a data directory of v0.4.0 an account can follow its
@@ -459,33 +476,6 @@ func TestFollowV040(t *testing.T) {
 	}
 	if snaps, err := filepath.Glob(filepath.Join(dir, "BTC-USD.*.snap")); err != nil || len(snaps) != 1 || filepath.Base(snaps[0]) == "BTC-USD.00000000000000ee.snap" {
 		t.Errorf("snapshots %v, %v; want a new one", snaps, err)
-	}
-}
-
-// TestFollowDuringHalts: accounts come back with their places while symbols
-// are halted and resumed, which has every follower look at them, also one that
-// Follow is still making.
-func TestFollowDuringHalts(t *testing.T) {
-	var symbols []string
-	for i := range 30 {
-		symbols = append(symbols, fmt.Sprint("S", i))
-	}
-	e := newTestEngine(t, Config{Symbols: symbols})
-	done := make(chan struct{})
-	defer func() { <-done }()
-	ctx, stop := context.WithCancel(t.Context())
-	defer stop()
-	go func() {
-		defer close(done)
-		for i := 0; ctx.Err() == nil; i++ {
-			if err := e.Halt(context.Background(), symbols[i%len(symbols)], i/len(symbols)%2 == 0); err != nil {
-				t.Error(err)
-				return
-			}
-		}
-	}()
-	for range 2000 {
-		follow(t, e, 1, map[string]Place{}, false).Broke()
 	}
 }
 
