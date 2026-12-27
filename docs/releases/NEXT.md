@@ -24,6 +24,10 @@ The channel `orders` of `/v1/stream` tells an account every fill of its orders a
 
 **Cancel on disconnect.** On request the engine cancels all open orders of an account when its stream breaks. If the engine itself stops, the next start does it before it takes an order ([what counts as a break](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#cancel-on-disconnect)).
 
+## Fixed
+
+- **The operator's cancel of an account on every symbol** also canceled orders that were placed after the request, on a symbol that it had not come to yet. Now they stay, as the API said.
+
 ## What clients can meet
 
 A client that uses none of this meets only the first two of these. One that stops on a field, a type or a number it does not know must be changed before you upgrade.

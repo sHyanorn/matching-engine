@@ -101,8 +101,9 @@ func (e *Engine) CancelOpen(ctx context.Context, account Account, symbol string)
 		}
 		markets = []*market{m}
 	}
+	issued := e.lastIssued.Load() // once, as an order can come to a later symbol meanwhile
 	for _, m := range markets {
-		n, err := e.cancelOpen(ctx, m, account, book.CommandOperatorCancel)
+		n, err := e.cancelOpen(ctx, m, account, issued, book.CommandOperatorCancel)
 		canceled += n
 		if err != nil {
 			return canceled, err
@@ -119,11 +120,11 @@ func (e *Engine) CancelOpen(ctx context.Context, account Account, symbol string)
 
 // cancelOpen is CancelOpen for one symbol, without the wait for the disk.
 // kind is that of its commands: the operator's, or the plain cancel, in the
-// name of account. An order open now has one of the IDs issued so far. An
-// amend can queue it again, so that it comes behind orders placed later, and
-// the list is read to its end (D128).
-func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account, kind book.CommandKind) (canceled int, err error) {
-	last := m.layout.orderID(e.lastIssued.Load(), m.index)
+// name of account. An order that was open when the last ID issued was number
+// issued has none that is higher. An amend can queue it again, so that it
+// comes behind orders placed later, and the list is read to its end (D128).
+func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account, issued uint64, kind book.CommandKind) (canceled int, err error) {
+	last := m.layout.orderID(issued, m.index)
 	accounts := []Account{account}
 	if account == 0 {
 		accounts, err = read(ctx, e, m, func() []Account { return slices.Collect(maps.Keys(m.orders.accounts)) })
