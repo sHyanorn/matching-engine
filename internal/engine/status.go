@@ -218,6 +218,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 	} else {
 		taker = t.open[c.OrderID]
 	}
+	asked := taker // finish leaves it as it ended, and only a later command uses it again
 	for i, e := range evs {
 		switch e.Kind {
 		case book.EventTrade:
@@ -294,8 +295,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 	if len(evs) > 0 {
 		t.filled(taker, &evs[len(evs)-1])
 	}
-	st, _ := t.lookup(c.OrderID)
-	return st
+	return asked.OrderStatus
 }
 
 // filled finishes taker, whose last event was last, if it has traded in full
