@@ -1,0 +1,48 @@
+1,000,000 stop orders that one trade sets off, over HTTP. Measured by a reader
+of this change on another machine, 2026-12-27, 16:12 to 16:20 UTC. The figures
+are as the reader gave them, and the reader's program is not in this repository.
+
+Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical CPUs, 16 GB,
+Linux 6.18.44-fc-v5796 x86_64, ext4, go1.27.5. The clients ran on it too.
+Engine: 9832bd8730a6d2e60f6bd57cbccf9461fe1c05d5, go build ./cmd/engine, with
+-addr -keys -data -operator-addr -oe-addr and -symbols AAA,BBB, the rest as it
+is by default, -max-stops 500 included. A new process and directory each time.
+
+On AAA 1,000,000 sell stop orders of 1 lot, 500 of each of 2,000 accounts, all
+at the stop price 499,990. trade: market orders, with 1,000,000 buy orders of
+1 lot of another account at 1,000 prices from 499,990 down. rest: limit orders
+at 600,000, which then rest. One more account has a stop order at 499,999, the
+first to be triggered. A sell order of 1 lot at 499,990 makes the trade.
+
+held: from before that order is sent to the end of its answer, with one round
+trip on the machine. slowest AAA and BBB: the slowest answer to a client that
+sends an order that cannot trade, on the same symbol and on the other one, 1 ms
+after each answer. RSS in kB: with the stop orders parked, and about 1 s after
+the trade, highest and then. full: with a public stream and two streams of
+accounts. none: without. rest ran once, with the streams.
+
+run    mode  held          slowest AAA   slowest BBB   parked RSS  after HWM/RSS
+full-1 trade 3.489370415s  3.48791755s   39.649799ms   616372      2007856/2007856
+none-1 trade 3.334302121s  3.332633908s  5.948977ms    600280      2042372/2042372
+full-2 trade 3.181076826s  3.179677876s  8.035172ms    617192      1921016/1797704
+none-2 trade 3.550850568s  3.549034806s  246.348801ms  618904      1994100/1994100
+full-3 trade 3.718949069s  3.718288155s  11.702933ms   608548      1988800/1988800
+none-3 trade 3.342322211s  3.340292765s  251.84074ms   601880      2117348/2066348
+rest   rest  1.921655611s  1.920152615s  7.977236ms    614076      1070396/1070396
+
+BenchmarkTriggers on the same machine and commit, -benchtime 1x -count 4:
+
+BenchmarkTriggers/stops=1000000/trade=false-4   1  1697044145 ns/op
+BenchmarkTriggers/stops=1000000/trade=false-4   1  1846197690 ns/op
+BenchmarkTriggers/stops=1000000/trade=false-4   1  1740267718 ns/op
+BenchmarkTriggers/stops=1000000/trade=false-4   1  2043130841 ns/op
+BenchmarkTriggers/stops=1000000/trade=true-4    1  3602037997 ns/op
+BenchmarkTriggers/stops=1000000/trade=true-4    1  2669092725 ns/op
+BenchmarkTriggers/stops=1000000/trade=true-4    1  2588402957 ns/op
+BenchmarkTriggers/stops=1000000/trade=true-4    1  2554685128 ns/op
+
+The benchmark with one thing changed at a time, each trades, 3 runs, seconds:
+as it is 2.48 2.56 2.52; one account 2.35 2.40 2.55; the other side at 1,000
+prices 2.56 2.94 3.08; a subscriber 2.41 2.23 2.64; two that follow accounts
+2.58 2.48 2.79; all of them 2.75 3.05 2.53. So none of these is what HTTP takes
+longer, and the cause was not found.
