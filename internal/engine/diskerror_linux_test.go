@@ -78,7 +78,7 @@ func placeAll(t *testing.T, e *Engine, c badCounts) (failed int) {
 			c.Answered[i]++
 		}
 		if err == nil {
-			if r, err = e.AmendOrder(ctx, Amend{0, r.OrderID, 101, 2, 1}); len(r.Events) > 0 {
+			if r, err = e.AmendOrder(ctx, Amend{0, r.OrderID, 101, 2, 1, 0}); len(r.Events) > 0 {
 				c.Answered[i]++
 				c.Amended[i]++
 			}

@@ -68,7 +68,8 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 // cancels by the owner, by the operator, by another account and of unknown
 // orders, amends by the owner and by another account, some of them sent
 // again, and halts and resumptions, which hold no logged order up. Every
-// other order may trade with those of its own account.
+// other order may trade with those of its own account. Some orders have a stop
+// price, and amends change those of the parked ones, or do not fit their order.
 func marketStream(seed uint64, n int) []logRecord {
 	r := rand.New(rand.NewPCG(seed, 0x5a4))
 	var recs []logRecord
@@ -111,13 +112,19 @@ func marketStream(seed uint64, n int) []logRecord {
 			}
 			counter++
 			p.cmd.OrderID, p.cmd.Timestamp = makeOrderID(counter, 3), int64(len(recs))
-			if r.IntN(3) == 0 {
+			switch r.IntN(6) {
+			case 0, 1:
 				p.cmd.Qty++
+			case 2:
+				p.cmd.StopPrice++
+			}
+			if p.cmd.Validate() != book.ReasonNone {
+				continue
 			}
 			recs = append(recs, p)
 		case k < 46 && len(made.orders.open) > 0:
 			// Of an order that rests, or now and then of a finished one.
-			resting := made.book.Orders(nil)
+			resting := made.book.Stops(made.book.Orders(nil))
 			st, _ := made.orders.lookup(resting[r.IntN(len(resting))].ID)
 			if len(made.orders.ring) > 0 && r.IntN(8) == 0 {
 				st = made.orders.ring[r.IntN(len(made.orders.ring))]
@@ -130,6 +137,24 @@ func marketStream(seed uint64, n int) []logRecord {
 			}
 			if r.IntN(4) > 0 {
 				rec.cmd.Qty = book.Qty(1 + r.IntN(12))
+			}
+			if st.State == StateParked {
+				rec.cmd.Price, rec.cmd.StopPrice = st.Price, st.StopPrice
+				switch r.IntN(4) {
+				case 0:
+					rec.cmd.StopPrice = book.Price(990 + r.IntN(21))
+				case 1:
+					if st.Type == book.Limit {
+						rec.cmd.Price++
+					}
+				}
+			}
+			if r.IntN(15) == 0 { // for a parked order as if it were in the book, or the other way round
+				rec.cmd.StopPrice = 1000 - rec.cmd.StopPrice
+				rec.cmd.Price = max(1, rec.cmd.Price)
+			}
+			if rec.cmd.Validate() != book.ReasonNone {
+				continue
 			}
 			switch r.IntN(12) {
 			case 0:
@@ -158,6 +183,16 @@ func marketStream(seed uint64, n int) []logRecord {
 				c.Type, c.TIF, c.Price = book.Market, book.FOK, 0
 			case 4:
 				c.TIF = book.PostOnly
+			case 5, 6:
+				// Beside the prices of the book, on the side where a trade has yet
+				// to reach it most often.
+				off := book.Price(r.IntN(9) - 2)
+				if c.StopPrice = 1000 + off; c.Side == book.Sell {
+					c.StopPrice = 1000 - off
+				}
+				if r.IntN(3) == 0 {
+					c.Type, c.TIF, c.Price = book.Market, book.IOC, 0
+				}
 			}
 			rec := logRecord{cmd: c, account: acct}
 			if r.IntN(3) == 0 {
@@ -316,8 +351,8 @@ func TestSnapshotRefusals(t *testing.T) {
 		snap []byte
 		want string
 	}{
-		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 4"},
-		{"version 5", testMarket(100), version(5), "snapshot version 5, this engine reads 1 to 4"},
+		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 5"},
+		{"version 6", testMarket(100), version(6), "snapshot version 6, this engine reads 1 to 5"},
 		{"other symbol", newMarket("B", 3, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `for symbol "A" at index 3`},
 		{"other index", newMarket("A", 4, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `configured "A" at index 4`},
 		{"other ID layout", newMarket("A", 3, layout8, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, "in 16 bits of an order ID"},
@@ -343,7 +378,7 @@ func FuzzSnapshotFile(f *testing.F) {
 		}
 		f.Add(snapshotOf(f, m, uint64(n)))
 	}
-	for _, path := range []string{"snapshot1/BTC-USD.0000000000000004.snap", "v021/BTC-USD.000000000000008b.snap", "v040/BTC-USD.00000000000000ee.snap"} {
+	for _, path := range []string{"snapshot1/BTC-USD.0000000000000004.snap", "v021/BTC-USD.000000000000008b.snap", "v040/BTC-USD.00000000000000ee.snap", "v050/BTC-USD.00000000000000eb.snap"} {
 		b, err := os.ReadFile(filepath.Join("testdata", path))
 		if err != nil {
 			f.Fatal(err)

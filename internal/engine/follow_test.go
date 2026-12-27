@@ -14,21 +14,22 @@ import (
 	"github.com/sHyanorn/matching-engine/book"
 )
 
-// ownModel makes each account's events on one symbol out of what the
-// commands were answered, without the trades and the finished orders that
-// the engine reads them from.
+// ownModel makes each account's events on one symbol out of what the book said
+// of the commands, without the trades, finished orders and triggers that the
+// engine reads them from.
 type ownModel struct {
-	resting map[book.OrderID]*OrderStatus
-	events  map[Account][]AccountEvent
-	seqs    map[Account][]uint64 // of the book's events they come from
-	trades  uint64
+	open   map[book.OrderID]*OrderStatus // resting or parked
+	events map[Account][]AccountEvent
+	seqs   map[Account][]uint64 // of the book's events they come from
+	trades uint64
 }
 
 func newOwnModel() *ownModel {
-	return &ownModel{resting: map[book.OrderID]*OrderStatus{}, events: map[Account][]AccountEvent{}, seqs: map[Account][]uint64{}}
+	return &ownModel{open: map[book.OrderID]*OrderStatus{}, events: map[Account][]AccountEvent{}, seqs: map[Account][]uint64{}}
 }
 
-// add takes the events of one command and the status it left its order in.
+// add takes all events of one command, and the status it left its order in, of
+// which it uses only what no event changes.
 func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 	tell := func(a Account, e book.Event, ev AccountEvent) {
 		ev.Timestamp = e.Timestamp
@@ -39,48 +40,69 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 		}
 		o.events[a], o.seqs[a] = append(o.events[a], ev), append(o.seqs[a], e.Seq)
 	}
-	filled := book.Qty(0)
-	if r := o.resting[st.ID]; r != nil { // an amend of it can trade
-		filled = r.Filled
+	end := func(s *OrderStatus, e book.Event, state OrderState, why book.Reason) {
+		s.State, s.Reason, s.Remaining = state, why, 0
+		tell(s.Account(), e, AccountEvent{Order: *s})
+		delete(o.open, s.ID)
 	}
-	for _, e := range evs {
+	taker, isOpen := o.open[st.ID]
+	if !isOpen {
+		taker = &OrderStatus{Order: st.Order, Symbol: st.Symbol, ClientID: st.ClientID}
+		taker.Filled, taker.RestedSeq = 0, 0
+	}
+	for i, e := range evs {
+		// An order that has traded in full and never rested ends with its last trade.
+		if i > 0 && e.Kind == book.EventTriggered && taker.State == 0 {
+			end(taker, evs[i-1], StateFilled, 0)
+		}
 		switch e.Kind {
 		case book.EventTrade:
 			o.trades++
-			filled += e.Qty
-			tell(st.Account(), e, AccountEvent{Fill: Fill{o.trades, e.OrderID, e.Side, e.Price, e.Qty, filled, false}})
-			m := o.resting[e.MakerID]
+			taker.Filled += e.Qty
+			tell(taker.Account(), e, AccountEvent{Fill: Fill{o.trades, e.OrderID, e.Side, e.Price, e.Qty, taker.Filled, false}})
+			m := o.open[e.MakerID]
 			m.Filled += e.Qty
 			m.Remaining -= e.Qty
 			tell(m.Account(), e, AccountEvent{Fill: Fill{o.trades, e.MakerID, m.Side, e.Price, e.Qty, m.Filled, true}})
 			if m.Remaining == 0 {
-				m.State = StateFilled
-				tell(m.Account(), e, AccountEvent{Order: *m})
-				delete(o.resting, e.MakerID)
+				end(m, e, StateFilled, 0)
 			}
-		case book.EventRested:
-			o.resting[e.OrderID] = &st
+		case book.EventRested, book.EventParked:
+			taker.State, taker.Remaining, taker.RestedSeq = StateOpen, e.Qty, e.Seq
+			if e.Kind == book.EventParked {
+				taker.State = StateParked
+			}
+			o.open[e.OrderID] = taker
+		case book.EventTriggered:
+			taker = o.open[e.OrderID]
+			taker.State = 0
+			delete(o.open, e.OrderID)
+			tell(taker.Account(), e, AccountEvent{Triggered: e.OrderID})
 		case book.EventAmended:
-			r := *o.resting[e.OrderID]
-			r.Price, r.Qty, r.Remaining = e.Price, e.Qty, e.Remaining()
-			r.Amends, r.AmendRefused = r.Amends+1, false
-			o.resting[e.OrderID] = &r
+			taker.Price, taker.Qty, taker.Remaining = e.Price, e.Qty, e.Remaining()
+			if taker.State == StateParked {
+				taker.StopPrice = e.StopPrice()
+			}
+			taker.Amends, taker.AmendRefused = taker.Amends+1, false
 		case book.EventDequeued:
-			delete(o.resting, e.OrderID)
-		case book.EventCanceled, book.EventRejected:
-			if st.State == StateOpen { // an amend was refused, and its order stays
-				r := *o.resting[e.OrderID]
-				r.Amends, r.AmendRefused = r.Amends+1, true
-				o.resting[e.OrderID] = &r
+			taker.State = 0
+			delete(o.open, e.OrderID)
+		case book.EventCanceled:
+			if e.Reason == book.ReasonAmended {
+				taker.Amends, taker.AmendRefused = taker.Amends+1, false
+			}
+			end(taker, e, StateCanceled, e.Reason)
+		case book.EventRejected:
+			if isOpen { // an amend was refused, and its order stays
+				taker.Amends, taker.AmendRefused = taker.Amends+1, true
 				continue
 			}
-			tell(st.Account(), e, AccountEvent{Order: st})
-			delete(o.resting, e.OrderID)
-		case book.EventAccepted, book.EventParked, book.EventTriggered:
+			end(taker, e, StateRejected, e.Reason)
+		case book.EventAccepted:
 		}
 	}
-	if len(evs) > 0 && st.State == StateFilled {
-		tell(st.Account(), evs[len(evs)-1], AccountEvent{Order: st})
+	if len(evs) > 0 && taker.State == 0 {
+		end(taker, evs[len(evs)-1], StateFilled, 0)
 	}
 }
 
@@ -93,7 +115,7 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 func TestWalk(t *testing.T) {
 	defer func(n int) { lookEntries = n }(lookEntries)
 	lookEntries = 7
-	whole, dropped := 0, 0
+	whole, dropped, triggered := 0, 0, 0
 	for seed := range uint64(30) {
 		r := rand.New(rand.NewPCG(seed, 0xf0))
 		m, model := testMarket(20+int(seed)*30), newOwnModel()
@@ -141,6 +163,11 @@ func TestWalk(t *testing.T) {
 					}
 				}
 			}
+			for _, ev := range got {
+				if ev.Triggered != 0 {
+					triggered++
+				}
+			}
 			want := model.events[a][start.N:]
 			switch {
 			case err == nil:
@@ -156,7 +183,7 @@ func TestWalk(t *testing.T) {
 				if !slices.Equal(got, want[:len(got)]) {
 					t.Fatalf("seed %d, account %d from %+v, before the gap: %s", seed, a, start, firstDifference(got, want))
 				}
-				if gone := max(m.orders.gone, m.tape.gone); model.seqs[a][from.N] > gone {
+				if gone := max(m.orders.gone, m.tape.gone, m.orders.triggers.gone); model.seqs[a][from.N] > gone {
 					t.Fatalf("seed %d, account %d: the event after %+v at Seq %d was called dropped; those up to Seq %d are", seed, a, from, model.seqs[a][from.N], gone)
 				}
 			default:
@@ -164,8 +191,8 @@ func TestWalk(t *testing.T) {
 			}
 		}
 	}
-	if whole < 500 || dropped < 100 {
-		t.Fatalf("%d walks got everything and %d met a gap, want many of both", whole, dropped)
+	if whole < 500 || dropped < 100 || triggered < 500 {
+		t.Fatalf("%d walks got everything, %d met a gap, and all together told %d triggers, want many of each", whole, dropped, triggered)
 	}
 }
 
@@ -235,6 +262,11 @@ func TestFollowAcrossRestarts(t *testing.T) {
 		var followers []*Follower
 		for _, r := range readers {
 			followers = append(followers, follow(t, e, r.account, r.places, false))
+		}
+		for _, g := range gens {
+			if err := g.watch(e); err != nil {
+				t.Fatal(err)
+			}
 		}
 		read := func(i int) {
 			r := readers[i]

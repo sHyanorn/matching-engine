@@ -22,13 +22,18 @@ func openOf(t *testing.T, e *Engine, a Account) int {
 	return len(orders)
 }
 
-// rest gives account a and account 9 three orders each on every symbol.
+// rest gives account a and account 9 three orders each on every symbol, one of
+// them parked.
 func rest(t *testing.T, e *Engine, a Account) {
 	t.Helper()
 	for _, s := range e.Symbols() {
-		for i := range 3 {
-			place1(t, e, a, s, book.Buy, book.Price(10+i), 1)
-			place1(t, e, 9, s, book.Buy, book.Price(10+i), 1)
+		for _, a := range []Account{a, 9} {
+			for i := range 2 {
+				place1(t, e, a, s, book.Buy, book.Price(10+i), 1)
+			}
+			if _, err := e.PlaceOrder(t.Context(), of(a, stopOrder(s, book.Buy, 500, 500, 1))); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -188,7 +193,7 @@ func TestGuardFileCannotBeWritten(t *testing.T) {
 	if err := os.Remove(inTheWay); err != nil {
 		t.Fatal(err)
 	}
-	place1(t, e, 9, "A", book.Sell, 12, 1)
+	place1(t, e, 9, "A", book.Sell, 11, 1)
 	if n := next(t, asked); len(n.Events) != 2 || len(e.guard.streams) != 1 {
 		t.Fatalf("after the failures: %+v, and %v streams that asked, want those of account 1", n, e.guard.streams)
 	}

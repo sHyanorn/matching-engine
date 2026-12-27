@@ -42,6 +42,9 @@ func TestSettledTradesHaveBothAccounts(t *testing.T) {
 		if page, err := e.SettledTrades(ctx, "A", 0, len(made)+1, 0); err != nil || !slices.Equal(page.Trades, made) {
 			t.Fatalf("after a start: %d trades, %v; want the %d made, with their accounts", len(page.Trades), err, len(made))
 		}
+		if err := gen.watch(e); err != nil {
+			t.Fatal(err)
+		}
 		for range 4 {
 			results, err := gen.send(e, 1000)
 			if err != nil {
@@ -73,8 +76,8 @@ func TestSettledTradesHaveBothAccounts(t *testing.T) {
 	}
 }
 
-// v021 is what the engine of testdata/v021 said before it stopped, and that
-// of testdata/v040.
+// v021 is what the engine of testdata/v021 said before it stopped, and those
+// of testdata/v040 and v050.
 type v021 struct {
 	Trades map[string][][7]uint64 // ID, price, qty, taker, maker, their accounts
 	Books  map[string]struct {
@@ -82,6 +85,10 @@ type v021 struct {
 		Bids, Asks [][3]uint64 // price, qty, orders
 	}
 	Open map[Account][][4]any // order ID, filled, remaining, client_id
+	// Refused, of v050 only: account, order ID, price and quantity of each open
+	// order's last amend that was refused, and its number.
+	Refused [][5]uint64
+	Places  map[Account]map[string]Place // of v050 only
 }
 
 // v021Dir is a copy of testdata/v021. v0.2.1 made it with segments of 2,400
@@ -133,6 +140,16 @@ func checkV021(t *testing.T, label string, e *Engine, said v021) {
 		if want := said.Books[s]; err != nil || d.LastSeq != want.Seq || !slices.Equal(levels(d.Bids), want.Bids) || !slices.Equal(levels(d.Asks), want.Asks) {
 			t.Errorf("%s: %s has the book %+v, %v; it had %+v", label, s, d, err, want)
 		}
+		// A stop price is compared with the last trade, also with one of a
+		// snapshot that does not name it.
+		var last uint64
+		if n := len(got); n > 0 {
+			last = got[n-1][1]
+		}
+		m := e.bySymbol[s]
+		if p, err := read(ctx, e, m, m.book.LastPrice); err != nil || uint64(p) != last {
+			t.Errorf("%s: the last trade of %s was at %d, %v; want %d", label, s, p, err, last)
+		}
 	}
 	for a, want := range said.Open {
 		open, _, err := e.OpenOrders(ctx, a, "", "", 0, 1000)
@@ -181,7 +198,7 @@ func TestOpensV040(t *testing.T) {
 			if o.Amends != 0 {
 				t.Errorf("order %d of v0.4.0 has %d amends", o.ID, o.Amends)
 			}
-			res, err := e.AmendOrder(ctx, Amend{a, o.ID, o.Price, o.Qty + 1, 1})
+			res, err := e.AmendOrder(ctx, Amend{a, o.ID, o.Price, o.Qty + 1, 1, 0})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -189,7 +206,7 @@ func TestOpensV040(t *testing.T) {
 			if o.ClientID == "" {
 				continue
 			}
-			again, err := e.PlaceOrder(ctx, NewOrder{a, o.Symbol, o.Side, o.Type, o.TIF, o.Price, o.Qty, o.ClientID})
+			again, err := e.PlaceOrder(ctx, NewOrder{a, o.Symbol, o.Side, o.Type, o.TIF, o.Price, o.Qty, o.ClientID, 0})
 			if err != nil || again.OrderID != o.ID {
 				t.Errorf("%q placed again: order %d, %v; want %d", o.ClientID, again.OrderID, err, o.ID)
 			}
@@ -207,6 +224,47 @@ func TestOpensV040(t *testing.T) {
 		if st, _, err := e.Order(ctx, id); err != nil || st != want {
 			t.Errorf("after a restart order %d is %+v, %v; want %+v", id, st, err, want)
 		}
+	}
+}
+
+// TestOpensV050 does the same with a data directory of commit 7c320c8, which is
+// to be v0.5.0. Its log is version 6 and its snapshots version 4, and hold
+// amends, some of them refused, and post-only orders. Those refused are refused
+// again, with the reason that the snapshot does not tell, each account goes on
+// from the place it had, and the orders of both versions meet: a trade with
+// one of v0.5.0 triggers a stop order.
+func TestOpensV050(t *testing.T) {
+	ctx := context.Background()
+	cfg := opensSample(t, "v050")
+	_, said := sampleDir(t, "v050")
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mustClose(t, e)
+	if len(said.Refused) < 5 {
+		t.Fatalf("%d refused amends", len(said.Refused))
+	}
+	for _, r := range said.Refused {
+		again := Amend{Account(r[0]), book.OrderID(r[1]), book.Price(r[2]), book.Qty(r[3]), uint32(r[4]), 0}
+		if _, err := e.AmendOrder(ctx, again); !errors.Is(err, ErrWouldTrade) {
+			t.Errorf("%+v sent again: %v, want %v", again, err, ErrWouldTrade)
+		}
+	}
+	for a, want := range said.Places {
+		if places, _ := follow(t, e, a, nil, false).Places(); !maps.Equal(places, want) {
+			t.Errorf("account %d is at %+v, want %+v", a, places, want)
+		}
+	}
+	asks := said.Books["BTC-USD"].Asks
+	stop := NewOrder{Account: 9, Symbol: "BTC-USD", Side: book.Buy, Type: book.Market, TIF: book.IOC, Qty: 1, StopPrice: book.Price(asks[0][0])}
+	parked, err := e.PlaceOrder(ctx, stop)
+	if err != nil || parked.Status.State != StateParked {
+		t.Fatalf("%+v: %+v, %v", stop, parked, err)
+	}
+	place1(t, e, 8, "BTC-USD", book.Buy, stop.StopPrice, 1)
+	if st, _, err := e.Order(ctx, parked.OrderID); err != nil || st.State != StateFilled {
+		t.Errorf("after a trade at its stop price the order is %+v, %v", st, err)
 	}
 }
 

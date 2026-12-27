@@ -16,6 +16,7 @@ type heldName struct {
 	clientKey
 	order book.OrderID
 	price book.Price
+	stop  book.Price
 	qty   book.Qty
 	side  book.Side
 	typ   book.OrderType
@@ -31,7 +32,7 @@ func namesOf(m *market) []heldName {
 	for _, n := range m.names.table.names {
 		for ; n != nil; n = n.other {
 			if m.layout.symbol(n.order) == m.index {
-				held = append(held, heldName{n.clientKey, n.order, n.price, n.qty, n.side, n.typ, n.tif, n.open, n.ended})
+				held = append(held, heldName{n.key(), n.order, n.price, n.stop, n.qty, n.side, n.typ, n.tif, n.open, n.ended})
 			}
 		}
 	}
