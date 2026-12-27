@@ -132,7 +132,9 @@ Example order request:
 
 Subscribe message: `{"op":"subscribe","channels":["trades:BTC-USD","book:BTC-USD"]}`
 
-Pushed message types: `trade`, `book_delta`, `book_snapshot`. Every data message carries a sequence number that counts the subscription's data messages from 1 without gaps; a client that falls behind is disconnected, then reconnects and subscribes again for a fresh snapshot (D018, D026).
+The channel `orders`, for a client with a key, tells an account its own fills and the ends of its orders, and goes on after a break where the client stopped (D130 to D133).
+
+Pushed message types of the other channels: `trade`, `book_delta`, `book_snapshot`. Every data message carries a sequence number that counts the subscription's data messages from 1 without gaps; a client that falls behind is disconnected, then reconnects and subscribes again for a fresh snapshot (D018, D026).
 
 ## 9. Performance targets and load testing
 

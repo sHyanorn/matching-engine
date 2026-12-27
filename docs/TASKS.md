@@ -167,3 +167,11 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The same speeds on a second machine, and the figures of the release notes and documents for both (`bench-results/many-symbols/second-machine.md`)
 - [x] The rules for measuring v0.4.0 beside v0.3.0 on a rented machine, before its first run (D124)
 - [x] That run, its results in `bench-results/rented/v0.4.0`, and its figures in the README, docs/BENCHMARKS.md and the release notes
+
+## An account's own stream
+- [x] What it may cost, fixed before any run (D134)
+- [x] Every fill of an account's orders and the end of each, on one stream, live and after a break or a kill (D130, D131)
+- [x] How a client joins or goes on after a `reset` without losing or doubling a fill (D133)
+- [x] Open orders canceled when the stream breaks, also with the engine (D132)
+- [x] docs/API.md with a client that a test runs
+- [ ] The runs of D134 (`bench-results/account-stream`)

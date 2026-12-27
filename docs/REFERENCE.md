@@ -28,6 +28,7 @@ flowchart LR
 - **The book** keeps its price levels in a red-black tree, with the orders of each level in the order they came ([D004](DECISIONS.md)). An index by order ID makes a cancel O(1). Prices and quantities are integers ([D002](DECISIONS.md)).
 - **The command log** is written before a command is applied and answered. A background goroutine fsyncs it every 10 ms ([D017](DECISIONS.md), [D031](DECISIONS.md)). With more than 100 symbols the logs are fsynced together, in rounds of 32 at once, which [take longer](#after-a-crash) ([D110](DECISIONS.md)).
 - **Snapshots.** Each symbol's log is split into segments. After each full segment a background goroutine writes a snapshot of the symbol's state and then removes the segments it covers ([D072](DECISIONS.md), [D073](DECISIONS.md), [D074](DECISIONS.md)).
+- **An account's own stream** is made of the trades and finished orders that each symbol holds anyway. It says how far it has come on each symbol by a number that follows from the symbol's log, so a restart changes no place ([D130](DECISIONS.md), [D131](DECISIONS.md)).
 - **The stream** sends each subscriber the whole book, then the levels each command changed, numbered without gaps. A client that falls behind is disconnected and subscribes again ([D018](DECISIONS.md), [D026](DECISIONS.md)).
 
 | Path | What it holds |
@@ -82,10 +83,12 @@ One engine at a time can use a data directory ([D028](DECISIONS.md)). It holds:
 | `SYMBOL.<number>.snap` | The newest snapshot, named by the records it covers |
 | `SYMBOL.next` | The next segment, made ahead |
 | `ids` | The highest order ID reserved |
+| `disconnect` | The accounts whose open orders the next start cancels, because their stream [asked for it](API.md#cancel-on-disconnect) and was open when the engine ended. It is there once an account has asked |
 
 - The size of a symbol's files has no fixed bound. The snapshot grows with the open orders and the `client_id`s still held. While snapshots fail, every segment is kept. A segment can grow past its size until the next one is ready.
 - Building a snapshot applies the commands of the segment a second time. At full load that takes processor time from the engine, and requests wait longer while it runs ([figures](BENCHMARKS.md#with-segments-and-snapshots)).
 - A damaged snapshot or segment stops the engine at the start. The segments a snapshot covered are gone, so starting from less would lose orders ([D074](DECISIONS.md)).
+- A damaged `disconnect` stops it too, as accounts can count on it ([D132](DECISIONS.md)). Restore the file from a backup, or remove it. Without it the orders of those accounts stay open: tell their owners, or [cancel them](API.md#post-v1operatorcancel) yourself.
 
 ### An incomplete copy
 
@@ -143,6 +146,7 @@ backup in /backup/monday: symbol_count 2, open_orders 14, commands_replayed 5120
 ```
 
 - **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. Each symbol is saved at a moment of its own, and one that is [halted](API.md#post-v1operatorhalt-and-post-v1operatorresume) stays halted after a restore.
+- **Whose orders a start from it cancels.** Those of the accounts whose streams had [asked for it](API.md#cancel-on-disconnect) when the command began, as those streams are not connected to the restored engine.
 - **What is not in it.** The keys file, which is in another volume, and the file of `-limits-file` if you use one. Keep a copy of both: `docker cp matching-engine:/keys/keys keys/keys`. An account whose key is lost gets a new one from `keygen` under its old number and has its orders again.
 - **It is checked.** The command reads every record of the copy and builds the books from it, as a start does. Until that is done the directory is named `monday.partial`. If the command was killed, delete that directory.
 - **What it costs.** About the work of one snapshot of every symbol, the memory of the largest symbol's state, and the disk space of the data directory. The command refuses a disk without room for twice the copy, or for the copy and 64 MiB if that is more, as the data can grow meanwhile.
@@ -174,7 +178,7 @@ The `recovered` line comes once the start is done, and must show the three numbe
 
 To try a backup beside the running engine, leave out `docker stop` and `docker rm`, and give this one another name, port and volume.
 
-What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so have clients read their open orders and the last trades again before they send.
+What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so have clients read their open orders and the last trades again before they send. A client of the channel `orders` is told so by a [`reset`](API.md#following-without-missing-or-doubling-a-fill).
 
 **If the operator reads the trades to settle them,** compare its last trade of each symbol with `last_trade_id` of the restored engine before you let clients in. The trades above that number are settled and no longer in the engine, and the next trades take their numbers. Go on after `last_trade_id`: whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it.
 
@@ -352,11 +356,12 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 
 **From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
 
-- **From v0.3.0 and v0.3.1.** The data directory opens as it is, and those versions open it afterwards.
+- **From v0.3.0 to v0.4.0.** The data directory opens as it is. Those versions refuse it once this one has taken a snapshot, so the way back is a copy made before.
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.
 - **There is no way back to v0.1.0** except with a copy made before: it refuses a directory that a later engine has started on. A start that fails leaves it as it was.
+- **Orders of accounts that asked for [cancel on disconnect](API.md#cancel-on-disconnect)** are canceled by a restart, also by one for an upgrade.
 - **A crash during the first start** leaves a directory that an older engine reads as before or refuses. On a file system without hard links, such as FAT, it can leave a symbol without its log, and an older engine then starts that symbol with an empty book. Copy the directory first ([D072](DECISIONS.md)).
 
 ## If the clock jumps
@@ -373,8 +378,8 @@ A machine that slept or a virtual machine that was paused can log the same line.
 
 | What is held | Size |
 |---|---|
-| Finished orders | The last 100,000 of each symbol, 141 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
-| Trades | The last 100,000 of each symbol, 72 bytes each. Above 64 symbols 6,400,000 divided among them ([D091](DECISIONS.md)) |
+| Finished orders | The last 100,000 of each symbol, 157 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
+| Trades | The last 100,000 of each symbol, 88 bytes each. Above 64 symbols 6,400,000 divided among them ([D091](DECISIONS.md)) |
 | `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
 
 Each trade held takes 57 bytes in every snapshot too. 100,000 of them add 5.7 MB and 9 ms to a snapshot and 5 ms to a start, 1,000,000 add 57 MB, 86 ms and 75 ms ([`bench-results/trades-held`](../bench-results/trades-held/README.md)).
