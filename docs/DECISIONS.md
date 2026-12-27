@@ -923,6 +923,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: A client that watches the price itself has no protection once its line breaks
 - Alternatives: triggering at once an order whose price is reached when it arrives (it would trade at a price that its owner did not expect, and a mistyped side or price would trade at once); triggering in the middle of a match (the stops would take what the order before them still had to trade with); a command of its own in the log for each triggered order (a crash could leave some without theirs, and other orders would come in between)
 - Limits: A symbol does nothing else while stops are triggered. A stop-market order that finds nobody to trade with is canceled, as a market order is
+- Checked: The plain book of the tests was written from these rules before `book`. TestAgainstPlainBook, TestPropertyRandomCommands and FuzzBook compare every event with it, and TestStopScenarios has the rules one by one with their events written out. TestKillUnderLoad kills the engine while an account places, amends and cancels stop orders, and works out from the trades which of them must have been triggered
 
 ## D136 An amend fits the order it is for
 - Date: 2026-12-27
@@ -933,6 +934,29 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: The order can be triggered while its amend is on the way. An amend that was meant for a parked order must not move one that is in the book, nor the other way round, and the client has to be told which of the two it is
 - Alternatives: an amend without a stop price that leaves the stop price as it is (it would move the limit of an order whose owner may think that it is in the book, and there would be two ways to say the same, which D125 decided against)
 - Limits: A stop-limit order cannot become a stop-market order, or lose its stop price
+- Checked: TestStopScenarios has each refusal, and TestStopAnswersAgain sends the amends again after the market has moved, after a replay and after a restart from a snapshot. The kill tests throw their answers away
+
+## D137 The log has the stop price, and the snapshot what waits for it
+- Date: 2026-12-27
+- Decision: The command log has version 7. A bit in the first byte of a new order or an amend says that a stop price of 8 bytes follows, and a record without one is as long as before. That an order was triggered is not in the log: a replay of the commands comes to it again, as a stop is triggered by the trades of the command before it and by nothing else
+  - The snapshot has version 5. It holds the parked orders in the order in which they were parked, the reason of a refused amend, and the last triggers for the streams of the accounts, as many as finished orders. The price of the last trade is that of the last trade that it holds, and it holds one if there was one
+  - Everything that a published version wrote opens as it is. There are no stop orders in it, and the last price is found in the same way
+  - A `client_id` names the stop price too, so an order sent again with another one gets `client_id_reused`
+- Rationale: What is written down twice can disagree
+- Alternatives: a record in the log for each order that is triggered (a crash between the two would leave a trade without the stops it reaches); a field for the last price in the snapshot (it is there already)
+- Limits: No earlier version opens a directory once this one has started on it, whether there were stop orders or not. They say which version they do not know and change nothing
+- Checked: TestOpensV040 and TestOpensV050 open directories that f0b6a6c (0.4.0) and 7c320c8 made. The engines of v0.3.1, 0.4.0 and 7c320c8 each filled a directory with orders of two accounts on two symbols, and were stopped or killed. This engine then gave the same answer for every book, list, order and trade, and none of the three started on the directory after it or changed a file
+
+## D138 What others can learn of a parked order
+- Date: 2026-12-27
+- Decision: No other account may learn that a stop order is parked: neither its price or size, nor that there is one. Whoever knows where stops lie can push the price there. What would tell it is closed where the engine can close it, and the rest is written down here and in the [API](API.md#stop-orders)
+  - Closed: the answer to a command ends before the first order that it triggers, so it has the client's own trades and nothing else. An order of another account is `unknown_order`, parked or not. `matching_engine_open_orders` counts the orders in the book alone. A new stop order uses one order ID and two event numbers and counts as `accepted`, as an IOC order does that finds nobody
+  - Left, once it is triggered: its trades hold its order ID, and an old ID says that it had waited. The answer to the order that sets off many takes longer, and the event numbers go on by more than the trades
+  - Left, while it is parked: a cancel or an amend of it takes an event number and counts in `matching_engine_cancels_total` or `matching_engine_amends_total`, and no level of the book changes. `matching_engine_data_dir_bytes` grows by its record, and a snapshot has it. So whoever may read `/metrics` can tell that some stop order was canceled or amended, on which symbol and when. They cannot tell its side, price, size or owner
+- Rationale: The metrics are for whoever runs the engine, and must count what it did. They need no key and are on the port of the clients, so the operator has to keep others from them
+- Alternatives: a new ID for an order as it is triggered (its owner would have to learn it, and a cancel on its way would miss); numbers without a gap for the public (the number of an event stands in the log, the snapshots and every answer)
+- Limits: `/metrics` stays on the port of the clients in this version
+- Checked: TestParkedOrderLooksLikeNothing compares all that another account can ask for with a parked order and with an IOC order that found nobody, `/metrics` and the stream included. TestStopIsNoBusinessOfOthers has the answer to whoever triggers, over both ways into the engine, and TestTriggeredOrdersAreTheirOwners the streams
 
 ## D139 What stop orders may cost the others: the rule, fixed before any run
 - Date: 2026-12-27
