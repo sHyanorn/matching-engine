@@ -1025,7 +1025,7 @@ func (e *Engine) send(ctx context.Context, m *market, r request, full queueFull)
 	}
 	r.reply = make(chan response, 1)
 	if full == orBusy {
-		if err := e.enqueue(m, &r); err != nil {
+		if err := e.enqueue(m, r); err != nil {
 			return response{}, err
 		}
 		// A queued command is always applied (Close drains the queue), so
@@ -1033,7 +1033,7 @@ func (e *Engine) send(ctx context.Context, m *market, r request, full queueFull)
 		resp := <-r.reply
 		return resp, resp.err
 	}
-	if err := e.enqueueWait(ctx, m, &r); err != nil {
+	if err := e.enqueueWait(ctx, m, r); err != nil {
 		return response{}, err
 	}
 	select {
