@@ -66,6 +66,7 @@ func (k EventKind) String() string { return enumString(eventKindNames[:], k, "Ev
 //	Rested     order    -          order side  limit             resting    -       order's level
 //	Canceled   order    -          order side  limit; market: 0  removed    why     order's level, if it rested
 //	Amended    order    remaining  order side  new limit         new total  -       order's level, if it kept its place there
+//	  parked   order    remaining  order side  new; market: 0    new total  -       -, stop price, 1 if it lost its place
 //	Dequeued   order    -          order side  old limit         old rest   -       order's old level
 //	Parked     order    -          order side  limit; market: 0  waiting    -       -, stop price, -
 //	Triggered  order    -          order side  limit; market: 0  entering   -       -, stop price, -
@@ -82,7 +83,8 @@ func (k EventKind) String() string { return enumString(eventKindNames[:], k, "Ev
 // [Event.Remaining] what is open of it, before any trade the amend makes. It
 // stands in the place of MakerID, which keeps the event at 64 bytes. For the
 // same reason the [Event.StopPrice] of a parked order stands in the place of
-// LevelQty, in its Amended event too.
+// LevelQty, in its Amended event too, and there LevelOrders is 1 if the order
+// lost its place ([Event.Requeued]).
 //
 // LevelSide, LevelQty and LevelOrders put L2 changes into the stream. An
 // event that changed the resting book sets LevelSide to the side of the one
@@ -145,11 +147,11 @@ func (e Event) StopPrice() Price {
 	return 0
 }
 
-// Requeued reports whether e is an Amended event of an order in the book that
-// lost its place and queues again. A parked order that lost its place has a
-// Parked event after its Amended one.
+// Requeued reports whether e is an Amended event of an order that lost its
+// place: one in the book, which then queues again, or a parked one, which now
+// stands behind the others with its stop price.
 func (e Event) Requeued() bool {
-	return e.Kind == EventAmended && !e.LevelSide.Valid() && e.LevelQty == 0
+	return e.Kind == EventAmended && !e.LevelSide.Valid() && (e.LevelQty == 0 || e.LevelOrders == 1)
 }
 
 // LevelUpdate returns the price level e changed, and false if e did not

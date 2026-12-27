@@ -108,13 +108,15 @@ func (p *plainBook) apply(c Command) (evs []Event) {
 			emit(stopReached)
 			return evs
 		}
-		emit(Event{Kind: EventAmended, OrderID: o.ID, MakerID: OrderID(n.Qty), Side: o.Side, Price: n.Price, Qty: n.Qty, LevelQty: Qty(n.StopPrice)})
+		amended := Event{Kind: EventAmended, OrderID: o.ID, MakerID: OrderID(n.Qty), Side: o.Side, Price: n.Price, Qty: n.Qty, LevelQty: Qty(n.StopPrice)}
 		if n.Price == o.Price && n.StopPrice == o.StopPrice && n.Qty < o.Qty { // it keeps its place
 			p.stops[parked] = n
-			return evs
+		} else {
+			amended.LevelOrders = 1
+			n.RestedSeq = p.seq + 1
+			p.stops = append(slices.Delete(p.stops, parked, parked+1), n)
 		}
-		p.stops = slices.Delete(p.stops, parked, parked+1)
-		park(n)
+		emit(amended)
 		return evs
 	}
 	if at < 0 {

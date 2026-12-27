@@ -273,8 +273,8 @@ func TestApplyAllocations(t *testing.T) {
 			name:    "amend of a parked order to another stop price",
 			resting: func(id OrderID) Command { return stopMarket(id, Sell, 50, 3) },
 			op:      func(i OrderID) Command { return amendStop(i, 60, 0, 3) },
-			events:  2,
-			want:    EventParked,
+			events:  1,
+			want:    EventAmended,
 		},
 		{
 			// Prices are a permutation of 1..runs+2 (37 is coprime with

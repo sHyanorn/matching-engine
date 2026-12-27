@@ -427,6 +427,9 @@ func (r *scenarioRun) record(c Command, evs []Event) {
 			o.Price, o.Qty = e.Price, e.Qty
 			if e.StopPrice() != 0 {
 				o.StopPrice = e.StopPrice()
+				if e.Requeued() {
+					o.RestedSeq = e.Seq
+				}
 			}
 		case EventCanceled:
 			r.entry(e.OrderID).canceled += e.Qty
@@ -631,8 +634,6 @@ func checkCommandEvents(c Command, evs []Event, before, parked map[OrderID]Order
 		as := p
 		as.StopPrice = c.StopPrice
 		amended := Event{Kind: EventAmended, OrderID: p.ID, MakerID: OrderID(c.Qty), Side: p.Side, Price: c.Price, Qty: c.Qty, LevelQty: Qty(c.StopPrice)}
-		again := amended
-		again.Kind, again.MakerID = EventParked, 0
 		switch samePrices := c.Price == p.Price && c.StopPrice == p.StopPrice; {
 		case c.StopPrice == 0, (c.Price == 0) != (p.Price == 0):
 			return only(rejected(ReasonAmendMismatch))
@@ -643,7 +644,8 @@ func checkCommandEvents(c Command, evs []Event, before, parked map[OrderID]Order
 		case samePrices && c.Qty < p.Qty:
 			return only(amended)
 		}
-		return only(amended, again)
+		amended.LevelOrders = 1
+		return only(amended)
 	case !rests:
 		return only(rejected(ReasonUnknownOrder))
 	case c.StopPrice != 0:

@@ -73,10 +73,7 @@ func (o *sentOrder) placedStop(r orderReply) {
 // answer r to it.
 func (o *sentOrder) changedStop(a lostAmend, r orderReply) {
 	s := o.stop
-	kept := a.price == o.price && a.stop == s.price && a.qty < s.qty
-	if o.events++; !kept {
-		o.events++ // parked again
-	}
+	o.events++
 	from := s.since
 	s.since = 0
 	if n := len(r.Events); n > 0 {

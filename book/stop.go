@@ -122,13 +122,8 @@ func (b *Book) newStop(out []Event, cmd *Command) []Event {
 		ID: cmd.OrderID, Side: cmd.Side, Type: cmd.Type, TIF: cmd.TIF, Owner: cmd.Owner, Price: cmd.Price,
 		Qty: cmd.Qty, Remaining: cmd.Qty, Timestamp: cmd.Timestamp, StopPrice: cmd.StopPrice,
 	}
-	return b.park(out, cmd.Timestamp, o)
-}
-
-// park parks o at the time ts.
-func (b *Book) park(out []Event, ts int64, o *orderNode) []Event {
 	b.stops.add(o)
-	out = b.emit(out, ts, stopEvent(EventParked, o))
+	out = b.emit(out, cmd.Timestamp, stopEvent(EventParked, o))
 	o.RestedSeq = b.seq // the Seq of the Parked event just emitted
 	return out
 }
@@ -166,11 +161,15 @@ func (b *Book) amendStop(out []Event, o *orderNode, cmd *Command) []Event {
 	o.Price, o.StopPrice, o.Qty, o.Remaining = cmd.Price, cmd.StopPrice, cmd.Qty, cmd.Qty
 	amended := stopEvent(EventAmended, o)
 	amended.MakerID = OrderID(o.Remaining)
-	out = b.emit(out, cmd.Timestamp, amended)
-	if keeps {
-		return out
+	if !keeps {
+		amended.LevelOrders = 1 // see Event.Requeued
 	}
-	return b.park(out, cmd.Timestamp, o)
+	out = b.emit(out, cmd.Timestamp, amended)
+	if !keeps {
+		b.stops.add(o)
+		o.RestedSeq = b.seq
+	}
+	return out
 }
 
 // trigger triggers the parked orders that the trades among out[from:], the

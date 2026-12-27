@@ -500,7 +500,6 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	m.book, m.counter = bk, counter
 	m.halted.Store(halted == 1)
 	t := m.orders
-	t.parked = len(parked)
 	// They stand in queue order, and rest in the order they came to.
 	slices.SortFunc(open, func(a, b *openOrder) int { return cmp.Compare(a.RestedSeq, b.RestedSeq) })
 	for _, o := range open {
