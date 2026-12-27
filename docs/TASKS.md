@@ -190,4 +190,4 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] In the command log and the snapshots, and directories of earlier versions open (D137)
 - [x] What other accounts can learn of a parked order, closed or written down (D138)
 - [x] The kill tests with stop orders that are placed, amended, triggered and canceled
-- [ ] What they cost whoever sends none, and how long many of them hold up a symbol (D139, `bench-results/stops`)
+- [x] What they cost whoever sends none, two lines of which failed, and how long many of them hold up a symbol (D139, `bench-results/stops`)

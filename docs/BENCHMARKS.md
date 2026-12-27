@@ -98,6 +98,17 @@ Changing one open order through the engine, each command answered before the nex
 
 A stream without amends runs as before over HTTP. The core alone takes 0.9% longer for a command at a spread of 5 ticks, and no difference shows at 50. A program that sends one command after the other to the engine in its own process waits 4.0 to 6.0% longer than with 0.4.0, over the line of 2% set before ([D129](DECISIONS.md)).
 
+## Stop orders
+
+How long one trade that reaches many [stop orders](API.md#stop-orders) holds up its symbol, on a shared cloud VM with 4 vCPUs, the median of 20 runs ([`bench-results/stops`](../bench-results/stops/README.md)):
+
+| Stop orders reached | They rest | Each trades with an order of its own |
+|---|---|---|
+| 10,000 | 4 ms | 9 ms |
+| 100,000 | 85 ms | 132 ms |
+
+A stream without stop orders runs as before over HTTP and in the core, also over HTTP with 100,000 of them parked. A program that sends one command after the other to the engine in its own process waits 2.1 to 6.9% longer, over the line of 2% set before. With 100,000 parked it waits 13 to 29% longer, about as with 100,000 other open orders, and the core takes 3.3 to 7.8% longer ([D139](DECISIONS.md)).
+
 ## Many symbols
 
 1,048,576 commands of the same flow go to the engine from two senders, without HTTP, or to the books alone on one goroutine; each command's symbol is drawn uniformly or by Zipf ([D069](DECISIONS.md)). Median commands per second of 10 runs, with their range ([`summary.txt`](../bench-results/rented/v0.4.0/summary.txt), [`symbols/summary.txt`](../bench-results/rented/v0.4.0/symbols/summary.txt)). Time is that of a run of 0.4.0 against the run of 0.3.0 beside it, in the median pair:
