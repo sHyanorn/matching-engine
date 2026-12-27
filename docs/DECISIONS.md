@@ -967,7 +967,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: What is written down twice can disagree
 - Alternatives: a record in the log for each order that is triggered (a crash between the two would leave a trade without the stops it reaches); a field for the last price in the snapshot (it is there already)
 - Limits: No earlier version opens a directory once this one has started on it, whether there were stop orders or not. They say which version they do not know and change nothing
-- Checked: TestOpensV040 and TestOpensV050 open directories that f0b6a6c (0.4.0) and 7c320c8 made. The engines of v0.3.1, 0.4.0 and 7c320c8 each filled a directory with orders of two accounts on two symbols, and were stopped or killed. This engine then gave the same answer for every book, list, order and trade, and none of the three started on the directory after it or changed a file
+- Checked: TestOpensV040 and TestOpensV050 open directories that f0b6a6c (0.4.0) and 7c320c8 made. The engines of v0.3.1, 0.4.0, 7c320c8 and cc0535d, which is 0.5.0, each filled a directory with orders of two accounts on two symbols, and were stopped or killed. This engine then gave the same answer for every book, list, order and trade, and none of them started on the directory after it or changed a file
 
 ## D138 What others can learn of a parked order
 - Date: 2026-12-27
