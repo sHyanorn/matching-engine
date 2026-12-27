@@ -416,7 +416,7 @@ func (m *market) asAsked(r *request, before []request) bool {
 		return false
 	}
 	for i := range before {
-		if b := &before[i]; b.cmd.Kind == book.CommandAmend && b.cmd.OrderID == r.cmd.OrderID {
+		if b := &before[i]; b.kind == reqCommand && b.cmd.Kind == book.CommandAmend && b.cmd.OrderID == r.cmd.OrderID {
 			return false
 		}
 	}
