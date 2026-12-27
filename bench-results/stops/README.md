@@ -8,6 +8,13 @@ The run is from 2026-12-27, of 3a7c540 beside 7c320c8. **The line failed.**
 - **With 100,000 stop orders parked it held in the load test alone.** The core takes 3.3 and 7.8% longer, and the engine's benchmarks 13 to 29%.
 - **One trade that reaches 10,000 stop orders holds up its symbol for 4 ms, or for 9 ms if each of them trades. With 100,000 it is 85 and 132 ms.**
 
+**The cause, looked for once:**
+
+- **Parked orders cost what any open orders cost.** 100,000 limit orders that rest at the same prices cost the engine without stop orders as much or more: 12 to 36% on an empty book, where parked ones cost 10 to 28%. On one CPU, with the garbage collector off, 5 to 11% are left of 19%. With 100,000 other orders open already, parked ones cost 9.3% on four CPUs and resting ones 9.7%, and on one CPU no difference shows for either. So by the rule no code was changed for it. The core has no such control.
+- **What a stream without stop orders loses in the engine is not explained.** The larger request is not the cause: neither control shows a difference. The loss is clear in one of the three benchmarks, an order and a cancel with 100,000 others open, on four CPUs: 6.9% in the first run and 8.3% in the second. On one CPU all three lie between 0.4% less and 2.2% more in both runs.
+
+**Code kept for speed.** c679be4 checks a command by pointer, looks at two stop prices after a match in place of two trees, and has the few lines that follow a match twice, so that a new order does without a call. The core takes 4.6% less time with it at sd=5 (95%: 4.1 to 5.1%) and 3.8% less at sd=50 (3.2 to 4.3%). [`c679be4.txt`](c679be4.txt) is from `core.sh bace847 c679be4 20 c679be4.txt`, where before is the commit before it, also with stop orders.
+
 [`summary.md`](summary.md) has the tables, and [`out`](out) the files that they are made of.
 
 ## The rules, fixed before the run
