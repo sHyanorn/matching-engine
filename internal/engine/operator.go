@@ -102,7 +102,7 @@ func (e *Engine) CancelOpen(ctx context.Context, account Account, symbol string)
 		markets = []*market{m}
 	}
 	for _, m := range markets {
-		n, err := e.cancelOpen(ctx, m, account)
+		n, err := e.cancelOpen(ctx, m, account, book.CommandOperatorCancel)
 		canceled += n
 		if err != nil {
 			return canceled, err
@@ -118,7 +118,9 @@ func (e *Engine) CancelOpen(ctx context.Context, account Account, symbol string)
 }
 
 // cancelOpen is CancelOpen for one symbol, without the wait for the disk.
-func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (canceled int, err error) {
+// kind is that of its commands: the operator's, or the plain cancel, in the
+// name of account.
+func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account, kind book.CommandKind) (canceled int, err error) {
 	type start struct {
 		accounts []Account
 		lastSeq  uint64 // an order open now came to rest by then
@@ -151,8 +153,11 @@ func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (ca
 				if after = o.RestedSeq; after > now.lastSeq {
 					break
 				}
-				cmd := book.Command{Kind: book.CommandOperatorCancel, OrderID: o.ID}
-				if err = e.enqueueWait(ctx, m, request{kind: reqCommand, cmd: cmd, sink: replies}); err != nil {
+				r := request{kind: reqCommand, cmd: book.Command{Kind: kind, OrderID: o.ID}, sink: replies}
+				if kind == book.CommandCancel {
+					r.account = account
+				}
+				if err = e.enqueueWait(ctx, m, r); err != nil {
 					break
 				}
 				sent++
@@ -162,7 +167,8 @@ func (e *Engine) cancelOpen(ctx context.Context, m *market, account Account) (ca
 				if len(r.Events) > 0 {
 					canceled++
 				}
-				if r.Err != nil && !errors.Is(r.Err, ErrUnknownOrder) && err == nil {
+				gone := errors.Is(r.Err, ErrUnknownOrder) || errors.Is(r.Err, ErrOrderFinished)
+				if r.Err != nil && !gone && err == nil {
 					err = r.Err
 				}
 			}

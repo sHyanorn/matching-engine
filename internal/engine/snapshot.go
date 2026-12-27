@@ -37,6 +37,13 @@ import (
 //	          timestamp i64 | taker's side u8 | taker's order ID u64 |
 //	          maker's order ID u64 | price i64 | qty i64 |
 //	          taker's account u32 | maker's account u32
+//	own:      what the accounts' own events need (D131): Seq of the newest
+//	          trade or end that is no longer held u64 | count u32, then each
+//	          account that has had one: account u32 | how many u64 | the sum
+//	          of their timestamps u64; then for each of the finished orders,
+//	          oldest first, the Seq u64 and timestamp i64 of its end, and
+//	          for each of the trades how much of the taker's order u64 and
+//	          of the maker's u64 was filled with it
 //	order:    side u8 | type u8 | tif u8 | order ID u64 | price i64 |
 //	          qty i64 | filled i64 | timestamp i64 | rested Seq u64
 //	CRC-32C of everything before it, u32
@@ -46,6 +53,9 @@ import (
 // the limit the ring was kept under.
 //
 // A resting order with a client_id holds its name, so no section lists it.
+//
+// Version 3, of v0.3.0 to v0.4.0, is read too. It has no section own, so the
+// accounts' events are those after it.
 //
 // Version 2, of v0.2.0 and v0.2.1, is read too. It does not say whether the
 // symbol is halted, as it never was. Its trades have no accounts:
@@ -60,7 +70,7 @@ import (
 
 const (
 	snapMagic   = "MESNAPSH"
-	snapVersion = 3
+	snapVersion = 4
 
 	snapOrderSize = 3 + 6*8
 	snapNameMin   = 4 + 1 + 1 + 8 + 3 + 8 + 8 // of version 1, with a client_id of one byte
@@ -143,6 +153,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 		dst = le.AppendUint32(dst, uint32(tr.TakerAccount))
 		dst = le.AppendUint32(dst, uint32(tr.MakerAccount))
 	}
+	dst = m.appendOwn(dst)
 	return le.AppendUint32(dst, crc32.Checksum(dst[start:], castagnoli)), nil
 }
 
@@ -355,6 +366,12 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			}
 		}
 	}
+	own := ownState{gone: lastSeq, ends: make([]ending, len(ring))}
+	if version > 3 {
+		if own, err = readOwn(r, len(ring), len(trades), lastSeq); err != nil {
+			return bad("%v", err)
+		}
+	}
 	if r.short || len(r.b) > 0 {
 		return bad("%d bytes do not hold the sections their counts give", len(b))
 	}
@@ -419,6 +436,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			m.tape.bare = tr.ID
 		}
 	}
+	m.restoreOwn(own, trades)
 	m.tape.last = lastTrade
 	trades = trades[len(trades)-min(len(trades), m.tape.limit):]
 	m.tape.ring = append(make([]Trade, 0, ringCap(len(trades), m.tape.limit)), trades...)

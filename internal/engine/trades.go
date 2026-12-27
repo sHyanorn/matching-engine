@@ -28,6 +28,17 @@ type Trade struct {
 
 	TakerAccount Account
 	MakerAccount Account
+
+	// How much of each order was filled with this trade. Both are 0 on a
+	// trade from a snapshot older than version 4.
+	TakerFilled, MakerFilled book.Qty
+}
+
+// maker is what the statuses of the orders say about one trade.
+type maker struct {
+	account     Account // of the resting order
+	filled      book.Qty
+	takerFilled book.Qty
 }
 
 // ErrUnknownTrade is returned for the trades after an ID that no trade has
@@ -49,15 +60,16 @@ func (e *TradesDroppedError) Error() string {
 type tradeTape struct {
 	last  uint64  // the ID of the last trade, 0 before the first
 	bare  uint64  // the ID of the last trade held without its accounts, 0 if none
+	gone  uint64  // the Seq of the newest trade no longer held, 0 if none
 	ring  []Trade // oldest overwritten first once full
 	next  int     // ring index the next trade goes to once full
 	limit int
 }
 
-// record adds the trades among evs, of an order of account taker with orders
-// of the accounts makers in turn, and returns the ID of the first, 0 if
+// record adds the trades among evs, of an order of account taker with makers
+// in turn, and returns the ID of the first, 0 if
 // there is none.
-func (t *tradeTape) record(evs []book.Event, taker Account, makers []Account) (first uint64) {
+func (t *tradeTape) record(evs []book.Event, taker Account, makers []maker) (first uint64) {
 	for i := range evs {
 		e := &evs[i]
 		if e.Kind != book.EventTrade {
@@ -67,12 +79,13 @@ func (t *tradeTape) record(evs []book.Event, taker Account, makers []Account) (f
 		if first == 0 {
 			first = t.last
 		}
-		tr := Trade{ID: t.last, Seq: e.Seq, Timestamp: e.Timestamp, Taker: e.OrderID, Maker: e.MakerID, Price: e.Price, Qty: e.Qty, TakerSide: e.Side, TakerAccount: taker, MakerAccount: makers[0]}
+		tr := Trade{ID: t.last, Seq: e.Seq, Timestamp: e.Timestamp, Taker: e.OrderID, Maker: e.MakerID, Price: e.Price, Qty: e.Qty, TakerSide: e.Side, TakerAccount: taker, MakerAccount: makers[0].account, TakerFilled: makers[0].takerFilled, MakerFilled: makers[0].filled}
 		makers = makers[1:]
 		if len(t.ring) < t.limit {
 			t.ring = append(grown(t.ring, t.limit), tr)
 			continue
 		}
+		t.gone = t.ring[t.next].Seq
 		t.ring[t.next] = tr
 		t.next = (t.next + 1) % t.limit
 	}

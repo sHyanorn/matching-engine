@@ -389,6 +389,8 @@ type Engine struct {
 	// allowSelfTrade is Config.AllowSelfTrade.
 	allowSelfTrade bool
 	snaps          *snapshotter
+	followers      followers
+	guard          *guard
 	rounds         *rounds // that all logs share, or nil (D110)
 	logger         *slog.Logger
 	maxConns       int // see MaxConns
@@ -491,6 +493,9 @@ func New(cfg Config) (*Engine, error) {
 		return fail(fmt.Errorf("engine: the data directory's order IDs hold the symbol in %d bits, as v0.1.0 made them, "+
 			"so it serves at most %d symbols; %d configured: use a new data directory for more", e.layout, e.layout.maxSymbols(), n))
 	}
+	if e.guard, err = loadGuard(e, cfg.DataDir, cfg.Logger); err != nil {
+		return fail(err)
+	}
 	created, upgraded, err = prepareLogs(cfg.DataDir, cfg.Symbols, e.layout, files, cfg.Logger, cfg.trace)
 	if err != nil {
 		return fail(err)
@@ -512,7 +517,7 @@ func New(cfg Config) (*Engine, error) {
 		if err != nil {
 			return fail(err)
 		}
-		m.snaps = e.snaps
+		m.snaps, m.followers = e.snaps, &e.followers
 		e.snaps.opened(i, covered, segs)
 		path := segPath(cfg.DataDir, s, 1)
 		if isNew := isNew[path]; isNew && hasState {
@@ -583,6 +588,9 @@ func New(cfg Config) (*Engine, error) {
 	}
 	e.wg.Go(func() { e.watchClock(cfg.clocks) })
 	e.snaps.start()
+	if err := e.guard.finish(); err != nil {
+		return nil, errors.Join(err, e.Close())
+	}
 	return e, nil
 }
 

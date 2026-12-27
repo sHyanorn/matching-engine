@@ -131,7 +131,7 @@ func scaleTraffic(e *Engine, sym string, i int) ([]Result, error) {
 
 // dumpMarket encodes the state of m in fixed binary: the book's last Seq,
 // its levels, its resting orders in queue order, the statuses of the open
-// orders, the history of finished ones and the recent trades. Call it only while no goroutine
+// orders, the history of finished ones, the accounts' own events and the recent trades. Call it only while no goroutine
 // runs m.
 func dumpMarket(m *market) []byte {
 	b := binary.LittleEndian.AppendUint64(nil, m.book.LastSeq())
@@ -184,6 +184,7 @@ func dumpMarket(m *market) []byte {
 	b = binary.LittleEndian.AppendUint64(b, uint64(m.names.now))
 	b = binary.LittleEndian.AppendUint64(b, m.tape.last)
 	b = binary.LittleEndian.AppendUint32(b, uint32(cap(m.tape.ring)))
+	b = m.appendOwn(b)
 	return fmt.Append(b, slices.Concat(m.tape.ring[m.tape.next:], m.tape.ring[:m.tape.next]))
 }
 

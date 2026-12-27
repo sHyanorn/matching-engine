@@ -79,6 +79,7 @@ type market struct {
 	counter    uint64       // highest order-ID counter of a new order replayed on startup
 	snaps      *snapshotter // told of every sealed segment
 	openOrders atomic.Int64 // len(orders.open) after the last batch, for other goroutines
+	followers  *followers   // the engine's
 
 	closeErr error // set by shutdown, read by Engine.Close after run returns
 }
@@ -333,6 +334,7 @@ func (m *market) process(batch []request) {
 				resp.err = unsynced
 				if now := m.halted.Load(); now != was {
 					m.publish(Update{Symbol: m.symbol, Halted: now, Resumed: !now})
+					m.tellAllFollowers()
 				}
 				break
 			}
@@ -350,6 +352,7 @@ func (m *market) process(batch []request) {
 			}
 			resp.err = unsynced
 			m.publish(Update{Symbol: m.symbol, Events: resp.events, FirstTrade: resp.firstTrade})
+			m.tellFollowers(resp.status)
 		case reqHalted, reqBadPrice, reqBadQty:
 			resp.err = m.refusal(r.kind)
 		case reqRetry, reqReused:

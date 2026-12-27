@@ -26,13 +26,13 @@ import (
 // TestSettledTradesHaveBothAccounts: random traffic of three accounts, with
 // a restart from snapshots after each part. An operator that asks for the
 // trades after the last one it has gets every trade once, with the accounts
-// that placed the two orders.
+// that placed the two orders and how much of each was filled so far.
 func TestSettledTradesHaveBothAccounts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 64 << 10}
 	gen := newTraffic("A", 0, layout16, 5)
-	owner := make(map[book.OrderID]Account)
+	owner, filled := make(map[book.OrderID]Account), make(map[book.OrderID]book.Qty)
 	var made, got []Trade
 	for range 4 {
 		e, err := New(cfg)
@@ -52,6 +52,9 @@ func TestSettledTradesHaveBothAccounts(t *testing.T) {
 			}
 			for _, tr := range tradesOf(results) {
 				tr.TakerAccount, tr.MakerAccount = owner[tr.Taker], owner[tr.Maker]
+				filled[tr.Taker] += tr.Qty
+				filled[tr.Maker] += tr.Qty
+				tr.TakerFilled, tr.MakerFilled = filled[tr.Taker], filled[tr.Maker]
 				made = append(made, tr)
 			}
 			for len(got) < len(made)-10 { // the rest after a restart
