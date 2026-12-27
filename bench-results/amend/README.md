@@ -3,14 +3,22 @@
 Two questions: does a stream without the new commands run as fast as before,
 and what does an amend cost beside a cancel and a new order?
 
-- **A stream without them:** no difference shows in the load test and in the engine, but for one benchmark that is faster. The core takes 0.9% longer at sd=5 (95%: 0.4% to 1.4%), and at sd=50 no difference shows.
-- **An amend** takes 37 to 69% of the time of a cancel and a new order.
+- **A stream without them, one line failed.** With the stream of D130 merged, a command through the engine takes 4.0 to 6.0% longer than in 0.4.0. The line is 2%. On one CPU no difference shows, so the loss lies in how the client's and the symbol's threads wake each other. In the load test no difference shows. The core takes 0.9% longer at sd=5 (95%: 0.4% to 1.4%), and at sd=50 no difference shows.
+- **An amend** takes 38 to 73% of the time of a cancel and a new order.
 
-The code did not change after 51f991c, which was measured. The tables are in [`summary.md`](summary.md), which `summary.py out` prints from the runs in [`out`](out).
+There were three runs, all from 2026-12-27. `summary.py DIR` prints the tables.
+
+| Run | After | The engine, on four CPUs | Tables |
+|---|---|---|---|
+| [`out`](out) | 51f991c, amends without the stream | one benchmark faster, no difference in two | [`summary.md`](summary.md) |
+| [`merged`](merged) | bf28e70, with the stream | 4.6 to 7.0% slower: failed | [`merged.md`](merged.md) |
+| [`final`](final) | d12b279, with later fixes of both | 4.0 to 6.0% slower: failed | [`final.md`](final.md) |
+
+No Go file but tests changed after d12b279.
 
 ## The rules, fixed before the first run
 
-- Before is f0b6a6c, version 0.4.0. After is the commit that [`out/env.txt`](out/env.txt) names. Both run on one cloud VM with nothing else running, by `run.sh`, in 20 rounds.
+- Before is f0b6a6c, version 0.4.0. After is the commit that `env.txt` beside the runs names. Both run on one cloud VM with nothing else running, by `run.sh`, in 20 rounds.
 - A round runs three cases by turns: before, after, and same, which is before once more. Same shows how far two runs of one program lie apart. The benchmark programs are linked anew each round with a random layout, as where the linker puts the code moves the time by 1 to 3% (`../self-trade`).
 - In each round a benchmark runs three times for each case, by turns, and the median counts, as other machines on the host can hold one run up. The load test runs once for each case.
 - Three loads, none with an amend or a post-only order:
@@ -42,3 +50,5 @@ In these benchmarks a client and the symbol wait for each other with every comma
 
 - Four CPUs are judged as before. If the line fails again, it is published as failed.
 - If one CPU shows a loss above 2% too, the work of the new code is the cause, and the search goes on there. If it does not, the loss lies in how the threads wake each other.
+
+**What it showed.** Four CPUs failed the line again. On one CPU the three benchmarks are at -2.7%, +0.9% and +1.8%, and none of them shows a difference. The code with amends alone had no loss either, so it came with the stream. No code was changed for it.
