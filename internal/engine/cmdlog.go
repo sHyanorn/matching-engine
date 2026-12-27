@@ -51,10 +51,10 @@ import (
 // of the symbol, which hold a time and nothing else and never reach the book
 // (D093). It also added the 128: every new order of an earlier version could
 // trade with its account's own (D095). Version 6 added the amend and the tif
-// post_only (D125, D127), and version 7 the stop price (D137). A start goes on in a new segment if
-// an earlier version made the last one, and changes neither that one nor a
-// <symbol>.log of version 4 (D092). A log of version 1 or of a later version
-// is refused.
+// post_only (D125, D127), and version 7 the stop price (D137). A start goes on
+// in a new segment if an earlier version made the last one, and changes neither
+// that one nor a <symbol>.log of version 4 (D092). A log of version 1 or of a
+// later version is refused.
 //
 // A crash can leave the last record incomplete. Reading stops there and
 // reports a torn tail, which the engine truncates in the last segment;

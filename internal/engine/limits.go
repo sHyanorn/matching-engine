@@ -42,7 +42,7 @@ func (m *market) admit(c book.Command, halted bool) reqKind {
 	case c.Price != 0 && (c.Price < l.MinPrice || c.Price > l.MaxPrice): // 0 is no limit price
 		return reqBadPrice
 	case c.StopPrice != 0 && (c.StopPrice < l.MinPrice || c.StopPrice > l.MaxPrice):
-		return reqBadStopPrice
+		return reqBadStop
 	case c.Qty < l.MinQty || c.Qty > l.MaxQty:
 		return reqBadQty
 	}
@@ -56,7 +56,7 @@ func (m *market) refusal(k reqKind) error {
 		return m.log.err()
 	case k == reqBadPrice:
 		return &InvalidError{Reason: book.ReasonInvalidPrice, Limits: m.limits}
-	case k == reqBadStopPrice:
+	case k == reqBadStop:
 		return &InvalidError{Reason: book.ReasonInvalidStopPrice, Limits: m.limits}
 	case k == reqBadQty:
 		return &InvalidError{Reason: book.ReasonInvalidQty, Limits: m.limits}

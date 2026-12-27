@@ -49,10 +49,10 @@ func (k CommandKind) String() string {
 // new order has an Owner, only it and an amend have AllowSelfTrade, and both
 // fields may be left 0. A new order that is a Limit order with GTC or a
 // Market order with IOC may have a StopPrice, and so may an amend, for an
-// order that is parked: its Price is then 0 if that is a Market order. Every kind uses Timestamp. Every field a Kind does
-// not use must be zero, so each valid command has exactly one
-// representation, and a later feature can give such a field a meaning
-// without changing how old logs replay.
+// order that is parked: its Price is then 0 if that is a Market order. Every
+// kind uses Timestamp. Every field a Kind does not use must be zero, so each
+// valid command has exactly one representation, and a later feature can give
+// such a field a meaning without changing how old logs replay.
 //
 // Symbol and client_id are deliberately absent: routing (the symbol) belongs
 // to the engine, which records it alongside the Command, and client data to
