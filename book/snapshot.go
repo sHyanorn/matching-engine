@@ -78,7 +78,8 @@ func Restore(orders, stops []Order, lastPrice Price, lastSeq uint64) (*Book, err
 		if level == nil {
 			level = side.insert(ord.Price)
 		}
-		o := b.node(ord)
+		o := b.node()
+		o.Order = ord
 		level.pushBack(o)
 		b.orders.put(o.ID, o)
 	}
@@ -89,7 +90,9 @@ func Restore(orders, stops []Order, lastPrice Price, lastSeq uint64) (*Book, err
 		if ord.StopPrice == 0 {
 			return nil, fmt.Errorf("book: restore: order %d is parked without a stop price", ord.ID)
 		}
-		b.stops.add(b.node(ord))
+		o := b.node()
+		o.Order = ord
+		b.stops.add(o)
 	}
 	if err := b.CheckInvariants(); err != nil {
 		return nil, fmt.Errorf("book: restore: %w", err)

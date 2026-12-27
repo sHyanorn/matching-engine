@@ -20,7 +20,8 @@ import (
 //     side at its level's price, with Remaining > 0 and Filled + Remaining = Qty;
 //   - every parked order is a Limit order with GTC or a Market order with IOC,
 //     at the level of its stop price, and nothing of it has traded;
-//   - the last trade has reached no parked order's stop price;
+//   - the last trade has reached no parked order's stop price, and the stop
+//     prices that a match compares with are the best of their trees;
 //   - time priority: RestedSeq strictly increases from the head to the tail
 //     of every queue and never exceeds LastSeq;
 //   - the order index and that of the parked orders are consistent
@@ -68,6 +69,10 @@ func (b *Book) CheckInvariants() error {
 	}
 	if parked != b.stops.index.len() {
 		return fmt.Errorf("stop index holds %d orders, the queues %d", b.stops.index.len(), parked)
+	}
+	next := b.stops
+	if next.setNext(); next.nextBuy != b.stops.nextBuy || next.nextSell != b.stops.nextSell || b.stops.reached {
+		return fmt.Errorf("the next stop prices are %d and %d, reached %v; the trees have %d and %d", b.stops.nextBuy, b.stops.nextSell, b.stops.reached, next.nextBuy, next.nextSell)
 	}
 	if bid, ask := b.bids.best, b.asks.best; bid != nil && ask != nil && Buy.Crosses(bid.price, ask.price) {
 		return fmt.Errorf("book is crossed: best bid %d, best ask %d", bid.price, ask.price)
