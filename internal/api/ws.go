@@ -27,6 +27,9 @@ const (
 type clientMessage struct {
 	Op       string   `json:"op"`
 	Channels []string `json:"channels"`
+	// For the channel orders.
+	After              json.RawMessage `json:"after"` // raw, so that null is told from left out
+	CancelOnDisconnect bool            `json:"cancel_on_disconnect"`
 }
 
 type levelChange struct {
@@ -82,8 +85,9 @@ var (
 	slowSubscription = closeCause{websocket.StatusPolicyViolation, "slow consumer", "slow_consumer_updates"}
 	slowBacklog      = closeCause{websocket.StatusPolicyViolation, "slow consumer", "slow_consumer_bytes"}
 	slowWrite        = closeCause{websocket.StatusPolicyViolation, "slow consumer", "slow_consumer_write"}
+	noPong           = closeCause{websocket.StatusPolicyViolation, "no answer to a ping", "no_pong"}
 
-	closeCauses = []closeCause{closedByClient, shuttingDown, writeFailed, slowSubscription, slowBacklog, slowWrite}
+	closeCauses = []closeCause{closedByClient, shuttingDown, writeFailed, slowSubscription, slowBacklog, slowWrite, noPong}
 )
 
 // stream is one WebSocket connection. A reader handles subscriptions, a
@@ -95,13 +99,15 @@ type stream struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	out        chan []byte
-	queued     backlog       // the messages in out
-	writerDone chan struct{} // closed when the writer has stopped
-	once       sync.Once     // close
+	queued     backlog        // the messages in out
+	writerDone chan struct{}  // closed when the writer has stopped
+	once       sync.Once      // close
+	account    engine.Account // of the key the handshake presented, 0 without one
 
-	// channels is touched only by the handler's goroutine: the reader, and
-	// the cleanup after it.
+	// channels and orders are touched only by the handler's goroutine: the
+	// reader, and the cleanup after it.
 	channels map[string]*channel
+	orders   *ordersPump // nil unless the channel orders is subscribed
 }
 
 // channel is one subscription of a stream.
@@ -116,14 +122,22 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "shutting_down", "server is shutting down")
 		return
 	}
+	account, ok := s.streamAccount(r)
+	if !ok {
+		unauthorized(w)
+		return
+	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return // Accept has written the HTTP error
 	}
 	conn.SetReadLimit(maxClientMessage)
+	if account != 0 {
+		conn.SetReadLimit(maxKeyedMessage)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	st := &stream{
-		srv: s, conn: conn, ctx: ctx, cancel: cancel,
+		srv: s, conn: conn, ctx: ctx, cancel: cancel, account: account,
 		out: make(chan []byte, outQueue), writerDone: make(chan struct{}), channels: map[string]*channel{},
 	}
 
@@ -149,6 +163,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	go st.writeLoop()
 	st.readLoop()
 	st.close(closedByClient)
+	if st.orders != nil {
+		<-st.orders.done
+	}
 	for _, ch := range st.channels {
 		ch.sub.Close()
 		<-ch.done
@@ -190,10 +207,18 @@ func (st *stream) readLoop() {
 		switch m.Op {
 		case "subscribe":
 			for _, name := range m.Channels {
+				if name == ordersChannel {
+					st.subscribeOrders(m)
+					continue
+				}
 				st.subscribe(name)
 			}
 		case "unsubscribe":
 			for _, name := range m.Channels {
+				if name == ordersChannel {
+					st.unsubscribeOrders()
+					continue
+				}
 				st.unsubscribe(name)
 			}
 		default:
@@ -230,7 +255,7 @@ func (st *stream) writeLoop() {
 // here lets its engine subscription fill, so a client that does not read
 // is disconnected as a slow consumer; so is one whose queued messages,
 // apart from the largest, pass maxQueuedBytes.
-func (st *stream) send(msg serverMessage) bool {
+func (st *stream) send(msg any) bool {
 	data, err := json.Marshal(msg)
 	if err != nil {
 		return false
