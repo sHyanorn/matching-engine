@@ -33,3 +33,12 @@ The 20 rounds show no difference in the core, but their intervals reach from -8%
 ### With the account stream, fixed before its run
 
 The stream of an account's own orders and fills (D130 to D133) was merged after these runs. `run.sh` and `core.sh` run once more, over the same rounds and links and by the same rules. Before is f0b6a6c again, and after is the merged commit that `merged/env.txt` names. No stream is open: what 1,000 of them cost is D134's question.
+
+**Its first run failed the line.** On bf28e70 a command through the engine takes 4.6 to 7.0% longer than in 0.4.0 ([`merged.md`](merged.md)). The core and the load test stay under it.
+
+### The engine on one CPU, fixed before its run
+
+In these benchmarks a client and the symbol wait for each other with every command. On four CPUs they wake each other's threads, and that is where most of the time goes. On one CPU one thread does both, and what is left is the work of the code. So `run.sh` and `core.sh` run once more, on the merged code with the later commits of the stream, and `run.sh` now runs the engine's benchmarks on one CPU too.
+
+- Four CPUs are judged as before. If the line fails again, it is published as failed.
+- If one CPU shows a loss above 2% too, the work of the new code is the cause, and the search goes on there. If it does not, the loss lies in how the threads wake each other.

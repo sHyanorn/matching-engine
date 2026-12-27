@@ -6,9 +6,10 @@
 # binaries anew with a random layout, and runs three cases by turns, another
 # one first each time: before, after, and same, which is BEFORE linked with
 # another layout. The benchmarks run three times in each round, the load test
-# once. OUT gets core.txt, engine.txt and amend.txt, whose lines
-# begin with the round and the case, and a report of loadgen for each round
-# and case. A round that is there is not run again. summary.py reads OUT.
+# once. OUT gets core.txt, engine.txt, engine1.txt (on one CPU) and amend.txt,
+# whose lines begin with the round and the case, and a report of loadgen for
+# each round and case. A round that is there is not run again. summary.py
+# reads OUT.
 set -euo pipefail
 before=$1 after=$2 rounds=$3 out=$4 addr=127.0.0.1:18080
 mkdir -p "$out"
@@ -58,6 +59,7 @@ for ((r = 1; r <= rounds; r++)); do
 		c=${cases[(i + i / 3 + r) % 3]}
 		bench core "$r" "$c" book '^BenchmarkApply$/^sd=(5|50)$' 2000000x 1
 		bench engine "$r" "$c" internal '^(BenchmarkPlaceOrder|BenchmarkRestAndCancel)$' 100000x 4
+		bench engine1 "$r" "$c" internal '^(BenchmarkPlaceOrder|BenchmarkRestAndCancel)$' 100000x 1
 	done
 	for ((i = 0; i < 3; i++)); do
 		load "$r" "${cases[(i + r) % 3]}"
