@@ -391,6 +391,27 @@ func TestAmendsWithinABatch(t *testing.T) {
 	if st, _, _ := r.e.Order(context.Background(), id); st.Amends != 4 || st.Price != 100 || st.Qty != 3 {
 		t.Errorf("the order is %+v", st)
 	}
+
+	// None of a batch that asks only for what the order has is logged.
+	stalled, release = g.Stall()
+	if _, err := r.e.SendOrder(replies, 0, limitOrder("A", book.Buy, 1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	<-stalled
+	for range 3 {
+		if err := r.e.SendAmend(replies, 0, Amend{1, id, 100, 3, 5}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release()
+	for range 4 {
+		if got := <-replies; got.Err != nil {
+			t.Error(got.Err)
+		}
+	}
+	if want := fmt.Sprintf(" %d records", 1+1+len(steps)+1); !strings.HasSuffix(r.state(id), want) {
+		t.Errorf("%s; want%s", r.state(id), want)
+	}
 }
 
 // TestCancelOpenFindsAmendedOrders: an amend that queues an order again puts
