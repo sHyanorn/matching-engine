@@ -87,6 +87,17 @@ With `-sync-interval=-1ns` the engine fsyncs each batch before it replies, so a 
 
 **Memory.** In the matching core alone, 1,000,000 resting orders on 1,000 price levels per side hold 123.7 MiB of heap, 129.7 bytes per order (`BenchmarkRestingOrders`). A book keeps the memory its orders took at its deepest point. The engine process holds more, among it the status of every resting order and of the last finished ones of each symbol: 100,000 up to 256 symbols, and above that 25,600,000 divided by the number of symbols (D022, D067).
 
+## Amends
+
+Changing one open order through the engine, each command answered before the next, on a shared cloud VM with 4 vCPUs ([`bench-results/amend`](../bench-results/amend/README.md)):
+
+| Open orders | Amend, keeps its place | Amend, moves | Cancel and new order |
+|---|---|---|---|
+| 1 | 1.9 µs | 2.3 µs | 5.0 µs |
+| 100,000 | 4.5 µs | 6.3 µs | 9.2 µs |
+
+A stream without amends runs as before over HTTP. The core alone takes 0.9% longer for a command at a spread of 5 ticks, and no difference shows at 50 ([D129](DECISIONS.md)).
+
 ## Many symbols
 
 1,048,576 commands of the same flow go to the engine from two senders, without HTTP, or to the books alone on one goroutine; each command's symbol is drawn uniformly or by Zipf ([D069](DECISIONS.md)). Median commands per second of 10 runs, with their range ([`summary.txt`](../bench-results/rented/v0.4.0/summary.txt), [`symbols/summary.txt`](../bench-results/rented/v0.4.0/symbols/summary.txt)). Time is that of a run of 0.4.0 against the run of 0.3.0 beside it, in the median pair:

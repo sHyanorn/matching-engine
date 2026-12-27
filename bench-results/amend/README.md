@@ -3,9 +3,14 @@
 Two questions: does a stream without the new commands run as fast as before,
 and what does an amend cost beside a cancel and a new order?
 
+- **A stream without them:** no difference shows in the load test and in the engine, but for one benchmark that is faster. The core takes 0.9% longer at sd=5 (95%: 0.4% to 1.4%), and at sd=50 no difference shows.
+- **An amend** takes 37 to 69% of the time of a cancel and a new order.
+
+The code did not change after 51f991c, which was measured. The tables are in [`summary.md`](summary.md), which `summary.py out` prints from the runs in [`out`](out).
+
 ## The rules, fixed before the first run
 
-- Before is f0b6a6c, version 0.4.0. After is the commit that `out/env.txt` names. Both run on one cloud VM with nothing else running, by `run.sh`, in 20 rounds.
+- Before is f0b6a6c, version 0.4.0. After is the commit that [`out/env.txt`](out/env.txt) names. Both run on one cloud VM with nothing else running, by `run.sh`, in 20 rounds.
 - A round runs three cases by turns: before, after, and same, which is before once more. Same shows how far two runs of one program lie apart. The benchmark programs are linked anew each round with a random layout, as where the linker puts the code moves the time by 1 to 3% (`../self-trade`).
 - In each round a benchmark runs three times for each case, by turns, and the median counts, as other machines on the host can hold one run up. The load test runs once for each case.
 - Three loads, none with an amend or a post-only order:

@@ -33,4 +33,4 @@ The package `book` has `CommandAmend`, `PostOnly`, `EventAmended`, `EventDequeue
 
 ## Upgrading
 
-**Copy the data directory first.** This version opens that of any earlier release as it is, with its orders and trades. Once it has started there, no earlier release can, whether or not an order was amended. v0.4.0 then ends with `command log version 6, this engine reads 2 to 5`. It reads nothing past that line and changes nothing. To go back, start it on the copy.
+**Copy the data directory first.** This version opens that of any earlier release as it is, with its orders and trades. Once it has started there, no earlier release can, whether or not an order was amended. v0.4.0 then ends with `command log version 6, this engine reads 2 to 5`, or with `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot. It applies nothing and changes nothing. To go back, start it on the copy.
