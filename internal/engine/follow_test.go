@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/testclock"
 )
 
 // ownModel makes each account's events on one symbol out of what the
@@ -280,6 +281,28 @@ func TestFollowAcrossRestarts(t *testing.T) {
 				t.Errorf("account %d on %s: %s", r.account, s, firstDifference(r.got[s], want))
 			}
 		}
+	}
+}
+
+// TestFollowWhileItTrades: an event that comes while a stream begins, after it
+// has read the account's place on that symbol, is told on the stream.
+func TestFollowWhileItTrades(t *testing.T) {
+	clock := testclock.New(nil)
+	e := newTestEngine(t, Config{Symbols: []string{"A", "B"}, Clock: clock.Now})
+	t.Cleanup(clock.ReleaseAll) // before the engine's cleanup, which waits for B
+	place1(t, e, 1, "A", book.Sell, 100, 2)
+	stalled, release := clock.Stall()
+	var stalling sync.WaitGroup
+	stalling.Go(func() { place1(t, e, 2, "B", book.Buy, 10, 1) })
+	<-stalled
+	begun := make(chan *Follower, 1)
+	go func() { begun <- follow(t, e, 1, nil, false) }()
+	waitFor(t, "the stream to have read the place on A and ask B", func() bool { return len(e.markets[1].in) == 1 })
+	place1(t, e, 2, "A", book.Buy, 100, 1)
+	release()
+	stalling.Wait()
+	if n := next(t, <-begun); n.Symbol != "A" || len(n.Events) != 1 || n.Events[0].Place.N != 1 {
+		t.Errorf("told %+v, want the fill on A", n)
 	}
 }
 
