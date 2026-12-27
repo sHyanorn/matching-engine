@@ -21,8 +21,7 @@ import (
 //	          ID symbol bits u8 | symbol length u8 | symbol |
 //	          records covered u64 | highest order-ID counter u64 |
 //	          history u32 | last Seq u64 | trades so far u64 |
-//	          the log's time i64 | 1 if the symbol is halted, u8 |
-//	          price of the last trade i64, 0 if there is none
+//	          the log's time i64 | 1 if the symbol is halted, u8
 //	resting:  count u32, then each resting order in queue order
 //	          (book.Book.Orders): order | account u32 |
 //	          client_id length u8 | client_id | amends u32, then if that
@@ -45,7 +44,8 @@ import (
 //	          of them numbered as many as the trades so far: Seq u64 |
 //	          timestamp i64 | taker's side u8 | taker's order ID u64 |
 //	          maker's order ID u64 | price i64 | qty i64 |
-//	          taker's account u32 | maker's account u32
+//	          taker's account u32 | maker's account u32. The last one's
+//	          price is the book's last price
 //	own:      what the accounts' own events need (D131): Seq of the newest
 //	          trade or end that is no longer held u64 | count u32, then each
 //	          account that has had one: account u32 | how many u64 | the sum
@@ -69,8 +69,7 @@ import (
 //
 // Version 4, which v0.5.0 writes, is read too. It has no stop prices, no parked
 // orders and no triggers, as there were none, and it does not tell a refused
-// amend's reason, which was would_trade. The price of the last trade is that of
-// the last one it holds, and unknown if the engine that wrote it held none.
+// amend's reason, which was would_trade.
 //
 // Version 3, of v0.3.0 to v0.4.0, is read too. It has no amends, as there
 // were none, and no section own, so the accounts' events are those after it.
@@ -123,7 +122,6 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	dst = le.AppendUint64(dst, m.tape.last)
 	dst = le.AppendUint64(dst, uint64(m.names.now))
 	dst = appendBool(dst, m.halted.Load())
-	dst = le.AppendUint64(dst, uint64(m.book.LastPrice()))
 
 	if m.names.undated != nil {
 		return nil, fmt.Errorf("engine: snapshot of %s: no record yet dates the ends of %d client_ids", m.symbol, len(m.names.undated))
@@ -340,10 +338,6 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			return bad("halted is %d, want 0 or 1", halted)
 		}
 	}
-	lastPrice := book.Price(0)
-	if version > 4 {
-		lastPrice = book.Price(r.u64())
-	}
 	ours := func(id book.OrderID) bool {
 		c := m.layout.counter(id)
 		return m.layout.symbol(id) == m.index && c > 0 && c <= counter
@@ -476,9 +470,6 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 			}
 		}
 	}
-	if version < 5 && len(trades) > 0 {
-		lastPrice = trades[len(trades)-1].Price
-	}
 	own := ownState{gone: lastSeq, ends: make([]ending, len(ring))}
 	if version > 3 {
 		if own, err = readOwn(r, version, len(ring), len(trades), lastSeq); err != nil {
@@ -487,6 +478,10 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	}
 	if r.short || len(r.b) > 0 {
 		return bad("%d bytes do not hold the sections their counts give", len(b))
+	}
+	lastPrice := book.Price(0) // also after trades, if the snapshot is of version 1
+	if len(trades) > 0 {
+		lastPrice = trades[len(trades)-1].Price
 	}
 	bk, err := book.Restore(orders(open), orders(parked), lastPrice, lastSeq)
 	if err != nil {
