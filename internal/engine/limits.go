@@ -49,7 +49,28 @@ func (m *market) admit(c book.Command, halted bool) reqKind {
 	return reqCommand
 }
 
-// refusal is the error for a request of a kind admit returned.
+// stopsFull reports whether account a has no room for another stop order, which
+// comes after the requests before in its batch. Those of them that are to be
+// parked count, though none is yet. One that they cancel or trigger still
+// counts too.
+func (m *market) stopsFull(a Account, before []request) bool {
+	n := 0
+	if l := m.orders.accounts[a]; l != nil {
+		n = l.parked
+	}
+	if n+len(before) < m.maxStops {
+		return false
+	}
+	for i := range before {
+		if b := &before[i]; b.kind == reqCommand && b.account == a && b.cmd.Kind == book.CommandNewOrder && b.cmd.StopPrice != 0 {
+			n++
+		}
+	}
+	return n >= m.maxStops
+}
+
+// refusal is the error for a request of a kind admit returned, or of
+// reqTooMany.
 func (m *market) refusal(k reqKind) error {
 	switch {
 	case m.log.err() != nil:
@@ -60,6 +81,8 @@ func (m *market) refusal(k reqKind) error {
 		return &InvalidError{Reason: book.ReasonInvalidStopPrice, Limits: m.limits}
 	case k == reqBadQty:
 		return &InvalidError{Reason: book.ReasonInvalidQty, Limits: m.limits}
+	case k == reqTooMany:
+		return fmt.Errorf("%w: the account has the most that it can have parked on %s, %d", ErrTooManyStops, m.symbol, m.maxStops)
 	}
 	return ErrHalted
 }

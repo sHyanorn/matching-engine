@@ -61,6 +61,7 @@ type envConfig struct {
 	symbols          []string      // engine.Config.Symbols; nil for btc and eth
 	trades           int           // engine.Config.Trades; 0 for the default
 	history          int           // engine.Config.History; 0 for the default
+	maxStops         int           // engine.Config.MaxStops; 0 for the default
 	dir              string        // engine.Config.DataDir; "" for a new one
 	noSelfTrade      bool          // not engine.Config.AllowSelfTrade: most tests trade between orders of account 1
 }
@@ -98,6 +99,7 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 		QueueSize: cfg.queueSize,
 		Trades:    cfg.trades,
 		History:   cfg.history,
+		MaxStops:  cfg.maxStops,
 		Clock:     clock.Now,
 		OnSync:    fsync.Observe,
 

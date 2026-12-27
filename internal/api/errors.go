@@ -66,6 +66,8 @@ func engineStatus(err error) (int, string) {
 		return http.StatusConflict, "client_id_reused"
 	case errors.Is(err, engine.ErrHalted):
 		return http.StatusConflict, "halted"
+	case errors.Is(err, engine.ErrTooManyStops):
+		return http.StatusConflict, "too_many_stops"
 	case errors.Is(err, engine.ErrTooManyStreams):
 		return http.StatusConflict, "too_many_streams"
 	case errors.Is(err, engine.ErrBusy):

@@ -36,8 +36,8 @@ Every error has the same shape:
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `unknown_trade`, `not_found` | No such symbol, order, trade or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
-| 409 | `order_finished`, `client_id_reused`, `amend_stale`, `amend_mismatch`, `would_trade`, `stop_reached`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders and no amends; nothing was applied. The other four: [the amend](#patch-v1ordersid) is not the next of its order, does not fit it, would make a `post_only` order trade, or names a stop price that is reached; nothing was applied. Before you send again after `halted`, read [what an answer says](#what-an-answer-says) |
-| 410 | `trades_dropped`, with `oldest_trade_id` in the error | Some of the trades asked for are no longer held |
+| 409 | `order_finished`, `client_id_reused`, `amend_stale`, `amend_mismatch`, `would_trade`, `stop_reached`, `too_many_stops`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders and no amends; nothing was applied. `too_many_stops`: the account has [the most stop orders](#stop-orders) that it can have parked on the symbol; nothing was applied. The other four: [the amend](#patch-v1ordersid) is not the next of its order, does not fit it, would make a `post_only` order trade, or names a stop price that is reached; nothing was applied. Before you send again after `halted`, read [what an answer says](#what-an-answer-says) |
+| 410 | `trades_dropped`, with `oldest_trade_id` in the error | Some of the trades asked for are no longer held. One command can make more than are held |
 | 413 | `body_too_large` | The request body is over 4 KB |
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
 | 503 | `busy` (with `Retry-After: 1`), `shutting_down` | Try again later, [with the same request](#what-an-answer-says); nothing was applied |
@@ -65,7 +65,7 @@ Without `order` it has not taken effect. Linux can fail a write and keep it all 
 - `client_id`: optional, at most 64 bytes, echoed back in order status. It makes a retry safe (see below).
 - The body is one JSON object. Field names are case-sensitive; unknown and repeated fields are rejected.
 
-`200 OK` once the order has been matched, with the order's status and the events it produced:
+`200 OK` once the order has been matched, with the order's status and the events it produced. The status is that after all that the order set off. If it rests and a [stop order](#stop-orders) that it triggered trades with it at once, `filled_qty` has that trade and `events` has not:
 
 ```json
 { "order": { ... order status ... }, "events": [ ... events ... ] }
@@ -120,7 +120,7 @@ It is `parked` when the answer comes: it trades with nobody and is not in the bo
 | `limit` with `gtc` | Trades up to its `price`, and what is left rests |
 | `market` with `ioc` | Trades at whatever prices rest, and what is left is canceled |
 
-Any other `type` and `tif` with a stop price gets `400 invalid_tif`.
+A `market` order with `gtc` or `post_only` gets `400 market_gtc`, as without a stop price. Any other `type` and `tif` with one gets `400 invalid_tif`.
 
 - **If the last trade has reached the stop price already,** the order is not taken: `200` with `"status": "rejected"` and `"reason": "stop_reached"`. The event has the price of that trade in `last_price`. Before the first trade of a symbol no price is reached.
 - **You are told of it** on [the stream `orders`](#your-own-orders-and-fills), with the event `triggered`.
@@ -128,14 +128,16 @@ Any other `type` and `tif` with a stop price gets `400 invalid_tif`.
 - **When a trade reaches several,** the order that made it is matched to its end first. Then they go one by one, a buy and a sell in turns: the buy with the lowest stop price first, the sell with the highest, and at one stop price the one that came first. Those that their own trades reach join them. No other order comes in between.
 - **In a halt** a new one gets `409 halted`, as any new order does. Those that are parked stay and can be canceled. As nothing trades, none is triggered.
 - **At one of its own account's orders** a triggered order stops [as a new one would](#orders-of-one-account).
+- **You can have 500 parked** on each symbol, or the number that the operator set ([D143](DECISIONS.md)). One more gets `409 too_many_stops`, and its `client_id` stays free. There is room again once a cancel is answered or one is triggered. An amend takes no room.
 - `DELETE`, the operator's cancel and [cancel on disconnect](#cancel-on-disconnect) take parked orders out as they do open ones.
 
-**What others can learn.** Nobody is told that your order is parked. The book, the trades, the stream and the answers to other accounts do not show it. Who triggers it gets an answer that ends before it and does not name it. Four things remain ([D138](DECISIONS.md)):
+**What others can learn.** Nobody is told that your order is parked. The book, the trades, the stream and the answers to other accounts do not show it. Who triggers it gets an answer that ends before it and does not name it. This remains ([D138](DECISIONS.md)):
 
 - Once it is triggered its trades are public as any are. They hold its order ID, and an old ID says that the order had waited.
 - The `seq` of the book counts one event for each cancel and amend of a parked order, and no price level changes with it. Refused orders and amends do the same.
-- `/metrics` counts it among the orders, the amends and the cancels of its symbol, while the book stays as it is. The size of the data directory grows as with any command. The operator can [close that](#operations).
+- `/metrics` counts it among the orders, the amends and the cancels of its symbol, while the book stays as it is. `matching_engine_data_dir_bytes` grows by 8 bytes more than for the same order without a stop price. `matching_engine_client_ids` counts its `client_id` for as long as it is parked, also after the time that a name is held for an ended order. The operator can [close `/metrics`](#operations).
 - An answer takes longer if the order sets off many stop orders.
+- Somebody with two accounts can trade with themselves between the best bid and the best ask, one price after the other. Each trade is a real one, and where it sets off orders of others they find them. A stop price close to the market is found first.
 
 ### `PATCH /v1/orders/{id}`
 
@@ -163,7 +165,7 @@ A refused amend changes nothing. Three get their number used up. The same amend 
 
 - `409 would_trade`: the order is `post_only`, and the price would make it trade.
 - `409 stop_reached`: the last trade has reached the new stop price. The message says what it was at.
-- `409 amend_mismatch`: the amend has a stop price and the order is not parked, or the other way round, or `price` does not fit the type of a parked order. So an amend that was sent for a parked order does not move it after it was triggered. Read the order's status once, and send the amend that fits it with the next number.
+- `409 amend_mismatch`: the amend has a stop price and the order is not parked, also if its `qty` is no more than has traded, or the other way round, or `price` does not fit the type of a parked order. So an amend that was sent for a parked order does not move it after it was triggered. Read the order's status once, and send the amend that fits it with the next number.
 
 After the others the number is still the next:
 
@@ -245,7 +247,7 @@ The events of one command, in order, as defined in `book/doc.go`:
   "price": 6500100, "qty": 120, "remaining_qty": 80, "requeued": true }
 ```
 
-`price` and `qty` are the new ones, and `remaining_qty` is what is open of it before the trades that may follow. With `"requeued": false` the order kept its place, and the event has the level. With `true` a `dequeued` follows, for the level it left and the quantity it had there, then its trades, and then `rested`, `canceled` with `self_trade`, or nothing if it filled. The amend of a parked order has its `stop_price` too, and with `true` a `parked` follows.
+`price` and `qty` are the new ones, and `remaining_qty` is what is open of it before the trades that may follow. With `"requeued": false` the order kept its place, and the event has the level. With `true` a `dequeued` follows, for the level it left and the quantity it had there, then its trades, and then `rested`, `canceled` with `self_trade`, or nothing if it filled. The amend of a parked order is this one event with its `stop_price` and without a level: with `false` the order kept its place among those with its stop price, and with `true` it went behind them.
 
 `parked` ends the events of a stop order, with `stop_price`, `qty` and the `price` of a limit order. What happens to it later comes on [the stream `orders`](#your-own-orders-and-fills).
 
@@ -374,7 +376,7 @@ You are told of a fill as soon as an order that trades is answered: once the com
 
 | `reason` of a `reset` | What happened |
 |---|---|
-| `dropped` | You were away too long. The symbol no longer holds all [trades](#get-v1tradessymbolafter117), [ended orders](#get-v1ordersid) and triggered ones since your place |
+| `dropped` | You were away too long, or one command made more events than the symbol holds, which can happen while you are there: an order that sweeps the book, or one that sets off many stop orders. The symbol no longer holds all [trades](#get-v1tradessymbolafter117), [ended orders](#get-v1ordersid) and triggered ones since your place |
 | `unknown_place` | You were told of events that the engine does not have: the machine crashed, or a backup was restored |
 | `unknown_symbol` | The engine does not serve this symbol. Drop its place |
 
@@ -676,7 +678,7 @@ One loop for each symbol follows the trades live and closes the gap after a brea
 
 **A trade you are given is final.** The engine answers once the trade is on disk, so a crash of the machine does not undo it. By default that is about 10 ms after it was made, and [longer with many symbols](REFERENCE.md#after-a-crash). A [restored backup](REFERENCE.md#backup-and-restore) can lack it. So can the engine after a disk has failed and only the engine was restarted, where [a start does not compare the log with the disk](REFERENCE.md#after-a-failed-disk). The trades on the public routes come sooner and [can be undone](#reconnecting-without-missing-or-doubling-a-trade).
 
-**Do not stay away too long.** Each symbol holds its last 100,000 trades, and fewer above 64 symbols. If you ask for one that is gone you get `410 trades_dropped`, never a list with a gap. The distance from your last trade to `oldest_trade_id` says how much room is left. Set `-trades` to the trades a second of your busiest symbol, times the longest break in seconds that you want to survive: 50 trades a second and an hour make 180,000. [What they cost](REFERENCE.md#memory-and-open-files).
+**Do not stay away too long.** Each symbol holds its last 100,000 trades, and fewer above 64 symbols. If you ask for one that is gone you get `410 trades_dropped`, never a list with a gap. One command that makes more trades than are held, as an order that sweeps the book can, has the same effect, however closely you follow. The distance from your last trade to `oldest_trade_id` says how much room is left. Set `-trades` to the trades a second of your busiest symbol, times the longest break in seconds that you want to survive: 50 trades a second and an hour make 180,000. [What they cost](REFERENCE.md#memory-and-open-files).
 
 Once a symbol's log has failed the answer is `500 log_failed`, as the last trades may not be on disk. Go on after the restart with the trade you have.
 
@@ -827,4 +829,4 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 
 The Go runtime and process metrics (`go_*`, `process_*`) are served too.
 
-The four counters of orders, amends, cancels and trades count REST requests and OE1 commands by the same rules, and a command is counted before its answer is sent. An OE1 command is counted once: a frame sent again and a frame replayed on a resume are not counted again, and a command the engine answers is counted even if its session has no connection left or has ended. `rejected` counts orders and amends the book refused (for example `fok_unfillable`, `would_trade` and `stop_reached`); `retried` counts orders answered by the order their `client_id` already names and amends whose order has what they ask for, and `invalid` includes `client_id_reused`; `failed` counts commands not applied because of a log failure or shutdown, and REST requests not applied because the server saw the client's connection closed before it queued the command. A command that took effect counts as `accepted`, `rejected`, `amended` or its cancel result even if its log then failed. Requests that name no configured symbol are not counted, nor is an amend or a cancel of an ID whose counter the engine has not issued yet ([D019](DECISIONS.md)). Any other goes to the symbol whose index the ID holds, even if that symbol did not issue it: it is written to that symbol's command log, answered `404 unknown_order`, and counted there as `unknown`.
+The four counters of orders, amends, cancels and trades count REST requests and OE1 commands by the same rules, and a command is counted before its answer is sent. An OE1 command is counted once: a frame sent again and a frame replayed on a resume are not counted again, and a command the engine answers is counted even if its session has no connection left or has ended. `rejected` counts orders and amends the book refused (for example `fok_unfillable`, `would_trade` and `stop_reached`); `retried` counts orders answered by the order their `client_id` already names and amends whose order has what they ask for, and `invalid` includes `client_id_reused` and `too_many_stops`; `failed` counts commands not applied because of a log failure or shutdown, and REST requests not applied because the server saw the client's connection closed before it queued the command. A command that took effect counts as `accepted`, `rejected`, `amended` or its cancel result even if its log then failed. Requests that name no configured symbol are not counted, nor is an amend or a cancel of an ID whose counter the engine has not issued yet ([D019](DECISIONS.md)). Any other goes to the symbol whose index the ID holds, even if that symbol did not issue it: it is written to that symbol's command log, answered `404 unknown_order`, and counted there as `unknown`.
