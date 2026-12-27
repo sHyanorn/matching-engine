@@ -114,7 +114,8 @@ const (
 	// Limit orders trade at their limit price or better. Any TIF is valid.
 	Limit OrderType = 1
 	// Market orders trade at any price and never rest. They carry Price 0
-	// and TIF IOC or FOK; GTC is rejected with ReasonMarketGTC.
+	// and TIF IOC or FOK; one that would rest is rejected with
+	// ReasonMarketGTC.
 	Market OrderType = 2
 )
 
@@ -136,8 +137,8 @@ func ParseOrderType(s string) (OrderType, bool) {
 // TIF (time in force) says what happens to the part of an order that does not
 // trade immediately. The zero value is invalid.
 //
-// Valid combinations: a Limit order takes GTC, IOC or FOK; a Market order
-// takes IOC or FOK.
+// Valid combinations: a Limit order takes any; a Market order takes IOC or
+// FOK.
 type TIF uint8
 
 // The time-in-force values. The numbers are stored in the command log: never
@@ -152,15 +153,22 @@ const (
 	// FOK (fill or kill): the order trades in full immediately, or is
 	// Rejected with ReasonFOKUnfillable without trading at all.
 	FOK TIF = 3
+	// PostOnly is GTC for an order that must not take: one that reaches a
+	// resting order's price, on arrival or by an amend, is Rejected with
+	// ReasonWouldTrade, whoever owns that order.
+	PostOnly TIF = 4
 )
 
-var tifNames = [...]string{GTC: "gtc", IOC: "ioc", FOK: "fok"}
+var tifNames = [...]string{GTC: "gtc", IOC: "ioc", FOK: "fok", PostOnly: "post_only"}
 
-// Valid reports whether t is GTC, IOC or FOK.
-func (t TIF) Valid() bool { return t == GTC || t == IOC || t == FOK }
+// Valid reports whether t is GTC, IOC, FOK or PostOnly.
+func (t TIF) Valid() bool { return t >= GTC && t <= PostOnly }
 
-// String returns the wire name, "gtc", "ioc" or "fok", or "TIF(n)" for an
-// invalid value.
+// rests reports whether what is left of an order with t rests.
+func (t TIF) rests() bool { return t == GTC || t == PostOnly }
+
+// String returns the wire name, "gtc", "ioc", "fok" or "post_only", or
+// "TIF(n)" for an invalid value.
 func (t TIF) String() string { return enumString(tifNames[:], t, "TIF") }
 
 // ParseTIF is the inverse of [TIF.String] for valid values; see [ParseSide]
@@ -176,7 +184,8 @@ func ParseTIF(s string) (TIF, bool) { return parseEnum[TIF](tifNames[:], s) }
 // internal queue node and hands out copies, so callers can never alias book
 // internals.
 //
-// Resting orders are always Limit GTC, with RestedSeq > 0 and Remaining > 0.
+// Resting orders are always Limit, GTC or PostOnly, with RestedSeq > 0 and
+// Remaining > 0.
 // An incoming order that does not rest, and a resting order that is filled
 // or canceled, is forgotten; the engine keeps its history for
 // GET /v1/orders/{id}. A snapshot of the book is its resting Orders, level by
@@ -192,8 +201,8 @@ type Order struct {
 	Type      OrderType
 	TIF       TIF
 	Owner     uint32 // Command.Owner of the order's new-order command
-	Price     Price  // limit price in ticks; 0 for a market order
-	Qty       Qty    // quantity originally submitted (Accepted.Qty)
+	Price     Price  // limit price in ticks, the last amend's if there is one; 0 for a market order
+	Qty       Qty    // quantity in all: Accepted.Qty, or Amended.Qty of the last amend
 	Filled    Qty    // cumulative traded quantity
 	Remaining Qty    // quantity still open; > 0 while the order rests
 	Timestamp int64  // Command.Timestamp of the order's new-order command

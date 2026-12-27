@@ -14,7 +14,8 @@ func TestCommandKindString(t *testing.T) {
 		{CommandCancel, "cancel"},
 		{CommandOperatorCancel, "operator_cancel"},
 		{0, "CommandKind(0)"},
-		{4, "CommandKind(4)"},
+		{CommandAmend, "amend"},
+		{5, "CommandKind(5)"},
 		{255, "CommandKind(255)"},
 	}
 	for _, tt := range tests {
@@ -29,6 +30,7 @@ func TestCommandValidate(t *testing.T) {
 	limit := Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: GTC, Price: 100, Qty: 10, Timestamp: 42}
 	market := Command{Kind: CommandNewOrder, OrderID: 2, Side: Sell, Type: Market, TIF: IOC, Qty: 5}
 	cancel := Command{Kind: CommandCancel, OrderID: 1, Timestamp: 43}
+	amend := Command{Kind: CommandAmend, OrderID: 1, Price: 100, Qty: 10, Timestamp: 44}
 	with := func(c Command, edit func(*Command)) Command {
 		edit(&c)
 		return c
@@ -42,6 +44,7 @@ func TestCommandValidate(t *testing.T) {
 		{"limit gtc", limit, ReasonNone},
 		{"limit ioc", with(limit, func(c *Command) { c.TIF = IOC }), ReasonNone},
 		{"limit fok", with(limit, func(c *Command) { c.TIF = FOK }), ReasonNone},
+		{"limit post-only", with(limit, func(c *Command) { c.TIF = PostOnly }), ReasonNone},
 		{"limit sell", with(limit, func(c *Command) { c.Side = Sell }), ReasonNone},
 		{"price and qty at min", with(limit, func(c *Command) { c.Price, c.Qty = 1, 1 }), ReasonNone},
 		{"price and qty at max", with(limit, func(c *Command) { c.Price, c.Qty = MaxPrice, MaxQty }), ReasonNone},
@@ -54,7 +57,7 @@ func TestCommandValidate(t *testing.T) {
 		{"cancel with zero timestamp", with(cancel, func(c *Command) { c.Timestamp = 0 }), ReasonNone},
 
 		{"zero command", Command{}, ReasonInvalidCommand},
-		{"unknown kind", with(limit, func(c *Command) { c.Kind = 4 }), ReasonInvalidCommand},
+		{"unknown kind", with(limit, func(c *Command) { c.Kind = 5 }), ReasonInvalidCommand},
 		{"largest kind", with(limit, func(c *Command) { c.Kind = 255 }), ReasonInvalidCommand},
 
 		{"order id zero", with(limit, func(c *Command) { c.OrderID = 0 }), ReasonInvalidOrderID},
@@ -63,8 +66,9 @@ func TestCommandValidate(t *testing.T) {
 		{"type zero", with(limit, func(c *Command) { c.Type = 0 }), ReasonInvalidType},
 		{"type unknown", with(limit, func(c *Command) { c.Type = 3 }), ReasonInvalidType},
 		{"tif zero", with(limit, func(c *Command) { c.TIF = 0 }), ReasonInvalidTIF},
-		{"tif unknown", with(limit, func(c *Command) { c.TIF = 4 }), ReasonInvalidTIF},
+		{"tif unknown", with(limit, func(c *Command) { c.TIF = 5 }), ReasonInvalidTIF},
 		{"market gtc", with(market, func(c *Command) { c.TIF = GTC }), ReasonMarketGTC},
+		{"market post-only", with(market, func(c *Command) { c.TIF = PostOnly }), ReasonMarketGTC},
 		{"limit price zero", with(limit, func(c *Command) { c.Price = 0 }), ReasonInvalidPrice},
 		{"limit price negative", with(limit, func(c *Command) { c.Price = -100 }), ReasonInvalidPrice},
 		{"limit price above max", with(limit, func(c *Command) { c.Price = MaxPrice + 1 }), ReasonInvalidPrice},
@@ -87,10 +91,23 @@ func TestCommandValidate(t *testing.T) {
 		{"cancel with qty", with(cancel, func(c *Command) { c.Qty = -3 }), ReasonUnexpectedField},
 		{"cancel with unknown side", with(cancel, func(c *Command) { c.Side = 3 }), ReasonUnexpectedField},
 		{"cancel with unknown type", with(cancel, func(c *Command) { c.Type = 3 }), ReasonUnexpectedField},
-		{"cancel with unknown tif", with(cancel, func(c *Command) { c.TIF = 4 }), ReasonUnexpectedField},
+		{"cancel with unknown tif", with(cancel, func(c *Command) { c.TIF = 5 }), ReasonUnexpectedField},
 		{"cancel with an owner", with(cancel, func(c *Command) { c.Owner = 1 }), ReasonUnexpectedField},
 		{"cancel allowed to self-trade", with(cancel, func(c *Command) { c.AllowSelfTrade = true }), ReasonUnexpectedField},
 		{"cancel with negative price", with(cancel, func(c *Command) { c.Price = -1 }), ReasonUnexpectedField},
+
+		{"amend", amend, ReasonNone},
+		{"amend at max", with(amend, func(c *Command) { c.Price, c.Qty = MaxPrice, MaxQty }), ReasonNone},
+		{"amend allowed to self-trade", with(amend, func(c *Command) { c.AllowSelfTrade = true }), ReasonNone},
+		{"amend id zero", with(amend, func(c *Command) { c.OrderID = 0 }), ReasonInvalidOrderID},
+		{"amend with side", with(amend, func(c *Command) { c.Side = Buy }), ReasonUnexpectedField},
+		{"amend with type", with(amend, func(c *Command) { c.Type = Limit }), ReasonUnexpectedField},
+		{"amend with tif", with(amend, func(c *Command) { c.TIF = PostOnly }), ReasonUnexpectedField},
+		{"amend with an owner", with(amend, func(c *Command) { c.Owner = 1 }), ReasonUnexpectedField},
+		{"amend without a price", with(amend, func(c *Command) { c.Price = 0 }), ReasonInvalidPrice},
+		{"amend with price above max", with(amend, func(c *Command) { c.Price = MaxPrice + 1 }), ReasonInvalidPrice},
+		{"amend without a quantity", with(amend, func(c *Command) { c.Qty = 0 }), ReasonInvalidQty},
+		{"amend with qty above max", with(amend, func(c *Command) { c.Qty = MaxQty + 1 }), ReasonInvalidQty},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -160,6 +177,7 @@ func FuzzCommandValidate(f *testing.F) {
 		{Kind: CommandCancel, OrderID: 1, Qty: 1},
 		{Kind: CommandCancel, OrderID: 1, Price: -1},
 		{Kind: CommandCancel, OrderID: 1, TIF: 9},
+		{Kind: CommandAmend, OrderID: 1, Price: MaxPrice, Qty: MaxQty},
 		{},
 	} {
 		f.Add(uint8(c.Kind), uint8(c.Side), uint8(c.Type), uint8(c.TIF), uint64(c.OrderID), int64(c.Price), int64(c.Qty), c.Timestamp)
@@ -203,13 +221,20 @@ func checkAccepted(t *testing.T, c Command) {
 				t.Fatalf("accepted limit %+v with price out of range", c)
 			}
 		case Market:
-			if c.Price != 0 || c.TIF == GTC {
+			if c.Price != 0 || c.TIF == GTC || c.TIF == PostOnly {
 				t.Fatalf("accepted market %+v that has a price or could rest", c)
 			}
 		}
 	case CommandCancel, CommandOperatorCancel:
 		if c != (Command{Kind: c.Kind, OrderID: c.OrderID, Timestamp: c.Timestamp}) {
 			t.Fatalf("accepted cancel %+v with stray fields", c)
+		}
+	case CommandAmend:
+		if c.Price < 1 || c.Price > MaxPrice || c.Qty < 1 || c.Qty > MaxQty {
+			t.Fatalf("accepted amend %+v with a price or qty out of range", c)
+		}
+		if c != (Command{Kind: c.Kind, OrderID: c.OrderID, Price: c.Price, Qty: c.Qty, Timestamp: c.Timestamp}) {
+			t.Fatalf("accepted amend %+v with stray fields", c)
 		}
 	default:
 		t.Fatalf("accepted %+v with an unknown kind", c)

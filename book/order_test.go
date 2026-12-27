@@ -56,7 +56,7 @@ func TestOrderTypeNames(t *testing.T) {
 }
 
 func TestTIFNames(t *testing.T) {
-	checkInputEnum(t, "TIF", map[TIF]string{GTC: "gtc", IOC: "ioc", FOK: "fok"}, ParseTIF)
+	checkInputEnum(t, "TIF", map[TIF]string{GTC: "gtc", IOC: "ioc", FOK: "fok", PostOnly: "post_only"}, ParseTIF)
 }
 
 func TestSideOpposite(t *testing.T) {

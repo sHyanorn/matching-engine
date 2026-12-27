@@ -24,8 +24,8 @@ func (b *Book) Orders(dst []Order) []Order {
 // priority, as Orders lists them.
 //
 // It refuses, with an error that names the order at fault and no book, an
-// order that is not a valid new order ([Command.Validate]) or not Limit
-// GTC, two orders with one ID, and every state [Book.CheckInvariants]
+// order that is not a valid new order ([Command.Validate]) or not one that
+// rests, two orders with one ID, and every state [Book.CheckInvariants]
 // rejects: quantities that do not add up, a broken time priority within a
 // level, a RestedSeq above lastSeq or a crossed book. It refuses a lastSeq
 // at or above 2^63, and so any RestedSeq there: a book takes about 29,000
@@ -42,7 +42,7 @@ func Restore(orders []Order, lastSeq uint64) (*Book, error) {
 		switch r := c.Validate(); {
 		case r != ReasonNone:
 			return nil, fmt.Errorf("book: restore: order %d: %v", ord.ID, r)
-		case ord.Type != Limit || ord.TIF != GTC:
+		case !ord.TIF.rests():
 			return nil, fmt.Errorf("book: restore: order %d: a %v %v order cannot rest", ord.ID, ord.Type, ord.TIF)
 		case b.orders.get(ord.ID) != nil:
 			return nil, fmt.Errorf("book: restore: order %d appears twice", ord.ID)

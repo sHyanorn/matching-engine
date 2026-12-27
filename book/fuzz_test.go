@@ -24,13 +24,15 @@ const (
 // 16 orders resting, the order index never grows here; the property test
 // requires that its run does.
 //
-//	byte 0: bits 0-1 operation (cancel when 2, new order otherwise),
-//	        bits 2-4 order type and TIF, bit 5 side, bit 6 makes a cancel
-//	        the operator's, bit 7 allows a new order to self-trade
+//	byte 0: bits 0-1 operation (cancel when 2, amend when 3, new order
+//	        otherwise), bits 2-4 order type and TIF, bit 5 side, bit 6 makes
+//	        a cancel the operator's, bit 7 allows a new or amended order to
+//	        self-trade
 //	byte 1: order ID, 1 + b%16, and owner of a new order, b/16%4
 //	byte 2: b >= 0xF0: extreme price, 1 for even b, MaxPrice for odd;
 //	        otherwise 92 + b%16, moved 6 ticks away from the other side
-//	        (down for a buy, up for a sell) unless bit 4 is set
+//	        (down for a buy, up for a sell) unless bit 4 is set; the side of
+//	        an amend serves only for this
 //	byte 3: b >= 0xF0: extreme quantity, MaxQty - b%2; otherwise 1 + b%16
 //	byte 4: b >= 0xF0: an invalid command, b%12 says which field it breaks
 func decodeCommands(data []byte) []Command {
@@ -67,12 +69,16 @@ func decodeCommands(data []byte) []Command {
 		}
 
 		var c Command
-		if ctl&0x03 == 2 {
+		switch ctl & 0x03 {
+		case 2:
 			c = cancel(id)
 			if ctl&0x40 != 0 {
 				c.Kind = CommandOperatorCancel
 			}
-		} else {
+		case 3:
+			c = amend(id, price, qty)
+			c.AllowSelfTrade = ctl&0x80 != 0
+		default:
 			switch (ctl >> 2) & 0x07 {
 			case 3:
 				c = ioc(id, side, price, qty)
@@ -82,7 +88,9 @@ func decodeCommands(data []byte) []Command {
 				c = market(id, side, qty)
 			case 6:
 				c = marketFOK(id, side, qty)
-			default: // 0, 1, 2 and 7: a GTC limit order
+			case 7:
+				c = postOnly(id, side, price, qty)
+			default: // 0, 1 and 2: a GTC limit order
 				c = limit(id, side, price, qty)
 			}
 			c.Owner, c.AllowSelfTrade = uint32(b[1]/16%4), ctl&0x80 != 0
@@ -91,7 +99,7 @@ func decodeCommands(data []byte) []Command {
 		if b[4] >= 0xF0 {
 			switch b[4] % 12 {
 			case 0:
-				c.Kind = CommandKind(4 + b[4]/12)
+				c.Kind = CommandKind(5 + b[4]/12)
 			case 1:
 				c.OrderID = 0
 			case 2:
@@ -99,7 +107,7 @@ func decodeCommands(data []byte) []Command {
 			case 3:
 				c.Type = OrderType(3 + b[4]/12)
 			case 4:
-				c.TIF = TIF(4 + b[4]/12)
+				c.TIF = TIF(5 + b[4]/12)
 			case 5:
 				c.Type, c.TIF, c.Price = Market, GTC, 0
 			case 6:
@@ -157,6 +165,20 @@ func FuzzBook(f *testing.F) {
 		0x30, 13, 0x12, 15, 0, // sell FOK 14 @ 94 x16: only 7 crossable, rejected
 		0x14, 14, 0x10, 5, 0, // buy market 15 x6: takes 103's last lot and 5 of 104's 7
 		0x00, 15, 0x10, 0, 0xf6, // invalid: price -246
+	})
+	f.Add([]byte{
+		0x00, 0, 0x10, 5, 0, // buy 1 @ 92 x6
+		0x00, 1, 0x10, 2, 0, // buy 2 @ 92 x3
+		0x20, 2, 0x1a, 3, 0, // sell 3 @ 102 x4
+		0x1c, 3, 0x1a, 1, 0, // buy PostOnly 4 @ 102: rejected
+		0x1c, 3, 0x18, 1, 0, // buy PostOnly 4 @ 100 x2
+		0x03, 3, 0x1a, 1, 0, // amend 4 to 102: rejected
+		0x20, 4, 0x18, 0, 0, // sell 5 @ 100 x1: takes 1 of order 4
+		0x03, 0, 0x10, 3, 0, // amend 1 to x4: keeps its place
+		0x03, 0, 0x10, 3, 0, // again: nothing changes
+		0x03, 0, 0x10, 8, 0, // amend 1 to x9: queues behind 2
+		0x03, 3, 0x18, 0, 0, // amend 4 to x1, which has traded: ends it
+		0x03, 1, 0x1a, 9, 0, // amend 2 to 102 x10: takes order 3, and 6 rest
 	})
 	r := rand.New(rand.NewPCG(7, 7))
 	for range 4 {
@@ -227,8 +249,10 @@ func TestDecodeCommands(t *testing.T) {
 	}{
 		{"limit, type 0", [5]byte{0x00, 0, 0x10, 0, 0}, base},
 		{"limit, type 1, op 1", [5]byte{0x05, 0, 0x11, 1, 0}, limit(1, Buy, 93, 2)},
-		{"limit, type 2, op 3", [5]byte{0x0b, 0, 0x11, 1, 0}, limit(1, Buy, 93, 2)},
-		{"limit, type 7", [5]byte{0x1c, 0, 0x10, 0, 0}, base},
+		{"limit, type 2", [5]byte{0x08, 0, 0x11, 1, 0}, limit(1, Buy, 93, 2)},
+		{"post-only", [5]byte{0x1c, 0, 0x10, 0, 0}, postOnly(1, Buy, 92, 1)},
+		{"amend", [5]byte{0x03, 2, 0x11, 1, 0}, amend(3, 93, 2)},
+		{"amend, sell offset, allowed to self-trade", [5]byte{0xa3, 0, 0x00, 0, 0}, allowed(amend(1, 98, 1))},
 		{"bit 6 ignored", [5]byte{0x40, 0, 0x10, 0, 0}, base},
 		{"IOC", [5]byte{0x0c, 0, 0x10, 0, 0}, ioc(1, Buy, 92, 1)},
 		{"FOK", [5]byte{0x10, 0, 0x10, 0, 0}, fok(1, Buy, 92, 1)},
@@ -245,11 +269,11 @@ func TestDecodeCommands(t *testing.T) {
 		{"owner", [5]byte{0x00, 0x70, 0x10, 0, 0}, with(func(c *Command) { c.Owner = 3 })},
 		{"allowed to self-trade", [5]byte{0x80, 0, 0x10, 0, 0}, with(func(c *Command) { c.AllowSelfTrade = true })},
 		{"operator's cancel", [5]byte{0x42, 0, 0x10, 0, 0}, Command{Kind: CommandOperatorCancel, OrderID: 1}},
-		{"invalid 0: kind", [5]byte{0x00, 0, 0x10, 0, 0xf0}, with(func(c *Command) { c.Kind = 24 })},
+		{"invalid 0: kind", [5]byte{0x00, 0, 0x10, 0, 0xf0}, with(func(c *Command) { c.Kind = 25 })},
 		{"invalid 1: order ID", [5]byte{0x00, 0, 0x10, 0, 0xf1}, with(func(c *Command) { c.OrderID = 0 })},
 		{"invalid 2: side", [5]byte{0x00, 0, 0x10, 0, 0xf2}, with(func(c *Command) { c.Side = 23 })},
 		{"invalid 3: type", [5]byte{0x00, 0, 0x10, 0, 0xf3}, with(func(c *Command) { c.Type = 23 })},
-		{"invalid 4: TIF", [5]byte{0x00, 0, 0x10, 0, 0xf4}, with(func(c *Command) { c.TIF = 24 })},
+		{"invalid 4: TIF", [5]byte{0x00, 0, 0x10, 0, 0xf4}, with(func(c *Command) { c.TIF = 25 })},
 		{"invalid 5: market GTC", [5]byte{0x00, 0, 0x10, 0, 0xf5}, with(func(c *Command) { c.Type, c.TIF, c.Price = Market, GTC, 0 })},
 		{"invalid 6: negative price", [5]byte{0x00, 0, 0x10, 0, 0xf6}, with(func(c *Command) { c.Price = -246 })},
 		{"invalid 7: price above max", [5]byte{0x00, 0, 0x10, 0, 0xf7}, with(func(c *Command) { c.Price = MaxPrice + 248 })},

@@ -15,8 +15,8 @@ import (
 //     the best level outward;
 //   - no level in a tree is empty, and each level's order count and total
 //     quantity equal those of its queue, whose links are consistent;
-//   - every resting order is a Limit GTC order on its tree's side at its
-//     level's price, with Remaining > 0 and Filled + Remaining = Qty;
+//   - every resting order is a Limit order, GTC or PostOnly, on its tree's
+//     side at its level's price, with Remaining > 0 and Filled + Remaining = Qty;
 //   - time priority: RestedSeq strictly increases from the head to the tail
 //     of every queue and never exceeds LastSeq;
 //   - the order index is consistent (orderIndex.check) and holds exactly
@@ -98,8 +98,8 @@ func (b *Book) checkLevel(s Side, l *levelNode) (int, error) {
 			return 0, fmt.Errorf("order %d: side %v in a %v level", o.ID, o.Side, s)
 		case o.Price != l.price:
 			return 0, fmt.Errorf("order %d: price %d in the level at %d", o.ID, o.Price, l.price)
-		case o.Type != Limit || o.TIF != GTC:
-			return 0, fmt.Errorf("order %d: a %v %v order is resting; only Limit GTC orders rest", o.ID, o.Type, o.TIF)
+		case o.Type != Limit || !o.TIF.rests():
+			return 0, fmt.Errorf("order %d: a %v %v order is resting; only Limit orders, GTC or PostOnly, rest", o.ID, o.Type, o.TIF)
 		case o.Remaining <= 0:
 			return 0, fmt.Errorf("order %d: Remaining %d is not positive", o.ID, o.Remaining)
 		case o.Filled < 0 || o.Filled+o.Remaining != o.Qty:

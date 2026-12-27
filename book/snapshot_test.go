@@ -175,7 +175,7 @@ func FuzzSnapshot(f *testing.F) {
 			case 1:
 				o.Side = Side(v % 4)
 			case 2:
-				o.Type, o.TIF = OrderType(v%3), TIF(v/3%4)
+				o.Type, o.TIF = OrderType(v%3), TIF(v/3%5)
 			case 3:
 				o.Price = Price(v)
 			case 4:

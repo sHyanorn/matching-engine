@@ -24,11 +24,11 @@ const (
 	ReasonInvalidOrderID  Reason = 2 // OrderID is 0
 	ReasonInvalidSide     Reason = 3 // Side is not Buy or Sell
 	ReasonInvalidType     Reason = 4 // Type is not Limit or Market
-	ReasonInvalidTIF      Reason = 5 // TIF is not GTC, IOC or FOK
+	ReasonInvalidTIF      Reason = 5 // TIF is not GTC, IOC, FOK or PostOnly
 	ReasonMarketGTC       Reason = 6 // a market order cannot rest, so it needs IOC or FOK
 	ReasonInvalidPrice    Reason = 7 // limit price outside [1, MaxPrice], or market price not 0
 	ReasonInvalidQty      Reason = 8 // quantity outside [1, MaxQty]
-	ReasonUnexpectedField Reason = 9 // a cancel sets a field that only new orders use
+	ReasonUnexpectedField Reason = 9 // a cancel or an amend sets a field that only new orders use
 
 	// Stateful rejections: found by the book against its current state and
 	// reported by EventRejected. The command was valid and changed nothing.
@@ -37,7 +37,7 @@ const (
 	// could not fill even with its owner's resting orders gets
 	// fok_unfillable, and not self_trade below.
 	ReasonDuplicateOrderID Reason = 10 // a new order reuses the ID of a resting order
-	ReasonUnknownOrder     Reason = 11 // a cancel names an ID that is not resting (never existed, filled or canceled)
+	ReasonUnknownOrder     Reason = 11 // a cancel or an amend names an ID that is not resting (never existed, filled or canceled)
 	ReasonFOKUnfillable    Reason = 12 // a FOK order cannot fill in full right now, so nothing traded
 
 	// Cancellations: reported by EventCanceled, whose Qty left the order
@@ -53,6 +53,15 @@ const (
 	// which never rested, and by EventRejected for a FOK order that would
 	// have reached one before it was filled, which traded nothing.
 	ReasonSelfTrade Reason = 16
+
+	// ReasonAmended: a CommandAmend asked for no more than the order had
+	// traded, so what was left of it is canceled.
+	ReasonAmended Reason = 17
+
+	// ReasonWouldTrade: a PostOnly order reached a resting order's price.
+	// Reported by EventRejected, for a new order or for an amend, which then
+	// leaves its order as it was.
+	ReasonWouldTrade Reason = 18
 )
 
 var reasonNames = [...]string{
@@ -73,6 +82,8 @@ var reasonNames = [...]string{
 	ReasonIOCRemainder:     "ioc_remainder",
 	ReasonOperatorCancel:   "operator_cancel",
 	ReasonSelfTrade:        "self_trade",
+	ReasonAmended:          "amended",
+	ReasonWouldTrade:       "would_trade",
 }
 
 // String returns the snake_case code, such as "invalid_price", or "Reason(n)"

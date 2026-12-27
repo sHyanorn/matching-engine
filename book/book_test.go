@@ -24,7 +24,7 @@ func apply(t *testing.T, b *Book, cmd Command) []Event {
 			t.Fatalf("event %d of %+v: Seq %d, Timestamp %d", i, cmd, e.Seq, e.Timestamp)
 		}
 	}
-	if len(evs) == 0 || b.seq != evs[len(evs)-1].Seq {
+	if len(evs) == 0 && cmd.Kind != CommandAmend || b.seq != before+uint64(len(evs)) {
 		t.Fatalf("%+v produced %d events, last Seq %d", cmd, len(evs), b.seq)
 	}
 	checkBook(t, b)
@@ -184,10 +184,9 @@ func TestApplyRandomGTC(t *testing.T) {
 // TestApplyAllocations pins the hot paths that must not allocate once the
 // output buffer has grown: a taker that fully fills against a resting maker
 // and a cancel, each both when the level survives and when it empties and
-// is removed from the tree, plus an IOC remainder, a rejected FOK and a
-// market fill. Resting allocates a node only when no freed node is waiting
-// (TestRestingReusesFreedNodes). Every
-// measured call is checked to take the intended path (the number and kind
+// is removed from the tree, plus an IOC remainder, a rejected FOK, a market
+// fill and amends. Resting allocates a node only when no freed node is waiting
+// (TestRestingReusesFreedNodes). Every measured call is checked to take the intended path (the number and kind
 // of its events), because AllocsPerRun rounds down: a path taken by only
 // some calls could hide one allocation per call.
 func TestApplyAllocations(t *testing.T) {
@@ -248,6 +247,20 @@ func TestApplyAllocations(t *testing.T) {
 			op:      func(i OrderID) Command { return market(1_000_000+i, Sell, 1) },
 			events:  2,
 			want:    EventTrade,
+		},
+		{
+			name:    "amend that keeps the place",
+			resting: func(id OrderID) Command { return limit(id, Buy, 50, 3) },
+			op:      func(i OrderID) Command { return amend(i, 50, 2) },
+			events:  1,
+			want:    EventAmended,
+		},
+		{
+			name:    "amend to another price",
+			resting: func(id OrderID) Command { return limit(id, Buy, 50, 1) },
+			op:      func(i OrderID) Command { return amend(i, 60, 2) },
+			events:  3,
+			want:    EventRested,
 		},
 		{
 			// Prices are a permutation of 1..runs+2 (37 is coprime with

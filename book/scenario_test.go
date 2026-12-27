@@ -2,7 +2,6 @@ package book
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -44,6 +43,7 @@ type scenario struct {
 
 // orderQty splits an order's Accepted.Qty as the conservation formula of the
 // package documentation does: Accepted = Traded + Canceled + Remaining.
+// Accepted is the total of the last amend, if there is one.
 type orderQty struct{ Accepted, Traded, Canceled, Remaining Qty }
 
 // The runner stamps each command before applying it: setup[i] with
@@ -192,6 +192,8 @@ func TestScenarioTables(t *testing.T) {
 		{"m1", m1Scenarios, 24, true},
 		{"m2", m2Scenarios, 12, false},
 		{"self trade", selfTradeScenarios, 10, false},
+		{"amend", amendScenarios, 16, false},
+		{"post-only", postOnlyScenarios, 6, false},
 	}
 	for _, tt := range tables {
 		if len(tt.table) < tt.min {
@@ -204,8 +206,8 @@ func TestScenarioTables(t *testing.T) {
 				t.Errorf("%s: duplicate scenario name", where)
 			}
 			names[sc.name] = true
-			if len(sc.want) == 0 {
-				t.Errorf("%s: no events wanted; every command produces at least one", where)
+			if len(sc.want) == 0 && sc.cmd.Kind != CommandAmend {
+				t.Errorf("%s: no events wanted; every command but an amend produces at least one", where)
 			}
 			for i, e := range sc.want {
 				if e.Timestamp != cmdTS || (i > 0 && e.Seq != sc.want[i-1].Seq+1) {
@@ -329,7 +331,7 @@ func newScenarioRun(t *testing.T, sc scenario) *scenarioRun {
 
 // apply applies c with out as the output buffer, checks the result and
 // returns what Apply returned. Whatever c is, it checks that:
-//   - Apply keeps out and appends at least one event;
+//   - Apply keeps out and appends to it;
 //   - Seq runs 1, 2, 3, ... across the scenario, LastSeq follows it, and
 //     every event carries c.Timestamp;
 //   - the events are exactly what the grammar, the field table and
@@ -347,8 +349,8 @@ func (r *scenarioRun) apply(label string, c Command, out []Event) []Event {
 
 	prefix := slices.Clone(out)
 	res := r.b.Apply(c, out)
-	if len(res) <= len(prefix) || !slices.Equal(res[:len(prefix)], prefix) {
-		t.Fatalf("%s: Apply returned%s\nwant the %d events passed in, then at least one more", label, formatEvents(res), len(prefix))
+	if len(res) < len(prefix) || !slices.Equal(res[:len(prefix)], prefix) {
+		t.Fatalf("%s: Apply returned%s\nwant the %d events passed in, then its own", label, formatEvents(res), len(prefix))
 	}
 	evs := res[len(prefix):]
 
@@ -371,9 +373,9 @@ func (r *scenarioRun) apply(label string, c Command, out []Event) []Event {
 	r.record(c, evs)
 
 	after, bids, asks := r.resting(), r.depth(Buy), r.depth(Sell)
-	if evs[0].Kind == EventRejected &&
+	if (len(evs) == 0 || evs[0].Kind == EventRejected) &&
 		(!maps.Equal(after, before) || !slices.Equal(bids, bidsBefore) || !slices.Equal(asks, asksBefore)) {
-		t.Errorf("%s: Rejected, but the book changed: bids %+v -> %+v, asks %+v -> %+v, orders %+v -> %+v",
+		t.Errorf("%s: Rejected or without events, but the book changed: bids %+v -> %+v, asks %+v -> %+v, orders %+v -> %+v",
 			label, bidsBefore, bids, asksBefore, asks, before, after)
 	}
 	r.checkOrders(label, after)
@@ -417,9 +419,12 @@ func (r *scenarioRun) record(c Command, evs []Event) {
 			r.entry(e.MakerID).order.Filled += e.Qty
 		case EventRested:
 			r.entry(e.OrderID).order.RestedSeq = e.Seq
+		case EventAmended:
+			o := &r.entry(e.OrderID).order
+			o.Price, o.Qty = e.Price, e.Qty
 		case EventCanceled:
 			r.entry(e.OrderID).canceled += e.Qty
-		case EventRejected:
+		case EventRejected, EventDequeued:
 			// Changes no order.
 		}
 	}
@@ -461,8 +466,8 @@ func (r *scenarioRun) checkOrders(label string, after map[OrderID]Order) {
 		case rests:
 			want := l.order
 			want.Remaining = want.Qty - want.Filled
-			if o != want || l.canceled != 0 || o.Type != Limit || o.TIF != GTC || o.RestedSeq == 0 || o.Remaining <= 0 {
-				t.Errorf("%s: Order(%d) = %+v\nits events say %+v, canceled %d; a resting order is limit GTC with RestedSeq > 0 and Remaining > 0",
+			if o != want || l.canceled != 0 || o.Type != Limit || !o.TIF.rests() || o.RestedSeq == 0 || o.Remaining <= 0 {
+				t.Errorf("%s: Order(%d) = %+v\nits events say %+v, canceled %d; a resting order is limit GTC or PostOnly with RestedSeq > 0 and Remaining > 0",
 					label, id, o, want, l.canceled)
 			}
 		case accepted && l.order.Qty != l.order.Filled+l.canceled:
@@ -577,10 +582,10 @@ func compareL2Key(a, b l2Key) int {
 // The property and fuzz tests pass before from a restingModel, built from
 // the event stream alone, so neither the expected makers nor their time
 // priority are taken from the book under test.
+//
+// An amend that queues its order again is checked as a new order for what is
+// open of it, behind the two events that take it from its place.
 func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error {
-	if len(evs) == 0 {
-		return errors.New("no events")
-	}
 	// Level totals and order counts before c, updated as the expected events
 	// change them.
 	level := make(map[l2Key]Qty)
@@ -610,20 +615,49 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 	if why := c.Validate(); why != ReasonNone {
 		return only(rejected(why))
 	}
+	first := []Event{{Kind: EventAccepted, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: c.Qty}}
 	if c.Kind != CommandNewOrder {
-		why := ReasonUserCancel
-		if c.Kind == CommandOperatorCancel {
-			why = ReasonOperatorCancel
-		}
 		o, ok := before[c.OrderID]
 		if !ok {
 			return only(rejected(ReasonUnknownOrder))
 		}
 		k := l2Key{o.Side, o.Price}
-		return only(Event{
+		left := Event{
 			Kind: EventCanceled, OrderID: o.ID, Side: o.Side, Price: o.Price, Qty: o.Remaining,
-			Reason: why, LevelSide: o.Side, LevelQty: level[k] - o.Remaining, LevelOrders: orders[k] - 1,
-		})
+			LevelSide: o.Side, LevelQty: level[k] - o.Remaining, LevelOrders: orders[k] - 1,
+		}
+		open := c.Qty - o.Filled
+		switch {
+		case c.Kind == CommandCancel:
+			left.Reason = ReasonUserCancel
+			return only(left)
+		case c.Kind == CommandOperatorCancel:
+			left.Reason = ReasonOperatorCancel
+			return only(left)
+		case open <= 0:
+			left.Reason = ReasonAmended
+			return only(left)
+		case c.Price == o.Price && c.Qty == o.Qty:
+			if len(evs) != 0 {
+				return fmt.Errorf("%d events for an amend that changes nothing", len(evs))
+			}
+			return nil
+		}
+		amended := Event{Kind: EventAmended, OrderID: o.ID, MakerID: OrderID(open), Side: o.Side, Price: c.Price, Qty: c.Qty}
+		if c.Price == o.Price && c.Qty < o.Qty {
+			amended.LevelSide, amended.LevelQty, amended.LevelOrders = o.Side, level[k]-(o.Qty-c.Qty), orders[k]
+			return only(amended)
+		}
+		left.Kind = EventDequeued
+		first = []Event{amended, left}
+		level[k], orders[k] = left.LevelQty, left.LevelOrders
+		c = Command{
+			Kind: CommandNewOrder, OrderID: o.ID, Side: o.Side, Type: o.Type, TIF: o.TIF, Owner: o.Owner,
+			AllowSelfTrade: c.AllowSelfTrade, Price: c.Price, Qty: open,
+		}
+	} else if _, dup := before[c.OrderID]; dup {
+		// A resting ID wins over every other reason below.
+		return only(rejected(ReasonDuplicateOrderID))
 	}
 
 	// A valid new order: the makers it can trade with, in priority order.
@@ -646,10 +680,8 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 		}
 	})
 
-	// Stateful checks, in the book's fixed order: a resting ID wins over an
-	// unfillable FOK, so the reason is deterministic.
-	if _, dup := before[c.OrderID]; dup {
-		return only(rejected(ReasonDuplicateOrderID))
+	if c.TIF == PostOnly && len(makers) > 0 {
+		return only(rejected(ReasonWouldTrade))
 	}
 	if c.TIF == FOK && crossable < c.Qty {
 		return only(rejected(ReasonFOKUnfillable))
@@ -671,14 +703,16 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 			return only(rejected(ReasonSelfTrade))
 		}
 	}
-	if evs[0].Kind == EventRejected {
-		return fmt.Errorf("valid order rejected with %v (crossable qty %d)", evs[0].Reason, crossable)
+	if len(evs) < len(first) {
+		return fmt.Errorf("%d events (crossable qty %d), want first %+v", len(evs), crossable, first)
 	}
-	if err := match(evs[0], Event{Kind: EventAccepted, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: c.Qty}); err != nil {
-		return err
+	for i, want := range first {
+		if err := match(evs[i], want); err != nil {
+			return err
+		}
 	}
 
-	left, rest := c.Qty, evs[1:]
+	left, rest := c.Qty, evs[len(first):]
 	for _, m := range makers {
 		if left == 0 {
 			break
@@ -708,14 +742,14 @@ func checkCommandEvents(c Command, evs []Event, before map[OrderID]Order) error 
 		return nil // a fully filled order ends with its last trade
 	}
 
-	// What is left rests (GTC) or is canceled (IOC, limit or market), or, if an
+	// What is left rests (GTC, PostOnly) or is canceled (IOC, limit or market), or, if an
 	// order of the same owner is next, is canceled whatever its type. A FOK
 	// order never gets here: it passed the crossable check above, so the
 	// makers covered its whole quantity and it returned as filled.
 	want := Event{Kind: EventCanceled, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: left, Reason: ReasonIOCRemainder}
 	if self >= 0 {
 		want.Reason = ReasonSelfTrade
-	} else if c.TIF == GTC {
+	} else if c.TIF.rests() {
 		k := l2Key{c.Side, c.Price}
 		want = Event{
 			Kind: EventRested, OrderID: c.OrderID, Side: c.Side, Price: c.Price, Qty: left,
@@ -1363,13 +1397,13 @@ func invalidCommandScenarios() []scenario {
 		why  Reason
 	}{
 		{"zero command", Command{}, ReasonInvalidCommand},
-		{"unknown kind echoes its order id", edit(buy, func(c *Command) { c.Kind = 4 }), ReasonInvalidCommand},
+		{"unknown kind echoes its order id", edit(buy, func(c *Command) { c.Kind = 5 }), ReasonInvalidCommand},
 		{"new order with id 0", edit(buy, func(c *Command) { c.OrderID = 0 }), ReasonInvalidOrderID},
 		{"side 0", edit(buy, func(c *Command) { c.Side = 0 }), ReasonInvalidSide},
 		{"side 3", edit(buy, func(c *Command) { c.Side = 3 }), ReasonInvalidSide},
 		{"type 0", edit(buy, func(c *Command) { c.Type = 0 }), ReasonInvalidType},
 		{"tif 0", edit(buy, func(c *Command) { c.TIF = 0 }), ReasonInvalidTIF},
-		{"tif 4", edit(buy, func(c *Command) { c.TIF = 4 }), ReasonInvalidTIF},
+		{"tif 5", edit(buy, func(c *Command) { c.TIF = 5 }), ReasonInvalidTIF},
 		{"market gtc", edit(buy, func(c *Command) { c.Type, c.Price = Market, 0 }), ReasonMarketGTC},
 		{"market with a price", edit(buy, func(c *Command) { c.Type, c.TIF = Market, IOC }), ReasonInvalidPrice},
 		{"limit price 0", edit(buy, func(c *Command) { c.Price = 0 }), ReasonInvalidPrice},
