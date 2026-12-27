@@ -197,8 +197,16 @@ func streamAcrossKills(t *testing.T, idle []string) {
 	r := rand.New(rand.NewPCG(11, 12))
 	p := start()
 	for range kills {
+		// A slow machine trades less in the same time, so a kill waits for
+		// the cuts too.
+		cut := network.cuts.Load() + 10
 		_, wait := f.run(t, p)
 		time.Sleep(time.Duration(100+r.IntN(300)) * time.Millisecond)
+		for deadline := time.Now().Add(waitFor); network.cuts.Load() < cut; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the network was cut %d times, want %d", network.cuts.Load(), cut)
+			}
+		}
 		p.kill(t)
 		wait()
 		p = start()
@@ -277,9 +285,6 @@ func streamAcrossKills(t *testing.T, idle []string) {
 		if len(s.ends) != ended {
 			t.Errorf("account %d was told of the ends of %d orders, %d have ended", account, len(s.ends), ended)
 		}
-	}
-	if n := network.cuts.Load(); n < 50 {
-		t.Errorf("%d cuts, want more", n)
 	}
 	t.Logf("%d kills, %d connections cut, %d subscriptions, %d orders", kills, network.cuts.Load(), joins, len(f.byID))
 
