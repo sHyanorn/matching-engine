@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Usage: bench-results/stops/tail.sh COMMIT ROUNDS OUT
+# Usage: bench-results/stops/tail.sh COMMIT ROUNDS OUT [GOGC]
 #
 # From a clone of this repository: the load test of run.sh on one engine, that
 # of COMMIT, with 100,000 orders beside the load that it does not reach. Three
 # cases by turns in each of ROUNDS rounds: none, parked, with stop orders, and
 # resting, with limit orders in the book at the same prices. OUT gets a report
 # of loadgen for each round and case. A round that is there is not run again.
+# With GOGC, 100 or off, the engine runs with that setting of Go's garbage
+# collector and tells what it does, which goes to a file beside each report.
 set -euo pipefail
-commit=$1 rounds=$2 out=$3 addr=127.0.0.1:18080
+commit=$1 rounds=$2 out=$3 gogc=${4:-} addr=127.0.0.1:18080
 mkdir -p "$out"
 out=$(realpath "$out")
 tmp=$(mktemp -d)
@@ -25,7 +27,7 @@ git archive "$commit" | tar -x -C "$tmp/tree"
 } > "$out/env.txt"
 
 start() {
-	"$tmp/engine" -addr $addr -data "$tmp/data" -symbols BTC-USD -keys "$tmp/keys" -allow-self-trade -max-stops 100000 2> "$tmp/log" > /dev/null &
+	env ${gogc:+GOGC=$gogc GODEBUG=gctrace=1} "$tmp/engine" -addr $addr -data "$tmp/data" -symbols BTC-USD -keys "$tmp/keys" -allow-self-trade -max-stops 100000 2> "$tmp/log" > /dev/null &
 	pid=$!
 	until curl -fs http://$addr/healthz > /dev/null; do sleep 0.1; done
 }
@@ -66,5 +68,6 @@ for ((r = 1; r <= rounds; r++)); do
 		"$tmp/loadgen" -addr $addr -key-file "$tmp/key" -rate 10000 -warmup 2s -duration 10s -out "$tmp/report.json" > /dev/null || echo "round $r, $c: invalid" >&2
 		stop
 		mv "$tmp/report.json" "$out/$r-$c.json"
+		[ -z "$gogc" ] || grep '^gc ' "$tmp/log" > "$out/$r-$c.gc" || true # none with off
 	done
 done
