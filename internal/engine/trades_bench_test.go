@@ -24,7 +24,7 @@ func BenchmarkTradesHeld(b *testing.B) {
 				OrderID: layout16.orderID(uint64(2*i+1), 0), MakerID: layout16.orderID(uint64(2*i+2), 0), Price: 100, Qty: 1}
 			m.tape.record(evs, 1, makers)
 		}
-		m.book, _ = book.Restore(nil, uint64(n))
+		m.book, _ = book.Restore(nil, nil, 0, uint64(n))
 		snap, err := m.appendSnapshot(nil, 1)
 		if err != nil {
 			b.Fatal(err)
