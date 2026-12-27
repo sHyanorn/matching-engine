@@ -47,7 +47,7 @@ func step(m *market, rec logRecord) (stepReply, bool) {
 	if rec.clientID != "" && c.Kind == book.CommandNewOrder {
 		var held bool
 		if n, held = m.names.table.claim(rec.account, rec.clientID, c, true); held {
-			r := taken{request{kind: reqRetry}, n}
+			r := request{kind: reqRetry, name: n}
 			if !n.asks(m.layout, c) {
 				r.kind = reqReused
 			}

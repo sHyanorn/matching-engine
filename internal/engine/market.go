@@ -38,16 +38,11 @@ type request struct {
 	amend    uint32 // the number of an amend
 	cmd      book.Command
 	clientID string
+	name     *name // the client_id's: the order's own, or for a retry the one that holds it
 	read     func()
 	reply    chan response
 	sink     Sink
 	tag      uint64
-}
-
-// taken is a request that the symbol's goroutine has taken from the queue.
-type taken struct {
-	request
-	name *name // the client_id's: the order's own, or for a retry the one that holds it
 }
 
 type response struct {
@@ -74,7 +69,7 @@ type market struct {
 	clock      func() int64
 	book       *book.Book
 	log        *cmdLog
-	batch      []taken
+	batch      []request
 	touched    []Sink // sinks that got a reply in this batch, in order, without repeats of the last
 	logBuf     []byte
 	recEnds    []int        // end offset in logBuf of each command's record
@@ -237,7 +232,7 @@ func (m *market) run(core *spin.Lease) {
 		if !open {
 			return
 		}
-		m.batch = append(m.batch[:0], taken{request: r})
+		m.batch = append(m.batch[:0], r)
 		open = m.drain()
 		m.process(m.batch)
 		m.countOpen()
@@ -275,7 +270,7 @@ func (m *market) drain() bool {
 			if !ok {
 				return false
 			}
-			m.batch = append(m.batch, taken{request: r})
+			m.batch = append(m.batch, r)
 		default:
 			return true
 		}
@@ -301,7 +296,7 @@ func (m *market) drain() bool {
 // leaves the batch in the file, so the batch is applied. When every batch
 // is fsynced, the commands applied after a failed write or fsync get the
 // error too, with their events: durability was promised and is unknown.
-func (m *market) process(batch []taken) {
+func (m *market) process(batch []request) {
 	m.logBuf, m.recEnds = m.logBuf[:0], m.recEnds[:0]
 	halted := m.halted.Load() // after the records so far
 	for i := range batch {
@@ -417,7 +412,7 @@ func (m *market) process(batch []taken) {
 // without logging it: with that order's status if r asks for the same, and
 // an error otherwise. The status comes with the log's failure, if any, as the
 // order may not last (D123).
-func (m *market) retry(r *taken) response {
+func (m *market) retry(r *request) response {
 	id := r.name.order
 	st, found := m.orders.lookup(id)
 	switch {
@@ -436,7 +431,7 @@ func (m *market) retry(r *taken) response {
 // there is nothing to do and to log. An amend of the same order in before,
 // the requests before r in the batch, can change that, and then apply finds
 // out.
-func (m *market) asAsked(r *taken, before []taken) bool {
+func (m *market) asAsked(r *request, before []request) bool {
 	if _, todo, err := m.orders.amendable(r.cmd, r.account, r.amend); todo || err != nil {
 		return false
 	}
@@ -452,7 +447,7 @@ func (m *market) asAsked(r *taken, before []taken) bool {
 // refused or asks for what its order has. An amend that was done or refused
 // by the book before is no new one, and gets the answer it got. The status
 // comes with the log's failure, if any, as for a retry (D123).
-func (m *market) notLogged(r *taken) response {
+func (m *market) notLogged(r *request) response {
 	if r.cmd.Kind == book.CommandAmend {
 		st, todo, err := m.orders.amendable(r.cmd, r.account, r.amend)
 		if !todo && err == nil {
