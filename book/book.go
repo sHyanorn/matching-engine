@@ -156,7 +156,7 @@ func (b *Book) newOrder(out []Event, cmd *Command) []Event {
 // enter is the end of newOrder for an order that is not new: it matches the
 // order of cmd, whose Qty is what is open of it, and rests or cancels what is
 // left. filled is what of the order traded before, and placed is the Timestamp
-// of its own command. newOrder does without the call, which cost it 1.5%
+// of its own command. newOrder does without the call, which costs it time
 // (D139).
 func (b *Book) enter(out []Event, cmd *Command, filled Qty, placed int64) []Event {
 	out, remaining, self := b.match(out, cmd)
