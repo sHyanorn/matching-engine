@@ -164,6 +164,7 @@ func TestCheckInvariantsCatchesCorruption(t *testing.T) {
 		{"the index does not point at the parked order alone", func(b *Book) { b.orders.put(21, parked(b, 21)) }},
 		{"stop index holds 4 orders, the queues 3", func(b *Book) { b.stops.index.put(999, parked(b, 21)) }},
 		{"stop index: counts 4 entries, holds 3", func(b *Book) { b.stops.index.n++ }},
+		{"the next stop prices are 111 and 90, reached false; the trees have 110 and 90", func(b *Book) { b.stops.nextBuy++ }},
 		{"buy stop level free list: node 0 holds level 110", func(b *Book) { b.stops.buys.free = b.stops.buys.best }},
 	}
 	for _, c := range cases {
@@ -181,7 +182,7 @@ func TestCheckInvariantsCatchesCorruption(t *testing.T) {
 // only the raw price-order check can see that the best bid is really the
 // worst, and that the book below is crossed (bid 101 against ask 100).
 func TestCheckInvariantsCatchesSwappedSides(t *testing.T) {
-	b := &Book{bids: newLevelTree(Sell), asks: newLevelTree(Buy), orders: newOrderIndex()}
+	b := &Book{bids: newLevelTree(Sell), asks: newLevelTree(Buy), orders: newOrderIndex(), stops: newStopBook()}
 	for _, c := range []Command{limit(1, Buy, 99, 5), limit(2, Buy, 101, 5), limit(3, Sell, 100, 5)} {
 		b.Apply(c, nil)
 	}

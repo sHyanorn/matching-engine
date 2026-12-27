@@ -13,12 +13,16 @@ type stopBook struct {
 	// order a higher one than those before it, so get spares most new orders
 	// the look into the index (D139).
 	highest OrderID
+	// nextBuy and nextSell are the best prices of the two trees, or prices
+	// that no trade reaches. They spare each match a look at two levels.
+	nextBuy, nextSell Price
+	reached           bool // a trade of the command has reached one of them
 }
 
 // newStopBook leaves the index to the first order that is parked, as a book
 // of an idle symbol among thousands should be small.
 func newStopBook() stopBook {
-	return stopBook{buys: newLevelTree(Sell), sells: newLevelTree(Buy)}
+	return stopBook{buys: newLevelTree(Sell), sells: newLevelTree(Buy), nextBuy: MaxPrice + 1}
 }
 
 // get returns the parked order with this ID, or nil.
@@ -37,6 +41,24 @@ func (s *stopBook) side(sd Side) *levelTree {
 	return &s.sells
 }
 
+// traded notes trades from price first to price last.
+func (s *stopBook) traded(first, last Price) {
+	if max(first, last) >= s.nextBuy || min(first, last) <= s.nextSell {
+		s.reached = true
+	}
+}
+
+// setNext follows a change of the trees.
+func (s *stopBook) setNext() {
+	s.nextBuy, s.nextSell = MaxPrice+1, 0
+	if s.buys.best != nil {
+		s.nextBuy = s.buys.best.price
+	}
+	if s.sells.best != nil {
+		s.nextSell = s.sells.best.price
+	}
+}
+
 // add puts o behind the other orders of its stop price.
 func (s *stopBook) add(o *orderNode) {
 	tree := s.side(o.Side)
@@ -50,6 +72,7 @@ func (s *stopBook) add(o *orderNode) {
 	}
 	s.index.put(o.ID, o)
 	s.highest = max(s.highest, o.ID)
+	s.setNext()
 }
 
 // remove takes o out.
@@ -61,6 +84,7 @@ func (s *stopBook) remove(o *orderNode) {
 		tree := s.side(o.Side)
 		tree.remove(level)
 		tree.release(level)
+		s.setNext()
 	}
 }
 
@@ -93,10 +117,12 @@ func (b *Book) newStop(out []Event, cmd *Command) []Event {
 	out = b.emit(out, cmd.Timestamp, Event{
 		Kind: EventAccepted, OrderID: cmd.OrderID, Side: cmd.Side, Price: cmd.Price, Qty: cmd.Qty,
 	})
-	return b.park(out, cmd.Timestamp, b.node(Order{
+	o := b.node()
+	o.Order = Order{
 		ID: cmd.OrderID, Side: cmd.Side, Type: cmd.Type, TIF: cmd.TIF, Owner: cmd.Owner, Price: cmd.Price,
 		Qty: cmd.Qty, Remaining: cmd.Qty, Timestamp: cmd.Timestamp, StopPrice: cmd.StopPrice,
-	}))
+	}
+	return b.park(out, cmd.Timestamp, o)
 }
 
 // park parks o at the time ts.

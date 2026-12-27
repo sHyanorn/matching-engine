@@ -55,7 +55,7 @@ func New() *Book {
 // The functions below take cmd by pointer, as copying it from each to the
 // next cost 2 to 3% (D095). None of them changes or keeps it.
 func (b *Book) Apply(cmd Command, out []Event) []Event {
-	if r := cmd.Validate(); r != ReasonNone {
+	if r := cmd.validate(); r != ReasonNone {
 		return b.reject(out, &cmd, r)
 	}
 	switch cmd.Kind {
@@ -68,8 +68,9 @@ func (b *Book) Apply(cmd Command, out []Event) []Event {
 		} else {
 			out = b.amend(out, &cmd)
 		}
-		if b.stops.index.len() > 0 {
+		if b.stops.reached {
 			out = b.trigger(out, from, &cmd)
+			b.stops.reached = false
 		}
 		return out
 	}
@@ -141,12 +142,22 @@ func (b *Book) newOrder(out []Event, cmd *Command) []Event {
 	out = b.emit(out, cmd.Timestamp, Event{
 		Kind: EventAccepted, OrderID: cmd.OrderID, Side: cmd.Side, Price: cmd.Price, Qty: cmd.Qty,
 	})
-	return b.enter(out, cmd, 0, cmd.Timestamp)
+	out, remaining, self := b.match(out, cmd)
+	switch {
+	case remaining == 0:
+		// Fully filled: the order's last event was its last Trade.
+		return out
+	case cmd.TIF.rests() && !self:
+		return b.rest(out, cmd, remaining, 0, cmd.Timestamp)
+	}
+	return b.cancelRest(out, cmd, remaining, self)
 }
 
-// enter matches the order of cmd, whose Qty is what is open of it, and rests
-// or cancels what is left. filled is what of the order traded before, and
-// placed is the Timestamp of its own command.
+// enter is the end of newOrder for an order that is not new: it matches the
+// order of cmd, whose Qty is what is open of it, and rests or cancels what is
+// left. filled is what of the order traded before, and placed is the Timestamp
+// of its own command. newOrder does without the call, which cost it 1.5%
+// (D139).
 func (b *Book) enter(out []Event, cmd *Command, filled Qty, placed int64) []Event {
 	out, remaining, self := b.match(out, cmd)
 	switch {
@@ -156,9 +167,12 @@ func (b *Book) enter(out []Event, cmd *Command, filled Qty, placed int64) []Even
 	case cmd.TIF.rests() && !self:
 		return b.rest(out, cmd, remaining, filled, placed)
 	}
-	// An IOC, a market order (which is always IOC or FOK), or one that
-	// reached its owner's: what did not trade at once is canceled and never
-	// rests.
+	return b.cancelRest(out, cmd, remaining, self)
+}
+
+// cancelRest cancels what is left of an IOC, of a market order (which is always
+// IOC or FOK), or of an order that reached its owner's (self): it never rests.
+func (b *Book) cancelRest(out []Event, cmd *Command, remaining Qty, self bool) []Event {
 	why := ReasonIOCRemainder
 	if self {
 		why = ReasonSelfTrade
@@ -189,6 +203,8 @@ func (b *Book) reaches(cmd *Command) bool {
 func (b *Book) match(out []Event, cmd *Command) (_ []Event, remaining Qty, self bool) {
 	opposite := b.side(cmd.Side.Opposite())
 	remaining = cmd.Qty
+	first := len(out)
+levels:
 	for remaining > 0 {
 		level := opposite.best
 		if level == nil || !crosses(cmd, level.price) {
@@ -197,9 +213,9 @@ func (b *Book) match(out []Event, cmd *Command) (_ []Event, remaining Qty, self 
 		for remaining > 0 && level.head != nil {
 			maker := level.head
 			if maker.Owner == cmd.Owner && cmd.Owner != 0 && !cmd.AllowSelfTrade {
-				return out, remaining, true
+				self = true
+				break levels
 			}
-			b.last = level.price
 			q := min(remaining, maker.Remaining)
 			remaining -= q
 			maker.Filled += q
@@ -224,7 +240,11 @@ func (b *Book) match(out []Event, cmd *Command) (_ []Event, remaining Qty, self 
 			opposite.release(level) // after its last event, which read level
 		}
 	}
-	return out, remaining, false
+	if remaining < cmd.Qty {
+		b.last = out[len(out)-1].Price
+		b.stops.traded(out[first].Price, b.last)
+	}
+	return out, remaining, self
 }
 
 // available returns the quantity resting on the opposite side at prices cmd
@@ -270,10 +290,11 @@ func (b *Book) rest(out []Event, cmd *Command, remaining, filled Qty, placed int
 	if level == nil {
 		level = own.insert(cmd.Price)
 	}
-	o := b.node(Order{
+	o := b.node()
+	o.Order = Order{
 		ID: cmd.OrderID, Side: cmd.Side, Type: cmd.Type, TIF: cmd.TIF, Owner: cmd.Owner, Price: cmd.Price,
 		Qty: filled + cmd.Qty, Filled: filled + cmd.Qty - remaining, Remaining: remaining, Timestamp: placed, StopPrice: cmd.StopPrice,
-	})
+	}
 	level.pushBack(o)
 	b.orders.put(o.ID, o)
 	out = b.emit(out, cmd.Timestamp, Event{
@@ -367,15 +388,14 @@ func (b *Book) remove(out []Event, o *orderNode, ts int64, kind EventKind, reaso
 	return out
 }
 
-// node returns a node holding ord and no links: a free one reset in full,
+// node returns a node that holds nothing: a free one, which release has reset,
 // or a new one if none is free.
-func (b *Book) node(ord Order) *orderNode {
+func (b *Book) node() *orderNode {
 	o := b.free
 	if o == nil {
-		return &orderNode{Order: ord}
+		return new(orderNode)
 	}
-	b.free = o.next
-	*o = orderNode{Order: ord}
+	b.free, o.next = o.next, nil
 	return o
 }
 

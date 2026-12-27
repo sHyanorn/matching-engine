@@ -106,7 +106,11 @@ type Command struct {
 // neither logs nor applies a command that fails, which the API answers with
 // 400. The book calls it again for every command, so the outcome never
 // depends on who called it and arbitrary (fuzz) input is safe.
-func (c Command) Validate() Reason {
+func (c Command) Validate() Reason { return c.validate() }
+
+// validate and those below take c by pointer, for the reason that
+// Book.Apply gives.
+func (c *Command) validate() Reason {
 	switch c.Kind {
 	case CommandNewOrder:
 		return c.validateNewOrder()
@@ -119,7 +123,7 @@ func (c Command) Validate() Reason {
 	}
 }
 
-func (c Command) validateNewOrder() Reason {
+func (c *Command) validateNewOrder() Reason {
 	switch {
 	case c.OrderID == 0:
 		return ReasonInvalidOrderID
@@ -145,7 +149,7 @@ func (c Command) validateNewOrder() Reason {
 	}
 }
 
-func (c Command) validateCancel() Reason {
+func (c *Command) validateCancel() Reason {
 	switch {
 	case c.OrderID == 0:
 		return ReasonInvalidOrderID
@@ -156,7 +160,7 @@ func (c Command) validateCancel() Reason {
 	}
 }
 
-func (c Command) validateAmend() Reason {
+func (c *Command) validateAmend() Reason {
 	switch {
 	case c.OrderID == 0:
 		return ReasonInvalidOrderID
