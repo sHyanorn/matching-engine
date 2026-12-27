@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,16 +25,31 @@ const ordersChannel = "orders"
 // it can come back with a place on each of 10,000 symbols.
 const maxKeyedMessage = 1 << 20
 
+// maxOwnMessage is the longest message of the channel, in bytes. Many
+// WebSocket libraries refuse a longer one unless they are told otherwise.
+const maxOwnMessage = 32 << 10
+
+// maxListed is how many places a message of the channel has at most, and how
+// many halted symbols beside them: up to 79 and 35 bytes each.
+const maxListed = 256
+
+// ownBatch is how many messages of the channel go out between two pings. The
+// client is sent no more than two such batches before it has answered the
+// ping behind the first of them. What it does not take waits in the engine
+// instead of the network, so an answer comes from a client that reads slowly
+// too (D130).
+const ownBatch = 8
+
 // ordersMessage is a message of the channel orders. An error comes as a
 // serverMessage.
 type ordersMessage struct {
-	Type    string         `json:"type"` // subscribed, events, reset, halted or resumed
+	Type    string         `json:"type"` // subscribing, subscribed, events, reset, halted or resumed
 	Channel string         `json:"channel"`
 	Symbol  string         `json:"symbol,omitempty"`
 	Place   string         `json:"place,omitempty"` // after all of Events, or where a reset goes on
 	Events  []ownEventJSON `json:"events,omitempty"`
 	Reason  string         `json:"reason,omitempty"` // of a reset
-	// subscribed
+	// subscribed, and subscribing before it
 	After              *map[string]string `json:"after,omitempty"` // a pointer: no places are {}, not omitted
 	HaltedSymbols      []string           `json:"halted_symbols,omitempty"`
 	CancelOnDisconnect bool               `json:"cancel_on_disconnect,omitempty"`
@@ -99,21 +116,51 @@ func (st *stream) subscribeOrders(m clientMessage) {
 		st.sendError(code, msg)
 		return
 	}
-	ack := ordersMessage{Type: "subscribed", Channel: ordersChannel, CancelOnDisconnect: m.CancelOnDisconnect}
 	places, halted := f.Places()
-	ack.HaltedSymbols = halted
-	if after == nil {
-		written := make(map[string]string, len(places))
-		for symbol, p := range places {
-			written[symbol] = formatPlace(p)
-		}
-		ack.After = &written
+	if after != nil {
+		places = nil // it has them
+	}
+	for _, data := range subscribedMessages(places, halted, m.CancelOnDisconnect) {
+		st.sendOwn(outgoing{data: data})
 	}
 	ctx, stop := context.WithCancel(st.ctx)
 	st.orders = &ordersPump{follower: f, stop: stop, done: make(chan struct{})}
-	st.send(ack)
 	go st.pumpOrders(ctx, st.orders)
-	go st.pingUntil(ctx)
+	go func() { // by default every 5 s, also while there is nothing to tell
+		for answers := true; answers; answers = st.ping(ctx) {
+			select {
+			case <-time.After(st.srv.opts.WriteTimeout / 2):
+			case <-ctx.Done():
+			}
+		}
+	}()
+}
+
+// subscribedMessages writes the message subscribed, with the places of a
+// client that brought none, nil for one that did. Those that have no room in
+// it come before it, in messages subscribing.
+func subscribedMessages(places map[string]engine.Place, halted []string, cancelOnDisconnect bool) (msgs [][]byte) {
+	symbols := slices.Sorted(maps.Keys(places))
+	for {
+		m := ordersMessage{Type: "subscribing", Channel: ordersChannel}
+		n, h := min(len(symbols), maxListed), min(len(halted), maxListed)
+		if places != nil {
+			after := make(map[string]string, n)
+			for _, symbol := range symbols[:n] {
+				after[symbol] = formatPlace(places[symbol])
+			}
+			m.After = &after
+		}
+		m.HaltedSymbols = halted[:h]
+		symbols, halted = symbols[n:], halted[h:]
+		last := len(symbols)+len(halted) == 0
+		if last {
+			m.Type, m.CancelOnDisconnect = "subscribed", cancelOnDisconnect
+		}
+		if msgs = append(msgs, encode(m)); last {
+			return msgs
+		}
+	}
 }
 
 // unsubscribeOrders ends the channel orders as its client asks, so its open
@@ -134,67 +181,121 @@ func (st *stream) unsubscribeOrders() {
 	st.send(serverMessage{Type: "unsubscribed", Channel: ordersChannel})
 }
 
-// pumpOrders sends what p's follower tells. It ends with ctx, and unless the
-// client unsubscribed before that, its stream has broken.
+// pumpOrders sends what p's follower tells, and asks it for more only when the
+// client can be sent more. It ends with ctx, and unless the client
+// unsubscribed before that, its stream has broken.
 func (st *stream) pumpOrders(ctx context.Context, p *ordersPump) {
 	defer close(p.done)
 	defer p.follower.Broke()
-	for {
-		n, err := p.follower.Next(ctx)
-		if errors.Is(err, engine.ErrClosed) {
-			st.close(shuttingDown)
+	batches := make(chan struct{}, 2) // a token for each that may go out
+	batches <- struct{}{}
+	batches <- struct{}{}
+	taken := func() {
+		if st.ping(ctx) {
+			batches <- struct{}{}
 		}
-		if err != nil {
-			return
-		}
-		msgs := make([]ordersMessage, 0, 3)
-		if last := len(n.Events) - 1; last >= 0 {
-			// In one message, as most of what an event costs is its message
-			// (D134).
-			msg := ordersMessage{Type: "events", Place: formatPlace(n.Events[last].Place)}
-			for i := range n.Events {
-				msg.Events = append(msg.Events, toOwnEventJSON(&n.Events[i]))
-			}
-			msgs = append(msgs, msg)
-		}
-		if n.Lost != nil {
-			msgs = append(msgs, ordersMessage{Type: "reset", Reason: resetReason(n.Lost), Place: formatPlace(n.Place)})
-		}
-		switch {
-		case n.Halted:
-			msgs = append(msgs, ordersMessage{Type: "halted"})
-		case n.Resumed:
-			msgs = append(msgs, ordersMessage{Type: "resumed"})
-		}
-		for _, msg := range msgs {
-			msg.Channel, msg.Symbol = ordersChannel, n.Symbol
-			if !st.send(msg) {
+	}
+	var msgs [][]byte
+	for i := 0; ; i++ {
+		if i%ownBatch == 0 {
+			select {
+			case <-batches:
+			case <-ctx.Done():
 				return
 			}
 		}
+		for len(msgs) == 0 {
+			n, err := p.follower.Next(ctx)
+			if errors.Is(err, engine.ErrClosed) {
+				st.close(shuttingDown)
+			}
+			if err != nil {
+				return
+			}
+			msgs = newsMessages(&n)
+		}
+		msg := outgoing{data: msgs[0]}
+		if i%ownBatch == ownBatch-1 {
+			msg.sent = taken
+		}
+		if !st.sendOwn(msg) {
+			return
+		}
+		msgs = msgs[1:]
 	}
 }
 
-// pingUntil sees to it that a network which no longer carries anything ends
-// the stream: it pings the client, and closes the connection if no answer
-// comes within the write timeout. By default that is after 10 s, with a ping
-// every 5 s.
-func (st *stream) pingUntil(ctx context.Context) {
-	timeout := st.srv.opts.WriteTimeout
-	for {
-		select {
-		case <-time.After(timeout / 2):
-		case <-ctx.Done():
-			return
-		}
-		pinging, cancel := context.WithTimeout(context.Background(), timeout)
-		err := st.conn.Ping(pinging)
-		cancel()
-		if err != nil {
-			st.close(noPong) // nothing if the connection has ended already
-			return
-		}
+// sendOwn queues msg, of the channel orders, whatever waits there.
+func (st *stream) sendOwn(msg outgoing) bool {
+	msg.own = true
+	select {
+	case st.out <- msg:
+		return true
+	case <-st.ctx.Done():
+		return false
 	}
+}
+
+// newsMessages writes n as messages of the channel.
+func newsMessages(n *engine.News) [][]byte {
+	msgs := eventsMessages(nil, n.Symbol, n.Events)
+	add := func(m ordersMessage) {
+		m.Channel, m.Symbol = ordersChannel, n.Symbol
+		msgs = append(msgs, encode(m))
+	}
+	if n.Lost != nil {
+		add(ordersMessage{Type: "reset", Reason: resetReason(n.Lost), Place: formatPlace(n.Place)})
+	}
+	switch {
+	case n.Halted:
+		add(ordersMessage{Type: "halted"})
+	case n.Resumed:
+		add(ordersMessage{Type: "resumed"})
+	}
+	return msgs
+}
+
+// eventsMessages appends to msgs the message that tells evs. They come in one
+// message, as most of what an event costs is its message (D134), or in two
+// with a half each if it would be longer than maxOwnMessage.
+func eventsMessages(msgs [][]byte, symbol string, evs []engine.AccountEvent) [][]byte {
+	if len(evs) == 0 {
+		return msgs
+	}
+	m := ordersMessage{Type: "events", Channel: ordersChannel, Symbol: symbol, Place: formatPlace(evs[len(evs)-1].Place)}
+	for i := range evs {
+		m.Events = append(m.Events, toOwnEventJSON(&evs[i]))
+	}
+	data := encode(m)
+	if half := len(evs) / 2; len(data) > maxOwnMessage && half > 0 {
+		return eventsMessages(eventsMessages(msgs, symbol, evs[:half]), symbol, evs[half:])
+	}
+	return append(msgs, data)
+}
+
+func encode(m ordersMessage) []byte {
+	data, err := json.Marshal(m)
+	if err != nil {
+		panic(err) // it has nothing that JSON cannot write
+	}
+	return data
+}
+
+// ping pings the client and reports whether it answered before ctx ended. If
+// it has not after the write timeout, by default 10 s, the network carries
+// nothing any more or the client does not read, and ping closes the
+// connection.
+func (st *stream) ping(ctx context.Context) bool {
+	pinging, cancel := context.WithTimeout(context.Background(), st.srv.opts.WriteTimeout)
+	defer cancel()
+	err := st.conn.Ping(pinging)
+	if ctx.Err() != nil {
+		return false // an answer is of no use to a channel that has ended
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		st.close(noPong)
+	}
+	return err == nil // or the connection has ended
 }
 
 func toOwnEventJSON(e *engine.AccountEvent) ownEventJSON {

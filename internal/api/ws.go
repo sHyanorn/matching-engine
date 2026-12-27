@@ -21,7 +21,7 @@ import (
 const (
 	maxClientMessage = 4 << 10
 	outQueue         = 256     // messages waiting for the connection's writer
-	maxQueuedBytes   = 1 << 20 // bytes waiting for the writer, apart from the largest message
+	maxQueuedBytes   = 1 << 20 // bytes waiting for the writer, apart from the largest message, and those of orders
 )
 
 type clientMessage struct {
@@ -98,8 +98,8 @@ type stream struct {
 	conn       *websocket.Conn
 	ctx        context.Context
 	cancel     context.CancelFunc
-	out        chan []byte
-	queued     backlog        // the messages in out
+	out        chan outgoing
+	queued     backlog        // the messages in out, but those of the channel orders
 	writerDone chan struct{}  // closed when the writer has stopped
 	once       sync.Once      // close
 	account    engine.Account // of the key the handshake presented, 0 without one
@@ -108,6 +108,13 @@ type stream struct {
 	// reader, and the cleanup after it.
 	channels map[string]*channel
 	orders   *ordersPump // nil unless the channel orders is subscribed
+}
+
+// outgoing is a message for the connection's writer.
+type outgoing struct {
+	data []byte
+	own  bool   // of the channel orders, whose messages do not count in queued
+	sent func() // called on a goroutine of its own once the message is written, nil for most
 }
 
 // channel is one subscription of a stream.
@@ -138,7 +145,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	st := &stream{
 		srv: s, conn: conn, ctx: ctx, cancel: cancel, account: account,
-		out: make(chan []byte, outQueue), writerDone: make(chan struct{}), channels: map[string]*channel{},
+		out: make(chan outgoing, outQueue), writerDone: make(chan struct{}), channels: map[string]*channel{},
 	}
 
 	s.mu.Lock()
@@ -234,16 +241,21 @@ func (st *stream) writeLoop() {
 	for {
 		select {
 		case msg := <-st.out:
-			st.queued.remove(len(msg))
+			if !msg.own {
+				st.queued.remove(len(msg.data))
+			}
 			if st.ctx.Err() != nil {
 				return
 			}
 			slow := time.AfterFunc(st.srv.opts.WriteTimeout, func() { st.close(slowWrite) })
-			err := st.conn.Write(context.Background(), websocket.MessageText, msg)
+			err := st.conn.Write(context.Background(), websocket.MessageText, msg.data)
 			slow.Stop()
 			if err != nil {
 				st.close(writeFailed) // the connection is gone
 				return
+			}
+			if msg.sent != nil {
+				go msg.sent()
 			}
 		case <-st.ctx.Done():
 			return
@@ -254,7 +266,8 @@ func (st *stream) writeLoop() {
 // send queues msg, waiting while the writer is behind. A pump blocked
 // here lets its engine subscription fill, so a client that does not read
 // is disconnected as a slow consumer; so is one whose queued messages,
-// apart from the largest, pass maxQueuedBytes.
+// apart from the largest, pass maxQueuedBytes. The channel orders limits its
+// messages itself (sendOwn).
 func (st *stream) send(msg any) bool {
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -265,7 +278,7 @@ func (st *stream) send(msg any) bool {
 		return false
 	}
 	select {
-	case st.out <- data:
+	case st.out <- outgoing{data: data}:
 		return true
 	case <-st.ctx.Done():
 		st.queued.remove(len(data))
