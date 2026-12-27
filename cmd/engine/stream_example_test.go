@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,10 +92,11 @@ func (c *clientProcess) says(t *testing.T, want ...string) {
 }
 
 // TestExampleClient runs the client of docs/API.md through what the text
-// around it says: it starts, is stopped while an order of its account trades,
-// has the engine killed under it, comes back with a place the engine does not
-// know, and then finds an order that has ended and one it never heard of.
-// It says everything once.
+// around it says: it starts, has the machine crash and lose an order without
+// events, is stopped while an order of its account trades, has the engine
+// killed under it, comes back with a place the engine does not know, and then
+// finds an order that has ended and one it never heard of. It says everything
+// once.
 func TestExampleClient(t *testing.T) {
 	client, bin := exampleClient(t), buildEngine(t)
 	data, dir := t.TempDir(), t.TempDir()
@@ -108,8 +112,20 @@ func TestExampleClient(t *testing.T) {
 	}
 
 	first := send(1, "sell", 10)
+	log := filepath.Join(data, symbol+".0000000000000001.seg")
+	before, err := os.Stat(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lost := send(1, "sell", 1)
 	c := startClient(t, client, dir, addr, key)
-	c.says(t, fmt.Sprintf("order %d is open, 0 filled", first), "following")
+	c.says(t, fmt.Sprintf("order %d is open, 0 filled", first), fmt.Sprintf("order %d is open, 0 filled", lost), "following")
+	p.kill(t)
+	if err := os.Truncate(log, before.Size()); err != nil {
+		t.Fatal(err)
+	}
+	p = startProcess(t, bin, data, flags...)
+	c.says(t, fmt.Sprintf("order %d is not known any more", lost))
 	send(2, "buy", 3)
 	c.says(t, fmt.Sprintf("order %d: sell 3 at 100, 3 filled", first))
 
@@ -140,9 +156,9 @@ func TestExampleClient(t *testing.T) {
 	send(2, "buy", 1)
 	c.says(t, fmt.Sprintf("order %d: sell 1 at 100, 7 filled", first))
 
-	before, after, _ := strings.Cut(stop(4), `"4:`)
-	_, after, _ = strings.Cut(after, `"`)
-	if err := os.WriteFile(path, []byte(before+`"4:4"`+after), 0o600); err != nil { // a place of another history
+	head, tail, _ := strings.Cut(stop(4), `"4:`)
+	_, tail, _ = strings.Cut(tail, `"`)
+	if err := os.WriteFile(path, []byte(head+`"4:4"`+tail), 0o600); err != nil { // a place of another history
 		t.Fatal(err)
 	}
 	second := send(1, "sell", 5)
@@ -157,5 +173,102 @@ func TestExampleClient(t *testing.T) {
 	line := <-c.lines
 	if !strings.HasSuffix(line, " is canceled, 0 filled") {
 		t.Fatalf("after a cancel the client says %q", line)
+	}
+}
+
+// TestExampleClientCutWhileItReads: the way to the engine breaks while the
+// client of docs/API.md reads its open orders for the first time, and an order
+// that it has said is open ends before it begins again. It says so.
+func TestExampleClientCutWhileItReads(t *testing.T) {
+	const orders = 1001 // two pages
+	client, bin := exampleClient(t), buildEngine(t)
+	f, flags := newFloor(t, 0, nil, symbol)
+	p := startProcess(t, bin, t.TempDir(), flags...)
+	var ids []uint64
+	for range orders {
+		body := fmt.Sprintf(`{"symbol":%q,"side":"sell","type":"limit","price":100,"qty":1}`, symbol)
+		ids = append(ids, place(t, f.accounts[0], p.base, body).Order.OrderID)
+	}
+	engine, err := url.Parse(p.base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forward := httputil.NewSingleHostReverseProxy(engine)
+	cut := false
+	network := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cut || !r.URL.Query().Has("after") {
+			forward.ServeHTTP(w, r)
+			return
+		}
+		// The first request for the second page. The client sends the next one
+		// once it has the answer.
+		cut = true
+		if res := deleteOrder(f.accounts[0], p.base, ids[0]); res.status != http.StatusOK {
+			t.Errorf("cancel: %d %s %v", res.status, res.body, res.err)
+		}
+		http.Error(w, "the engine is gone", http.StatusBadGateway)
+	}))
+	t.Cleanup(network.Close)
+	c := startClient(t, client, t.TempDir(), strings.TrimPrefix(network.URL, "http://"), f.accounts[0].Transport.(asKey).key)
+	open := map[string]bool{}
+	for line := ""; line != "following"; {
+		select {
+		case line = <-c.lines:
+		case <-time.After(waitFor):
+			t.Fatal("the client does not follow")
+		}
+		order, what, _ := strings.Cut(line, " is ")
+		switch what {
+		case "open, 0 filled":
+			open[order] = true
+		case "canceled, 0 filled":
+			delete(open, order)
+		}
+	}
+	if len(open) != orders-1 || open[fmt.Sprintf("order %d", ids[0])] {
+		t.Errorf("the client has said of %d orders that they are open and not that they ended, want the %d others than the one canceled", len(open), orders-1)
+	}
+}
+
+// TestExampleClientManySymbols: the client of docs/API.md begins with events
+// on 300 symbols, whose places do not fit in one message. It keeps them all,
+// so that after a break it says what is new and nothing of before.
+func TestExampleClientManySymbols(t *testing.T) {
+	client, bin, dir := exampleClient(t), buildEngine(t), t.TempDir()
+	var symbols []string
+	for i := range 300 {
+		symbols = append(symbols, fmt.Sprintf("S%d", i))
+	}
+	f, flags := newFloor(t, 0, nil, symbols...)
+	p := startProcess(t, bin, t.TempDir(), flags...)
+	addr, key := strings.TrimPrefix(p.base, "http://"), f.accounts[0].Transport.(asKey).key
+	trade := func(symbol string) (bought uint64) {
+		t.Helper()
+		for i, side := range []string{"sell", "buy"} {
+			body := fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","price":100,"qty":1}`, symbol, side)
+			bought = place(t, f.accounts[1-i], p.base, body).Order.OrderID
+		}
+		return bought
+	}
+	for _, s := range symbols {
+		trade(s)
+	}
+	c := startClient(t, client, dir, addr, key)
+	c.says(t, "following")
+	for deadline := time.Now().Add(waitFor); ; time.Sleep(time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "state.json")); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
+	c.kill()
+	id := trade(symbols[100]) // its place comes in the first message
+	c = startClient(t, client, dir, addr, key)
+	c.says(t, fmt.Sprintf("order %d: buy 1 at 100, 1 filled", id), fmt.Sprintf("order %d is filled, 1 filled", id))
+	select {
+	case line := <-c.lines:
+		t.Errorf("then the client says %q", line)
+	case <-time.After(200 * time.Millisecond):
 	}
 }

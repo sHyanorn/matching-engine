@@ -109,6 +109,17 @@ How long one trade that reaches many [stop orders](API.md#stop-orders) holds up 
 
 A stream without stop orders runs as before over HTTP and in the core, also over HTTP with 100,000 of them parked. A program that sends one command after the other to the engine in its own process waits 2.1 to 6.9% longer, over the line of 2% set before, and 10% with 100,000 orders open when each run also had its global variables in other places. With 100,000 parked it waits 13 to 29% longer, about as with 100,000 other open orders, and the core takes 3.3 to 7.8% longer ([D139](DECISIONS.md)).
 
+## Many keys and streams of accounts
+
+Requests over HTTP, offered as fast as the engine takes them, with 1,000 keys on a shared cloud VM with 4 vCPUs. Medians of 20 rounds, in turns with the code before the streams ([`bench-results/account-stream`](../bench-results/account-stream/README.md)):
+
+| Streams of accounts open | Requests/s before | Requests/s | Ratio (range) |
+|---|---|---|---|
+| none | 40,021 | 52,913 | 1.367 (1.212 to 1.667) |
+| 1,000 | 40,021 | 47,723 | 1.201 (1.051 to 1.491) |
+
+The engine finds a key in 0.09 µs, with one key as with 10,000. Before, it took 9.8 µs with 1,000 ([D142](DECISIONS.md)). With the old lookup on both sides the ratio is 1.012 without a stream. With 1,000 it is 0.862, below the line of 0.90 set before ([D134](DECISIONS.md)).
+
 ## Many symbols
 
 1,048,576 commands of the same flow go to the engine from two senders, without HTTP, or to the books alone on one goroutine; each command's symbol is drawn uniformly or by Zipf ([D069](DECISIONS.md)). Median commands per second of 10 runs, with their range ([`summary.txt`](../bench-results/rented/v0.4.0/summary.txt), [`symbols/summary.txt`](../bench-results/rented/v0.4.0/symbols/summary.txt)). Time is that of a run of 0.4.0 against the run of 0.3.0 beside it, in the median pair:

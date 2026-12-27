@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -193,6 +194,62 @@ func TestTriggeredOrdersAreTheirOwners(t *testing.T) {
 	for _, got := range kinds(sender, 3) {
 		if strings.Contains(got, fmt.Sprint(limit)) || strings.HasPrefix(got, "triggered") {
 			t.Errorf("the sender is told %q", got)
+		}
+	}
+}
+
+// TestTriggeredWhileAway: stop orders are triggered while their owner's stream
+// is broken. With its place it is told of each trigger, fill and end in the
+// order in which they happened, and then has what GET says of every order.
+func TestTriggeredWhileAway(t *testing.T) {
+	env := newEnv(t, envConfig{noSelfTrade: true})
+	away, ack := env.own(t, env.key, "")
+	rests := env.place(t, limitOrder("buy", 110, 5).with("stop_price", 105)).Order.OrderID
+	canceled := env.place(t, marketOrder("buy", 3).with("stop_price", 106)).Order.OrderID
+	waits := env.place(t, limitOrder("sell", 80, 1).with("stop_price", 90)).Order.OrderID
+	_ = away.CloseNow()
+	for _, o := range []order{limitOrder("sell", 106, 1), limitOrder("sell", 108, 2), limitOrder("sell", 120, 1)} {
+		env.postAs(t, env.other, o)
+	}
+	first := env.place(t, limitOrder("buy", 106, 1)).Order.OrderID // triggers both
+	env.postAs(t, env.other, limitOrder("sell", 110, 1))           // the one that rests is the maker
+
+	places, err := json.Marshal(ack.After)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, _ := env.own(t, env.key, `,"after":`+string(places))
+	var got []string
+	last := map[uint64]orderStatus{}
+	for len(got) < 8 {
+		m, raw := readOwn(t, back)
+		if m.Type != "events" {
+			t.Fatal(raw)
+		}
+		for _, e := range m.Events {
+			id := max(e.OrderID, e.Order.OrderID)
+			got = append(got, fmt.Sprintf("%s %d", e.Type, id))
+			st := last[id]
+			if st.FilledQty = max(st.FilledQty, e.FilledQty); e.Type == "order" {
+				st = e.Order
+			}
+			last[id] = st
+		}
+	}
+	want := []string{
+		fmt.Sprintf("fill %d", first), fmt.Sprintf("order %d", first),
+		fmt.Sprintf("triggered %d", rests), fmt.Sprintf("fill %d", rests),
+		fmt.Sprintf("triggered %d", canceled), fmt.Sprintf("fill %d", canceled), fmt.Sprintf("order %d", canceled),
+		fmt.Sprintf("fill %d", rests),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("told %q, want %q", got, want)
+	}
+	for id, state := range map[uint64]string{first: "filled", rests: "open", canceled: "canceled", waits: "parked"} {
+		var now orderStatus
+		decodeStrict(t, env.do(t, "GET", orderPath(id), "").body, &now)
+		if now.Status != state || now.FilledQty != last[id].FilledQty || last[id].Status != "" && now != last[id] {
+			t.Errorf("order %d is %+v, want it %s as the stream says, %+v", id, now, state, last[id])
 		}
 	}
 }

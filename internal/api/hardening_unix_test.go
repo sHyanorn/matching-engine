@@ -38,15 +38,15 @@ func slowEnv(t *testing.T, cfg envConfig) *testEnv {
 	return newEnv(t, cfg)
 }
 
-// dialNoRead opens a WebSocket connection with a small receive buffer. The
-// test reads from it only when it chooses to.
-func dialNoRead(t *testing.T, env *testEnv) *websocket.Conn {
+// dialNoRead opens a WebSocket connection with a small receive buffer, and
+// header in the handshake. The test reads from it only when it chooses to.
+func dialNoRead(t *testing.T, env *testEnv, header http.Header) *websocket.Conn {
 	t.Helper()
 	d := &net.Dialer{Control: smallBuffers(syscall.SO_RCVBUF)}
 	client := &http.Client{Transport: &http.Transport{DialContext: d.DialContext}}
 	ctx, cancel := context.WithTimeout(context.Background(), waitFor)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, env.streamURL(), &websocket.DialOptions{HTTPClient: client})
+	conn, _, err := websocket.Dial(ctx, env.streamURL(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func dialNoRead(t *testing.T, env *testEnv) *websocket.Conn {
 func TestStreamBacklogBoundedInBytes(t *testing.T) {
 	env := slowEnv(t, envConfig{writeTimeout: 5 * time.Minute})
 	restBids(t, env, 2000) // a snapshot of about 80 KB
-	conn := dialNoRead(t, env)
+	conn := dialNoRead(t, env, nil)
 	for range 30 {
 		writeMsg(t, conn, `{"op":"subscribe","channels":["book:BTC-USD"]}`)
 		writeMsg(t, conn, `{"op":"unsubscribe","channels":["book:BTC-USD"]}`)
@@ -83,9 +83,41 @@ func TestStreamBacklogBoundedInBytes(t *testing.T) {
 func TestStalledWriteEndsWithCloseFrame(t *testing.T) {
 	env := slowEnv(t, envConfig{writeTimeout: 200 * time.Millisecond})
 	restBids(t, env, 2000)
-	conn := dialNoRead(t, env)
+	conn := dialNoRead(t, env, nil)
 	writeMsg(t, conn, `{"op":"subscribe","channels":["book:BTC-USD"]}`)
 	time.Sleep(time.Second) // the snapshot's write stalls meanwhile
 	requireClose(t, newStream(conn).closeError(t), websocket.StatusPolicyViolation, "slow consumer")
 	expectDisconnects(t, env, "slow_consumer_write", 1)
+}
+
+// TestOrdersChannelPause: a client of the channel orders that is behind stops
+// reading for 6 s, which is less than the write timeout, while the network is
+// full. It is not closed, though a ping has to wait all the time behind a
+// message, and the WebSocket library gives one up after 5 s.
+func TestOrdersChannelPause(t *testing.T) {
+	if testing.Short() {
+		t.Skip("takes 10 s")
+	}
+	const timeout, events = 7 * time.Second, 5000
+	env := slowEnv(t, envConfig{writeTimeout: timeout})
+	env.endAtOnce(t, 0, events)
+	conn := dialNoRead(t, env, http.Header{"Authorization": {"Bearer " + env.key.String()}})
+	writeMsg(t, conn, `{"op":"subscribe","channels":["orders"],"after":{}}`)
+	begun := time.Now()
+	if m, raw := readOwn(t, conn); m.Type != "subscribed" {
+		t.Fatalf("subscribing: %s", raw)
+	}
+	var f follows
+	for paused := false; f.events < events; {
+		m, _ := readOwn(t, conn)
+		f.take(t, m)
+		switch {
+		case paused:
+		case time.Since(begun) < timeout/2-300*time.Millisecond:
+			time.Sleep(100 * time.Millisecond)
+		default: // the first ping of those that come in any case is due
+			time.Sleep(6 * time.Second)
+			paused = true
+		}
+	}
 }
