@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"os"
 	"os/signal"
@@ -309,8 +310,10 @@ func (s *syncBuffer) String() string {
 }
 
 // freeAddrs returns n loopback addresses that nothing listens on now. All n
-// listeners are open before any is closed, so the addresses differ. Another
-// process can still take one before the caller's server binds it.
+// listeners are open before any is closed, so the addresses differ. Their ports
+// are below those that a system gives to connections and to listeners on port
+// 0, 32768 and up on Linux. Another test that runs at the same time took one of
+// those before the caller's server could bind it.
 func freeAddrs(t *testing.T, n int) []string {
 	t.Helper()
 	var lns []net.Listener
@@ -321,12 +324,17 @@ func freeAddrs(t *testing.T, n int) []string {
 	}()
 	addrs := make([]string, n)
 	for i := range addrs {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+		for try := 0; addrs[i] == ""; try++ {
+			ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 20_000+rand.IntN(12_000)))
+			if err != nil {
+				if try == 100 {
+					t.Fatal(err)
+				}
+				continue
+			}
+			lns = append(lns, ln)
+			addrs[i] = ln.Addr().String()
 		}
-		lns = append(lns, ln)
-		addrs[i] = ln.Addr().String()
 	}
 	return addrs
 }
