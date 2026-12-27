@@ -114,6 +114,9 @@ func (p *process) kill(t *testing.T) {
 		t.Errorf("kill: %v", err)
 	}
 	_ = p.cmd.Wait() // reports the kill
+	if p.cmd.ProcessState.ExitCode() == 2 {
+		t.Error("the engine had crashed before it was killed")
+	}
 }
 
 // exited waits, for waitFor at most, until the process ends by itself, kills

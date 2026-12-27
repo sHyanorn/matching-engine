@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -413,6 +414,22 @@ func TestFollowerHearsOfHalts(t *testing.T) {
 	}
 	halt("A", true) // it is already
 	nothing(t, f)
+
+	// Halts while followers begin are for the race detector.
+	var halting sync.WaitGroup
+	defer halting.Wait()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	halting.Go(func() {
+		for on := false; ctx.Err() == nil; on = !on {
+			if err := e.Halt(t.Context(), "A", on); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	for range 200 {
+		follow(t, e, 1, map[string]Place{}, false)
+	}
 }
 
 // TestOpensV040: a data directory of v0.4.0, with a snapshot of version 3 of
