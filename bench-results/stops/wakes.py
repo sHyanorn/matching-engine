@@ -8,8 +8,10 @@ commit with N more steps of a loop in each command, in the goroutine of the
 symbol. In each round each case is linked with another layout and with other
 global variables, as in steps.sh, and runs once on four CPUs and once on one.
 OUT gets a line for each round and case. The table is printed at the end: the
-time of an operation, how often a thread slept for it, and the medians of the
-ratios and of the differences to the first case within a round.
+time of an operation, how often a thread slept for it, and beside each how much
+more it is than in the first case and the ratio to it, the medians of what each
+round has, the ratio with the middle 95% of 10,000 resamples of the rounds. With
+0 rounds the table is made from OUT as it is.
 """
 import os
 import pathlib
@@ -42,8 +44,13 @@ def run(binary, cpus, ops):
     return float(re.search(r"([\d.]+) ns/op", out)[1]), usage.ru_nvcsw
 
 
-rounds, out, cases = int(sys.argv[1]), open(sys.argv[2], "w"), sys.argv[3:]
+rounds, cases = int(sys.argv[1]), sys.argv[3:]
 rows = {c: [] for c in cases}
+if rounds == 0:
+    for line in open(sys.argv[2]):
+        _, case, *figures = line.split()
+        rows[case].append(tuple(map(float, figures)))
+out = open(sys.argv[2], "a")
 with tempfile.TemporaryDirectory() as tmp:
     trees = {}
     for i, case in enumerate(cases):
@@ -71,10 +78,18 @@ with tempfile.TemporaryDirectory() as tmp:
             rows[case].append((four, (slept - before) / OPS, one))
             print(r, case, four, f"{rows[case][-1][1]:.4f}", one, file=out, flush=True)
 
-print("| Case | Four CPUs | Sleeps | One CPU | More on one CPU | More on four CPUs | Time, ratio | Sleeps, ratio |")
-print("|---|---|---|---|---|---|---|---|")
+
+def show(ratios):
+    rng = random.Random(1)
+    medians = sorted(statistics.median(rng.choices(ratios, k=len(ratios))) for _ in range(10_000))
+    return f"{statistics.median(ratios):.3f} ({medians[250]:.3f} to {medians[9749]:.3f})"
+
+
+print("| Case | Four CPUs | More | Ratio | Sleeps | Ratio | One CPU | More | Ratio |")
+print("|---|---|---|---|---|---|---|---|---|")
 for case, got in rows.items():
-    med = [statistics.median(g[k] for g in got) for k in range(3)]
-    more = [statistics.median(g[k] - b[k] for g, b in zip(got, rows[cases[0]])) for k in (2, 0)]
-    ratio = [statistics.median(g[k] / b[k] for g, b in zip(got, rows[cases[0]])) for k in (0, 1)]
-    print(f"| {case} | {med[0] / 1000:.2f} µs | {med[1]:.2f} | {med[2] / 1000:.2f} µs | {more[0]:.0f} ns | {more[1]:.0f} ns | {ratio[0]:.3f} | {ratio[1]:.3f} |")
+    pairs = list(zip(got, rows[cases[0]]))
+    four, slept, one = (statistics.median(g[k] for g in got) for k in range(3))
+    more = [statistics.median(g[k] - b[k] for g, b in pairs) for k in range(3)]
+    ratio = [show([g[k] / b[k] for g, b in pairs]) for k in range(3)]
+    print(f"| {case} | {four / 1000:.2f} µs | {more[0]:.0f} ns | {ratio[0]} | {slept:.2f} | {ratio[1]} | {one / 1000:.2f} µs | {more[2]:.0f} ns | {ratio[2]} |")
