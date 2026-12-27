@@ -20,9 +20,11 @@ An order with `"tif": "post_only"` rests or is rejected with the reason `would_t
 
 ## Your own fills on one stream
 
-The channel `orders` of `/v1/stream` tells an account every fill of its orders and the end of each, on every symbol. The handshake takes your key. A client that comes back with its places gets exactly what it missed, also after a restart of the engine, or is told that something is lost and how to get whole again. [The API](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#your-own-orders-and-fills) has a client to start from.
+The channel `orders` of `/v1/stream` tells an account every fill of its orders and the end of each, on every symbol. The handshake takes your key. A client that comes back with its places gets exactly what it missed, also after a restart of the engine, or is told that something is lost and how to get whole again. One that reads slowly falls behind and is not closed, as long as it gets through 16 messages in 10 s. No message has over 32,768 bytes, and an account can have 16 of these streams. [The API](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#your-own-orders-and-fills) has a client to start from.
 
-**Cancel on disconnect.** On request the engine cancels all open orders of an account when its stream breaks. If the engine itself stops, the next start does it before it takes an order ([what counts as a break](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#cancel-on-disconnect)).
+**Read your open orders once after any break.** If the machine of the engine crashes, an open order that had no fill yet can be lost, and nothing on the stream says so.
+
+**Cancel on disconnect.** On request the engine cancels all open orders of an account when its stream breaks. An order that you place after the break stays. If the engine itself stops, the next start does it before it takes an order ([what counts as a break](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#cancel-on-disconnect)).
 
 ## Fixed
 
