@@ -8,12 +8,31 @@ The run is from 2026-12-27, of 3a7c540 beside 7c320c8. **The line failed.**
 - **With 100,000 stop orders parked it held in the load test alone.** The core takes 3.3 and 7.8% longer, and the engine's benchmarks 13 to 29%.
 - **One trade that reaches 10,000 stop orders holds up its symbol for 4 ms, or for 9 ms if each of them trades. With 100,000 it is 85 and 132 ms.**
 
-**The cause, looked for once:**
+**The cause:**
 
 - **Parked orders cost what any open orders cost.** 100,000 limit orders that rest at the same prices cost the engine without stop orders as much or more: 12 to 36% on an empty book, where parked ones cost 10 to 28%. On one CPU, with the garbage collector off, 5 to 11% are left of 19%. With 100,000 other orders open already, parked ones cost 9.3% on four CPUs and resting ones 9.7%, and on one CPU no difference shows for either. So by the rule no code was changed for it. The core has no such control.
-- **What a stream without stop orders loses in the engine is not explained.** The larger request is not the cause: neither control shows a difference. The loss is clear in one of the three benchmarks, an order and a cancel with 100,000 others open, on four CPUs: 6.9% in the first run and 8.3% in the second. On one CPU all three lie between 0.4% less and 2.2% more in both runs.
+- **What a stream without stop orders loses in the engine comes with the stop orders in `book`, and is explained in part.** A second search found the commit, below.
 
-**Code kept for speed.** c679be4 checks a command by pointer, looks at two stop prices after a match in place of two trees, and has the few lines that follow a match twice, so that a new order does without a call. The core takes 4.6% less time with it at sd=5 (95%: 4.1 to 5.1%) and 3.8% less at sd=50 (3.2 to 4.3%). [`c679be4.txt`](c679be4.txt) is from `core.sh bace847 c679be4 20 c679be4.txt`, where before is the commit before it, also with stop orders.
+## The second search: which commit, and why
+
+All runs are of the case that failed most clearly: an order that rests and a cancel, with 100,000 others open, on four CPUs. The rules are in D139, each written before its run. `steps.py` and `wakes.py 0` print the tables of the files in [`steps`](steps).
+
+| Question | Answer | File |
+|---|---|---|
+| Which commit is the step? | 3a7c540, 1.049 times the one before it, with the same code in what runs. In 20 rounds more 1.056 (95%: 1.031 to 1.059) | `first.txt`, `pair.txt` |
+| Is it the code? | No. A random layout moves the functions and leaves the global variables where they are. With those moved too in each round it is 1.012 (0.978 to 1.030) | `globals.txt` |
+| Which commit is it then? | bace847, stop orders in `book`: 1.085 (1.053 to 1.104). In all, 3a7c540 takes 1.098 times (1.053 to 1.133) as long as 7c320c8, and 1.028 (0.992 to 1.062) without the garbage collector | `globals.txt` |
+| What is different there? | Threads sleep 1.083 times (1.055 to 1.111) as often. No structure changes its size class, and an operation allocates as much as before | `wakes.txt` |
+| Does small work do that? | Yes. A loop in the old code that takes 0.2 µs on one CPU takes 1.1 µs on four, with 1.165 times as many sleeps | `wakes.txt` |
+| Is that all of it? | No. Stop orders add 0.05 to 0.2 µs on one CPU in three runs, and 0.7 to 1.0 µs on four | `wakes.txt`, `pointer.txt`, `request.txt` |
+| Does it help to copy commands less? | No: 1.012 (0.990 to 1.036) on one CPU. Taken back | `pointer.txt` |
+| Does a request of 128 bytes help? | Not that it shows: 0.990 (0.973 to 1.007) on four CPUs. Taken back | `request.txt` |
+
+**What this says of the run above.** Its cases were linked with random layouts that left the global variables in place, so in the engine's benchmarks up to 6% can lie in where those were. 1.098 is the better figure for this case. The other two cases were not measured in this way. Over HTTP no difference shows. Not looked at: whether fields that two threads write share a cache line since then.
+
+## Code kept for speed
+
+c679be4 checks a command by pointer, looks at two stop prices after a match in place of two trees, and has the few lines that follow a match twice, so that a new order does without a call. The core takes 4.6% less time with it at sd=5 (95%: 4.1 to 5.1%) and 3.8% less at sd=50 (3.2 to 4.3%). [`c679be4.txt`](c679be4.txt) is from `core.sh bace847 c679be4 20 c679be4.txt`, where before is the commit before it, also with stop orders.
 
 [`summary.md`](summary.md) has the tables, and [`out`](out) the files that they are made of.
 

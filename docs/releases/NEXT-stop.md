@@ -36,7 +36,7 @@ The package `book` has `Command.StopPrice`, `EventParked`, `EventTriggered`, `Ev
 
 - **Over HTTP** no difference shows, also with 100,000 stop orders parked.
 - **One trade that reaches many stop orders holds up its symbol:** 4 to 9 ms for 10,000 of them, and 85 to 132 ms for 100,000.
-- **One command after the other, without HTTP,** takes 2.1 to 6.9% longer than without this version's changes. That is above the 2% set as the limit before the measurement. With 100,000 stop orders parked it takes 13 to 29% longer, about as with as many other open orders ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/stops/README.md)).
+- **One command after the other, without HTTP,** takes 2.1 to 6.9% longer than without this version's changes, and 10% with 100,000 orders open when measured in a better way. That is above the 2% set as the limit before the measurement. With 100,000 stop orders parked it takes 13 to 29% longer, about as with as many other open orders ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/stops/README.md)).
 
 ## Upgrading
 
