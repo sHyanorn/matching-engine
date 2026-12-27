@@ -16,7 +16,7 @@ import (
 
 // The channel orders of a stream whose handshake presented a key: the fills
 // of the account's orders, the triggers of those that were parked and the ends
-// of them, on every symbol (D130, D138).
+// of them, on every symbol (D130, D137).
 
 const ordersChannel = "orders"
 

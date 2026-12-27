@@ -705,11 +705,12 @@ type Result struct {
 // ErrLogFailed for what a log failure means.
 //
 // Within an account, a client_id names one order, across restarts, until
-// Config.ClientIDRetention after the order has ended (D063, D079). An order whose account and client_id already name an order is not placed
-// again: PlaceOrder returns that order's ID and status and no events, or
+// Config.ClientIDRetention after the order has ended (D063, D079). An order
+// whose account and client_id already name an order is not placed again:
+// PlaceOrder returns that order's ID and status and no events, or
 // ErrOrderFinished with its ID if the history no longer holds it. If the
-// two differ in symbol, side, type, tif, price, stop price or quantity, it returns
-// ErrClientIDReused instead. If the log has failed since the order was
+// two differ in symbol, side, type, tif, price, stop price or quantity, it
+// returns ErrClientIDReused instead. If the log has failed since the order was
 // placed, its status comes with ErrLogFailed (D123).
 func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 	m, cmd, err := e.prepareOrder(ctx, o)

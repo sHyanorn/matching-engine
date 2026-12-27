@@ -16,15 +16,15 @@ import (
 type reqKind uint8
 
 const (
-	reqCommand      reqKind = iota + 1 // log cmd, then apply it to the book
-	reqRetry                           // a new order whose client_id another order holds: answer with that one
-	reqReused                          // the same, but the two ask for different things: refuse it
-	reqAsAsked                         // an amend whose order has the price and quantity it asks for: answer with the order
-	reqHalted                          // a new order or an amend while the symbol is halted: refuse it
-	reqBadPrice                        // one with a price outside the symbol's limits: refuse it
-	reqBadStopPrice                    // the same for its stop price
-	reqBadQty                          // the same for its quantity
-	reqRead                            // run read
+	reqCommand  reqKind = iota + 1 // log cmd, then apply it to the book
+	reqRetry                       // a new order whose client_id another order holds: answer with that one
+	reqReused                      // the same, but the two ask for different things: refuse it
+	reqAsAsked                     // an amend whose order has the price and quantity it asks for: answer with the order
+	reqHalted                      // a new order or an amend while the symbol is halted: refuse it
+	reqBadPrice                    // one with a price outside the symbol's limits: refuse it
+	reqBadStop                     // the same for its stop price
+	reqBadQty                      // the same for its quantity
+	reqRead                        // run read
 )
 
 // request is one unit of work for a market's goroutine, passed by value, so
@@ -379,7 +379,7 @@ func (m *market) process(batch []request) {
 			}
 			m.publish(Update{Symbol: m.symbol, Events: resp.events, FirstTrade: resp.firstTrade})
 			resp.events = resp.events[:m.orders.own]
-		case reqAsAsked, reqHalted, reqBadPrice, reqBadStopPrice, reqBadQty:
+		case reqAsAsked, reqHalted, reqBadPrice, reqBadStop, reqBadQty:
 			resp = m.notLogged(r)
 		case reqRetry, reqReused:
 			resp = m.retry(r)
@@ -481,9 +481,9 @@ func (m *market) depth(n int) Depth {
 // nothing, leaves m.out empty and returns the error from
 // orderTracker.cancelable (D061). So does an amend that is not to be done,
 // with what orderTracker.amendable returns. One that the book refuses returns
-// the error of its reason with its event. Commands are applied here both live and on
-// replay, so replay makes the same decisions from the records and the book
-// alone.
+// the error of its reason with its event. Commands are applied here both live
+// and on replay, so replay makes the same decisions from the records and the
+// book alone.
 func (m *market) apply(rec logRecord, n *name) (OrderStatus, error) {
 	c := rec.cmd
 	m.out, m.firstTrade = m.out[:0], 0

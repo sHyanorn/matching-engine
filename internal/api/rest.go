@@ -226,10 +226,10 @@ func amendOutcome(res engine.Result, err error) outcome {
 }
 
 // CountOrder counts a new order for symbol that ended with events and err,
-// and the trades it made, those of the orders it triggered too. REST requests and OE1 commands are both
-// counted here, so a result means the same over either. An order for a
-// symbol that is not configured is not counted. CountOrder does not block,
-// and allocates nothing for an order with events.
+// and the trades it made, those of the orders it triggered too. REST requests
+// and OE1 commands are both counted here, so a result means the same over
+// either. An order for a symbol that is not configured is not counted.
+// CountOrder does not block, and allocates nothing for an order with events.
 func (s *Server) CountOrder(symbol string, events []book.Event, trades int, err error) {
 	s.countOrder(symbol, engine.Result{Events: events, Trades: trades}, err)
 }

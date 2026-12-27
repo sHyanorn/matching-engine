@@ -940,6 +940,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-27
 - Decision: The command log has version 7. A bit in the first byte of a new order or an amend says that a stop price of 8 bytes follows, and a record without one is as long as before. That an order was triggered is not in the log: a replay of the commands comes to it again, as a stop is triggered by the trades of the command before it and by nothing else
   - The snapshot has version 5. It holds the parked orders in the order in which they were parked, the reason of a refused amend, and the last triggers for the streams of the accounts, as many as finished orders. The price of the last trade is that of the last trade that it holds, and it holds one if there was one
+  - The account's stream has an event `triggered`, which takes a number in its place as a fill does (D131). So a client that comes back after a break is told of it too
   - Everything that a published version wrote opens as it is. There are no stop orders in it, and the last price is found in the same way
   - A `client_id` names the stop price too, so an order sent again with another one gets `client_id_reused`
 - Rationale: What is written down twice can disagree
