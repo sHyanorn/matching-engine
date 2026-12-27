@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"unsafe"
 
 	"github.com/sHyanorn/matching-engine/book"
 )
@@ -40,7 +41,7 @@ func BenchmarkTradesHeld(b *testing.B) {
 				}
 			}
 			b.ReportMetric(float64(len(snap)), "file-bytes")
-			b.ReportMetric(float64(cap(m.tape.ring)*72), "held-bytes")
+			b.ReportMetric(float64(cap(m.tape.ring))*float64(unsafe.Sizeof(Trade{})), "held-bytes")
 		})
 		b.Run(fmt.Sprintf("trades=%d/restore", n), func(b *testing.B) {
 			for b.Loop() {

@@ -70,7 +70,7 @@ import (
 
 const (
 	snapMagic   = "MESNAPSH"
-	snapVersion = 4
+	snapVersion = 5
 
 	snapOrderSize = 3 + 6*8
 	snapNameMin   = 4 + 1 + 1 + 8 + 3 + 8 + 8 // of version 1, with a client_id of one byte
@@ -236,8 +236,8 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		return bad("%d bytes beginning %q, want the magic %q", len(b), b[:min(len(b), len(snapMagic))], snapMagic)
 	}
 	version := binary.LittleEndian.Uint16(b[len(snapMagic):])
-	if version < 1 || version > snapVersion {
-		return 0, fmt.Errorf("engine: snapshot version %d, this engine reads 1 to %d", version, snapVersion)
+	if version < 1 || version == 4 || version > snapVersion { // 4 is that of a build that was not released
+		return 0, fmt.Errorf("engine: snapshot version %d, this engine reads 1 to 3 and %d", version, snapVersion)
 	}
 	body := b[:len(b)-4]
 	if sum, stored := crc32.Checksum(body, castagnoli), binary.LittleEndian.Uint32(b[len(body):]); sum != stored {
@@ -367,7 +367,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		}
 	}
 	own := ownState{gone: lastSeq, ends: make([]ending, len(ring))}
-	if version > 3 {
+	if version >= 5 {
 		if own, err = readOwn(r, len(ring), len(trades), lastSeq); err != nil {
 			return bad("%v", err)
 		}

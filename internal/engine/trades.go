@@ -30,7 +30,7 @@ type Trade struct {
 	MakerAccount Account
 
 	// How much of each order was filled with this trade. Both are 0 on a
-	// trade from a snapshot older than version 4.
+	// trade from a snapshot older than version 5.
 	TakerFilled, MakerFilled book.Qty
 }
 

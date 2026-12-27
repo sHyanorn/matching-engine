@@ -239,6 +239,8 @@ A key the engine does not have gets `401`, and without a key the subscription ge
 - `reset`: some of your events on this symbol cannot be told. [Read your orders again](#following-without-missing-or-doubling-a-fill).
 - `halted` and `resumed`: the operator has halted a symbol or let it trade again. `halted_symbols` in `subscribed` names those that are halted then.
 
+Skip a message of a type you do not know, and keep its `place` if it has one.
+
 What became of a request that opens or changes an order is in its answer. If that is lost, send the request again or read the order by its ID.
 
 `place` says how far you have come on the symbol. The number before the colon counts your events there from 1, without a gap. Keep the last `place` of each symbol, and pass them all back after a break:

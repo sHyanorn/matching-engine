@@ -280,8 +280,9 @@ func TestSnapshotRefusals(t *testing.T) {
 		snap []byte
 		want string
 	}{
-		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 4"},
-		{"version 5", testMarket(100), version(5), "snapshot version 5, this engine reads 1 to 4"},
+		{"version 0", testMarket(100), version(0), "snapshot version 0, this engine reads 1 to 3 and 5"},
+		{"version 4", testMarket(100), version(4), "snapshot version 4, this engine reads 1 to 3 and 5"},
+		{"version 6", testMarket(100), version(6), "snapshot version 6, this engine reads 1 to 3 and 5"},
 		{"other symbol", newMarket("B", 3, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `for symbol "A" at index 3`},
 		{"other index", newMarket("A", 4, layout16, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, `configured "A" at index 4`},
 		{"other ID layout", newMarket("A", 3, layout8, Config{History: 100, Trades: 100}, newClientIDs(0)), snap, "in 16 bits of an order ID"},

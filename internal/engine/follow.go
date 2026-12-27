@@ -723,7 +723,7 @@ func (m *market) wakeFollowers() {
 	}
 }
 
-// ownState is what the last section of a snapshot, from version 4 on, holds
+// ownState is what the last section of a snapshot, from version 5 on, holds
 // for the accounts' events.
 type ownState struct {
 	gone   uint64 // the Seq of the newest event that is no longer held

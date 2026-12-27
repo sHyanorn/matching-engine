@@ -380,8 +380,9 @@ A machine that slept or a virtual machine that was paused can log the same line.
 |---|---|
 | Finished orders | The last 100,000 of each symbol, 157 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
 | Trades | The last 100,000 of each symbol, 88 bytes each. Above 64 symbols 6,400,000 divided among them ([D091](DECISIONS.md)) |
+| Accounts | 102 bytes for each symbol on which an account ever had an order that traded or ended ([D131](DECISIONS.md)) |
 | `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
 
-Each trade held takes 57 bytes in every snapshot too. 100,000 of them add 5.7 MB and 9 ms to a snapshot and 5 ms to a start, 1,000,000 add 57 MB, 86 ms and 75 ms ([`bench-results/trades-held`](../bench-results/trades-held/README.md)).
+Each trade held takes 73 bytes in every snapshot too. 100,000 of them add 7.3 MB and 17 ms to a snapshot and 9 ms to a start, 1,000,000 add 73 MB, 0.12 s and 0.11 s ([`bench-results/account-stream`](../bench-results/account-stream/README.md)).
 
 Each symbol holds up to two files open. 10,000 symbols need 20,060 open files with the process's own, and the engine leaves room for at least 32 network connections, 20,092 in all. Where the system limits open files, the engine refuses to start below that: raise the limit with `ulimit -n` or `LimitNOFILE`. The engine closes any connection beyond the room the limit leaves, so that none takes a file a symbol's log needs ([D072](DECISIONS.md)).
