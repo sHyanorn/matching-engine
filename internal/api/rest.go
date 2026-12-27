@@ -292,7 +292,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, account engine
 	switch {
 	case err != nil:
 		s.writeEngineError(w, err)
-	case !found || st.Account != account:
+	case !found || st.Account() != account:
 		// Another account's order is answered as one that does not exist
 		// (D061).
 		writeError(w, http.StatusNotFound, "unknown_order", fmt.Sprintf("order %d is unknown", id))

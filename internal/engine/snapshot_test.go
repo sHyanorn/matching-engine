@@ -122,7 +122,7 @@ func marketStream(seed uint64, n int) []logRecord {
 			if len(made.orders.ring) > 0 && r.IntN(8) == 0 {
 				st = made.orders.ring[r.IntN(len(made.orders.ring))]
 			}
-			rec := logRecord{account: st.Account, amend: st.Amends + 1, cmd: book.Command{
+			rec := logRecord{account: st.Account(), amend: st.Amends + 1, cmd: book.Command{
 				Kind: book.CommandAmend, OrderID: st.ID, Price: max(1, st.Price), Qty: st.Qty, Timestamp: int64(len(recs)), AllowSelfTrade: r.IntN(2) == 0,
 			}}
 			if r.IntN(2) == 0 {

@@ -61,7 +61,7 @@ func TestCancelWhenAStreamBreaks(t *testing.T) {
 	}
 	for told := 0; told < 6; {
 		for _, ev := range next(t, watch).Events {
-			if o := ev.Order; o.State != StateCanceled || o.Reason != book.ReasonUserCancel || o.Account != 1 {
+			if o := ev.Order; o.State != StateCanceled || o.Reason != book.ReasonUserCancel || o.Account() != 1 {
 				t.Fatalf("told of %+v, want a cancel in the account's name", ev)
 			}
 			told++

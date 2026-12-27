@@ -415,7 +415,7 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 		switch {
 		case end != nil && end.seq > gone && (tr == nil || end.seq >= tr.Seq):
 			w.end--
-			if t.ring[t.slot(w.end)].Account == a {
+			if t.ring[t.slot(w.end)].Account() == a {
 				w.at = w.at.prev(end.ts)
 			}
 		case tr != nil && tr.Seq > gone:
@@ -459,7 +459,7 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 			}
 		case end != nil:
 			w.end++
-			if o := &t.ring[t.slot(w.end-1)]; o.Account == a {
+			if o := &t.ring[t.slot(w.end-1)]; o.Account() == a {
 				tell(end.ts).Order = *o
 			}
 		default: // both are read to their ends
@@ -702,7 +702,7 @@ func (d *feeder) bring(m *market, c *fed) {
 			continue
 		}
 		o := &c.ends[at.end-c.from.end]
-		give(o.Account, liveEvent{m: m, position: position{end: at.end}, AccountEvent: AccountEvent{Timestamp: o.ts, Order: o.OrderStatus}})
+		give(o.Account(), liveEvent{m: m, position: position{end: at.end}, AccountEvent: AccountEvent{Timestamp: o.ts, Order: o.OrderStatus}})
 		at.end++
 	}
 	for _, f := range got {
