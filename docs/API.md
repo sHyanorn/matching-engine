@@ -19,7 +19,7 @@ The engine assigns order IDs, and each is unique across symbols. The low 16 bits
 
 `POST /v1/orders`, `GET /v1/orders`, and `PATCH`, `DELETE` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can amend it, cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The channel [`orders`](#your-own-orders-and-fills) of the stream needs one too. The book, the trades, the other channels, the page, `/healthz` and `/metrics` need none.
 
-The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. A line with the word `operator` in place of the account is a key of [the operator's](#the-operator). `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing, and it does not put back a key whose line was taken out of FILE ([a leaked key](REFERENCE.md#a-leaked-key)). loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
+The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. A line with the word `operator` in place of the account is a key of [the operator's](#the-operator). `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing, and it does not put back a key whose line was taken out of FILE ([a leaked key](REFERENCE.md#a-leaked-key)). Use only keys that `keygen` has made. One that you make up can be guessed, and the engine cannot tell. loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
 
 ## Errors
 
@@ -270,7 +270,7 @@ Keep the last trade you handled, all of it. A crash of the server's machine can 
 
    If an answer begins with another trade, is empty, or is `404` or `410`, trades are lost to you. Do step 2. Then read again every order you hold as open, and every order placed or changed shortly before the break, whatever its state: [a crash](REFERENCE.md#after-a-crash) can have undone that too. If an order gets `404`:
    - After a `410` it may have ended and been forgotten. Do not send it again.
-   - Otherwise the crash lost it, and its fills are void. Place it again under the same `client_id` if you still want it.
+   - Otherwise the crash lost it, and its fills are void. Place it again under the same `client_id` if you still want it. If it has none, [ask the operator first](#following-without-missing-or-doubling-a-fill).
 4. Handle the queue and then the stream. Skip every trade whose number is not above that of your last one.
 
 **Your own fills** come on [a stream of their own](#your-own-orders-and-fills).
@@ -327,10 +327,10 @@ You are told of a fill as soon as an order that trades is answered: once the com
 4. **After a break** subscribe with all your places in `after`. After `subscribed` read your open orders once, and each order that you hold as open and that is not in the list with [`GET /v1/orders/{id}`](#get-v1ordersid). If it has ended, the stream tells you of it. Go on with step 2.
 5. **After a `reset`** keep its `place`, or none for that symbol if it has none. Read your open orders of that symbol, as in step 1, and take each `filled_qty` as it stands there, also if you had a higher one. Then read each order that you hold as open and that is not in the list by its ID.
 
-**If an order gets `404`,** the engine does not know it any more:
+**If an order gets `404`,** the engine does not know it any more. Either it has ended and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Then you get a `reset` for `dropped`, which after a break can come later than the `404`. Or the machine crashed or a backup was restored, and the order is lost.
 
-- **With a `reset` for `dropped`** the order has ended, and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Ask the operator, who has the trades.
-- **Otherwise** the machine crashed or a backup was restored, and the order is lost. Send it again with its `client_id` if you still want it.
+- **With a `client_id`** send the same request [again](#sending-an-order-again) if you still want the order. If it had ended in the last 24 hours, you get `409 order_finished` and nothing is placed. Then ask the operator, who has the trades.
+- **Without one,** as every order over OE1, ask the operator first. If you send it again and it had ended, you have placed two.
 
 | `reason` of a `reset` | What happened |
 |---|---|
