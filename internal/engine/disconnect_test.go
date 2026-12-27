@@ -120,6 +120,30 @@ func TestCancelAfterTheEngineStops(t *testing.T) {
 	mustClose(t, e)
 }
 
+// TestStreamsEndAfterTheEngine: a stream that breaks or is closed after its
+// engine has closed leaves the file alone, as the directory can be another
+// engine's by then.
+func TestStreamsEndAfterTheEngine(t *testing.T) {
+	dir := t.TempDir()
+	e, err := New(Config{Symbols: []string{"A"}, DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken, closed := follow(t, e, 1, nil, true), follow(t, e, 2, nil, true)
+	mustClose(t, e)
+	path := filepath.Join(dir, guardFile)
+	if err := os.WriteFile(path, []byte("another engine's"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	broken.Broke()
+	if err := closed.Close(); !errors.Is(err, ErrClosed) {
+		t.Errorf("closing a stream after the engine: %v, want ErrClosed", err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "another engine's" {
+		t.Errorf("the file is %q, %v; want it as another engine wrote it", b, err)
+	}
+}
+
 // TestDamagedGuardFile: a start is refused, and says why and what to do, if
 // the file that names the accounts is damaged. It changes nothing.
 func TestDamagedGuardFile(t *testing.T) {

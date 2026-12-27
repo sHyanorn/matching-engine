@@ -97,6 +97,13 @@ func (g *guard) save() error {
 	if g.saved >= wanted {
 		return nil
 	}
+	// Not once closed, as for the ids file: another engine may have the
+	// directory by then.
+	g.e.mu.RLock()
+	defer g.e.mu.RUnlock()
+	if g.e.closed {
+		return ErrClosed
+	}
 	var data []byte
 	g.mu.Lock()
 	changes := g.changes
