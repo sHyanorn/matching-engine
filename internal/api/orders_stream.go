@@ -289,6 +289,11 @@ func (st *stream) ping(ctx context.Context) bool {
 	pinging, cancel := context.WithTimeout(context.Background(), st.srv.opts.WriteTimeout)
 	defer cancel()
 	err := st.conn.Ping(pinging)
+	for errors.Is(err, context.DeadlineExceeded) && pinging.Err() == nil {
+		// The library gives up after 5 s if a message before it is not
+		// written by then.
+		err = st.conn.Ping(pinging)
+	}
 	if ctx.Err() != nil {
 		return false // an answer is of no use to a channel that has ended
 	}
