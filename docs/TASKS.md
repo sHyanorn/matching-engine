@@ -183,3 +183,11 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] Open orders canceled when the stream breaks, also with the engine (D132)
 - [x] docs/API.md with a client that a test runs
 - [x] The runs of D134: three of its four lines held (`bench-results/account-stream`)
+
+## Stop orders
+- [x] The rules, and a plain book written from them before the code (D135, D136)
+- [x] Stop-limit and stop-market orders in `book`, over REST and in the stream of an account
+- [x] In the command log and the snapshots, and directories of earlier versions open (D137)
+- [x] What other accounts can learn of a parked order, closed or written down (D138)
+- [x] The kill tests with stop orders that are placed, amended, triggered and canceled
+- [ ] What they cost whoever sends none, and how long many of them hold up a symbol (D139, `bench-results/stops`)

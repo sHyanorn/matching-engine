@@ -116,7 +116,7 @@ If a symbol was once started at the index of another, both cannot be served from
 
 ## Limits on price and quantity
 
-Without limits the engine takes any price and quantity from 1 to 1,000,000,000, so a slip of a few zeros rests or trades. `-limits-file FILE` holds new orders and [amends](API.md#patch-v1ordersid) to a range for each symbol ([D094](DECISIONS.md)):
+Without limits the engine takes any price and quantity from 1 to 1,000,000,000, so a slip of a few zeros rests or trades. `-limits-file FILE` holds the prices, stop prices and quantities of new orders and [amends](API.md#patch-v1ordersid) to a range for each symbol ([D094](DECISIONS.md)):
 
 ```text
 # symbol, then price in ticks and quantity in lots, both ends included
@@ -124,8 +124,9 @@ ACME price=8000:12000 qty=1:5000
 ZETA qty=1:100
 ```
 
-- An order or an amend outside gets `400 invalid_price` or `400 invalid_qty`, and the message gives the range. Nothing is applied.
-- A market order has no price, so only its quantity is limited. It trades at whatever prices rest in the book.
+- An order or an amend outside gets `400 invalid_price`, `400 invalid_stop_price` or `400 invalid_qty`, and the message gives the range. Nothing is applied.
+- A market order has no price, so only its quantity is limited, and its stop price if it has one. It trades at whatever prices rest in the book.
+- A [stop order](API.md#stop-orders) is looked at when it is sent, and not again when it is triggered.
 - A range left out, and a symbol without a line, is as wide as the engine allows. The start log names the symbols without limits.
 - The engine does not start if a line names a symbol it does not serve, names one again, or has a range that is not two whole numbers with the lower first. The error gives the number of every such line.
 - The file is read at the start only, so a change takes a restart. **Orders already open stay, also outside the new limits, and can trade.** [Cancel them](API.md#post-v1operatorcancel) if they should not. A retry of an order that was taken still gets that order.
@@ -356,7 +357,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 
 **From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
 
-- **From v0.3.0 to v0.4.0.** The data directory opens as it is, with its orders, books and trades. The first start begins a new file for each symbol, and those versions refuse the directory from then on, as they do not know amends. Their message is `command log version 6, this engine reads 2 to 5`, or `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot, and they change nothing in the directory. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D125](DECISIONS.md)).
+- **From v0.3.0 to v0.5.0.** The data directory opens as it is, with its orders, books and trades. The first start begins a new file for each symbol, and those versions refuse the directory from then on, as they do not know stop orders. The message of v0.5.0 is `command log version 7, this engine reads 2 to 6`, or `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot, and they change nothing in the directory. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D137](DECISIONS.md)).
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.
@@ -380,6 +381,7 @@ A machine that slept or a virtual machine that was paused can log the same line.
 |---|---|
 | Finished orders | The last 100,000 of each symbol, 157 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
 | Trades | The last 100,000 of each symbol, 88 bytes each. Above 64 symbols 6,400,000 divided among them ([D091](DECISIONS.md)) |
+| Triggered [stop orders](API.md#stop-orders) | As many as finished orders, 32 bytes each ([D137](DECISIONS.md)) |
 | Accounts | 102 bytes for each symbol on which an account ever had an order that traded or ended ([D131](DECISIONS.md)) |
 | `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
 
