@@ -167,3 +167,11 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The same speeds on a second machine, and the figures of the release notes and documents for both (`bench-results/many-symbols/second-machine.md`)
 - [x] The rules for measuring v0.4.0 beside v0.3.0 on a rented machine, before its first run (D124)
 - [x] That run, its results in `bench-results/rented/v0.4.0`, and its figures in the README, docs/BENCHMARKS.md and the release notes
+
+## After v0.4.0: what a trader can send
+- [x] An order can be amended in one command, over REST and OE1, and keeps its ID (D125)
+- [x] An amend that is sent again is done once (D126)
+- [x] Post-only orders (D127)
+- [x] The operator's cancel finds orders that an amend has moved (D128)
+- [x] Both commands in the random stream, the fuzz targets, the plain book, the replay tests, the kill tests and the full disk
+- [ ] The speed of a stream without them beside v0.4.0, and the cost of an amend (`bench-results/amend`)
