@@ -1,0 +1,28 @@
+old many round 1 alone orders/s 32571 p50_us 110 p99_us 2028 max_us 6071 with orders/s 17452 p50_us 3714285 p99_us 4983276 max_us 4985715 peak_MB 2977 readers_closed 4 refused 0
+now many round 1 alone orders/s 30240 p50_us 122 p99_us 2034 max_us 6137 with orders/s 31288 p50_us 147 p99_us 3490 max_us 11111 peak_MB 175 readers_closed 0 refused 984
+now many round 2 alone orders/s 30588 p50_us 116 p99_us 2220 max_us 5820 with orders/s 30527 p50_us 154 p99_us 4014 max_us 14571 peak_MB 173 readers_closed 0 refused 984
+now many round 3 alone orders/s 30020 p50_us 160 p99_us 1813 max_us 4145 with orders/s 31469 p50_us 169 p99_us 3831 max_us 14098 peak_MB 178 readers_closed 0 refused 984
+now many round 4 alone orders/s 30060 p50_us 156 p99_us 1732 max_us 4339 with orders/s 31464 p50_us 171 p99_us 4453 max_us 11143 peak_MB 175 readers_closed 0 refused 984
+now many round 5 alone orders/s 30642 p50_us 117 p99_us 1906 max_us 4042 with orders/s 31738 p50_us 146 p99_us 4996 max_us 22227 peak_MB 176 readers_closed 0 refused 984
+old live round 1 orders/s 10006 p50_us 54 p99_us 326 max_us 4784
+now live round 1 orders/s 10006 p50_us 57 p99_us 312 max_us 1744
+now live round 2 orders/s 10006 p50_us 58 p99_us 338 max_us 1442
+old live round 2 orders/s 10005 p50_us 57 p99_us 310 max_us 2050
+old live round 3 orders/s 10006 p50_us 56 p99_us 347 max_us 2992
+now live round 3 orders/s 10006 p50_us 56 p99_us 353 max_us 1904
+now live round 4 orders/s 10006 p50_us 60 p99_us 336 max_us 1921
+old live round 4 orders/s 10006 p50_us 57 p99_us 327 max_us 2045
+old live round 5 orders/s 10005 p50_us 56 p99_us 347 max_us 2350
+now live round 5 orders/s 10006 p50_us 59 p99_us 350 max_us 1797
+now live round 6 orders/s 10006 p50_us 59 p99_us 335 max_us 1787
+old live round 6 orders/s 10006 p50_us 59 p99_us 340 max_us 2876
+old live round 7 orders/s 10006 p50_us 55 p99_us 340 max_us 3936
+now live round 7 orders/s 10006 p50_us 59 p99_us 335 max_us 1290
+now live round 8 orders/s 10006 p50_us 56 p99_us 344 max_us 2547
+old live round 8 orders/s 10005 p50_us 59 p99_us 341 max_us 3828
+old live round 9 orders/s 10006 p50_us 56 p99_us 344 max_us 1581
+now live round 9 orders/s 10006 p50_us 59 p99_us 338 max_us 1898
+now live round 10 orders/s 10006 p50_us 55 p99_us 323 max_us 1272
+old live round 10 orders/s 10006 p50_us 56 p99_us 329 max_us 1731
+old far round 1 events 60000 took_s 0.5 closed 0
+now far round 1 events 60000 took_s 12.4 closed 0
