@@ -7,6 +7,11 @@
 # benchmarks are linked anew with a random layout and run three times by turns,
 # with the garbage collector (gc) and without it (nogc). OUT gets a line more
 # for each round, commit, way and run.
+#
+# A random layout moves the functions of a program and leaves its global
+# variables where they are. A COMMIT with a + behind it gets global variables of
+# random sizes in each round, which move all the others, those of the runtime
+# too.
 set -euo pipefail
 first=$1 last=$2 out=$(realpath -m "$3")
 shift 3
@@ -16,10 +21,24 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 for c in "${commits[@]}"; do
 	mkdir "$tmp/$c"
-	git archive "$c" | tar -x -C "$tmp/$c"
+	git archive "${c%+}" | tar -x -C "$tmp/$c"
 done
+globals() { # TREE SEED: small, middle and large ones for each section, which the linker sorts by size
+	local names=() kinds=('[%d]byte' '[%d]*byte' '= [%d]byte{1}' '= [%d]*byte{new(byte)}') i
+	RANDOM=$2
+	{
+		printf 'package engine\n\n'
+		for i in {0..11}; do
+			printf "var pad$i ${kinds[i % 4]}\n" $((1 + RANDOM % (8 << i / 4 * 3)))
+			names+=("&pad$i")
+		done
+		printf '\nvar pads = []any{%s}\n\nfunc init() { clear(pads[:0]) }\n' "$(IFS=,; echo "${names[*]}")"
+	} > "$1/internal/engine/pads_test.go"
+}
 for ((r = first; r <= last; r++)); do
-	for c in "${commits[@]}"; do
+	for i in "${!commits[@]}"; do
+		c=${commits[i]}
+		[ "$c" = "${c%+}" ] || globals "$tmp/$c" $((100 * r + i))
 		(cd "$tmp/$c" && go test -c -ldflags="-randlayout=$r" -o "$tmp/$c.test" ./internal/engine)
 	done
 	sleep 3 # the disk still writes what was linked
