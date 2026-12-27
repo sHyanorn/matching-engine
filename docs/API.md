@@ -4,11 +4,12 @@ The [README](../README.md) shows a first order, and the [reference](REFERENCE.md
 
 All requests and responses are JSON. Prices are whole ticks and quantities whole lots, each from 1 to 1,000,000,000 ([D012](DECISIONS.md)). A number with a fraction is refused. The operator can set [narrower limits](REFERENCE.md#limits-on-price-and-quantity) for a symbol. You choose what a tick and a lot are worth. With a lot of one satoshi the largest order is 10 BTC, so take a larger lot if you need larger orders.
 
-`POST` and `DELETE` answer with the order inside `order`. `GET` answers with the order itself:
+`POST`, `PATCH` and `DELETE` answer with the order inside `order`. `GET` answers with the order itself:
 
 | Request | Answer | The filled quantity is at |
 |---|---|---|
 | `POST /v1/orders` | `{"order": {"order_id": 65536, "filled_qty": 40, ...}, "events": [...]}` | `order.filled_qty` |
+| `PATCH /v1/orders/65536` | `{"order": {"order_id": 65536, "filled_qty": 40, ...}, "events": [...]}` | `order.filled_qty` |
 | `DELETE /v1/orders/65536` | `{"order": {"order_id": 65536, "filled_qty": 40, ...}, "events": [...]}` | `order.filled_qty` |
 | `GET /v1/orders/65536` | `{"order_id": 65536, "filled_qty": 40, ...}` | `filled_qty` |
 
@@ -16,7 +17,7 @@ The engine assigns order IDs, and each is unique across symbols. The low 16 bits
 
 ## Keys
 
-`POST /v1/orders`, `GET /v1/orders`, `DELETE /v1/orders/{id}` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The book, the trades, the stream, the page, `/healthz` and `/metrics` need no key.
+`POST /v1/orders`, `GET /v1/orders`, and `PATCH`, `DELETE` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can amend it, cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The book, the trades, the stream, the page, `/healthz` and `/metrics` need no key.
 
 The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. A line with the word `operator` in place of the account is a key of [the operator's](#the-operator). `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing, and it does not put back a key whose line was taken out of FILE ([a leaked key](REFERENCE.md#a-leaked-key)). loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
 
@@ -35,7 +36,7 @@ Every error has the same shape:
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `unknown_trade`, `not_found` | No such symbol, order, trade or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
-| 409 | `order_finished`, `client_id_reused`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders; nothing was applied |
+| 409 | `order_finished`, `client_id_reused`, `amend_stale`, `would_trade`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders and no amends; nothing was applied. `amend_stale` and `would_trade`: [the amend](#patch-v1ordersid) is not the next of its order, or would make a `post_only` order trade; nothing was applied |
 | 410 | `trades_dropped`, with `oldest_trade_id` in the error | Some of the trades asked for are no longer held |
 | 413 | `body_too_large` | The request body is over 4 KB |
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
@@ -43,9 +44,9 @@ Every error has the same shape:
 
 Where the system limits open files, the engine holds only as many network connections, over REST, the operator's port, WebSocket, OE1 and pprof together, as its symbols leave room for, and at least 32 ([D072](DECISIONS.md)). It closes any more as it accepts them, before it reads or writes a byte. The client's connect succeeds, and then its request ends in a connection reset or an end of stream, with no status, no WebSocket handshake and no `LoginRejected`. Nothing was applied, and a new connection is served once another has closed.
 
-A `log_failed` reply to `POST` or `DELETE` that also holds `order` means the command took effect, but its log record may not be durable. `events` says what it did. With an empty `events` the order was placed before, when you sent it with the same `client_id`, and `order` is its status now ([D123](DECISIONS.md)).
+A `log_failed` reply to `POST`, `PATCH` or `DELETE` that also holds `order` means the command took effect, but its log record may not be durable. `events` says what it did. With an empty `events` the order was placed or amended before, when you sent the same request, and `order` is its status now ([D123](DECISIONS.md)).
 
-Without `order` it has not taken effect. Linux can fail a write and keep it all the same, so the engine reads its log back to see ([D122](DECISIONS.md)). If that fails too, the log can hold the command, and it takes effect with the restart; until then its `client_id` stays taken, and gets `409 client_id_reused` on another symbol. So send an order again with its `client_id`, and it is placed only once; without a `client_id` there can be two. A cancel does no harm when it is sent again: it gets `409 order_finished` if the order is canceled already.
+Without `order` it has not taken effect. Linux can fail a write and keep it all the same, so the engine reads its log back to see ([D122](DECISIONS.md)). If that fails too, the log can hold the command, and it takes effect with the restart; until then its `client_id` stays taken, and gets `409 client_id_reused` on another symbol. So send an order again with its `client_id`, and it is placed only once; without a `client_id` there can be two. An amend is done only once too. A cancel does no harm when it is sent again: it gets `409 order_finished` if the order is canceled already.
 
 ## Orders
 
@@ -57,7 +58,7 @@ Without `order` it has not taken effect. Linux can fail a write and keep it all 
 ```
 
 - `side`: `buy` or `sell`. `type`: `limit` or `market`.
-- `tif`: `gtc`, `ioc` or `fok`; optional, defaulting to `gtc` for limit orders and `ioc` for market orders.
+- `tif`: `gtc`, `ioc`, `fok` or `post_only`; optional, defaulting to `gtc` for limit orders and `ioc` for market orders. A `post_only` order is a `gtc` order that never trades on arrival ([D127](DECISIONS.md)): it rests, or it is rejected. A market order takes `ioc` or `fok`.
 - `price`: 1 to 1,000,000,000 for limit orders, omitted or 0 for market orders.
 - `qty`: 1 to 1,000,000,000.
 - `client_id`: optional, at most 64 bytes, echoed back in order status. It makes a retry safe (see below).
@@ -69,7 +70,7 @@ Without `order` it has not taken effect. Linux can fail a write and keep it all 
 { "order": { ... order status ... }, "events": [ ... events ... ] }
 ```
 
-A FOK order that cannot fill in full also returns `200`, with `"status": "rejected"` and `"reason": "fok_unfillable"`. So does an order that stops [at one of its own account](#orders-of-one-account). Look at `status`, not only at the 200.
+A FOK order that cannot fill in full also returns `200`, with `"status": "rejected"` and `"reason": "fok_unfillable"`, and so does a `post_only` order that would trade, with `"reason": "would_trade"`. An order that stops [at one of its own account](#orders-of-one-account) returns `200` too. Look at `status`, not only at the 200.
 
 #### Sending an order again
 
@@ -77,7 +78,7 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 
 - It gets `200` with the order's current status and no events.
 - It gets `409 order_finished` if the order has finished and its status has been forgotten (see [`GET /v1/orders/{id}`](#get-v1ordersid)). The error names the order's ID.
-- It gets `409 client_id_reused` if the symbol, side, type, tif, price or qty differs.
+- It gets `409 client_id_reused` if the symbol, side, type, tif, price or qty differs from those the order was placed with. An amend does not change that, so send the first request again as it was.
 - It gets `500 log_failed` with the order's current status and no events if the symbol's log has failed since.
 
 **A retry after that time places a new order.** `-client-id-retention` sets another time, and 0 keeps every `client_id` for ever. The time is that of the engine's command log, so a server clock that jumps ahead ends it early.
@@ -92,9 +93,51 @@ An account does not trade with itself ([D095](DECISIONS.md)). A new order trades
               { "type": "canceled", "qty": 3, "reason": "self_trade", ... } ] }
 ```
 
-The resting order stays as it is. A FOK order that would reach one of its own account before it is filled is `rejected` with the same reason and trades nothing. An order that does not reach one rests as always, so an account can have orders on both sides. To replace a price, cancel the resting order first.
+The resting order stays as it is. A FOK order that would reach one of its own account before it is filled is `rejected` with the same reason and trades nothing. An order that does not reach one rests as always, so an account can have orders on both sides. A `post_only` order that would reach one is rejected with `would_trade`. To move a price across your own order, amend or cancel that one first.
 
 An engine started with `-allow-self-trade` lets such orders trade, for a load test or to try the engine with one key. `make run` and `docker compose up` start it so.
+
+### `PATCH /v1/orders/{id}`
+
+Gives an open order another price, another quantity or both, in one step ([D125](DECISIONS.md)). The order keeps its ID and what it has traded.
+
+```json
+{ "price": 6500100, "qty": 120, "amend": 1 }
+```
+
+- `price` and `qty`: required, in the ranges of a new order. `qty` is the whole order, what has traded included: with 40 filled, 120 leaves 80 open.
+- `amend`: required, the number of this amend. The first is 1, and each is one more than `amends` in the status of the order.
+
+`200 OK` with the order's status and the events:
+
+| You ask for | The order |
+|---|---|
+| Less quantity at the same price | Keeps its place in the queue |
+| More quantity, or another price | Goes to the back of the queue at its price. If the price reaches the other side it trades at once, as a new order would, and stops [at one of its own account](#orders-of-one-account) |
+| No more than has traded | Ends, whatever the price: `canceled` with the reason `amended` |
+| The price and quantity it has | Stays as it is, and `events` is empty |
+
+A refused amend changes nothing, and its number is still the next:
+
+- `409 amend_stale`: the number is not the next. The message says which one is.
+- `409 would_trade`: the order is `post_only`, and the price would make it trade.
+- `400 invalid_price`, `400 invalid_qty` and `409 halted`: as for a new order.
+- `409 order_finished` and `404 unknown_order`: as for a cancel.
+
+#### Sending an amend again
+
+If no answer comes, send the same request again, also after a restart of the engine. It is done once ([D126](DECISIONS.md)):
+
+```
+PATCH /v1/orders/65536 {"price": 6500100, "qty": 120, "amend": 1}   no answer
+PATCH /v1/orders/65536 {"price": 6500100, "qty": 120, "amend": 1}   200
+```
+
+- If the first one arrived, the second gets the order's status now, with `"amends": 1` and `"events": []`. What traded in between is in `filled_qty`.
+- If it did not, the second one is done now, and its events are in the answer.
+- If the order has ended without this amend, it gets `409 order_finished`.
+
+A copy that comes late, after your next amend, gets `409 amend_stale` and does nothing. If you have lost count, read `amends` from `GET /v1/orders/{id}` and go on with the number after it.
 
 ### `GET /v1/orders?symbol=BTC-USD&limit=100`
 
@@ -108,7 +151,7 @@ An engine started with `-allow-self-trade` lets such orders trade, for a load te
 - `limit`: 1 to 1000 orders in one answer, default 100.
 - `after`: where to go on. Pass back the `next` you were given, unchanged, with the same `symbol`; do not compose one yourself. The last page has no `next`, and it may be empty.
 
-Within a symbol the orders stand in the order they came to rest. An order that stays open while you read the pages is in them exactly once, also if the engine restarts in between. Each symbol's part of a page is exact for one moment, and the whole list is not one moment: an order that is placed or finishes while you read may be in it or not.
+Within a symbol the orders stand in the order they came to rest. An order that stays open while you read the pages is in them exactly once, also if the engine restarts in between. One that goes to the back of a queue meanwhile, by an amend, can come a second time: the later one counts. Each symbol's part of a page is exact for one moment, and the whole list is not one moment: an order that is placed or finishes while you read may be in it or not.
 
 A page of 100 holds up the matching of its symbol for about 4 µs and a page of 1,000 for about 40 µs, measured with 100,000 open orders of one account ([D077](DECISIONS.md)). A list over all symbols asks each symbol in turn, which took 22 ms with 9,900 symbols, so name the symbol if you have thousands.
 
@@ -125,14 +168,16 @@ A page of 100 holds up the matching of its symbol for about 4 µs and a page of 
 ```json
 { "order_id": 2305, "symbol": "BTC-USD", "client_id": "c-001",
   "side": "buy", "type": "limit", "tif": "gtc", "price": 6500000,
-  "qty": 150, "filled_qty": 40, "remaining_qty": 110,
+  "qty": 150, "filled_qty": 40, "remaining_qty": 110, "amends": 0,
   "status": "open", "reason": "", "ts": 1730000000000000000 }
 ```
 
-- `status`: `open` (resting, possibly partly filled), `filled`, `canceled` (by the user or the operator, the unfilled part of an IOC or market order, or what was left of an order that reached one of its own account) or `rejected`.
-- `reason`: why it was canceled or rejected (`user_cancel`, `operator_cancel`, `ioc_remainder`, `self_trade`, `fok_unfillable`), otherwise empty.
+- `price`, `qty`: as the last amend left them, if there is one. An amend that ends the order leaves both as they were.
+- `amends`: how often the order has been amended. The next amend has the number after it.
+- `status`: `open` (resting, possibly partly filled), `filled`, `canceled` (by the user or the operator, by an amend to no more than has traded, the unfilled part of an IOC or market order, or what was left of an order that reached one of its own account) or `rejected`.
+- `reason`: why it was canceled or rejected (`user_cancel`, `operator_cancel`, `amended`, `ioc_remainder`, `self_trade`, `fok_unfillable`, `would_trade`), otherwise empty.
 - `remaining_qty`: what is still resting; 0 once the order has finished.
-- `ts`: the order's timestamp in Unix nanoseconds, set by the engine.
+- `ts`: when the order was placed, in Unix nanoseconds, set by the engine. An amend does not change it.
 
 ### Events
 
@@ -144,7 +189,16 @@ The events of one command, in order, as defined in `book/doc.go`:
   "level_side": "sell", "level_qty": 0, "level_orders": 0 }
 ```
 
-`type` is `accepted`, `rejected`, `trade`, `rested` or `canceled`. Fields a type does not use are omitted. `trade_id` numbers the symbol's trades (see [Trades](#get-v1tradessymbolafter117)). An event that changed a price level carries `level_side`, `level_qty` and `level_orders`, the level's total quantity and order count after the event at `price`; the three are always present together, even when 0.
+`type` is `accepted`, `rejected`, `trade`, `rested`, `canceled`, `amended` or `dequeued`. Fields a type does not use are omitted. `trade_id` numbers the symbol's trades (see [Trades](#get-v1tradessymbolafter117)). An event that changed a price level carries `level_side`, `level_qty` and `level_orders`, the level's total quantity and order count after the event at `price`; the three are always present together, even when 0.
+
+`amended` begins the events of an amend, unless it ends the order, which is `canceled`:
+
+```json
+{ "seq": 12, "ts": 1730000000000000000, "type": "amended", "order_id": 2305, "side": "buy",
+  "price": 6500100, "qty": 120, "remaining_qty": 80, "requeued": true }
+```
+
+`price` and `qty` are the new ones, and `remaining_qty` is what is open of it before the trades that may follow. With `"requeued": false` the order kept its place, and the event has the level. With `true` a `dequeued` follows, for the level it left and the quantity it had there, then its trades, and then `rested`, `canceled` with `self_trade`, or nothing if it filled.
 
 ## Market data
 
@@ -276,7 +330,7 @@ Cancels open orders, whoever placed them ([D092](DECISIONS.md)):
 
 While a symbol is halted:
 
-- **New orders** of every type get `409 halted`. Nothing is applied, and their `client_id` stays free. A retry of an order placed before the halt still gets that order.
+- **New orders** of every type and **amends** get `409 halted`. Nothing is applied, and the `client_id` of an order stays free. A retry of an order placed or amended before the halt still gets that order.
 - **Cancels** go through, the operator's too.
 - **`/healthz`** stays `ok` and names the symbol: `{"status":"ok","halted":["ACME"]}`. The book has `"halted": true`, and the stream says `halted` and later `resumed`.
 - **A restart** leaves it halted, and the start log names it.
@@ -285,9 +339,9 @@ Orders sent before the halt can still trade until the answer arrives, as they st
 
 ## Binary order entry (OE1)
 
-OE1 is a binary protocol for sending orders and cancels over a persistent TCP session in fixed-length frames ([D041](DECISIONS.md)). The engine serves it on a listener of its own when started with `-oe-addr`, for example `-oe-addr 127.0.0.1:9000`; without the flag there is none. Like the HTTP API it has no TLS. A session logs in with a key, as a REST request sends one, and its orders belong to the key's account. Depth, order status, trade numbers and market data stay on REST and WebSocket.
+OE1 is a binary protocol for sending orders, amends and cancels over a persistent TCP session in fixed-length frames ([D041](DECISIONS.md)). The engine serves it on a listener of its own when started with `-oe-addr`, for example `-oe-addr 127.0.0.1:9000`; without the flag there is none. Like the HTTP API it has no TLS. A session logs in with a key, as a REST request sends one, and its orders belong to the key's account. Depth, order status, trade numbers and market data stay on REST and WebSocket.
 
-**What this version serves:** logging in to a new session or resuming one, `NewOrder`, `Cancel`, `Ping`, `Heartbeat` and `Logout`. Only `too_many_sessions` is not sent.
+**What this version serves:** logging in to a new session or resuming one, `NewOrder`, `Amend`, `Cancel`, `Ping`, `Heartbeat` and `Logout`. Only `too_many_sessions` is not sent.
 
 ### Frames
 
@@ -300,6 +354,7 @@ Client to server:
 | `K` | Login | version u16, session u64, next_server_seq u64, key in 32 bytes | 53 |
 | `N` | NewOrder | client_seq u64, symbol u8, side u8, type u8, tif u8, price i64, qty i64 | 31 |
 | `C` | Cancel | client_seq u64, order_id u64 | 19 |
+| `R` | Amend | client_seq u64, order_id u64, price i64, qty i64, amend u32 | 39 |
 | `P` | Ping | client_seq u64, 20 bytes of padding | 31 |
 | `H` | Heartbeat | none | 3 |
 | `O` | Logout | none | 3 |
@@ -317,23 +372,23 @@ Server to client:
 | `H` | Heartbeat | none | 3 |
 | `Z` | EndOfSession | none | 3 |
 
-An event is `seq u64, ts i64, type u8, side u8, reason u8, level_side u8, level_orders u32, order_id u64, maker_id u64, price i64, qty i64, level_qty i64`: the fields of an event in a REST reply, 0 where the REST reply omits one. Enumerations have the numbers of package `book`, which never change (D008):
+An event is `seq u64, ts i64, type u8, side u8, reason u8, level_side u8, level_orders u32, order_id u64, maker_id u64, price i64, qty i64, level_qty i64`: the fields of an event in a REST reply, 0 where the REST reply omits one. An `amended` event has its `remaining_qty` in the place of maker_id, and it is `requeued` if level_side is 0. Enumerations have the numbers of package `book`, which never change (D008):
 
-- `side` and `level_side`: buy 1, sell 2. `type` of an order: limit 1, market 2. `tif`: gtc 1, ioc 2, fok 3.
-- `type` of an event: accepted 1, rejected 2, trade 3, rested 4, canceled 5.
-- `reason`: none 0, invalid_command 1, invalid_order_id 2, invalid_side 3, invalid_type 4, invalid_tif 5, market_gtc 6, invalid_price 7, invalid_qty 8, unexpected_field 9, duplicate_order_id 10, unknown_order 11, fok_unfillable 12, user_cancel 13, ioc_remainder 14, operator_cancel 15, self_trade 16. A later version may add numbers at the end.
+- `side` and `level_side`: buy 1, sell 2. `type` of an order: limit 1, market 2. `tif`: gtc 1, ioc 2, fok 3, post_only 4.
+- `type` of an event: accepted 1, rejected 2, trade 3, rested 4, canceled 5, amended 6, dequeued 7.
+- `reason`: none 0, invalid_command 1, invalid_order_id 2, invalid_side 3, invalid_type 4, invalid_tif 5, market_gtc 6, invalid_price 7, invalid_qty 8, unexpected_field 9, duplicate_order_id 10, unknown_order 11, fok_unfillable 12, user_cancel 13, ioc_remainder 14, operator_cancel 15, self_trade 16, amended 17, would_trade 18. A later version may add numbers at the end.
 
 ### Sessions
 
 The first frame on a connection must be `Login`, with version 2, the key and session 0 to open a new session. The server answers `LoginAccepted` with the session's number, a random nonzero 64-bit value, so that a number from before an engine restart is not taken for a new session, next_server_seq 1 and last_client_seq 0, then one `Symbol` frame per configured symbol in index order; the index is in the low bits of each of the symbol's order IDs ([D065](DECISIONS.md)). As the index is one byte here, the engine refuses `-oe-addr` with more than 256 symbols ([D067](DECISIONS.md)). `LoginRejected` says why a login was refused, and the server then closes the connection: bad_version 1, unknown_session 2, replay_lost 3 (the output the client missed is no longer held), too_many_sessions 4, bad_key 5 (the key is not one the engine has). A Login of version 1, type `L` with a body of 18 bytes and no key, gets bad_version. This version sends all but too_many_sessions, and has no limit on sessions: a session without a connection holds up to about 1.5 MB for 60 s.
 
-`client_seq` starts at 1 in a session and rises by one with each `NewOrder`, `Cancel` and `Ping`. A frame whose number is not above the last one taken is a resend and is dropped; a number that skips one closes the connection. `server_seq` starts at 1 and numbers every `Event` and `Done` of the session. A `Ping` is answered with a `Pong` of the same client_seq without reaching the engine; a `Pong` has no server_seq.
+`client_seq` starts at 1 in a session and rises by one with each `NewOrder`, `Amend`, `Cancel` and `Ping`. A frame whose number is not above the last one taken is a resend and is dropped; a number that skips one closes the connection. `server_seq` starts at 1 and numbers every `Event` and `Done` of the session. A `Ping` is answered with a `Pong` of the same client_seq without reaching the engine; a `Pong` has no server_seq.
 
 Either side sends `Heartbeat` after 1 s without sending anything, and the server closes a connection on which nothing has arrived for 15 s. `Logout` ends the session: the server answers every command it has taken, sends all it holds for the client, then closes the connection; frames after the `Logout` are not read. When the server shuts down, it answers the commands it has taken, and until the last of them is answered it answers every command that arrives with `Done` shutting_down; it then sends `EndOfSession` and closes the connection, and sends `EndOfSession` only then. Frames that arrive after `EndOfSession` are not read either, and TCP can answer unread frames with a reset instead of a close: a client that sends after its `Logout` or during a shutdown may lose what it had not yet read, a shutdown's `EndOfSession` included.
 
 ### Commands and replies
 
-A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by index and with every field required: a tif of 0 is invalid, where REST would take a default. A `Cancel` is `DELETE /v1/orders/{id}`. Commands of one session for one symbol are applied in the order sent. The reply to a command is one `Event` frame per event in the REST reply, in book order, then one `Done`; the frames of one command come together, and a reply that holds no events, as the 404 and 409 answers hold none, is a `Done` alone. Replies are matched to commands by client_seq: replies to commands for different symbols, and the `Done` that the server gives at once to a command it did not queue (`invalid`, `unknown_symbol`, `unknown_order`, `internal`, `busy`, `shutting_down`), can come in another order than the commands were sent. `Done.status` matches the REST answer one to one:
+A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by index and with every field required: a tif of 0 is invalid, where REST would take a default. A `Cancel` is `DELETE /v1/orders/{id}`, and an `Amend` is `PATCH /v1/orders/{id}`. Commands of one session for one symbol are applied in the order sent. The reply to a command is one `Event` frame per event in the REST reply, in book order, then one `Done`; the frames of one command come together, and a reply that holds no events, as the 404 and 409 answers and that to an amend sent again hold none, is a `Done` alone. Replies are matched to commands by client_seq: replies to commands for different symbols, and the `Done` that the server gives at once to a command it did not queue (`invalid`, `unknown_symbol`, `unknown_order`, `internal`, `busy`, `shutting_down`), can come in another order than the commands were sent. `Done.status` matches the REST answer one to one:
 
 | `status` | REST answer |
 |---|---|
@@ -348,12 +403,14 @@ A `NewOrder` is `POST /v1/orders` without `client_id`, naming its symbol by inde
 | busy 9 | 503 `busy`: the symbol's queue was full, and nothing was queued |
 | shutting_down 10 | 503 `shutting_down` |
 | halted 11 | 409 `halted` |
+| amend_stale 12 | 409 `amend_stale` |
+| would_trade 13 | 409 `would_trade` |
 
-`order_id` is the new order's ID, also when it failed validation (its ID was taken), or the ID the cancel named; 0 if the command got no ID. `order_state` is the order's status after the command, open 1, filled 2, canceled 3 or rejected 4, and 0 if the REST answer holds no order, as a 409 does. For any status but invalid, `reason` is the reason in that order status (`user_cancel`, `ioc_remainder`, `fok_unfillable`, `self_trade`), or 0.
+`order_id` is the new order's ID, also when it failed validation (its ID was taken), or the ID the cancel or the amend named; 0 if the command got no ID. `order_state` is the order's status after the command, open 1, filled 2, canceled 3 or rejected 4, and 0 if the REST answer holds no order, as a 409 does. For any status but invalid, `reason` is the reason in that order status (`user_cancel`, `amended`, `ioc_remainder`, `fok_unfillable`, `self_trade`, `would_trade`), or 0.
 
 ### Disconnects
 
-Orders stay on the book when a connection closes: there is no cancel on disconnect. An engine restart ends every session, and the outcome of a command whose `Done` never arrived is then unknown. A client that must be able to retry an order across a restart sends it over REST with a `client_id`.
+Orders stay on the book when a connection closes: there is no cancel on disconnect. An engine restart ends every session, and the outcome of a command whose `Done` never arrived is then unknown. A client that must be able to retry an order across a restart sends it over REST with a `client_id`. An `Amend` can be sent again in any session: its number keeps it from being done twice.
 
 A session is kept for 60 s after its connection ends, whatever ended it other than `Logout` and shutdown. A client that reconnects within that time resumes it: it logs in with a key of the account that opened the session, the session and the next server_seq it expects. The server answers `LoginAccepted` with that number as next_server_seq and the last client_seq it took, then sends every `Event` and `Done` the client missed, then live traffic. The `Symbol` frames are not sent again, and a `Pong` lost with a connection is not either. The client sends again its own frames above that client_seq; each command is then applied once and answered once. An accepted `Login` for a session whose connection is still attached takes it over, and the server closes the earlier connection. The server holds the last 1 MB of a session's `Event` and `Done` frames. A `Login` that names no session held, a session another account opened, or a session that a `Logout` or a shutdown is ending, or that has a next_server_seq of 0 or above the next one the session will send, gets `LoginRejected` with `unknown_session`. One below the oldest frame held gets `replay_lost`, and the client can look up the order IDs it knows with `GET /v1/orders/{id}`. A refused `Login` leaves the session and its connection as they were.
 
@@ -361,18 +418,19 @@ A session is kept for 60 s after its connection ends, whatever ended it other th
 
 A session whose unsent output passes 1 MB, or whose output takes over 10 s to write, is disconnected as a slow consumer. The frames a resume replays do not count towards the 1 MB. A client may put any number of frames in one write, and the server writes everything ready for a session in one write, without waiting for more.
 
-A full symbol queue is answered with `Done` busy at once, and the server stops reading from a session that has 1,024 `NewOrder` and `Cancel` frames taken and not yet answered, so TCP holds the client back. A command answered at once holds no place once it is answered, and a `Ping` takes none.
+A full symbol queue is answered with `Done` busy at once, and the server stops reading from a session that has 1,024 `NewOrder`, `Amend` and `Cancel` frames taken and not yet answered, so TCP holds the client back. A command answered at once holds no place once it is answered, and a `Ping` takes none.
 
 ## Operations
 
 - `GET /`: a page that follows the book and trades of the server's first symbol over the stream; `/?symbol=ETH-USD` picks another.
 
-- `GET /healthz`: `200 {"status":"ok"}`, or `503 {"status":"shutting_down"}` once shutdown has begun. From then on new orders, cancels and WebSocket connections get `503 shutting_down`. Once a symbol's command log has failed, the answer is `200 {"status":"degraded","log_failed":["BTC-USD"]}`: that symbol takes no more orders or cancels until a restart, and the others serve as before. While a symbol's last snapshot has failed, the answer is `200 {"status":"degraded","snapshot_failed":["BTC-USD"]}`: the symbol serves as before and keeps the log the snapshot would have replaced, its next sealed segment brings another try, and a snapshot that succeeds brings back `ok` ([D073](DECISIONS.md)). While files a durable snapshot of a symbol covers could not be removed, the answer is `200 {"status":"degraded","removal_failed":["BTC-USD"]}`: the symbol serves as before, its next snapshot tries again and brings back `ok` once none is left, and the next start removes any still there ([D074](DECISIONS.md)). While order IDs cannot be reserved (for example on a full disk), the answer is `200 {"status":"degraded","order_ids_failed":true}`: new orders get `500 internal` on every symbol, cancels and queries are served, and the first order whose reservation succeeds brings back `ok`. Symbols the operator has halted are named in `halted`, whatever the status.
+- `GET /healthz`: `200 {"status":"ok"}`, or `503 {"status":"shutting_down"}` once shutdown has begun. From then on new orders, amends, cancels and WebSocket connections get `503 shutting_down`. Once a symbol's command log has failed, the answer is `200 {"status":"degraded","log_failed":["BTC-USD"]}`: that symbol takes no more orders, amends or cancels until a restart, and the others serve as before. While a symbol's last snapshot has failed, the answer is `200 {"status":"degraded","snapshot_failed":["BTC-USD"]}`: the symbol serves as before and keeps the log the snapshot would have replaced, its next sealed segment brings another try, and a snapshot that succeeds brings back `ok` ([D073](DECISIONS.md)). While files a durable snapshot of a symbol covers could not be removed, the answer is `200 {"status":"degraded","removal_failed":["BTC-USD"]}`: the symbol serves as before, its next snapshot tries again and brings back `ok` once none is left, and the next start removes any still there ([D074](DECISIONS.md)). While order IDs cannot be reserved (for example on a full disk), the answer is `200 {"status":"degraded","order_ids_failed":true}`: new orders get `500 internal` on every symbol, amends, cancels and queries are served, and the first order whose reservation succeeds brings back `ok`. Symbols the operator has halted are named in `halted`, whatever the status.
 - `GET /metrics`: Prometheus metrics. Four requests are answered at once; one more gets `503` with a line of plain text.
 
 | Metric | Type | Labels |
 |---|---|---|
 | `matching_engine_orders_total` | counter | `symbol`, `result`: `accepted`, `rejected`, `invalid`, `busy`, `halted`, `retried`, `failed` |
+| `matching_engine_amends_total` | counter | `symbol`, `result`: `amended`, `rejected`, `stale`, `unknown`, `finished`, `invalid`, `busy`, `halted`, `retried`, `failed` |
 | `matching_engine_cancels_total` | counter | `symbol`, `result`: `canceled`, `unknown`, `finished`, `busy`, `failed` |
 | `matching_engine_trades_total` | counter | `symbol` |
 | `matching_engine_queue_length` | gauge | `symbol` |
@@ -393,4 +451,4 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 
 The Go runtime and process metrics (`go_*`, `process_*`) are served too.
 
-The three counters of orders, cancels and trades count REST requests and OE1 commands by the same rules, and a command is counted before its answer is sent. An OE1 command is counted once: a frame sent again and a frame replayed on a resume are not counted again, and a command the engine answers is counted even if its session has no connection left or has ended. `rejected` counts orders the book refused (for example `fok_unfillable`); `retried` counts orders answered by the order their `client_id` already names, and `invalid` includes `client_id_reused`; `failed` counts commands not applied because of a log failure or shutdown, and REST requests not applied because the server saw the client's connection closed before it queued the command. A command that took effect counts as `accepted`, `rejected` or its cancel result even if its log then failed. Requests that name no configured symbol are not counted, nor is a cancel of an ID whose counter the engine has not issued yet ([D019](DECISIONS.md)). Any other cancel goes to the symbol whose index the ID holds, even if that symbol did not issue it: it is written to that symbol's command log, answered `404 unknown_order`, and counted there as `unknown`.
+The four counters of orders, amends, cancels and trades count REST requests and OE1 commands by the same rules, and a command is counted before its answer is sent. An OE1 command is counted once: a frame sent again and a frame replayed on a resume are not counted again, and a command the engine answers is counted even if its session has no connection left or has ended. `rejected` counts orders and amends the book refused (for example `fok_unfillable` and `would_trade`); `retried` counts orders answered by the order their `client_id` already names and amends whose order has what they ask for, and `invalid` includes `client_id_reused`; `failed` counts commands not applied because of a log failure or shutdown, and REST requests not applied because the server saw the client's connection closed before it queued the command. A command that took effect counts as `accepted`, `rejected`, `amended` or its cancel result even if its log then failed. Requests that name no configured symbol are not counted, nor is an amend or a cancel of an ID whose counter the engine has not issued yet ([D019](DECISIONS.md)). Any other goes to the symbol whose index the ID holds, even if that symbol did not issue it: it is written to that symbol's command log, answered `404 unknown_order`, and counted there as `unknown`.

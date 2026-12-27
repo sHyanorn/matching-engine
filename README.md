@@ -161,7 +161,7 @@ ask 101: 3 in 1 order(s)
 
 ## Limits
 
-- **Orders:** limit and market only, with GTC, IOC and FOK. To amend an order, cancel it and place another.
+- **Orders:** limit and market only, with GTC, IOC, FOK and post-only. There are no stop orders.
 - **No balances or settlement.** The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle elsewhere.
 - **One process on one machine**, with no replica to take over, for at most 65,536 symbols.
 - **No TLS**, so keys cross the network in clear. Keep the port on the machine itself or on a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.

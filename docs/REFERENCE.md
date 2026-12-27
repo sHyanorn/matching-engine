@@ -56,7 +56,7 @@ flowchart LR
 | `-data` | `data` | The data directory |
 | `-symbols` | `BTC-USD,ETH-USD` | The symbols, separated by commas. Their order must not change between runs; add new ones at the end. Leaving out one that the data directory holds [stops the start](#leaving-out-a-symbol) |
 | `-symbols-file` | none | A file with one symbol on each line, in place of `-symbols` |
-| `-limits-file` | none | [Limits](#limits-on-price-and-quantity) on the price and quantity of new orders, for each symbol |
+| `-limits-file` | none | [Limits](#limits-on-price-and-quantity) on the price and quantity of new orders and amends, for each symbol |
 | `-sync-interval` | `10ms` | How often the logs are fsynced, [less often with many symbols](#after-a-crash). Negative: after every batch, before its answers |
 | `-segment-size` | 64 MiB, above 16 symbols 1 GiB divided among them | Size at which a log segment ends and a snapshot follows |
 | `-client-id-retention` | `24h` | How long after an order has ended its `client_id` still names it. 0: for ever. A longer time set later does not bring back names already dropped |
@@ -113,7 +113,7 @@ If a symbol was once started at the index of another, both cannot be served from
 
 ## Limits on price and quantity
 
-Without limits the engine takes any price and quantity from 1 to 1,000,000,000, so a slip of a few zeros rests or trades. `-limits-file FILE` holds new orders to a range for each symbol ([D094](DECISIONS.md)):
+Without limits the engine takes any price and quantity from 1 to 1,000,000,000, so a slip of a few zeros rests or trades. `-limits-file FILE` holds new orders and [amends](API.md#patch-v1ordersid) to a range for each symbol ([D094](DECISIONS.md)):
 
 ```text
 # symbol, then price in ticks and quantity in lots, both ends included
@@ -121,7 +121,7 @@ ACME price=8000:12000 qty=1:5000
 ZETA qty=1:100
 ```
 
-- An order outside gets `400 invalid_price` or `400 invalid_qty`, and the message gives the range. Nothing is applied.
+- An order or an amend outside gets `400 invalid_price` or `400 invalid_qty`, and the message gives the range. Nothing is applied.
 - A market order has no price, so only its quantity is limited. It trades at whatever prices rest in the book.
 - A range left out, and a symbol without a line, is as wide as the engine allows. The start log names the symbols without limits.
 - The engine does not start if a line names a symbol it does not serve, names one again, or has a range that is not two whole numbers with the lower first. The error gives the number of every such line.
@@ -352,7 +352,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 
 **From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
 
-- **From v0.3.0 and v0.3.1.** The data directory opens as it is, and those versions open it afterwards.
+- **From v0.3.0 to v0.4.0.** The data directory opens as it is, with its orders, books and trades. The first start begins a new file for each symbol, and those versions refuse the directory from then on, as they do not know amends: `command log version 6, this engine reads 2 to 5`. They read and change nothing in it. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D125](DECISIONS.md)).
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.

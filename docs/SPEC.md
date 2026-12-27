@@ -19,7 +19,7 @@ A high-performance limit order book matching engine written in Go. It matches or
 
 - One or more symbols, each with its own independent order book
 - Order types: limit and market
-- Time in force: GTC (good till canceled), IOC (immediate or cancel: fill immediately, cancel the remainder), FOK (fill or kill: fill completely or cancel)
+- Time in force: GTC (good till canceled), IOC (immediate or cancel: fill immediately, cancel the remainder), FOK (fill or kill: fill completely or cancel), post-only (GTC, but rejected if it would trade on arrival; D127)
 - Order cancellation
 - Partial fills
 - Queries for market depth (L2 aggregated) and individual order status
@@ -28,7 +28,7 @@ A high-performance limit order book matching engine written in Go. It matches or
 
 ### Optional
 
-- Order amendment (reducing quantity keeps priority; increasing quantity or changing price re-queues the order)
+- Order amendment (reducing quantity keeps priority; increasing quantity or changing price re-queues the order): built (D125, D126)
 - Self-trade prevention (buy and sell orders from the same account do not trade with each other): built, on by default (D095)
 - A simple web order book display
 
@@ -99,11 +99,13 @@ Complexity targets:
 4. The remainder of an IOC order is canceled; FOK checks the fillable quantity first and, if it is not enough, rejects the whole order without producing any trades
 5. Each fill produces one Trade event containing both order IDs, the price, the quantity, and a sequence number
 6. A new order that reaches a resting order of its own account trades no further: its remainder is canceled, whatever its type, and the resting order stays. A FOK order that would reach one before it is filled is rejected without producing any trades. The operator can turn this rule off (D095)
+7. An amend gives a resting order another price or total quantity. With less quantity at the same price the order keeps its place. Otherwise it leaves its place, and what is open of it is matched and rests by rules 1 to 6 as a new order. A total not above what has traded cancels the rest (D125)
+8. A post-only order whose price reaches the best opposite price is rejected, and an amend that would bring one there is rejected and leaves the order as it was (D127)
 
 ## 7. Invariants (for property tests)
 
 - The book is never crossed: the best bid is below the best ask
-- Quantity conservation: submitted quantity equals filled plus remaining plus canceled
+- Quantity conservation: submitted quantity, or the total of the last amend, equals filled plus remaining plus canceled
 - Each price level's totalQty equals the sum of the remaining quantities of the orders in its queue
 - Orders in the orders map correspond one-to-one with orders in the tree
 - Replaying the same command log twice produces exactly the same event sequence
@@ -115,6 +117,7 @@ Complexity targets:
 | Method | Path | Description |
 |---|---|---|
 | POST | `/v1/orders` | Place an order |
+| PATCH | `/v1/orders/{id}` | Amend an order |
 | DELETE | `/v1/orders/{id}` | Cancel an order |
 | GET | `/v1/orders/{id}` | Get an order |
 | GET | `/v1/books/{symbol}?depth=20` | Market depth |
