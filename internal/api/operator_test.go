@@ -105,6 +105,7 @@ var operatorRoutes = []struct{ method, path, body string }{
 	{http.MethodPost, "/v1/operator/cancel", `{"symbol":"BTC-USD"}`},
 	{http.MethodPost, "/v1/operator/halt", `{"symbol":"BTC-USD"}`},
 	{http.MethodPost, "/v1/operator/resume", `{"symbol":"BTC-USD"}`},
+	{http.MethodPost, "/v1/operator/reload-keys", ""},
 }
 
 // TestTradingKeyIsNotTheOperators: the operator's routes answer 401 to a

@@ -1,0 +1,159 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sHyanorn/matching-engine/internal/engine"
+)
+
+// write replaces the keys file at path, as an operator's editor does.
+func write(t *testing.T, path string, lines ...string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func held(t *testing.T, k *Keys, key Key) *Pass {
+	t.Helper()
+	p, ok := k.pass(key)
+	if !ok {
+		t.Fatal("a key of the file is not configured")
+	}
+	return p
+}
+
+// TestReload: a key that is gone from the file, or that it gives to somebody
+// else, ends; one that stays keeps its pass, on which connections wait; and
+// the accounts without a key are named.
+func TestReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys")
+	op, stays, leaked, moved, last, added := NewKey(), NewKey(), NewKey(), NewKey(), NewKey(), NewKey()
+	write(t, path, Line(Operator, op), Line(1, stays), Line(1, leaked), Line(2, moved), Line(9, last))
+	keys, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	passes := map[string]*Pass{"op": held(t, keys, op), "stays": held(t, keys, stays), "leaked": held(t, keys, leaked), "moved": held(t, keys, moved)}
+	write(t, path, Line(Operator, op), Line(1, stays), Line(3, moved), Line(4, added))
+	c, err := keys.Reload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Keys != 4 || c.Added != 2 || c.Removed != 3 || !slices.Equal(c.Keyless, []engine.Account{2, 9}) {
+		t.Errorf("Reload = %+v, want 4 keys, 2 added, 3 removed, and none left for 2 and 9", c)
+	}
+	for name, gone := range map[string]bool{"op": false, "stays": false, "leaked": true, "moved": true} {
+		p := passes[name]
+		if p.Use() == gone || (p.Context().Err() != nil) != gone {
+			t.Errorf("%s: removed is not %v", name, gone)
+		}
+		if !gone {
+			p.Done()
+		}
+	}
+	if held(t, keys, stays) != passes["stays"] {
+		t.Error("a key that stays has another pass, so a later reload would not end its connections")
+	}
+	for name, want := range map[string]struct {
+		key     Key
+		account engine.Account
+		ok      bool
+	}{"leaked": {leaked, 0, false}, "last": {last, 0, false}, "moved": {moved, 3, true}, "added": {added, 4, true}} {
+		if a, ok := keys.Holder(want.key); a != want.account || ok != want.ok {
+			t.Errorf("%s: held by %d, %v; want %d, %v", name, a, ok, want.account, want.ok)
+		}
+	}
+	if c, err := keys.Reload(); err != nil || c.Added+c.Removed+len(c.Keyless) != 0 {
+		t.Errorf("the same file again: %+v, %v; want no change", c, err)
+	}
+}
+
+// TestReloadRefuses: a file that a start would refuse, or that locks the
+// operator out, changes nothing, and the error says where without the hash.
+func TestReloadRefuses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys")
+	op, old, next := NewKey(), NewKey(), NewKey()
+	write(t, path, Line(Operator, op), Line(1, old))
+	keys, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass, line := held(t, keys, old), Line(2, next)
+	for _, tc := range []struct{ name, file, want string }{
+		{"cut in a hash", Line(Operator, op) + "\n" + line[:40], "line 2: the hash is 38 hex digits, want 64"},
+		{"cut after an account", Line(Operator, op) + "\n2 ", "line 2: want 2 fields"},
+		{"emptied", "", ErrNoKeys.Error()},
+		{"no operator", line, ErrNoOperator.Error()},
+	} {
+		write(t, path, tc.file)
+		if c, err := keys.Reload(); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), line[2:10]) || c.Keys != 0 {
+			t.Errorf("%s: Reload = %+v, %v; want an error with %q and without the hash", tc.name, c, err, tc.want)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := keys.Reload(); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("without the file: %v", err)
+	}
+	if held(t, keys, old) != pass || pass.Context().Err() != nil {
+		t.Error("a refused file ended a key")
+	}
+	if _, ok := keys.Holder(next); ok {
+		t.Error("a refused file added a key")
+	}
+}
+
+// TestReloadWaitsForUse: Reload tells the users of a key that it is gone, and
+// returns once the last one is done.
+func TestReloadWaitsForUse(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys")
+	op, leaked := NewKey(), NewKey()
+	write(t, path, Line(Operator, op), Line(1, leaked))
+	keys, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass := held(t, keys, leaked)
+	if !pass.Use() {
+		t.Fatal("a configured key cannot be used")
+	}
+	write(t, path, Line(Operator, op))
+	returned := make(chan error, 1)
+	go func() {
+		_, err := keys.Reload()
+		returned <- err
+	}()
+	ended, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	select {
+	case <-pass.Context().Done():
+	case <-ended.Done():
+		t.Fatal("the user of a removed key is not told")
+	}
+	select {
+	case <-returned:
+		t.Fatal("Reload returned while the removed key was in use")
+	case <-time.After(50 * time.Millisecond):
+	}
+	pass.Done()
+	select {
+	case err := <-returned:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ended.Done():
+		t.Fatal("Reload did not return after the last use")
+	}
+	if pass.Use() {
+		t.Error("a removed key can be used")
+	}
+}

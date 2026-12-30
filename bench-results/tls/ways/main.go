@@ -16,6 +16,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -152,7 +153,7 @@ func (w *way) connect() (send func() error, end func(), err error) {
 		return tls.Dial("tcp", w.addr, &tls.Config{RootCAs: roots, ServerName: "localhost"})
 	}
 	if w.proto == "http" {
-		t := &http.Transport{Dial: func(_, _ string) (net.Conn, error) { return dial() }}
+		t := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) { return dial() }}
 		c := &http.Client{Transport: t}
 		return func() error { return post(c) }, t.CloseIdleConnections, nil
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
@@ -80,15 +81,15 @@ type ordersPump struct {
 	done     chan struct{} // closed when the pump has stopped
 }
 
-// streamAccount returns the account of the key that the handshake r
-// presents, 0 if it presents none, and false if the engine does not have it.
-func (s *Server) streamAccount(r *http.Request) (engine.Account, bool) {
+// streamPass returns the pass of the key that the handshake r presents, nil if
+// it presents none, and false if the engine does not have it.
+func (s *Server) streamPass(r *http.Request) (*auth.Pass, bool) {
 	if r.Header.Get("Authorization") == "" {
-		return 0, true
+		return nil, true
 	}
 	key, ok := bearerKey(r)
 	if !ok || s.opts.Keys == nil {
-		return 0, false
+		return nil, false
 	}
 	return s.opts.Keys.Account(key)
 }
