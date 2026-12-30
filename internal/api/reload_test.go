@@ -47,6 +47,10 @@ func TestReloadKeys(t *testing.T) {
 	}
 	env.expectStatus(t, carol, http.StatusOK)
 	env.expectStatus(t, env.other, http.StatusUnauthorized)
+	res = env.operator(t, http.MethodPost, "/v1/operator/reload-keys", "")
+	if want := `{"keys":3,"added":0,"removed":0,"accounts_without_key":[]}`; strings.TrimSpace(string(res.body)) != want {
+		t.Errorf("the same file again: %s, want %s", res.body, want)
+	}
 
 	line := auth.Line(2, env.other)
 	expectError(t, env.reload(t, ops, line[:30]), http.StatusConflict, "keys_refused")

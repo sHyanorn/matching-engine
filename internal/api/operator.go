@@ -67,7 +67,7 @@ type reloadResponse struct {
 	Keys    int              `json:"keys"`
 	Added   int              `json:"added"`
 	Removed int              `json:"removed"`
-	Keyless []engine.Account `json:"accounts_without_key,omitempty"`
+	Keyless []engine.Account `json:"accounts_without_key"`
 }
 
 // settledTrades answers the trades after the one its after parameter names,
