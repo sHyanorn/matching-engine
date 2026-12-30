@@ -21,7 +21,7 @@ This is a route of the operator's port. **An engine that runs without `-operator
 
 ## TLS
 
-TLS_TO_WRITE
+nginx in front of the engine does it, for HTTP, the streams and the binary protocol. A compose file and an `nginx.conf` are ready to use, and [the reference](https://github.com/sHyanorn/matching-engine/blob/main/docs/REFERENCE.md#tls) has the commands from an empty directory on. An order over HTTP takes about 78 µs longer through it, and one over the binary protocol 57 µs. The engine itself has no TLS, and without nginx it starts and runs as before.
 
 ## What clients can meet
 

@@ -341,6 +341,39 @@ For a key of the operator's write `operator` in place of the 2, and the name of 
 
 A key file left behind cannot bring the key back: from version 0.3.0 `keygen` refuses one whose key the keys file does not list ([D083](DECISIONS.md)).
 
+## TLS
+
+The engine has no TLS of its own. nginx does it in front of the engine, for HTTP and the streams on port 443 and for OE1 on port 9443 ([D146](DECISIONS.md)). [`compose.yaml`](tls/compose.yaml) and [`nginx.conf`](tls/nginx.conf) are ready to use. From an empty directory:
+
+```bash
+for f in compose.yaml nginx.conf; do
+  curl -fsSLO "https://raw.githubusercontent.com/sHyanorn/matching-engine/main/docs/tls/$f"
+done
+mkdir certs
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 90 -subj /CN=localhost \
+  -addext subjectAltName=DNS:localhost -keyout certs/key.pem -out certs/cert.pem
+docker compose run --rm keygen operator /keys/operator.key
+docker compose run --rm keygen 1 /keys/alice.key
+docker compose up -d --wait
+docker compose cp engine:/keys/operator.key operator.key
+docker compose cp engine:/keys/alice.key alice.key
+curl -s --cacert certs/cert.pem https://localhost/v1/orders -H "Authorization: Bearer $(cat alice.key)" \
+  -d '{"symbol":"ACME","side":"sell","type":"limit","price":10000,"qty":5,"client_id":"a-1"}'
+```
+
+- **The certificate** that `openssl` makes here is for a try on this machine. For a name of your own, [certbot](https://certbot.eff.org/) gets one that every client trusts: its `fullchain.pem` becomes `certs/cert.pem`, and its `privkey.pem` `certs/key.pem`.
+- **What is open to the network:** 443 and 9443. The engine's own ports are not, and the operator's port 8081 only to this machine. nginx answers `/metrics` with 403, so have Prometheus ask the engine from within the network of the compose file.
+- **What it costs:** an order over HTTP takes about 78 µs longer than without nginx, and one over OE1 57 µs, on one connection ([measured](../bench-results/tls/README.md) on a cloud VM with 4 vCPUs).
+- **Behind nginx all clients have one address.** The engine limits nothing by address. It writes the address to its log when an OE1 connection ends.
+
+**A new certificate** goes in the place of the old one, and then nginx reads it again:
+
+```bash
+docker compose exec nginx nginx -s reload
+```
+
+No connection ends. Do not restart nginx for it: that ends them all, and [cancels the orders](API.md#cancel-on-disconnect) of the accounts that asked for it.
+
 ## Upgrading
 
 In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all. The copy is named after the version that made it, here 0.2.1. If you run another, write that one here and in the commands to go back.
