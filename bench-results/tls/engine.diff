@@ -1,0 +1,102 @@
+diff --git a/cmd/engine/main.go b/cmd/engine/main.go
+index 1742db5..a56e714 100644
+--- a/cmd/engine/main.go
++++ b/cmd/engine/main.go
+@@ -9,6 +9,7 @@ package main
+ 
+ import (
+ 	"context"
++	"crypto/tls"
+ 	"errors"
+ 	"flag"
+ 	"fmt"
+@@ -185,6 +186,8 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
+ 		"runs locked to an OS thread pinned to a CPU of its own, one per physical core, and polls instead of blocking. "+
+ 		"Cores go to the symbols in order at start, then to each session's reader and writer as it logs in, at most GOMAXPROCS-1 of them; "+
+ 		"a goroutine that finds none free runs as usual, and a session's cores are freed when its connection ends")
++	tlsCert := fs.String("tls-cert", "", "certificate file, PEM; needs -tls-key")
++	tlsKey := fs.String("tls-key", "", "key file of -tls-cert, PEM")
+ 	showVersion := fs.Bool("version", false, "print the engine's version and exit")
+ 	if err := fs.Parse(args); err != nil {
+ 		return err
+@@ -280,6 +283,14 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
+ 			MaxHeaderBytes: 16 << 10,
+ 		}
+ 	}
++	secure := conns.listen
++	if *tlsCert != "" {
++		certs, err := newCertFiles(*tlsCert, *tlsKey)
++		if err != nil {
++			return err
++		}
++		secure = func(l net.Listener) net.Listener { return tls.NewListener(conns.listen(l), certs.config()) }
++	}
+ 	hs, ops := newServer(srv.Handler()), newServer(srv.OperatorHandler())
+ 	var opsLn net.Listener
+ 	if *operatorAddr != "" {
+@@ -287,7 +298,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
+ 			return errors.Join(err, ln.Close())
+ 		}
+ 		go func() {
+-			if err := ops.Serve(conns.listen(opsLn)); !errors.Is(err, http.ErrServerClosed) {
++			if err := ops.Serve(secure(opsLn)); !errors.Is(err, http.ErrServerClosed) {
+ 				logger.Error("operator listener failed", "err", err)
+ 			}
+ 		}()
+@@ -313,7 +324,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
+ 		}
+ 		oeSrv = oe.NewServer(oe.ServerOptions{Engine: eng, Keys: keys, Counts: srv, Symbols: eng.Symbols(), Logger: logger, Spin: spinPool})
+ 		go func() {
+-			if err := oeSrv.Serve(conns.listen(oeLn)); err != nil {
++			if err := oeSrv.Serve(secure(oeLn)); err != nil {
+ 				logger.Error("oe listener failed", "err", err)
+ 			}
+ 		}()
+@@ -337,7 +348,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
+ 	logger.Info("listening", "version", engineVersion(), "addr", ln.Addr().String(), "symbols", listSymbols(symbolList), "data", *data)
+ 
+ 	served := make(chan error, 1)
+-	go func() { served <- hs.Serve(conns.listen(ln)) }()
++	go func() { served <- hs.Serve(secure(ln)) }()
+ 	select {
+ 	case <-ctx.Done():
+ 	case err := <-served: // the listener failed
+diff --git a/cmd/engine/tls.go b/cmd/engine/tls.go
+new file mode 100644
+index 0000000..84ac158
+--- /dev/null
++++ b/cmd/engine/tls.go
+@@ -0,0 +1,33 @@
++package main
++
++import (
++	"crypto/tls"
++	"sync/atomic"
++)
++
++// certFiles is the certificate that new connections get, read again from its
++// files on request.
++type certFiles struct {
++	cert, key string
++	now       atomic.Pointer[tls.Certificate]
++}
++
++func newCertFiles(cert, key string) (*certFiles, error) {
++	c := &certFiles{cert: cert, key: key}
++	return c, c.read()
++}
++
++func (c *certFiles) read() error {
++	pair, err := tls.LoadX509KeyPair(c.cert, c.key)
++	if err == nil {
++		c.now.Store(&pair)
++	}
++	return err
++}
++
++func (c *certFiles) config() *tls.Config {
++	return &tls.Config{
++		MinVersion:     tls.VersionTLS12,
++		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return c.now.Load(), nil },
++	}
++}
