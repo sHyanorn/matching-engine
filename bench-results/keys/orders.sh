@@ -39,5 +39,5 @@ done
 	go version
 	uname -srm
 	echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'), $(nproc) logical CPUs"
-} > "$out/orders-env.txt"
+} > "$out/env.txt"
 "$tmp/ways" -one 3000 -each 1500 "$tmp/client.key" /dev/null "${2:-30}" "${over_http[@]}" "${over_oe[@]}" | tee "$out/orders.txt"

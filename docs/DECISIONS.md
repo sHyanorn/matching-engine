@@ -1039,6 +1039,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: a number for the whole symbol (one account could use it up and keep the others out, and the refusal would tell them that somebody has orders parked, against D138); triggering a part of them and going on after other commands (then others trade in between, against D135)
 - Limits: Somebody with many accounts can still park many. The operator decides who gets one
 - Checked: TestMaxStops has cancels, triggers, amends, retries, a batch and a restart with a lower number, and TestTooManyStops the answer
+
 ## D144 The operator has the engine read its keys file again
 - Date: 2026-12-31
 - Decision: `POST /v1/operator/reload-keys` on the operator's port reads the file of `-keys` again and puts it into effect. It answers how many keys there are now, how many were added and removed, and which accounts have lost their last one. A file that a start would refuse, or that has no key of the operator's, gets `409 keys_refused` with the number of the line, and the keys stay as they were
@@ -1057,11 +1058,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D145 A removed key does nothing once the reload has answered
 - Date: 2026-12-31
 - Decision: Each configured key has a pass, which ends when the key is removed. A command holds the pass from after its request is read until the engine has answered it, and one of OE1 until it is in its symbol's queue. A reload first puts the new keys in place, then ends the passes of the removed ones, and answers once nobody holds one of these any more
-- A request on its way: The key is looked up before the body is read (D060), and a client can send the body seconds later. So the pass is asked for again after that, and the request gets `401`. A command that is in the queue of its symbol by then is done
+- A request on its way: The key is looked up before the body is read (D060), and a client can send the body seconds later. So the pass is asked for again after that, and the request gets `401`
+- What can still come after the answer: a command of OE1 that is in its symbol's queue by then. It is done before any command that is sent after the answer, so the operator's cancel of the account's orders finds what it has placed. `bench-results/keys/attack` tries nine ways to do more with a removed key
 - The connections of a removed key end at once: a WebSocket whose handshake presented it with close code 1008 and `key removed`, whatever it has subscribed to, and a connection of OE1 that logged in with it. A stream that asked for its account's orders to be canceled has then broken like any other, so they are canceled if it was the last one (D132)
 - A session of OE1 is kept for its 60 s and can be taken up again with another key of the account, as after any broken connection. The removed key gets `bad_key`
 - Others notice nothing: a key that stays in the file keeps its pass, so its connections stay
-- Alternatives: only looking the key up in the new set (a request that is slow with its body, or a goroutine that is held up, can still place an order after the answer); waiting for every request that is on its way (one that sends its body slowly holds the reload up for 5 s); ending the session of OE1 too (a client that has moved to its new key would lose the answers it missed)
+- Alternatives: only looking the key up in the new set (a request that is slow with its body, or a goroutine that is held up, can still place an order after the answer); waiting for every request that is on its way (one that sends its body slowly holds the reload up for 5 s); waiting until the commands in the queues are done too (each session would have to know which of its unanswered commands came by which connection, and their order is certain anyway); ending the session of OE1 too (a client that has moved to its new key would lose the answers it missed)
 - Checked: TestReloadWaitsForUse, TestRemovedKeyOnItsWay, TestRemovedKeyEndsItsStreams, TestRemovedKeyEndsItsConnections, TestRemovedKeySendsNothing, TestReloadUnderLoad
 
 ## D147 What the reload of keys may cost an order: the rule, fixed before any run

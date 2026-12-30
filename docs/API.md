@@ -19,7 +19,7 @@ The engine assigns order IDs, and each is unique across symbols. The low 16 bits
 
 `POST /v1/orders`, `GET /v1/orders`, and `PATCH`, `DELETE` and `GET /v1/orders/{id}` need a key, sent as `Authorization: Bearer KEY` with the key in 64 hex digits ([D060](DECISIONS.md)). A key belongs to one account, and an order to the account whose key placed it: only that account can amend it, cancel it or look it up ([D061](DECISIONS.md)). A missing, malformed or unknown key gets `401 unauthorized` with `WWW-Authenticate: Bearer` before anything else of the request is read, and the server closes the connection. The channel [`orders`](#your-own-orders-and-fills) of the stream needs one too. The book, the trades, the other channels, the page, `/healthz` and `/metrics` need none.
 
-The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. A line with the word `operator` in place of the account is a key of [the operator's](#the-operator). `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing, and it does not put back a key whose line was taken out of FILE ([a leaked key](REFERENCE.md#a-leaked-key)). Use only keys that `keygen` has made. One that you make up can be guessed, and the engine cannot tell. loadgen reads its key from `-key-file`. An account may have several keys, and the engine reads them only when it starts. There is no TLS, so a key crosses the network in clear.
+The engine takes the keys it accepts from `-keys FILE`, one `ACCOUNT SHA256` line per key, and does not start without it. A line with the word `operator` in place of the account is a key of [the operator's](#the-operator). `engine keygen -keys FILE ACCOUNT KEYFILE` writes a new key to KEYFILE, readable by its owner only, and adds its line to FILE; run again, it changes nothing, and it does not put back a key whose line was taken out of FILE ([a leaked key](REFERENCE.md#a-leaked-key)). Use only keys that `keygen` has made. One that you make up can be guessed, and the engine cannot tell. loadgen reads its key from `-key-file`. An account may have several keys. The engine reads FILE when it starts and whenever [the operator asks it to](#post-v1operatorreload-keys): a key that is added then works at once, and one that is removed gets `401` from then on. The engine has no TLS, so a key crosses the network in clear unless [nginx](REFERENCE.md#tls) stands before it.
 
 ## Errors
 
@@ -36,7 +36,7 @@ Every error has the same shape:
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `unknown_trade`, `not_found` | No such symbol, order, trade or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
-| 409 | `order_finished`, `client_id_reused`, `amend_stale`, `amend_mismatch`, `would_trade`, `stop_reached`, `too_many_stops`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders and no amends; nothing was applied. `too_many_stops`: the account has [the most stop orders](#stop-orders) that it can have parked on the symbol; nothing was applied. The other four: [the amend](#patch-v1ordersid) is not the next of its order, does not fit it, would make a `post_only` order trade, or names a stop price that is reached; nothing was applied. Before you send again after `halted`, read [what an answer says](#what-an-answer-says) |
+| 409 | `order_finished`, `client_id_reused`, `amend_stale`, `amend_mismatch`, `would_trade`, `stop_reached`, `too_many_stops`, `halted`, `keys_refused` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders and no amends; nothing was applied. `too_many_stops`: the account has [the most stop orders](#stop-orders) that it can have parked on the symbol; nothing was applied. The other four: [the amend](#patch-v1ordersid) is not the next of its order, does not fit it, would make a `post_only` order trade, or names a stop price that is reached; nothing was applied. `keys_refused`: [the keys file](#post-v1operatorreload-keys) has a line that is wrong. Before you send again after `halted`, read [what an answer says](#what-an-answer-says) |
 | 410 | `trades_dropped`, with `oldest_trade_id` in the error | Some of the trades asked for are no longer held. One command can make more than are held |
 | 413 | `body_too_large` | The request body is over 4 KB |
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
@@ -392,7 +392,7 @@ You are told of a fill as soon as an order that trades is answered: once the com
 
 With `"cancel_on_disconnect": true` in the `subscribe` for `orders`, all open and parked orders of your account, on every symbol, are canceled when the stream breaks ([D132](DECISIONS.md)). It is in force once `subscribed` has the same field.
 
-- **A break** is every end of the connection without an `unsubscribe` before it: you close it, it is cut, the network carries nothing for 10 to 15 s, you take longer than 10 s for [what was sent ahead](#following-without-missing-or-doubling-a-fill), or the server shuts down.
+- **A break** is every end of the connection without an `unsubscribe` before it: you close it, it is cut, the network carries nothing for 10 to 15 s, you take longer than 10 s for [what was sent ahead](#following-without-missing-or-doubling-a-fill), the server shuts down, or [the key of its handshake is removed](#post-v1operatorreload-keys).
 - **To leave your orders open,** unsubscribe from `orders`, wait for `unsubscribed`, then close.
 - **With several streams** that asked for it, the last one to break cancels. A connection that the network dropped without a word counts until the pings find it.
 - **If the engine is stopped or killed,** the next start cancels the orders before it takes a new one.
@@ -651,7 +651,7 @@ bin/engine keygen -keys keys/keys operator keys/operator.key
 bin/engine -keys keys/keys -symbols ACME,ZETA -operator-addr 127.0.0.1:8081
 ```
 
-[In a container](REFERENCE.md#in-a-container) the port must be published too. The routes below are on that port only, and only an operator's key opens them. Any other key gets `401 unauthorized`. An operator's key has no account and gets the same answer on the other routes and over OE1. So whoever steals a trading key can act for its account and see what that account sees, and nothing here. There is no TLS on this port either: keep it on the machine itself or on a network you trust.
+[In a container](REFERENCE.md#in-a-container) the port must be published too. The routes below are on that port only, and only an operator's key opens them. Any other key gets `401 unauthorized`. An operator's key has no account and gets the same answer on the other routes and over OE1. So whoever steals a trading key can act for its account and see what that account sees, and nothing here. This port has no TLS either: keep it on the machine itself or on a network you trust.
 
 ### `GET /v1/operator/trades/{symbol}?after=117&wait=30`
 
@@ -712,9 +712,33 @@ While a symbol is halted:
 
 Orders sent before the halt can still trade until the answer arrives, as they stand before it in the queue. The book keeps its orders, and the parked ones stay too. To take them out as well, [cancel them](#post-v1operatorcancel) once the symbol is halted.
 
+### `POST /v1/operator/reload-keys`
+
+Has the engine read the file of `-keys` again, without a restart ([D144](DECISIONS.md)). It takes no body. [A leaked key](REFERENCE.md#a-leaked-key) and [another account](REFERENCE.md#in-a-container) have the commands around it.
+
+```json
+{ "keys": 3, "added": 1, "removed": 1, "accounts_without_key": [2] }
+```
+
+- `keys`: how many the engine has now. `added` and `removed`: how many it did not have before, and how many are gone. If `keys` is lower than you expect, the file was cut short: mend it and ask again.
+- `accounts_without_key`: the accounts that have just lost their last key. Their open and stop orders stay, since a new key gives the account all of them back. If they should go, [cancel them](#post-v1operatorcancel).
+
+**A removed key does nothing any more once the answer is there** ([D145](DECISIONS.md)):
+
+- A request with it gets `401`, also one that was sent before and whose body came later.
+- An order, amend or cancel that the engine had taken before the answer is done, and before anything that you send after it. So a [cancel](#post-v1operatorcancel) of the account's orders leaves none of that key's.
+- A WebSocket whose handshake presented it is closed with code 1008 and the reason `key removed`. That is a break for [cancel on disconnect](#cancel-on-disconnect).
+- An OE1 connection that logged in with it is closed. The session can be [resumed](#disconnects) with another key of the account.
+
+Keys that stay in the file notice nothing, and neither do their connections. So to change a key without a break, add the new one, reload, move the clients, take the old one out and reload again.
+
+**`409 keys_refused`** says which line of the file is wrong, and the engine keeps the keys it has. So does a file without a key of the operator's, as nobody could reload after that. Mend the file soon: the engine does not start with it either.
+
+An operator's key that is no longer in the file can ask for the reload that ends it.
+
 ## Binary order entry (OE1)
 
-OE1 is a binary protocol for sending orders, amends and cancels over a persistent TCP session in fixed-length frames ([D041](DECISIONS.md)). The engine serves it on a listener of its own when started with `-oe-addr`, for example `-oe-addr 127.0.0.1:9000`; without the flag there is none. Like the HTTP API it has no TLS. A session logs in with a key, as a REST request sends one, and its orders belong to the key's account. Depth, order status, trade numbers and market data stay on REST and WebSocket.
+OE1 is a binary protocol for sending orders, amends and cancels over a persistent TCP session in fixed-length frames ([D041](DECISIONS.md)). The engine serves it on a listener of its own when started with `-oe-addr`, for example `-oe-addr 127.0.0.1:9000`; without the flag there is none. Like the HTTP API it has no TLS of its own ([nginx](REFERENCE.md#tls) can do it). A session logs in with a key, as a REST request sends one, and its orders belong to the key's account. Depth, order status, trade numbers and market data stay on REST and WebSocket.
 
 **What this version serves:** logging in to a new session or resuming one, `NewOrder`, `Amend`, `Cancel`, `Ping`, `Heartbeat` and `Logout`. Only `too_many_sessions` is not sent.
 
@@ -825,7 +849,7 @@ A full symbol queue is answered with `Done` busy at once, and the server stops r
 | `matching_engine_log_fsync_duration_seconds` | histogram | `symbol` |
 | `matching_engine_http_request_duration_seconds` | histogram | `route`, `code` |
 | `matching_engine_ws_connections` | gauge | |
-| `matching_engine_ws_disconnects_total` | counter | `reason`: `client`, `shutdown`, `write_failed`, and for slow consumers `slow_consumer_updates`, `slow_consumer_bytes`, `slow_consumer_write`; `no_pong` for a client of the channel `orders` that answered no ping |
+| `matching_engine_ws_disconnects_total` | counter | `reason`: `client`, `shutdown`, `write_failed`, and for slow consumers `slow_consumer_updates`, `slow_consumer_bytes`, `slow_consumer_write`; `no_pong` for a client of the channel `orders` that answered no ping; `key_removed` for one whose [key was removed](#post-v1operatorreload-keys) |
 
 The Go runtime and process metrics (`go_*`, `process_*`) are served too.
 
