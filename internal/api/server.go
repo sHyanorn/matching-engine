@@ -158,25 +158,37 @@ func (s *Server) handle(mux *http.ServeMux, pattern string, h http.HandlerFunc) 
 
 // authorized lets a request through to h only if it presents a configured
 // key, as "Authorization: Bearer KEY" with the key in hex, and passes h the
-// key's account. It runs before anything else reads the request, so a
+// key's pass. It runs before anything else reads the request, so a
 // request without a valid key learns nothing about the order it names and
-// takes no order ID. A missing and an unknown key get the same answer, and
+// takes no order ID. h asks for the pass again with use. A missing and an unknown key get the same answer, and
 // the connection is closed: otherwise net/http reads up to 256 KB of an
 // unread body before it answers.
-func (s *Server) authorized(h func(http.ResponseWriter, *http.Request, engine.Account)) http.HandlerFunc {
+func (s *Server) authorized(h func(http.ResponseWriter, *http.Request, *auth.Pass)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key, ok := bearerKey(r)
 		if !ok || s.opts.Keys == nil {
 			unauthorized(w)
 			return
 		}
-		account, ok := s.opts.Keys.Account(key)
+		pass, ok := s.opts.Keys.Account(key)
 		if !ok {
 			unauthorized(w)
 			return
 		}
-		h(w, r, account)
+		h(w, r, pass)
 	}
+}
+
+// use reports whether pass still holds, and refuses the request if its key
+// has been removed since authorized looked it up. A handler calls it once it
+// has read the request, for which the client can take seconds, and
+// pass.Done when it has ended (D145).
+func use(w http.ResponseWriter, pass *auth.Pass) bool {
+	if pass.Use() {
+		return true
+	}
+	unauthorized(w)
+	return false
 }
 
 func unauthorized(w http.ResponseWriter) {
