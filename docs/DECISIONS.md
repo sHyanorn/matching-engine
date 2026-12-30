@@ -1039,3 +1039,32 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: a number for the whole symbol (one account could use it up and keep the others out, and the refusal would tell them that somebody has orders parked, against D138); triggering a part of them and going on after other commands (then others trade in between, against D135)
 - Limits: Somebody with many accounts can still park many. The operator decides who gets one
 - Checked: TestMaxStops has cancels, triggers, amends, retries, a batch and a restart with a lower number, and TestTooManyStops the answer
+## D144 The operator has the engine read its keys file again
+- Date: 2026-12-31
+- Decision: `POST /v1/operator/reload-keys` on the operator's port reads the file of `-keys` again and puts it into effect. It answers how many keys there are now, how many were added and removed, and which accounts have lost their last one. A file that a start would refuse, or that has no key of the operator's, gets `409 keys_refused` with the number of the line, and the keys stay as they were
+- Why a request: It answers. Whoever has a leaked key to end learns from the answer that it is dead, or what is wrong with the file, and a program can go by the status
+- What the network can do with it: Nothing but have the file read that is there. No key and no account comes in over the port, so an operator's key that leaks makes no accounts
+- A file half written: Cut within a line, it is refused. Cut at the end of a line, it cannot be told from a file with fewer keys, so the answer has the counts. docs/REFERENCE.md has the operator change it with `sed -i` or `mv`, which replace it in one step
+- A refused file is still there at the next start, which refuses it too. The answer and the log say so
+- The operator's own key: One that is no longer in the file opens the reload that removes it, and nothing after that. A file without any is refused, since nobody could ask for the next reload
+- An account without a key keeps its open and its stop orders. A leaked key is taken out and the new one put in at the same time or a little later, and orders belong to the account (D061). The operator can cancel them (D092)
+- The command log does not know of it. A command has the number of its account, which the key was exchanged for before, and a replay asks for no key. So the log gives the same books whatever the keys file says today. A backup has no keys file, as before (D082)
+- In the engine's log: the counts and the numbers of the accounts, never a key or its hash. The error for a line with its two fields exchanged used to quote the first field, which then is the hash. Now it does not
+- Alternatives: SIGHUP (Windows has none, a terminal that is closed sends it, its result is only in the log, and `docker kill` without `-s` ends the engine); both (two ways to test for one effect); looking at the file every few seconds (a file is taken while it is edited, and nobody is told that a line is wrong); keys that come in over the port (a second store of accounts beside the file)
+- Limits: Without `-operator-addr` it still takes a restart. A single file mounted into a container is not seen to change after `sed -i` or `mv`, so the directory has to be mounted
+- Checked: TestReload, TestReloadRefuses, TestReloadKeys, TestReloadUnderLoad with 1,000 reloads, TestKillDuringReload
+
+## D145 A removed key does nothing once the reload has answered
+- Date: 2026-12-31
+- Decision: Each configured key has a pass, which ends when the key is removed. A command holds the pass from after its request is read until the engine has answered it, and one of OE1 until it is in its symbol's queue. A reload first puts the new keys in place, then ends the passes of the removed ones, and answers once nobody holds one of these any more
+- A request on its way: The key is looked up before the body is read (D060), and a client can send the body seconds later. So the pass is asked for again after that, and the request gets `401`. A command that is in the queue of its symbol by then is done
+- The connections of a removed key end at once: a WebSocket whose handshake presented it with close code 1008 and `key removed`, whatever it has subscribed to, and a connection of OE1 that logged in with it. A stream that asked for its account's orders to be canceled has then broken like any other, so they are canceled if it was the last one (D132)
+- A session of OE1 is kept for its 60 s and can be taken up again with another key of the account, as after any broken connection. The removed key gets `bad_key`
+- Others notice nothing: a key that stays in the file keeps its pass, so its connections stay
+- Alternatives: only looking the key up in the new set (a request that is slow with its body, or a goroutine that is held up, can still place an order after the answer); waiting for every request that is on its way (one that sends its body slowly holds the reload up for 5 s); ending the session of OE1 too (a client that has moved to its new key would lose the answers it missed)
+- Checked: TestReloadWaitsForUse, TestRemovedKeyOnItsWay, TestRemovedKeyEndsItsStreams, TestRemovedKeyEndsItsConnections, TestRemovedKeySendsNothing, TestReloadUnderLoad
+
+## D147 What the reload of keys may cost an order: the rule, fixed before any run
+- Date: 2026-12-31
+- Decision: `bench-results/keys/orders.sh` times limit orders with ioc over HTTP and OE1 on three engines in turns, 30 rounds in one run: commit 04e989d (`before`), the same once more (`same`), and this version (`now`). For HTTP and for OE1, the median over the rounds of now/before may be at most 1.02, both for the p50 from order to answer on one connection and for the CPU time of the engine for an order with 16 connections
+- The run judges nothing if a median of same/before is outside 0.98 to 1.02. Then it is done again with 60 rounds
