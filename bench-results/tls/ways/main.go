@@ -1,18 +1,20 @@
-// Command ways times orders that reach an engine in clear and through TLS:
-// that of the engine itself, and that of a proxy before it. run.sh uses it.
+// Command ways times orders that reach an engine in several ways, such as in
+// clear and through TLS, or several engines. run.sh uses it, and
+// ../keys/orders.sh.
 //
-//	ways KEYFILE CA.pem ROUNDS WAY...
+//	ways [-one N] [-each N] KEYFILE CA.pem ROUNDS WAY...
 //
-// A WAY is PROTOCOL,NAME,ADDRESS,PROCESSES: http or oe, a name that is plain
-// for the way without TLS, and the IDs of the processes that serve it, joined
-// by +. Each round takes every way once, in an order that moves on by one. An
-// order is a limit order with ioc that trades with nothing.
+// A WAY is PROTOCOL,NAME,ADDRESS,PROCESSES: http or oe, a name, an address with
+// tls: before it for TLS, and the IDs of the processes that serve it, joined
+// by +. Each round takes every way once, from another one on, and every second
+// round backwards. An order is a limit order with ioc that trades with nothing.
 //
 // It prints a line for each round and way, and at the end how each way
-// compares with the plain one of the same round:
+// compares with the first of its protocol in the same round:
 //
-//	p50, p99   from order to answer on one connection, 1,000 orders
+//	p50, p99   from order to answer on one connection, of -one orders
 //	cpu        CPU time of the processes for an order, with 16 connections
+//	           that send -each orders
 package main
 
 import (
@@ -20,12 +22,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,9 +42,7 @@ import (
 )
 
 const (
-	one         = 1000 // orders on one connection
 	connections = 16
-	each        = 400 // orders on each of them
 	order       = `{"symbol":"A","side":"buy","type":"limit","tif":"ioc","price":100,"qty":1}`
 )
 
@@ -53,29 +55,36 @@ type way struct {
 var (
 	key   auth.Key
 	roots = x509.NewCertPool()
+	one   = flag.Int("one", 1000, "orders on one connection")
+	each  = flag.Int("each", 400, "orders on each of 16 connections")
 )
 
 func main() {
 	log.SetFlags(0)
+	flag.Parse()
 	var err error
-	if key, err = auth.ReadKeyFile(os.Args[1]); err != nil {
+	if key, err = auth.ReadKeyFile(flag.Arg(0)); err != nil {
 		log.Fatal(err)
 	}
-	ca, err := os.ReadFile(os.Args[2])
-	if err != nil || !roots.AppendCertsFromPEM(ca) {
-		log.Fatal("no certificate in ", os.Args[2], err)
+	ca, err := os.ReadFile(flag.Arg(1))
+	if err != nil {
+		log.Fatal(err)
 	}
-	rounds, err := strconv.Atoi(os.Args[3])
+	roots.AppendCertsFromPEM(ca)
+	rounds, err := strconv.Atoi(flag.Arg(2))
 	if err != nil {
 		log.Fatal(err)
 	}
 	var ways []*way
-	for _, arg := range os.Args[4:] {
+	for _, arg := range flag.Args()[3:] {
 		f := strings.Split(arg, ",")
 		ways = append(ways, &way{proto: f[0], name: f[1], addr: f[2], pids: strings.Split(f[3], "+")})
 	}
 	for r := range rounds + 1 { // round 0 warms up and does not count
 		for i := range ways {
+			if r%2 == 1 {
+				i = len(ways) - 1 - i
+			}
 			w := ways[(i+r)%len(ways)]
 			if err := w.round(); err != nil {
 				log.Fatal(w.proto, " ", w.name, ": ", err)
@@ -88,8 +97,8 @@ func main() {
 		}
 	}
 	for _, w := range ways {
-		plain := ways[slices.IndexFunc(ways, func(p *way) bool { return p.proto == w.proto && p.name == "plain" })]
-		fmt.Printf("%s %s: p50 %s, p99 %s, cpu %s\n", w.proto, w.name, against(w.p50, plain.p50), against(w.p99, plain.p99), against(w.cpu, plain.cpu))
+		first := ways[slices.IndexFunc(ways, func(f *way) bool { return f.proto == w.proto })]
+		fmt.Printf("%s %s: p50 %s, p99 %s, cpu %s\n", w.proto, w.name, against(w.p50, first.p50), against(w.p99, first.p99), against(w.cpu, first.cpu))
 	}
 }
 
@@ -99,7 +108,7 @@ func against(a, b []float64) string {
 	for i := range a {
 		ratios[i] = a[i] / b[i]
 	}
-	return fmt.Sprintf("%.0f µs, ratio %.2f (%.2f to %.2f)", median(a), median(ratios), slices.Min(ratios), slices.Max(ratios))
+	return fmt.Sprintf("%.1f µs, ratio %.3f (%.3f to %.3f)", median(a), median(ratios), slices.Min(ratios), slices.Max(ratios))
 }
 
 func median(v []float64) float64 {
@@ -112,7 +121,7 @@ func (w *way) round() error {
 	if err != nil {
 		return err
 	}
-	took := make([]float64, one)
+	took := make([]float64, *one)
 	for i := range took {
 		start := time.Now()
 		if err := send(); err != nil {
@@ -122,7 +131,7 @@ func (w *way) round() error {
 	}
 	end()
 	slices.Sort(took)
-	w.p50, w.p99 = append(w.p50, took[one/2]), append(w.p99, took[one*99/100])
+	w.p50, w.p99 = append(w.p50, took[*one/2]), append(w.p99, took[*one*99/100])
 
 	before := cpu(w.pids)
 	errs := make([]error, connections)
@@ -130,7 +139,7 @@ func (w *way) round() error {
 	for c := range connections {
 		wg.Go(func() {
 			send, end, err := w.connect()
-			for i := 0; i < each && err == nil; i++ {
+			for i := 0; i < *each && err == nil; i++ {
 				err = send()
 			}
 			if errs[c] = err; err == nil {
@@ -139,7 +148,7 @@ func (w *way) round() error {
 		})
 	}
 	wg.Wait()
-	w.cpu = append(w.cpu, (cpu(w.pids)-before)/(connections*each))
+	w.cpu = append(w.cpu, (cpu(w.pids)-before)/float64(connections**each))
 	return errors.Join(errs...)
 }
 
@@ -147,10 +156,10 @@ func (w *way) round() error {
 // waits for the answer.
 func (w *way) connect() (send func() error, end func(), err error) {
 	dial := func() (net.Conn, error) {
-		if w.name == "plain" {
-			return net.Dial("tcp", w.addr)
+		if addr, ok := strings.CutPrefix(w.addr, "tls:"); ok {
+			return tls.Dial("tcp", addr, &tls.Config{RootCAs: roots, ServerName: "localhost"})
 		}
-		return tls.Dial("tcp", w.addr, &tls.Config{RootCAs: roots, ServerName: "localhost"})
+		return net.Dial("tcp", w.addr)
 	}
 	if w.proto == "http" {
 		t := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) { return dial() }}
@@ -225,17 +234,21 @@ func (f *frames) until(t oe.Type) error {
 	}
 }
 
-// cpu returns the CPU time that the processes have used, in µs.
+// cpu returns the CPU time that the threads of the processes have used, in µs.
 func cpu(pids []string) (total float64) {
 	for _, pid := range pids {
-		stat, err := os.ReadFile("/proc/" + pid + "/stat")
-		if err != nil {
-			log.Fatal(err)
+		threads, err := filepath.Glob("/proc/" + pid + "/task/*/schedstat")
+		if err != nil || len(threads) == 0 {
+			log.Fatal("no process ", pid)
 		}
-		f := strings.Fields(string(stat[strings.LastIndexByte(string(stat), ')')+1:]))
-		for _, ticks := range f[11:13] { // utime and stime
-			n, _ := strconv.ParseFloat(ticks, 64)
-			total += n * 1e4 // 100 ticks a second
+		for _, thread := range threads {
+			stat, err := os.ReadFile(thread)
+			if err != nil {
+				continue // it has ended
+			}
+			ns, _, _ := strings.Cut(string(stat), " ")
+			n, _ := strconv.ParseFloat(ns, 64)
+			total += n / 1e3
 		}
 	}
 	return total
