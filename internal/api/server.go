@@ -158,11 +158,11 @@ func (s *Server) handle(mux *http.ServeMux, pattern string, h http.HandlerFunc) 
 
 // authorized lets a request through to h only if it presents a configured
 // key, as "Authorization: Bearer KEY" with the key in hex, and passes h the
-// key's pass. It runs before anything else reads the request, so a
-// request without a valid key learns nothing about the order it names and
-// takes no order ID. h asks for the pass again with use. A missing and an unknown key get the same answer, and
-// the connection is closed: otherwise net/http reads up to 256 KB of an
-// unread body before it answers.
+// key's pass, which h asks for again with use. It runs before anything else
+// reads the request, so a request without a valid key learns nothing about the
+// order it names and takes no order ID. A missing and an unknown key get the
+// same answer, and the connection is closed: otherwise net/http reads up to
+// 256 KB of an unread body before it answers.
 func (s *Server) authorized(h func(http.ResponseWriter, *http.Request, *auth.Pass)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key, ok := bearerKey(r)
