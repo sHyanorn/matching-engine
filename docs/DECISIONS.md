@@ -1067,6 +1067,20 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: only looking the key up in the new set (a request that is slow with its body, or a goroutine that is held up, can still place an order after the answer); waiting for every request that is on its way (one that sends its body slowly holds the reload up for 5 s); waiting until the commands in the queues are done too (each session would have to know which of its unanswered commands came by which connection, and their order is certain anyway); ending the session of OE1 too (a client that has moved to its new key would lose the answers it missed)
 - Checked: TestReloadWaitsForUse, TestRemovedKeyOnItsWay, TestRemovedKeyEndsItsStreams, TestRemovedKeyEndsItsConnections, TestRemovedKeySendsNothing, TestReloadUnderLoad
 
+## D146 TLS is nginx's work, before the engine
+- Date: 2026-12-31
+- Decision: The engine gets no TLS. `docs/tls` has a compose file and an `nginx.conf` that put nginx 1.30 before it, for HTTP, the streams and OE1, and docs/REFERENCE.md says how to use them
+- What was compared: TLS in the engine with Go's own package, Caddy, nginx, HAProxy and stunnel, all on one machine in turns ([`bench-results/tls`](../bench-results/tls/README.md)). An order over HTTP takes 78 µs longer through nginx and one over OE1 57 µs, on one connection. TLS in the engine would add 3 to 4 µs
+- Why nginx all the same: Only those who trade across a network pay for it, and the network takes longer than that. nginx follows what is new in certificates and handshakes, which the engine would have to do for as long as it lives. One process serves HTTP, WebSocket and OE1, where Caddy's image has no OE1. It reads a new certificate without ending a connection. A proxy was already the advice for whoever wants to refuse `/metrics` (D138)
+- What the values in `nginx.conf` are for:
+  - `proxy_read_timeout 1d`: nginx closes a stream on which nothing comes for 60 s if this is not set, and a stream of trades can be quiet for longer. The channel `orders` has a ping every 5 s (D130)
+  - `proxy_timeout 1m`: each side of OE1 sends something every second (D041), so a minute without a byte is a broken connection
+  - `so_keepalive`: a client that is gone without a word is found after 60 s. The engine sees only that nginx is there
+  - `keepalive_timeout 30s`: nginx closes its idle connections to the engine before the engine does after 60 s. Otherwise a request can meet a connection that is just being closed, and gets a 502
+  - `resolve`: a new container of the engine can have another address, which nginx otherwise asks for only at its start
+- Alternatives: TLS in the engine, `-tls-cert` and `-tls-key` (49 lines for a prototype, and then certificates to read again, TLS for `healthcheck` and loadgen, and a way for `-oe-spin` to poll through it); HAProxy (as fast, and its certificate and key have to be joined in one file); stunnel (no HTTP, so it cannot refuse a path, and no image of its own); Caddy (gets certificates by itself, but takes three times as long, and its reload closes WebSockets)
+- Limits: An order over OE1 takes twice as long through nginx. Who minds keeps to a network that they trust
+
 ## D147 What the reload of keys may cost an order: the rule, fixed before any run
 - Date: 2026-12-31
 - Decision: `bench-results/keys/orders.sh` times limit orders with ioc over HTTP and OE1 on three engines in turns, 30 rounds in one run: commit 04e989d (`before`), the same once more (`same`), and this version (`now`). For HTTP and for OE1, the median over the rounds of now/before may be at most 1.02, both for the p50 from order to answer on one connection and for the CPU time of the engine for an order with 16 connections
