@@ -108,7 +108,7 @@ func against(a, b []float64) string {
 	for i := range a {
 		ratios[i] = a[i] / b[i]
 	}
-	return fmt.Sprintf("%.1f µs, ratio %.3f (%.3f to %.3f)", median(a), median(ratios), slices.Min(ratios), slices.Max(ratios))
+	return fmt.Sprintf("%.1f µs, ratio %.4f (%.3f to %.3f)", median(a), median(ratios), slices.Min(ratios), slices.Max(ratios))
 }
 
 func median(v []float64) float64 {

@@ -294,7 +294,7 @@ func keyless(removed []*Pass, now passes) []engine.Account {
 	for _, p := range now {
 		delete(lost, p.Account)
 	}
-	return slices.AppendSeq([]engine.Account{}, slices.Values(slices.Sorted(maps.Keys(lost)))) // not nil, which JSON writes as null
+	return append([]engine.Account{}, slices.Sorted(maps.Keys(lost))...) // never nil, which JSON would write as null
 }
 
 // Account returns the pass of key, and false if key is not configured or is

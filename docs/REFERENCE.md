@@ -53,7 +53,7 @@ flowchart LR
 | Flag of `engine` | Default | Meaning |
 |---|---|---|
 | `-addr` | `:8080` | Address of REST, WebSocket and the page |
-| `-keys` | none, required | The keys file. It is read at the start only, so a changed key takes a restart, which ends OE1 sessions |
+| `-keys` | none, required | The keys file. It is read at the start and when [the operator asks for it](API.md#post-v1operatorreload-keys) |
 | `-data` | `data` | The data directory |
 | `-symbols` | `BTC-USD,ETH-USD` | The symbols, separated by commas. Their order must not change between runs; add new ones at the end. Leaving out one that the data directory holds [stops the start](#leaving-out-a-symbol) |
 | `-symbols-file` | none | A file with one symbol on each line, in place of `-symbols` |
@@ -276,14 +276,16 @@ In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD an
 - **A directory of the host** mounted at `/data`, `/keys` or `/backup` must belong to user 65532, as whom the image runs: `sudo chown 65532:65532 data`. A named volume does from the start.
 - **Health.** The image checks `/healthz` every 10 seconds, and a start that is still replaying shows as `starting` for up to 5 minutes. `--health-cmd` runs a shell, which the image does not have. Leave the engine on port 8080 inside the container, which the check asks.
 - **`--restart unless-stopped`** brings the engine back after a crash and after the machine starts. It also repeats a start that is refused: `docker logs matching-engine` says why.
-- **Another account** needs a key and a restart, as the engine reads the keys file only when it starts. With the names of the [README](../README.md#run-it):
+- **Another account** needs a key, and the engine has to read the keys file again. With the names of the [README](../README.md#run-it), and the operator's port open as below:
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
   ghcr.io/shyanorn/matching-engine:0.4.0 keygen -keys=/keys/keys 3 /keys/carol.key
-docker restart -t 35 matching-engine
+curl -s -X POST localhost:8081/v1/operator/reload-keys -H "Authorization: Bearer $(cat keys/operator.key)"
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
+
+  The answer has `"added":1`. Without the operator's port `docker restart -t 35 matching-engine` does it in place of `curl`.
 
 - **Another symbol** goes at the end of `-symbols`, in a new container on the same volumes. The log warns once that the symbol has no files yet.
 
@@ -294,7 +296,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
   ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW
 ```
 
-- **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only:
+- **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only. Open it before you need it: without it the end of [a leaked key](#a-leaked-key) takes a restart.
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
@@ -310,21 +312,32 @@ docker cp matching-engine:/keys/operator.key keys/operator.key
 
 ### A leaked key
 
-The old key works until the engine is restarted. For account 2:
+Three commands end it while the engine runs, if [the operator's port](#in-a-container) is open. For account 2:
 
 ```bash
 docker run --rm --user 65532 -v me-keys:/keys alpine sh -c "sed -i '/^2 /d' /keys/keys && rm /keys/bob.key"
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
   ghcr.io/shyanorn/matching-engine:0.4.0 keygen -keys=/keys/keys 2 /keys/bob.key
-docker restart -t 35 matching-engine
-docker cp matching-engine:/keys/bob.key keys/bob.key
+curl -s -X POST localhost:8081/v1/operator/reload-keys -H "Authorization: Bearer $(cat keys/operator.key)"
 ```
 
-1. The first command takes every key of account 2 out of the keys file and deletes the old key file. If the account has other keys that are safe, take out only the line that `engine keygen 2 KEYFILE` prints for the leaked one.
-2. The second makes a new key, and the restart puts both into effect. A request with the old key now gets `401`.
-3. Orders placed with the old key are still open. List them with the new key, `GET /v1/orders`, and cancel those the account does not know.
+1. The first takes every key of account 2 out of the keys file and deletes the old key file. If the account has other keys that are safe, take out only the line that `engine keygen 2 KEYFILE` prints for the leaked one.
+2. The second makes a new key.
+3. The third puts both into effect. The answer is `{"keys":3,"added":1,"removed":1,"accounts_without_key":[]}`, where `keys` counts those of all accounts and of the operator. From then on the old key gets `401` and its connections are closed ([in detail](API.md#post-v1operatorreload-keys)).
 
-For a key of the operator's write `operator` in place of the 2, and the name of its key file in place of `bob.key`.
+**Without the operator's port** the old key works until `docker restart -t 35 matching-engine`, in place of the third command. Open the port before you need it.
+
+Orders placed with the old key are still open. Take the new key out, list them and cancel those the account does not know:
+
+```bash
+docker cp matching-engine:/keys/bob.key keys/bob.key
+curl -s localhost:8080/v1/orders -H "Authorization: Bearer $(cat keys/bob.key)"
+```
+
+For a key of the operator's write `operator` in place of the 2, and the name of its key file in place of `bob.key`. The third command then takes the old key, which it ends.
+
+- **If the answer says `"added":0,"removed":0`,** the engine has not seen the change. Its container has the keys file itself mounted, and `sed -i` and `mv` put a new file in the place of the old one, which stays mounted. Mount the directory that holds it, as the commands here do.
+- **Change the file in one step,** with `sed -i`, or write a new one beside it and `mv` it into place. If the engine is restarted or asked while a file is half written, it can miss keys.
 
 A key file left behind cannot bring the key back: from version 0.3.0 `keygen` refuses one whose key the keys file does not list ([D083](DECISIONS.md)).
 
