@@ -1,0 +1,201 @@
+package api_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/sHyanorn/matching-engine/internal/auth"
+)
+
+// reload has the engine read its keys file again, with lines in it.
+func (e *testEnv) reload(t *testing.T, lines ...string) httpResult {
+	t.Helper()
+	writeKeys(t, e.keys, lines...)
+	return e.operator(t, http.MethodPost, "/v1/operator/reload-keys", "")
+}
+
+// expectStatus sends an authorized GET /v1/orders with key.
+func (e *testEnv) expectStatus(t *testing.T, key auth.Key, status int) {
+	t.Helper()
+	if res, err := e.sendAs("Bearer "+key.String(), http.MethodGet, "/v1/orders", ""); err != nil || res.status != status {
+		t.Errorf("GET /v1/orders: %d, %v; want %d", res.status, err, status)
+	}
+}
+
+// TestReloadKeys: a reload answers what it changed, a file that is refused
+// changes nothing, and neither the answer nor the log has a key or its hash.
+func TestReloadKeys(t *testing.T) {
+	var log bytes.Buffer
+	env := newEnv(t, envConfig{logger: slog.New(slog.NewJSONHandler(&log, nil))})
+	carol, nextOps := auth.NewKey(), auth.NewKey()
+	ops, first := auth.Line(auth.Operator, env.opsKey), auth.Line(1, env.key)
+
+	res := env.reload(t, ops, first, auth.Line(3, carol))
+	if want := `{"keys":3,"added":1,"removed":1,"accounts_without_key":[2]}`; res.status != http.StatusOK || strings.TrimSpace(string(res.body)) != want {
+		t.Errorf("reload: %d %s, want %s", res.status, res.body, want)
+	}
+	env.expectStatus(t, carol, http.StatusOK)
+	env.expectStatus(t, env.other, http.StatusUnauthorized)
+
+	line := auth.Line(2, env.other)
+	expectError(t, env.reload(t, ops, line[:30]), http.StatusConflict, "keys_refused")
+	expectError(t, env.reload(t, ops, line[2:]+" 2"), http.StatusConflict, "keys_refused")
+	expectError(t, env.reload(t, first), http.StatusConflict, "keys_refused")
+	env.expectStatus(t, env.key, http.StatusOK)
+	env.expectStatus(t, carol, http.StatusOK)
+
+	// The operator's own key opens the reload that removes it.
+	if res := env.reload(t, auth.Line(auth.Operator, nextOps), first); res.status != http.StatusOK {
+		t.Fatalf("reload with the operator's old key: %d %s", res.status, res.body)
+	}
+	expectError(t, env.operator(t, http.MethodPost, "/v1/operator/reload-keys", ""), http.StatusUnauthorized, "unauthorized")
+
+	for _, key := range []auth.Key{env.key, env.other, env.opsKey, carol, nextOps} {
+		if hash := strings.Fields(auth.Line(1, key))[1]; strings.Contains(log.String(), key.String()[:8]) || strings.Contains(log.String(), hash[:8]) {
+			t.Errorf("the log has a key or its hash: %s", log.String())
+		}
+	}
+	if n := strings.Count(log.String(), `"level":"ERROR"`); n != 3 {
+		t.Errorf("the log has %d errors, want one for each refused file: %s", n, log.String())
+	}
+}
+
+// TestRemovedKeyEndsItsStreams: the streams whose handshake presented a
+// removed key end, and no others. That is a break as any other to an account
+// that asked for its orders to be canceled then: they go with the last stream
+// that asked.
+func TestRemovedKeyEndsItsStreams(t *testing.T) {
+	const ask = `,"cancel_on_disconnect":true`
+	env := newEnv(t, envConfig{})
+	spare, quiet := auth.NewKey(), auth.NewKey()
+	rest := []string{auth.Line(auth.Operator, env.opsKey), auth.Line(1, quiet)}
+	env.reload(t, append(rest, auth.Line(1, env.key), auth.Line(1, spare))...)
+	env.postAs(t, quiet, limitOrder("buy", 100, 1))
+	leaked, _ := env.own(t, env.key, ask)
+	safe, _ := env.own(t, spare, ask)
+	public := env.stream(t)
+
+	if res := env.reload(t, append(rest, auth.Line(1, spare))...); res.status != http.StatusOK {
+		t.Fatalf("reload: %d %s", res.status, res.body)
+	}
+	requireClose(t, closedWith(t, leaked), websocket.StatusPolicyViolation, "key removed")
+	if n := env.openCount(t, quiet); n != 1 {
+		t.Errorf("%d orders open while the other stream is, want 1", n)
+	}
+
+	if res := env.reload(t, rest...); res.status != http.StatusOK {
+		t.Fatalf("reload: %d %s", res.status, res.body)
+	}
+	requireClose(t, closedWith(t, safe), websocket.StatusPolicyViolation, "key removed")
+	for deadline := time.Now().Add(waitFor); env.openCount(t, quiet) != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the orders are open after the last stream that asked has ended")
+		}
+	}
+	public.send(t, `{"op":"subscribe","channels":["trades:`+btc+`"]}`)
+	public.control(t, "subscribed", "trades:"+btc)
+	expectDisconnects(t, env, "key_removed", 2)
+}
+
+// closedWith returns the error with which conn ends, after what it still has.
+func closedWith(t *testing.T, conn *websocket.Conn) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
+	defer cancel()
+	for {
+		if _, _, err := conn.Read(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+// TestRemovedKeyOnItsWay: a request that presented its key before the reload,
+// and the rest of itself after, is refused; and the reload does not wait for
+// it. Nor does it wait for an operator who waits for a trade.
+func TestRemovedKeyOnItsWay(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	oldOps := env.opsKey
+	env.opsKey = auth.NewKey()
+	body := limitOrder("buy", 100, 1).body()
+	halt := `{"symbol":"` + btc + `"}`
+	slow := []*slowRequest{
+		beginRequest(t, env.http.Listener.Addr(), "POST /v1/orders", env.other, body),
+		beginRequest(t, env.ops.Listener.Addr(), "POST /v1/operator/halt", oldOps, halt),
+	}
+	writeKeys(t, env.keys, auth.Line(auth.Operator, oldOps), auth.Line(auth.Operator, env.opsKey), auth.Line(1, env.key), auth.Line(2, env.other))
+	if res, err := sendTo(env.ops, "Bearer "+oldOps.String(), http.MethodPost, "/v1/operator/reload-keys", ""); err != nil || res.status != http.StatusOK {
+		t.Fatalf("reload: %d %s, %v", res.status, res.body, err)
+	}
+	waiting := make(chan httpResult, 1)
+	go func() {
+		res, _ := sendTo(env.ops, "Bearer "+oldOps.String(), http.MethodGet, "/v1/operator/trades/"+btc+"?after=0&wait=60", "")
+		waiting <- res
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	start := time.Now()
+	if res := env.reload(t, auth.Line(auth.Operator, env.opsKey), auth.Line(1, env.key)); res.status != http.StatusOK {
+		t.Fatalf("reload: %d %s", res.status, res.body)
+	}
+	if took := time.Since(start); took > waitFor/2 {
+		t.Errorf("the reload took %v", took)
+	}
+	for _, r := range slow {
+		if status := r.finish(t); status != http.StatusUnauthorized {
+			t.Errorf("%s: %d after its key was removed, want 401", r.what, status)
+		}
+	}
+	expectError(t, receive(t, waiting, "the answer to the operator who waits"), http.StatusUnauthorized, "unauthorized")
+	if bk := env.book(t, btc, ""); bk.Seq != 0 || bk.Halted {
+		t.Errorf("the book is %+v, want it empty and not halted", bk)
+	}
+}
+
+// slowRequest is a request whose client has sent half of the body.
+type slowRequest struct {
+	what string
+	conn net.Conn
+	rest string
+}
+
+func beginRequest(t *testing.T, addr net.Addr, what string, key auth.Key, body string) *slowRequest {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	head := what + " HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer " + key.String() + "\r\nContent-Length: " + strconv.Itoa(len(body)) + "\r\n\r\n"
+	if _, err := io.WriteString(conn, head+body[:5]); err != nil {
+		t.Fatal(err)
+	}
+	return &slowRequest{what, conn, body[5:]}
+}
+
+// finish sends the rest and returns the status of the answer.
+func (r *slowRequest) finish(t *testing.T) int {
+	t.Helper()
+	if err := r.conn.SetDeadline(time.Now().Add(waitFor)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(r.conn, r.rest); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(r.conn), nil)
+	if err != nil {
+		t.Fatalf("%s: %v", r.what, err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}

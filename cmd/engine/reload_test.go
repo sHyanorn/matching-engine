@@ -1,0 +1,306 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
+	"github.com/sHyanorn/matching-engine/internal/oe"
+)
+
+// venueKeys is a keys file that a test changes while the engine runs. It
+// always has testKey and one key of the operator's.
+type venueKeys struct {
+	path     string
+	operator auth.Key
+}
+
+func newVenueKeys(t *testing.T) *venueKeys {
+	t.Helper()
+	v := &venueKeys{path: filepath.Join(t.TempDir(), "keys"), operator: auth.NewKey()}
+	v.write(t)
+	return v
+}
+
+// write has the file list also the keys of account 2 that are given.
+func (v *venueKeys) write(t *testing.T, keys ...auth.Key) {
+	t.Helper()
+	lines := auth.Line(auth.Operator, v.operator) + "\n" + auth.Line(1, testKey) + "\n"
+	for _, k := range keys {
+		lines += auth.Line(2, k) + "\n"
+	}
+	if err := os.WriteFile(v.path, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// as sends a request with key. It never touches t, so any goroutine may call
+// it.
+func as(key auth.Key, method, url, body string) outcome {
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		return outcome{err: err}
+	}
+	req.Header.Set("Authorization", "Bearer "+key.String())
+	resp, err := reloadClient.Do(req)
+	if err != nil {
+		return outcome{err: err}
+	}
+	b, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close() // the read error, if any, is the one to report
+	return outcome{status: resp.StatusCode, body: b, err: err}
+}
+
+var reloadClient = &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 16}, Timeout: 3 * waitFor}
+
+// reload has the engine at ops read the file again.
+func (v *venueKeys) reload(t *testing.T, ops string) {
+	t.Helper()
+	if o := as(v.operator, http.MethodPost, ops+"/v1/operator/reload-keys", ""); o.err != nil || o.status != http.StatusOK {
+		t.Fatalf("reload: %d %s, %v", o.status, o.body, o.err)
+	}
+}
+
+// oeSession is a session of OE1 that sends orders one after the other.
+type oeSession struct {
+	conn net.Conn
+	buf  []byte
+	seq  uint64
+}
+
+func newOESession(addr string, key auth.Key) (*oeSession, error) {
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	s := &oeSession{conn: conn}
+	_, err = conn.Write(oe.Login{Version: oe.Version, Key: key}.Append(nil))
+	return s, err
+}
+
+// done returns the next Done, once it has come.
+func (s *oeSession) done() (oe.Done, error) {
+	_ = s.conn.SetReadDeadline(time.Now().Add(waitFor))
+	for {
+		typ, body, n, err := oe.Next(s.buf)
+		if err != nil {
+			return oe.Done{}, err
+		}
+		s.buf = s.buf[n:]
+		switch {
+		case n > 0 && typ == oe.TypeDone:
+			return oe.DecodeDone(body), nil
+		case n > 0 && typ == oe.TypeLoginRejected:
+			return oe.Done{}, fmt.Errorf("login refused: %v", oe.DecodeLoginRejected(body).Reason)
+		case n > 0:
+			continue
+		}
+		var tmp [4096]byte
+		k, err := s.conn.Read(tmp[:])
+		if k == 0 && err != nil {
+			return oe.Done{}, err
+		}
+		s.buf = append(s.buf, tmp[:k]...)
+	}
+}
+
+func (s *oeSession) order() error {
+	s.seq++
+	_, err := s.conn.Write(oe.NewOrder{ClientSeq: s.seq, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 900, Qty: 1}.Append(nil))
+	return err
+}
+
+// TestReloadUnderLoad reloads the keys 1,000 times. Each time account 2 gets a
+// new key, and its old one is removed while two clients over HTTP and a
+// session of OE1 send orders with it as fast as they can. Once the reload has
+// answered, the operator cancels the orders of the account, and none may come
+// after them. All the while clients of account 1, whose key stays, place orders
+// over HTTP and on one session, and follow a stream: none is refused, and the
+// session and the stream live through all of it.
+func TestReloadUnderLoad(t *testing.T) {
+	rounds := 1000
+	if testing.Short() {
+		rounds = 50
+	}
+	keys := newVenueKeys(t)
+	key := auth.NewKey()
+	keys.write(t, key)
+	in := start(t, t.TempDir(), "-keys", keys.path, "-operator-addr", "127.0.0.1:0", "-oe-addr", "127.0.0.1:0", "-sync-interval", "1ms")
+
+	var stop atomic.Bool
+	var kept atomic.Int64 // orders of account 1
+	var good sync.WaitGroup
+	for range 2 {
+		good.Go(func() {
+			for !stop.Load() {
+				o := as(testKey, http.MethodPost, in.base+"/v1/orders", orderJSON("buy", 1000, 1, ""))
+				if o.err != nil || o.status != http.StatusOK {
+					t.Errorf("an order with a key that stays: %d %s, %v", o.status, o.body, o.err)
+					return
+				}
+				kept.Add(1)
+			}
+		})
+	}
+	session, err := newOESession(in.oe, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good.Go(func() {
+		defer func() { _ = session.conn.Close() }()
+		for !stop.Load() {
+			if err := session.order(); err != nil {
+				t.Errorf("the session with a key that stays: %v", err)
+				return
+			}
+			if d, err := session.done(); err != nil || d.Status != oe.StatusOK {
+				t.Errorf("the session with a key that stays: %+v, %v", d, err)
+				return
+			}
+			kept.Add(1)
+		}
+	})
+	ws, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(in.base, "http")+"/v1/stream",
+		&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + testKey.String()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.Write(t.Context(), websocket.MessageText, []byte(`{"op":"subscribe","channels":["orders"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	streamed := make(chan error, 1)
+	go func() {
+		for {
+			if _, _, err := ws.Read(t.Context()); err != nil {
+				streamed <- err
+				return
+			}
+		}
+	}()
+
+	var stolen atomic.Int64 // orders of account 2
+	for i := range rounds {
+		before := stolen.Load()
+		var thieves sync.WaitGroup
+		for range 2 {
+			thieves.Go(func() {
+				for {
+					o := as(key, http.MethodPost, in.base+"/v1/orders", orderJSON("buy", 900, 1, ""))
+					if o.err == nil && o.status == http.StatusUnauthorized {
+						return
+					}
+					if o.err != nil || o.status != http.StatusOK {
+						t.Errorf("an order with a key that is removed: %d %s, %v; want it taken or 401", o.status, o.body, o.err)
+						return
+					}
+					stolen.Add(1)
+				}
+			})
+		}
+		thief, err := newOESession(in.oe, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		thieves.Go(func() {
+			for thief.order() == nil { // as fast as the connection takes them, until it ends
+				continue
+			}
+		})
+		thieves.Go(func() {
+			for {
+				if d, err := thief.done(); err != nil {
+					_ = thief.conn.Close()
+					return
+				} else if d.Status == oe.StatusOK {
+					stolen.Add(1)
+				}
+			}
+		})
+		for deadline := time.Now().Add(waitFor); stolen.Load() < before+3 && !t.Failed(); time.Sleep(100 * time.Microsecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("round %d: the key that was added places no orders", i)
+			}
+		}
+
+		next := auth.NewKey()
+		keys.write(t, next)
+		keys.reload(t, in.ops)
+		if o := as(keys.operator, http.MethodPost, in.ops+"/v1/operator/cancel", `{"account":2}`); o.err != nil || o.status != http.StatusOK {
+			t.Fatalf("canceling the orders of account 2: %d %s, %v", o.status, o.body, o.err)
+		}
+		waitGroup(t, &thieves, "the clients of the removed key")
+		if o := as(next, http.MethodGet, in.base+"/v1/orders", ""); o.err != nil || string(o.body) != `{"orders":[]}`+"\n" {
+			t.Fatalf("round %d: orders of account 2 after the reload and the cancel of all: %d %.300s, %v", i, o.status, o.body, o.err)
+		}
+		select {
+		case err := <-streamed:
+			t.Fatalf("round %d: the stream of a key that stays: %v", i, err)
+		default:
+		}
+		if t.Failed() {
+			break
+		}
+		key = next
+	}
+	stop.Store(true)
+	waitGroup(t, &good, "the clients of the key that stays")
+	t.Logf("%d orders with the key that stays, %d with keys that were removed", kept.Load(), stolen.Load())
+}
+
+// TestKillDuringReload kills the engine while it reads its keys file again. The
+// next start has the keys of the file, and the orders of an account that has
+// none any more, stop orders too: the log knows accounts and no keys (D144).
+func TestKillDuringReload(t *testing.T) {
+	bin, dir := buildEngine(t), t.TempDir()
+	keys := newVenueKeys(t)
+	flags := []string{"-keys", keys.path, "-operator-addr", "127.0.0.1:0"}
+	p := startProcess(t, bin, dir, flags...)
+	for range 5 {
+		key := auth.NewKey()
+		keys.write(t, key)
+		keys.reload(t, p.ops)
+		for _, body := range []string{
+			orderJSON("buy", 900, 1, ""),
+			orderJSON("sell", 1100, 2, ""),
+			`{"symbol":"` + symbol + `","side":"sell","type":"limit","price":800,"stop_price":850,"qty":3}`,
+		} {
+			if o := as(key, http.MethodPost, p.base+"/v1/orders", body); o.err != nil || o.status != http.StatusOK {
+				t.Fatalf("an order of account 2: %d %s, %v", o.status, o.body, o.err)
+			}
+		}
+		keys.write(t)
+		answered := make(chan struct{})
+		go func() {
+			defer close(answered)
+			as(keys.operator, http.MethodPost, p.ops+"/v1/operator/reload-keys", "")
+		}()
+		time.Sleep(rand.N(2 * time.Millisecond))
+		p.kill(t)
+		<-answered
+
+		p = startProcess(t, bin, dir, flags...)
+		if o := as(key, http.MethodGet, p.base+"/v1/orders", ""); o.err != nil || o.status != http.StatusUnauthorized {
+			t.Errorf("the removed key after the restart: %d %s, %v; want 401", o.status, o.body, o.err)
+		}
+		if o := as(testKey, http.MethodGet, p.base+"/v1/orders", ""); o.err != nil || o.status != http.StatusOK {
+			t.Errorf("the key that stays after the restart: %d %s, %v; want 200", o.status, o.body, o.err)
+		}
+		if o := as(keys.operator, http.MethodPost, p.ops+"/v1/operator/cancel", `{"account":2}`); string(o.body) != `{"canceled":3}`+"\n" {
+			t.Errorf("canceling the orders of an account without a key: %d %s, %v; want all 3 canceled", o.status, o.body, o.err)
+		}
+	}
+}

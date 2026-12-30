@@ -26,7 +26,8 @@ func attached(t testing.TB, srv *Server) *conn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &conn{srv: srv, nc: nullConn{}, wake: make(chan struct{}, 1), readerDone: make(chan struct{}), ss: ss}
+	pass, _ := testKeys.Account(testKey)
+	c := &conn{srv: srv, nc: nullConn{}, wake: make(chan struct{}, 1), readerDone: make(chan struct{}), pass: pass, ss: ss}
 	ss.cur = c
 	return c
 }

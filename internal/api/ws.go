@@ -86,8 +86,9 @@ var (
 	slowBacklog      = closeCause{websocket.StatusPolicyViolation, "slow consumer", "slow_consumer_bytes"}
 	slowWrite        = closeCause{websocket.StatusPolicyViolation, "slow consumer", "slow_consumer_write"}
 	noPong           = closeCause{websocket.StatusPolicyViolation, "no answer to a ping", "no_pong"}
+	keyRemoved       = closeCause{websocket.StatusPolicyViolation, "key removed", "key_removed"} // the one of the handshake (D145)
 
-	closeCauses = []closeCause{closedByClient, shuttingDown, writeFailed, slowSubscription, slowBacklog, slowWrite, noPong}
+	closeCauses = []closeCause{closedByClient, shuttingDown, writeFailed, slowSubscription, slowBacklog, slowWrite, noPong, keyRemoved}
 )
 
 // stream is one WebSocket connection. A reader handles subscriptions, a
@@ -129,7 +130,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "shutting_down", "server is shutting down")
 		return
 	}
-	account, ok := s.streamAccount(r)
+	pass, ok := s.streamPass(r)
 	if !ok {
 		unauthorized(w)
 		return
@@ -139,10 +140,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		return // Accept has written the HTTP error
 	}
 	conn.SetReadLimit(maxClientMessage)
-	if account != 0 {
+	allowed, account := context.Background(), engine.Account(0)
+	if pass != nil {
 		conn.SetReadLimit(maxKeyedMessage)
+		allowed, account = pass.Context(), pass.Account
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(allowed)
 	st := &stream{
 		srv: s, conn: conn, ctx: ctx, cancel: cancel, account: account,
 		out: make(chan outgoing, outQueue), writerDone: make(chan struct{}), channels: map[string]*channel{},
@@ -167,6 +170,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		s.wg.Done()
 	}()
 
+	defer context.AfterFunc(allowed, func() { st.close(keyRemoved) })()
 	go st.writeLoop()
 	st.readLoop()
 	st.close(closedByClient)

@@ -42,7 +42,7 @@ func TestKeygenMakesAKeyAndItsLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, ok := keys.Account(key); !ok || a != 7 {
+	if a, ok := keys.Holder(key); !ok || a != 7 {
 		t.Fatalf("the engine reads account %d, %v; want 7", a, ok)
 	}
 	if runtime.GOOS != "windows" {
