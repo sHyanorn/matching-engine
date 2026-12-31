@@ -279,11 +279,13 @@ Keep the last trade you handled, all of it. A crash of the server's machine can 
 
 **One stream tells your account its position, every fill of its orders and the end of each order,** on every symbol and whichever program sent the order ([D130, D157](DECISIONS.md)). The position is what you have bought less what you have sold, in lots.
 
-**Did your account trade before the engine had version 0.5.0?** Then the position lacks what you traded before the last snapshot of the older version. Find the difference once for each symbol, and add it to every position you are told:
+**Did your account trade before the engine had version 0.5.0?** Then the position lacks what you traded before the last snapshot of the older version. Find the difference for each symbol. Add it to every position there, also to the 0 of a symbol that is not listed:
 
-1. Cancel your open orders there and send none, so that your position stands still.
+1. Cancel your open orders there and send none.
 2. Subscribe as below and note the symbol's position, 0 if it is not listed.
 3. Ask the operator for your position with all trades up to the symbol's newest. The difference is theirs less yours.
+
+Find it again if the operator restores a backup from before the upgrade.
 
 ### Follow your position
 
@@ -304,16 +306,16 @@ You are told where you stand now, and then each change:
 
 - **The last `position` of a symbol is yours.** Put it in place of the one you hold. Add nothing to it, no fill and no answer.
 - **After a break subscribe again,** and put `positions` in place of all you hold. Until then that is old.
-- **A symbol that is not in `positions`** has 0, or the engine does not serve it now. Then `GET /v1/books/SYMBOL` answers `unknown_symbol`, and your old position holds until the symbol is back.
+- **A symbol that is not in `positions`** has 0 if the engine serves it. If `GET /v1/books/SYMBOL` answers `unknown_symbol`, your old position holds until the symbol is back. Keep your positions on disk for that, or ask the operator after a restart.
 - **A network can go dead without a word.** Send a ping every 5 s, and take it for a break if no answer comes within 10 s.
 
 **Your open orders** need three things more:
 
-1. **Save each order before you send it,** with a `client_id`. After a break, once `subscribed` is there, send those without an answer [again](#sending-an-order-again).
+1. **Save each order before you send it,** with a `client_id` that no program of your account has used. After a break, once `subscribed` is there, send those without an answer [again](#sending-an-order-again).
 2. **Then read your open orders,** every page of [`GET /v1/orders`](#get-v1orderssymbolbtc-usdlimit100), and after a `reset` too. They replace all you hold, as a crash can also undo the end of an order.
 3. **An `order` in `events` has ended.** While you wait for an answer leave the messages waiting: the end of an order can come before the answer that calls it open.
 
-An order of another program is in your list after the next reading. [The example client](#an-example-client) does all of this.
+The stream does not tell of a new order that another program sends. To see those, read the list from time to time.
 
 ### Messages
 
@@ -321,12 +323,12 @@ An order of another program is in your list after the next reading. [The example
 - `events`: up to 64 events on one symbol, in their order. `position` is the one after the last.
 - `fill`: one of your orders traded. `side` is that of your order, `maker` says that it was resting, and `filled_qty` how much of it is filled now.
 - `order`: one of your orders has ended, whoever ended it. `order` is its last [status](#order-status), and `ts` the time of the end.
-- `reset`: some events cannot be told. `position` is right all the same.
+- `reset`: some events cannot be told. `position` is right all the same. With the `reason` `unknown_symbol` there is none, and your old one holds.
 - `halted` and `resumed`: the operator has halted a symbol or let it trade again. `halted_symbols` in `subscribed` names those halted then.
 
 If [the engine's machine crashes](REFERENCE.md#after-a-crash) the last fills can be undone, and `positions` is without them. After [a restored backup](REFERENCE.md#backup-and-restore) it is what the engine has then.
 
-The two fills of a trade [with yourself](#orders-of-one-account) do not change the position. JavaScript reads it exactly up to 2^53 lots. No message has over 32,768 bytes. Skip a type you do not know, but take its `position` and `place`.
+The two fills of a trade [with yourself](#orders-of-one-account) do not change the position. JavaScript reads it exactly up to 2^53 lots. No message has over 32,768 bytes. Skip a type you do not know, but take its `position` and `place` if it has them. A message without a `position` changes none.
 
 An unknown key gets `401`, and none the error `unauthorized`. A browser cannot send the header, so open the stream on your own server. With OE1 open it beside your session.
 
@@ -346,7 +348,7 @@ After a `reset` go on from its `place`, or without one if it has none. The opera
 
 - `dropped`: you were away or behind too long, and the symbol no longer holds all [trades](#get-v1tradessymbolafter117) and ended orders since.
 - `unknown_place`: a crash or a restored backup has undone events that you were told of. If you come back late, this is `dropped` too.
-- `unknown_symbol`: the engine does not serve the symbol. There is no `position`: your old one and your place hold until it does.
+- `unknown_symbol`: the engine does not serve the symbol. Your position and your place hold until it does.
 
 ### If you read slowly
 
@@ -367,7 +369,7 @@ With `"cancel_on_disconnect": true` in the `subscribe`, all open orders of your 
 
 ### An example client
 
-It follows your positions and open orders, and sends the orders that you type. Put it into a new directory as `client.go` and run there:
+It follows your positions and open orders as above, and sends the orders that you type. It has no difference from before version 0.5.0, and its positions are in memory only: after a restart it lacks those of symbols that are not served. Put it into a new directory as `client.go` and run there:
 
 ```bash
 go mod init client
@@ -375,7 +377,7 @@ go get github.com/coder/websocket
 ENGINE=127.0.0.1:8080 KEY=your-key go run client.go
 ```
 
-It sends an order without an answer again once it follows, whatever the market does by then ([what to do instead](#what-an-answer-says)). After 23 hours it does not, as the `client_id` [can be free again](#sending-an-order-again). If its machine loses power, `sent.json` can lack the last order, so real money needs a database.
+It sends an order without an answer again once it follows, whatever the market does by then ([what to do instead](#what-an-answer-says)). After 23 hours it drops it and says so, as the `client_id` [can be free again](#sending-an-order-again). If its machine loses power, `sent.json` can lack the last order, so real money needs a database.
 
 [Tests](../cmd/engine/stream_histories_test.go) run it through random histories of breaks and crashes.
 
@@ -540,14 +542,19 @@ func (a *account) begin(listed map[string]int64) error {
 			if err != nil {
 				return err
 			}
-			if r.Error.Code == "unknown_symbol" {
-				listed[symbol] = held // until the engine serves it again
+			switch r.Error.Code {
+			case "": // it is served, and 0
+			case "unknown_symbol":
+				listed[symbol] = held
+			default:
+				return errors.New(r.Error.Message)
 			}
 		}
 	}
 	a.positions = listed
 	for id, o := range a.sent {
 		if time.Since(o.At) > 23*time.Hour {
+			log.Printf("%s: no answer in 23 hours, look at the open orders", id)
 			delete(a.sent, id)
 		} else if err := a.send(id, true); err != nil {
 			return err
