@@ -213,3 +213,4 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] What it costs an order, by a rule fixed before the run, which failed by one of four figures after D162 (D147)
 - [x] Each reload and each start name the accounts that have orders and no key (D162)
 - [x] nginx before the engine, with a compose file, and what it does to quiet, lost and restarted connections (D146)
+- [x] The client of docs/API.md while its key is changed, in random histories (D155)
