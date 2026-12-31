@@ -367,7 +367,13 @@ func TestOrdersChannelSlowReader(t *testing.T) {
 	var f follows
 	begun := time.Now()
 	for bursts := 1; time.Since(begun) < 4*timeout; bursts++ {
-		env.endAtOnce(t, (bursts-1)*burst, bursts*burst)
+		// 250 side by side need few writes to the disk. One after the other
+		// they took longer than timeout on a slow one.
+		var makers sync.WaitGroup
+		for from := (bursts - 1) * burst; from < bursts*burst; from += burst / 250 {
+			makers.Go(func() { env.endAtOnce(t, from, from+burst/250) })
+		}
+		makers.Wait()
 		for f.events < uint64(bursts*burst) {
 			m, _ := readOwn(t, conn)
 			f.take(t, m)
