@@ -94,6 +94,9 @@ var (
 	// ErrNoOperator reports a keys file that Reload refuses, as nobody could
 	// ask for the next one.
 	ErrNoOperator = errors.New("auth: keys: no key of the operator's")
+	// ErrRemoved reports a Reload that was asked for with a key that another
+	// one has removed.
+	ErrRemoved = errors.New("auth: the key was removed")
 )
 
 // Keys maps the hashes of configured keys to who holds them. Reload replaces
@@ -255,9 +258,15 @@ type Change struct {
 // key that is no longer in it, or is there for somebody else, is removed: when
 // Reload returns, no Use of it is under way and none succeeds any more. A key
 // that stays keeps its Pass.
-func (k *Keys) Reload() (Change, error) {
+//
+// The operator with the pass by asks for it. by may not be in use, as Reload
+// can remove its key. If one before has removed it, it gets ErrRemoved.
+func (k *Keys) Reload(by *Pass) (Change, error) {
 	k.reloading.Lock()
 	defer k.reloading.Unlock()
+	if by.ctx.Err() != nil { // the Reload before this one removed it
+		return Change{}, ErrRemoved
+	}
 	read, err := Load(k.path)
 	if err != nil {
 		return Change{}, err
