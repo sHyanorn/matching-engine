@@ -8,6 +8,8 @@
 #
 #   idle    16 minutes without an order, beside an nginx with its own timeouts
 #   cut     a client whose packets vanish, five times, beside one without nginx
+#   gone    a client that is cut off with a quiet stream of trades, which the
+#           engine does not ping
 #   events  nginx is reloaded, gets a certificate, is restarted, is killed; the
 #           engine is restarted and gets another address
 #   many    2,000 streams at once
@@ -40,7 +42,7 @@ up() { curl -sf -m 1 --cacert ca.pem https://localhost/healthz > /dev/null; }
 until up; do sleep 0.1; done
 say() { echo "$*" | tee -a "$out"; }
 opened() { # ACCOUNT: how many of its orders are open
-	docker run --rm --network tls-trial_default curlimages/curl:latest -s http://engine:8080/v1/orders -H "Authorization: Bearer $(cat "$1.key")" | grep -o order_id | wc -l
+	docker run --rm --network tls-trial_default curlimages/curl:latest -s http://engine:8080/v1/orders -H "Authorization: Bearer $(cat "$1.key")" | grep -o order_id | wc -l || true
 }
 log() { compose logs --no-log-prefix engine; }
 {
@@ -81,11 +83,26 @@ cut)
 		docker rm -f tls-trial-x-1 tls-trial-x-2 > /dev/null
 	done
 	;;
+gone)
+	streams() { compose exec -T nginx curl -s http://engine:8080/metrics | grep '^matching_engine_ws_connections' | cut -d' ' -f2; }
+	for way in "without engine:8080" "with tls:nginx:443"; do
+		set -- $way
+		docker run -d --name tls-trial-x-1 --network tls-trial_default -v "$tmp:/t:ro" alpine:3 /t/hold /t/1.key /t/ca.pem "$2" - 1h 1 > /dev/null
+		until [ "$(streams)" = 1 ]; do sleep 0.2; done
+		pid=$(docker inspect -f '{{.State.Pid}}' tls-trial-x-1)
+		nsenter -t "$pid" -n iptables -A OUTPUT -j DROP
+		nsenter -t "$pid" -n iptables -A INPUT -j DROP
+		begin=$(date +%s)
+		until [ "$(streams)" = 0 ] || [ $(($(date +%s) - begin)) -gt 300 ]; do sleep 1; done
+		say "$1 nginx: the engine still counts $(streams) of 1 streams after $(($(date +%s) - begin)) s"
+		docker rm -f tls-trial-x-1 > /dev/null
+	done
+	;;
 events)
 	event() { # NAME COMMAND...
 		local name=$1 begin held
 		shift
-		./hold 1.key ca.pem tls:localhost:443 tls:localhost:9443 25s > held.txt &
+		./hold 1.key ca.pem tls:localhost:443 tls:localhost:9443 20s > held.txt &
 		held=$!
 		until grep -q '^open' held.txt; do sleep 0.1; done
 		sleep 1
@@ -94,10 +111,10 @@ events)
 		sleep 0.2
 		until up; do sleep 0.05; done
 		say "$name: answers again after $((($(date +%s%N) - begin) / 1000000)) ms"
+		sleep 3
+		say "  orders of the account that are still open: $(opened 1) of 1" # before the client ends
 		wait "$held"
-		sed 's/^/  /' held.txt | grep -v open$ | tee -a "$out"
-		say "  orders of the account that are open: $(opened 1)"
-		compose exec -T engine /usr/local/bin/engine healthcheck
+		sed '/^open$/d;s/^/  /' held.txt | tee -a "$out"
 		curl -s -X POST localhost:8081/v1/operator/cancel -H "Authorization: Bearer $(cat operator.key)" -d '{"account":1}' > /dev/null
 	}
 	changed() {

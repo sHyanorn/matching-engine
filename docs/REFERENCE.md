@@ -364,7 +364,9 @@ curl -s --cacert certs/cert.pem https://localhost/v1/orders -H "Authorization: B
 - **The certificate** that `openssl` makes here is for a try on this machine. For a name of your own, [certbot](https://certbot.eff.org/) gets one that every client trusts: its `fullchain.pem` becomes `certs/cert.pem`, and its `privkey.pem` `certs/key.pem`.
 - **What is open to the network:** 443 and 9443. The engine's own ports are not, and the operator's port 8081 only to this machine. nginx answers `/metrics` with 403, so have Prometheus ask the engine from within the network of the compose file.
 - **What it costs:** an order over HTTP takes about 78 µs longer than without nginx, and one over OE1 57 µs, on one connection ([measured](../bench-results/tls/README.md) on a cloud VM with 4 vCPUs).
+- **A client without TLS** gets `400 Bad Request` over HTTP, with `The plain HTTP request was sent to HTTPS port`. On port 9443 its connection is closed without an answer.
 - **Behind nginx all clients have one address.** The engine limits nothing by address. It writes the address to its log when an OE1 connection ends.
+- **To end a leaked key,** the [three commands](#a-leaked-key) work here too, with two other names. The volume is not `me-keys` but the name of this directory with `_keys` behind it, and the operator's key is in `operator.key`.
 
 **A new certificate** goes in the place of the old one, and then nginx reads it again:
 
@@ -372,7 +374,21 @@ curl -s --cacert certs/cert.pem https://localhost/v1/orders -H "Authorization: B
 docker compose exec nginx nginx -s reload
 ```
 
-No connection ends. Do not restart nginx for it: that ends them all, and [cancels the orders](API.md#cancel-on-disconnect) of the accounts that asked for it.
+No connection ends. Do not restart nginx for it. What each step does to those who are connected ([tried](../bench-results/tls/README.md#what-nginx-does-to-connections)):
+
+| What happens | Streams and OE1 connections | Orders of an account that asked for cancel on disconnect | New requests |
+|---|---|---|---|
+| `nginx -s reload`, also with a new certificate | Stay open | Stay | Go on |
+| `docker compose restart nginx` | End | Are canceled | Fail for 11 s: nginx waits 10 s for the streams to end by themselves |
+| nginx is killed or crashes | End | Are canceled | Fail for 1.5 s, until Docker has started it again |
+| `docker compose restart engine` | End | Are canceled, as [without nginx](API.md#cancel-on-disconnect) | Fail until the engine has loaded its books |
+| A new container of the engine, also with another address | End | Are canceled | Fail until then too. nginx finds the new address |
+
+A session of OE1 can be [resumed](API.md#disconnects) after all of these but a restart of the engine.
+
+**Quiet connections stay open.** The `nginx.conf` lets a stream be quiet for a day. A stream of the channel `orders` is never quiet for longer than 5 s, as the engine pings it, and neither is a session of OE1, whose heartbeats come every second. If you write a file of your own, set `proxy_read_timeout`: without it nginx ends a stream after 60 s without a trade.
+
+**A client that loses its power** is found as soon as without nginx. Its open orders were canceled after 11 to 15 s either way, if it had asked for that.
 
 ## Upgrading
 

@@ -1075,9 +1075,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What the values in `nginx.conf` are for:
   - `proxy_read_timeout 1d`: nginx closes a stream on which nothing comes for 60 s if this is not set, and a stream of trades can be quiet for longer. The channel `orders` has a ping every 5 s (D130)
   - `proxy_timeout 1m`: each side of OE1 sends something every second (D041), so a minute without a byte is a broken connection
-  - `so_keepalive`: a client that is gone without a word is found after 60 s. The engine sees only that nginx is there
-  - `keepalive_timeout 30s`: nginx closes its idle connections to the engine before the engine does after 60 s. Otherwise a request can meet a connection that is just being closed, and gets a 502
+  - `so_keepalive`: a client that is gone without a word is found after 61 s. The engine sees only that nginx is there. Without nginx its own TCP finds one after 152 s
+  - `keepalive_timeout 30s`: nginx closes its idle connections to the engine before the engine does after 60 s. Otherwise a request could meet a connection that is just being closed. This is reasoned and was not seen
   - `resolve`: a new container of the engine can have another address, which nginx otherwise asks for only at its start
+- What was tried with these values, by `bench-results/tls/proxy.sh`: 16 minutes without an order end no connection, where nginx's own timeout ends a stream of trades after 60 s. The orders of a client whose packets vanish are canceled as soon as without nginx, after 11 to 15 s. A reload and a new certificate end nothing. A restart or a kill of nginx ends every stream, and so cancels the orders of who asked for that (D132)
 - Alternatives: TLS in the engine, `-tls-cert` and `-tls-key` (49 lines for a prototype, and then certificates to read again, TLS for `healthcheck` and loadgen, and a way for `-oe-spin` to poll through it); HAProxy (as fast, and its certificate and key have to be joined in one file); stunnel (no HTTP, so it cannot refuse a path, and no image of its own); Caddy (gets certificates by itself, but takes three times as long, and its reload closes WebSockets)
 - Limits: An order over OE1 takes twice as long through nginx. Who minds keeps to a network that they trust
 
