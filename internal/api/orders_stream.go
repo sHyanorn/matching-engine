@@ -29,9 +29,10 @@ const maxKeyedMessage = 1 << 20
 // WebSocket libraries refuse a longer one unless they are told otherwise.
 const maxOwnMessage = 32 << 10
 
-// maxListed is how many places a message of the channel has at most, and how
-// many halted symbols beside them: up to 79 and 35 bytes each.
-const maxListed = 256
+// maxListed is how many places a message of the channel has at most, with their
+// positions, and how many halted symbols beside them: up to 79, 56 and 35
+// bytes each.
+const maxListed = 128
 
 // ownBatch is how many messages of the channel go out between two pings. The
 // client is sent no more than two such batches before it has answered the
@@ -41,16 +42,19 @@ const maxListed = 256
 const ownBatch = 8
 
 // ordersMessage is a message of the channel orders. An error comes as a
-// serverMessage.
+// serverMessage. The pointers are nil where the engine does not say it: a
+// position of 0 is written, and so are no places, as {}.
 type ordersMessage struct {
-	Type    string         `json:"type"` // subscribing, subscribed, events, reset, halted or resumed
-	Channel string         `json:"channel"`
-	Symbol  string         `json:"symbol,omitempty"`
-	Place   string         `json:"place,omitempty"` // after all of Events, or where a reset goes on
-	Events  []ownEventJSON `json:"events,omitempty"`
-	Reason  string         `json:"reason,omitempty"` // of a reset
+	Type     string         `json:"type"` // subscribing, subscribed, events, reset, halted or resumed
+	Channel  string         `json:"channel"`
+	Symbol   string         `json:"symbol,omitempty"`
+	Place    string         `json:"place,omitempty"`    // after all of Events, or where a reset goes on
+	Position *int64         `json:"position,omitempty"` // at Place (D157)
+	Events   []ownEventJSON `json:"events,omitempty"`
+	Reason   string         `json:"reason,omitempty"` // of a reset
 	// subscribed, and subscribing before it
-	After              *map[string]string `json:"after,omitempty"` // a pointer: no places are {}, not omitted
+	After              *map[string]string `json:"after,omitempty"`
+	Positions          *map[string]int64  `json:"positions,omitempty"` // at the places of After
 	HaltedSymbols      []string           `json:"halted_symbols,omitempty"`
 	CancelOnDisconnect bool               `json:"cancel_on_disconnect,omitempty"`
 }
@@ -145,11 +149,11 @@ func subscribedMessages(places map[string]engine.Place, halted []string, cancelO
 		m := ordersMessage{Type: "subscribing", Channel: ordersChannel}
 		n, h := min(len(symbols), maxListed), min(len(halted), maxListed)
 		if places != nil {
-			after := make(map[string]string, n)
+			after, positions := make(map[string]string, n), make(map[string]int64, n)
 			for _, symbol := range symbols[:n] {
-				after[symbol] = formatPlace(places[symbol])
+				after[symbol], positions[symbol] = formatPlace(places[symbol]), places[symbol].Position
 			}
-			m.After = &after
+			m.After, m.Positions = &after, &positions
 		}
 		m.HaltedSymbols = halted[:h]
 		symbols, halted = symbols[n:], halted[h:]
@@ -244,7 +248,11 @@ func newsMessages(n *engine.News) [][]byte {
 		msgs = append(msgs, encode(m))
 	}
 	if n.Lost != nil {
-		add(ordersMessage{Type: "reset", Reason: resetReason(n.Lost), Place: formatPlace(n.Place)})
+		m := ordersMessage{Type: "reset", Reason: resetReason(n.Lost), Place: formatPlace(n.Place)}
+		if !errors.Is(n.Lost, engine.ErrUnknownSymbol) {
+			m.Position = &n.Place.Position
+		}
+		add(m)
 	}
 	switch {
 	case n.Halted:
@@ -262,7 +270,8 @@ func eventsMessages(msgs [][]byte, symbol string, evs []engine.AccountEvent) [][
 	if len(evs) == 0 {
 		return msgs
 	}
-	m := ordersMessage{Type: "events", Channel: ordersChannel, Symbol: symbol, Place: formatPlace(evs[len(evs)-1].Place)}
+	last := evs[len(evs)-1].Place
+	m := ordersMessage{Type: "events", Channel: ordersChannel, Symbol: symbol, Place: formatPlace(last), Position: &last.Position}
 	for i := range evs {
 		m.Events = append(m.Events, toOwnEventJSON(&evs[i]))
 	}

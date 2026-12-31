@@ -24,14 +24,16 @@ import (
 
 // ownMsg is a message of the channel orders, or an error.
 type ownMsg struct {
-	Type    string     `json:"type"`
-	Channel string     `json:"channel"`
-	Symbol  string     `json:"symbol"`
-	Place   string     `json:"place"`
-	Events  []ownEvent `json:"events"`
-	Reason  string     `json:"reason"`
+	Type     string     `json:"type"`
+	Channel  string     `json:"channel"`
+	Symbol   string     `json:"symbol"`
+	Place    string     `json:"place"`
+	Position int64      `json:"position"`
+	Events   []ownEvent `json:"events"`
+	Reason   string     `json:"reason"`
 
 	After              map[string]string `json:"after"`
+	Positions          map[string]int64  `json:"positions"`
 	HaltedSymbols      []string          `json:"halted_symbols"`
 	CancelOnDisconnect bool              `json:"cancel_on_disconnect"`
 
@@ -106,7 +108,7 @@ func (e *testEnv) openCount(t *testing.T, key auth.Key) int {
 func TestOrdersChannelMessages(t *testing.T) {
 	env := newEnv(t, envConfig{noSelfTrade: true})
 	maker, ack := env.own(t, env.key, `,"after":{}`)
-	if ack.After != nil || ack.CancelOnDisconnect || ack.HaltedSymbols != nil {
+	if ack.After != nil || ack.Positions != nil || ack.CancelOnDisconnect || ack.HaltedSymbols != nil {
 		t.Errorf("subscribed %+v, want nothing but the channel", ack)
 	}
 	taker, _ := env.own(t, env.other, "")
@@ -127,15 +129,15 @@ func TestOrdersChannelMessages(t *testing.T) {
 	sell := env.place(t, limitOrder("sell", 100, 5).with("client_id", "m-1")).Order
 	ts := sell.TS // each later command is 1000 behind the one before
 	buy := env.postAs(t, env.other, limitOrder("buy", 100, 2)).Order
-	expect("maker", maker, fmt.Sprintf(`{"type":"events","channel":"orders","symbol":"BTC-USD","place":%q,"events":[`+
+	expect("maker", maker, fmt.Sprintf(`{"type":"events","channel":"orders","symbol":"BTC-USD","place":%q,"position":-2,"events":[`+
 		`{"type":"fill","trade_id":1,"order_id":%d,"side":"sell","price":100,"qty":2,"filled_qty":2,"maker":true,"ts":%d}]}`,
 		place(ts+1000), sell.OrderID, ts+1000))
-	expect("taker", taker, fmt.Sprintf(`{"type":"events","channel":"orders","symbol":"BTC-USD","place":%q,"events":[`+
+	expect("taker", taker, fmt.Sprintf(`{"type":"events","channel":"orders","symbol":"BTC-USD","place":%q,"position":2,"events":[`+
 		`{"type":"fill","trade_id":1,"order_id":%d,"side":"buy","price":100,"qty":2,"filled_qty":2,"maker":false,"ts":%d},`+
 		`{"type":"order","order":{"order_id":%d,"symbol":"BTC-USD","client_id":"","side":"buy","type":"limit","tif":"gtc","price":100,"qty":2,"filled_qty":2,"remaining_qty":0,"amends":0,"status":"filled","reason":"","ts":%d},"ts":%d}]}`,
 		place(ts+1000, ts+1000), buy.OrderID, ts+1000, buy.OrderID, ts+1000, ts+1000))
 	env.cancel(t, sell.OrderID)
-	expect("maker", maker, fmt.Sprintf(`{"type":"events","channel":"orders","symbol":"BTC-USD","place":%q,"events":[`+
+	expect("maker", maker, fmt.Sprintf(`{"type":"events","channel":"orders","symbol":"BTC-USD","place":%q,"position":-2,"events":[`+
 		`{"type":"order","order":{"order_id":%d,"symbol":"BTC-USD","client_id":"m-1","side":"sell","type":"limit","tif":"gtc","price":100,"qty":5,"filled_qty":2,"remaining_qty":0,"amends":0,"status":"canceled","reason":"user_cancel","ts":%d},"ts":%d}]}`,
 		place(ts+1000, ts+2000), sell.OrderID, ts, ts+2000))
 	for _, c := range []struct{ path, told string }{{"halt", "halted"}, {"resume", "resumed"}} {
@@ -150,20 +152,26 @@ func TestOrdersChannelMessages(t *testing.T) {
 	// Who begins now is told where that is, and who comes back with a place
 	// the engine does not know is told where to go on.
 	now, ack := env.own(t, env.key, "")
-	if want := place(ts+1000, ts+2000); len(ack.After) != 1 || ack.After[btc] != want {
-		t.Errorf("subscribed gives the places %v, want %s", ack.After, want)
+	if want := place(ts+1000, ts+2000); len(ack.After) != 1 || ack.After[btc] != want || !maps.Equal(ack.Positions, map[string]int64{btc: -2}) {
+		t.Errorf("subscribed gives the places %v and the positions %v, want %s and -2", ack.After, ack.Positions, want)
 	}
 	writeMsg(t, now, `{"op":"unsubscribe","channels":["orders"]}`)
 	if _, got := readOwn(t, now); got != `{"type":"unsubscribed","channel":"orders"}` {
 		t.Errorf("after unsubscribe: %s", got)
 	}
 	back, _ := env.own(t, env.key, `,"after":{"BTC-USD":"2:7"}`)
-	if _, got := readOwn(t, back); got != fmt.Sprintf(`{"type":"reset","channel":"orders","symbol":"BTC-USD","place":%q,"reason":"unknown_place"}`, place(ts+1000, ts+2000)) {
+	if _, got := readOwn(t, back); got != fmt.Sprintf(`{"type":"reset","channel":"orders","symbol":"BTC-USD","place":%q,"position":-2,"reason":"unknown_place"}`, place(ts+1000, ts+2000)) {
 		t.Errorf("back with another history: %s", got)
 	}
-	back, _ = env.own(t, env.key, `,"after":{"ETH-USD":"2:7"}`)
-	for range 2 { // the events of BTC-USD, and the reset, in either order
-		if m, got := readOwn(t, back); m.Type == "reset" && got != `{"type":"reset","channel":"orders","symbol":"ETH-USD","reason":"unknown_place"}` {
+	// Without any event left the position is 0. On a symbol that is not
+	// served the engine does not know it, and says none.
+	back, _ = env.own(t, env.key, `,"after":{"ETH-USD":"2:7","GONE":"2:7"}`)
+	resets := map[string]string{
+		"ETH-USD": `{"type":"reset","channel":"orders","symbol":"ETH-USD","position":0,"reason":"unknown_place"}`,
+		"GONE":    `{"type":"reset","channel":"orders","symbol":"GONE","reason":"unknown_symbol"}`,
+	}
+	for range 3 { // the events of BTC-USD too, in any order
+		if m, got := readOwn(t, back); m.Type == "reset" && got != resets[m.Symbol] {
 			t.Errorf("back with a place on a symbol without events: %s", got)
 		}
 	}
@@ -496,15 +504,20 @@ func TestOrdersChannelManySymbols(t *testing.T) {
 	}
 	_ = cut.CloseNow()
 	conn := subscribe("")
-	places, halted := map[string]string{}, 0
+	places, positions, halted := map[string]string{}, 0, 0
 	for m := (ownMsg{}); m.Type != "subscribed"; {
 		m, _ = readOwn(t, conn)
 		maps.Copy(places, m.After)
+		for symbol, position := range m.Positions {
+			if m.After[symbol] != "" && position == -1 {
+				positions++
+			}
+		}
 		halted += len(m.HaltedSymbols)
 	}
 	_ = conn.CloseNow()
-	if len(places) != len(symbols) || halted != 300 {
-		t.Fatalf("%d places and %d halted symbols, want 1,200 and 300", len(places), halted)
+	if len(places) != len(symbols) || positions != len(symbols) || halted != 300 {
+		t.Fatalf("%d places, %d of them with the position -1, and %d halted symbols; want 1,200, all and 300", len(places), positions, halted)
 	}
 	for _, i := range []int{1, 1199} { // two that are not halted
 		o := engine.NewOrder{Account: 2, Symbol: symbols[i], Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}
@@ -652,69 +665,15 @@ func TestCancelOnDisconnect(t *testing.T) {
 	}
 }
 
-// ownClient follows docs/API.md: it knows its orders by their IDs and keeps
-// how much of each is filled.
-type ownClient struct {
-	mu     sync.Mutex
-	orders map[uint64]*ownOrder
-}
-
-type ownOrder struct {
-	side   string
-	filled int64
-	ended  bool
-}
-
-// set notes what a message or an answer says of an order. They can come in
-// another order than they were made, so filled never goes back.
-func (c *ownClient) set(id uint64, side string, filled int64, ended bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	o := c.orders[id]
-	if o == nil {
-		o = &ownOrder{side: side}
-		c.orders[id] = o
-	}
-	o.filled = max(o.filled, filled)
-	o.ended = o.ended || ended
-}
-
-func (c *ownClient) learn(o orderStatus) {
-	c.set(o.OrderID, o.Side, o.FilledQty, o.Status != "open")
-}
-
-// catchUp is what a client does after a reset, or when it begins: it reads
-// its open orders, and each one it holds as open that is not among them.
-func (c *ownClient) catchUp(t *testing.T, env *testEnv) {
-	listed := map[uint64]bool{}
-	c.mu.Lock()
-	var held []uint64
-	for id, o := range c.orders {
-		if !o.ended {
-			held = append(held, id)
-		}
-	}
-	c.mu.Unlock()
-	for _, o := range env.openOrders(t, "Bearer "+env.key.String(), "?limit=1000") {
-		listed[o.OrderID] = true
-		c.learn(o)
-	}
-	for _, id := range held {
-		if !listed[id] {
-			c.learn(env.getOrder(t, id))
-		}
-	}
-}
-
 // TestPositionAfterResets: two accounts trade without a pause while a client
-// of the first one begins anew or meets a reset 1,000 times, and reads its
-// orders each time as docs/API.md says. In the end what it holds as filled of
-// each order is what the operator's trades add up to, and so its position. So
-// was what each fill said on the way.
+// of the first one begins anew or meets a reset 1,000 times. From where it
+// begins no event is missing or comes twice, and the position of each message
+// is the one before it and the fills in it. In the end it is also what the
+// operator's trades add up to until the last of these fills, and what each
+// fill said of its order was right.
 func TestPositionAfterResets(t *testing.T) {
 	const joins = 1000
 	env := newEnv(t, envConfig{noSelfTrade: true})
-	c := &ownClient{orders: map[uint64]*ownOrder{}}
 	stop := make(chan struct{})
 	var traders sync.WaitGroup
 	for i, key := range []auth.Key{env.key, env.key, env.other, env.other} {
@@ -724,96 +683,69 @@ func TestPositionAfterResets(t *testing.T) {
 				select {
 				case <-stop:
 					return
-				default:
+				case <-time.After(time.Millisecond):
 				}
 				o := limitOrder([]string{"buy", "sell"}[r.IntN(2)], 98+r.Int64N(5), 1+r.Int64N(5))
-				if r.IntN(2) == 0 { // or so many come to rest that their list takes long
+				if r.IntN(2) == 0 {
 					o = marketOrder(o["side"].(string), 1+r.Int64N(5))
 				}
-				res, err := env.sendAs("Bearer "+key.String(), http.MethodPost, "/v1/orders", o.body())
-				var reply orderReply
-				if err == nil {
-					err = json.Unmarshal(res.body, &reply)
-				}
-				if err != nil || res.status != http.StatusOK {
+				if res, err := env.sendAs("Bearer "+key.String(), http.MethodPost, "/v1/orders", o.body()); err != nil || res.status != http.StatusOK {
 					t.Errorf("POST: %d %s %v", res.status, res.body, err)
 					return
 				}
-				if key == env.key {
-					c.learn(reply.Order) // the stream can be ahead of the answer
-				}
-				time.Sleep(time.Millisecond) // or the client reads finished orders most of the time
 			}
 		})
 	}
 	messages, resets := 0, 0
-	said := map[uint64]int64{} // the filled quantity in the fill of each trade
+	filled := map[uint64]int64{}   // that the fill of each trade said
+	position := map[uint64]int64{} // that a message said whose last fill was of this trade
 	r := rand.New(rand.NewPCG(9, 9))
-	follow := func(fields string, until func(ownMsg) bool) {
-		conn, _, err := env.dialAs(t.Context(), env.key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = conn.CloseNow() }()
-		writeMsg(t, conn, `{"op":"subscribe","channels":["orders"]`+fields+`}`)
-		for m := (ownMsg{}); ; {
-			m, _ = readOwn(t, conn)
-			messages++
-			switch m.Type {
-			case "subscribed":
-				if fields == "" {
-					c.catchUp(t, env)
-				}
-			case "reset":
-				resets++
-				c.catchUp(t, env)
-			case "events":
-				for _, e := range m.Events {
-					if e.Type == "order" {
-						c.learn(e.Order)
-						continue
-					}
-					c.set(e.OrderID, e.Side, e.FilledQty, false)
-					said[e.TradeID] = e.FilledQty
-				}
-			}
-			if until(m) {
-				return
-			}
-		}
-	}
 	for n := range joins {
-		fields, more := "", r.IntN(4)
+		fields := ""
 		if n%2 == 0 {
 			fields = `,"after":{"BTC-USD":"3:3"}` // of another history
 		}
-		follow(fields, func(m ownMsg) bool {
-			more -= len(m.Events)
-			return more < 0
-		})
-	}
-	// After the last join the client reads its orders once, while they trade,
-	// and has only the messages from then on.
-	more, last := 1000, ""
-	follow("", func(m ownMsg) bool {
-		if more--; more == 0 {
-			close(stop)
-			traders.Wait()
-			f, err := env.eng.Follow(t.Context(), engine.Account(1), nil, false)
-			if err != nil {
-				t.Fatal(err)
+		conn, m := env.own(t, env.key, fields)
+		at, place := m.Positions[btc], m.After[btc]
+		for more := r.IntN(4); more >= 0; more -= len(m.Events) {
+			m, _ = readOwn(t, conn)
+			messages++
+			if m.Type == "reset" {
+				resets++
+				at, place = m.Position, m.Place
+				continue
 			}
-			places, _ := f.Places()
-			last = fmt.Sprintf("%d:%d", places[btc].N, places[btc].Sum)
+			var last uint64
+			for _, e := range m.Events {
+				if e.Type != "fill" {
+					continue
+				}
+				if last = e.TradeID; e.Side == "buy" {
+					at += e.Qty
+				} else {
+					at -= e.Qty
+				}
+				filled[last] = e.FilledQty
+			}
+			from, _, _ := strings.Cut("0"+place, ":") // 0 without one
+			to, _, _ := strings.Cut(m.Place, ":")
+			before, _ := strconv.Atoi(from)
+			if now, err := strconv.Atoi(to); err != nil || now != before+len(m.Events) || m.Position != at {
+				t.Fatalf("after %s: %d events up to %s with the position %d, want %d", place, len(m.Events), m.Place, m.Position, at)
+			}
+			if place = m.Place; last > 0 {
+				position[last] = at
+			}
 		}
-		return m.Place == last && last != ""
-	})
-	if resets < joins/2 {
-		t.Fatalf("%d resets, want one in every second of %d joins", resets, joins)
+		_ = conn.CloseNow()
+	}
+	close(stop)
+	traders.Wait()
+	if resets != joins/2 {
+		t.Errorf("%d resets, want one in every second of %d joins", resets, joins)
 	}
 
-	filled, position := map[uint64]int64{}, int64(0)
-	trades := 0
+	sums, sum, trades := map[uint64]int64{}, int64(0), 0
 	for after := uint64(0); ; {
 		page := env.settledTrades(t, fmt.Sprintf("?after=%d&limit=1000", after))
 		for _, tr := range page.Trades {
@@ -821,12 +753,15 @@ func TestPositionAfterResets(t *testing.T) {
 			if tr.MakerAccount == 1 {
 				id, bought = tr.MakerOrderID, !bought
 			}
-			filled[id] += tr.Qty
-			if got, told := said[tr.TradeID]; told && got != filled[id] {
-				t.Errorf("the fill of trade %d says that %d of order %d is filled, the operator's trades make %d", tr.TradeID, got, id, filled[id])
+			sums[id] += tr.Qty
+			if sum += tr.Qty; !bought {
+				sum -= 2 * tr.Qty
 			}
-			if position += tr.Qty; !bought {
-				position -= 2 * tr.Qty
+			if got, told := filled[tr.TradeID]; told && got != sums[id] {
+				t.Errorf("the fill of trade %d says that %d of order %d is filled, the operator's trades make %d", tr.TradeID, got, id, sums[id])
+			}
+			if got, told := position[tr.TradeID]; told && got != sum {
+				t.Errorf("with trade %d the position is %d, the operator's trades make %d", tr.TradeID, got, sum)
 			}
 			after = tr.TradeID
 			trades++
@@ -835,22 +770,10 @@ func TestPositionAfterResets(t *testing.T) {
 			break
 		}
 	}
-	got := int64(0)
-	for id, o := range c.orders {
-		if o.filled != filled[id] {
-			t.Errorf("the client holds %d of order %d as filled, the operator's trades make %d", o.filled, id, filled[id])
-		}
-		delete(filled, id)
-		if o.side == "buy" {
-			got += o.filled
-		} else {
-			got -= o.filled
-		}
+	if len(position) < joins/4 {
+		t.Errorf("%d positions compared", len(position))
 	}
-	if len(filled) > 0 || got != position {
-		t.Errorf("position %d, the operator's trades make %d; %d orders that traded are unknown to the client", got, position, len(filled))
-	}
-	t.Logf("%d trades of %d orders, %d messages, %d resets", trades, len(c.orders), messages, resets)
+	t.Logf("%d trades, %d messages, %d positions compared, %d resets", trades, messages, len(position), resets)
 }
 
 // TestManyPlaces: a client can come back with a place on each of 10,000
