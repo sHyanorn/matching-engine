@@ -46,18 +46,20 @@ answer, the last one 2.24 ms after it: they came over OE1 and were in the queue
 by then. The operator's cancel of the account's orders, sent right after the
 answer, missed none of them.
 
-The same attack was run on engines with one fault planted in each:
+The same attack on engines with one fault planted in each
+(`checks/removed-*.diff` on commit 670b984, and the output beside it), 300 keys
+for the last one and 50 for the others:
 
-| Fault | What the attack found |
-|---|---|
-| A request asks for the pass only before its body is read | All 400 orders whose body came after the answer were done |
-| A stream does not end with its key | Its events went on, and it could subscribe |
-| A session of OE1 does not end with its key | It went on reading answers |
-| OE1 does not ask for the pass at each command | The cancel missed 833 orders in 50 rounds |
+| Fault | What the attack found | Tests that fail |
+|---|---|---|
+| `removed-slow-body`: nobody asks again whether the key is still there | All 1,000 orders whose body came after the answer were done, and the cancel missed 1,159 orders | `TestRemovedKeyOnItsWay`, `TestRemovedKeySendsNothing`, `TestReloadUnderLoad` |
+| `removed-stream`: a stream does not end with its key | It was told 10,470 more events, and all 50 that were open could subscribe | `TestRemovedKeyEndsItsStreams` |
+| `removed-commands`: OE1 does not ask before each command | The cancel missed 2,971 orders | `TestRemovedKeySendsNothing`, `TestReloadUnderLoad` |
+| `removed-session`: a session of OE1 does not end with its key | Nothing: its next command ends it | `TestRemovedKeyEndsItsConnections`, with one that sends none |
 
 ## Deliberate breaks
 
-Each diff in `checks/` applies to commit b6e218f and breaks one property
+Each other diff in `checks/` applies to commit b6e218f and breaks one property
 of D060 or of command log version 2. The `.txt` beside it is the output of
 the tests the row names, with each exit code, run on 2026-12-13 with Go
 1.27.5. Every break failed its tests.
