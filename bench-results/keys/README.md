@@ -54,15 +54,24 @@ what is done with it (`delays.py`).
 
 | After the answer to the reload | Now | caafd10 | Now, with pauses | caafd10, with pauses |
 |---|---|---|---|---|
-| What the nine ways got done | nothing | nothing | nothing | nothing |
-| Orders over OE1 that were in the queue by then | 11,686, the last one 4.27 ms after it | 26,100, 4.10 ms | 0 | 0 |
+| What the nine ways got done | nothing | nothing, but see below | nothing | nothing |
+| Orders over OE1 that were in the queue by then | 5,503, the last one 1.10 ms after it | 16,395, 4.17 ms | 0 | 1, 0.30 ms |
 | Of them missed by the operator's cancel, sent right after the answer | 0 | 0 | 0 | 0 |
-| Orders canceled as a stream broke that had asked for it before | 0 | 28,676, the last one 14.0 ms after it | 0 | 8,239, 5.65 ms |
-| Of these, placed after the answer, by 32 clients at once | 0 of 14,400 | 409 of 14,400 | 0 of 7,200 | 85 of 7,200 |
-| Orders canceled by clients that took nothing, and asked on their open connections for 15 s | 0 in 30,340 tries | 47,285, the last one 15.0 s after it | 0 in 12,690 tries | 20,800, 15.0 s |
+| Orders canceled as a stream broke that had asked for it before | 0 | 17,582, the last one 11.4 ms after it | 0 | 5,055, 5.41 ms |
+| Of these, placed after the answer, by 32 clients at once | 0 of 7,200 | 113 of 7,200 | 0 of 3,648 | 294 of 3,648 |
+| The same two if nobody read what the stream was sent | 0, and 0 of 7,200 | 11,817, and 288 of 7,200 | 0, and 0 of 3,552 | 2,438, and 179 of 3,552 |
+| Orders canceled by clients that took nothing, and asked on their open connections for 15 s | 0 in 26,252 tries | 43,375, the last one 15.0 s after it | 0 in 10,761 tries | 17,790, 15.0 s |
 | Sessions of OE1 that the owner lost to 300 clients with the removed key | 0 of 30 | 0 of 30 | 0 of 15 | 4 of 15 |
 
-The last four rows are what the second reader looked for in caafd10 and found.
+- The orders in the queue differ from run to run. In other runs of this version
+  the last one was done up to 4.27 ms after the answer.
+- In caafd10 the engine told the attacker of two events of such orders before it
+  had closed the connection. That can happen now too.
+- Half of the clients that took nothing had sent so much that the engine was
+  closing their streams before the key was removed. The last lines of each file
+  have the reasons, `key_removed` and `slow_consumer_bytes`.
+
+The last five rows are what the second reader looked for in caafd10 and found.
 Their programs are not in this repository. They also counted what held in
 caafd10: a removed key got nothing after the answer in 840 rounds with about
 3.07 million answers, nor in 500 rounds and 180,000 aimed requests on an engine
