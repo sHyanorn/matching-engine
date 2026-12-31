@@ -874,6 +874,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Limits: Events of two symbols have no order between them, as the symbols run side by side. A look-up reads up to all trades and finished orders that the symbol holds. An account's events on a symbol can be told as long as the symbol holds everybody's since: at 700 orders a second that end, its 100,000 finished orders last 2.4 minutes
 - Update 2026-12-31: A message names 128 symbols at most, as each place has its position beside it (D157)
 - Events in one message: each had a message of its own at first. In runs side by side, 1,000 streams left the load test of D134 0.849 of its requests in this form and 0.781 in the old one (`bench-results/account-stream`)
+- Update 2026-12-31: The feeder can come late. If the last stream of the engine ended meanwhile and another began, what the symbol copied for the new one stood behind copies from before the gap, and was numbered as if it followed them. The new stream took it for something that it had been told, and lost it without a word: a fill was missing, and the position was wrong until the client came back. The symbol now drops copies that the next event does not follow, as they are for nobody. TestPositionAfterResets found it on a busy machine, and TestFollowAfterNobodyDid meets it each time
 
 ## D131 A place is a number and a sum of times, and both follow from the symbol's log
 - Date: 2026-12-27
