@@ -48,4 +48,5 @@ The package `book` has `Command.StopPrice`, `EventParked`, `EventTriggered`, `Ev
 
 **Copy the data directory first.** This version opens that of any earlier release as it is. Once it has started there, no earlier release can, whatever was sent since. v0.5.0 then ends with `command log version 7, this engine reads 2 to 6`, or with `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot. It applies nothing and changes nothing. To go back, start it on the copy.
 
-The position that v0.5.0 tells an account goes on as it is.
+- **The position** that v0.5.0 tells an account goes on as it is.
+- **Memory:** a parked order takes 315 bytes, as an open one does. Each symbol also holds its last triggers, as many as finished orders, with 32 bytes each.
