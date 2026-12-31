@@ -1,15 +1,16 @@
 commit: caafd1069155720da67aba712701e5acf0abd754, Linux 6.18.44-fc-v5796 x86_64, 4 logical CPUs
 300 keys removed
 way                                              tries   done      late
-orders over HTTP                                 43913      0   4.70 ms
+orders over HTTP                                 37928      0  12.23 ms
 an order whose body comes after the answer        6000      0   0.00 ms
-an order again with its client_id                44519      0   3.13 ms
-the list of open orders                          44232      0   3.87 ms
-events on an open stream                            57      0   0.00 ms
-a subscription on an open WebSocket                300      0   0.00 ms
-a new WebSocket                                  40865      0   1.07 ms
-orders on an open OE1 session                   143824      0   7.69 ms
-OE1 logins, new and resumed                      62419      0   3.35 ms
-of 3221228 orders placed 19798 after the answer, the last one 5.33 ms, and the cancel missed 0
-150 streams that had asked for cancel_on_disconnect: 1017 orders canceled after the answer, the last one 2.92 ms
-29 stalled streams that asked 29562 times after the answer, for up to 15.0 s: 66630 orders canceled, the last one 15005.26 ms after it
+an order again with its client_id                38576      0  19.53 ms
+the list of open orders                          38338      0  12.11 ms
+events on an open stream                            66      0   0.00 ms
+a subscription on an open WebSocket                291      0   0.00 ms
+a new WebSocket                                  35090      0  16.85 ms
+orders on an open OE1 session                   155170      0  10.49 ms
+OE1 logins, new and resumed                      52901      0   9.04 ms
+of 2532689 orders placed 26100 after the answer, the last one 4.10 ms, and the cancel missed 0
+150 streams that had asked for cancel_on_disconnect: 28676 orders canceled after the answer, the last one 14.02 ms, and with them 409 of 14400 that were placed after it
+29 stalled streams that asked 24580 times after the answer, for up to 15.1 s: 47285 orders canceled, the last one 15003.54 ms after it
+30 sessions that 300 clients logged in to while the key was removed, 9000 times after the answer: the owner lost 0 of them, and 0 of these logins were let in
