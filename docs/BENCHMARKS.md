@@ -129,7 +129,7 @@ On a slower machine, at 2.10 GHz, stop orders showed at the p99 too. This is 0.6
 | Ratio (95%) | 1.26 (1.16 to 1.34) | 1.98 (1.74 to 2.16) |
 | Rounds in which it was slower | 20 of 20 | 19 of 20 |
 
-A stream without stop orders runs as in v0.5.0 over HTTP and in the core. A program that sends one command after the other to the engine in its own process waits up to 2.9% longer, over the line of 2% set before. With 100,000 stop orders parked it waits 4 to 21% longer, about as with 100,000 other open orders, and the core takes 3.8 to 8.0% longer ([`v0.6.0`](../bench-results/stops/v0.6.0/summary.md)). An earlier build had 2.1 to 6.9% without stop orders, and [D139](DECISIONS.md) says what was found of the cause.
+A stream without stop orders runs as in v0.5.0 over HTTP and in the core. A program that sends one command after the other to the engine in its own process waits up to 2.9% longer, over the line of 2% set before. That benchmark takes 1.6% longer (95%: 0.5% less to 5.8% more) when the global variables are moved in each round too, and 4.7% (3.2 to 7.1%) without the garbage collector ([`v0.6.0.txt`](../bench-results/stops/steps/v0.6.0.txt)). With 100,000 stop orders parked it waits 4 to 21% longer, about as with 100,000 other open orders, and the core takes 3.8 to 8.0% longer ([`v0.6.0`](../bench-results/stops/v0.6.0/summary.md)). An earlier build had 2.1 to 6.9% without stop orders, and 9.8% in the worst case with the variables moved, and [D139](DECISIONS.md) says what was found of the cause.
 
 ## Many keys and streams of accounts
 
