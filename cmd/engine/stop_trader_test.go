@@ -139,7 +139,7 @@ func (f *floor) checkStops(t *testing.T, base string, w *trader) {
 		switch {
 		case s.since == 0 && !s.doubt:
 			triggered = !parked
-		case s.doubt && o.taken == 0:
+		case s.doubt && o.taken == 0 && !s.refused:
 			triggered = false
 			if !s.market && (s.since == 0 || reached(s.price, s.since, end)) {
 				f.doubts[o.symbol]++ // it can have been triggered, and rested, before the cancel
