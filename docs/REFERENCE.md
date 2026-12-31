@@ -138,7 +138,7 @@ ZETA qty=1:100
 
 ```bash
 docker run --rm --volumes-from matching-engine:ro -v me-backup:/backup --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 backup -data=/data /backup/monday
+  ghcr.io/shyanorn/matching-engine:0.6.0 backup -data=/data /backup/monday
 ```
 
 `--volumes-from` takes the data of the running engine, whatever its volume is called. The command prints what the copy holds:
@@ -164,7 +164,7 @@ docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine \
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data-2:/data \
-    ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
@@ -298,7 +298,7 @@ In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD an
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys 3 /keys/carol.key
+  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 3 /keys/carol.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
@@ -309,18 +309,18 @@ docker cp matching-engine:/keys/carol.key keys/carol.key
 docker stop -t 35 matching-engine && docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW
+  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW
 ```
 
 - **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only:
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys operator /keys/operator.key
+  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys operator /keys/operator.key
 docker stop -t 35 matching-engine && docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -p 127.0.0.1:8081:8081 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
+  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
 docker cp matching-engine:/keys/operator.key keys/operator.key
 ```
 
@@ -333,7 +333,7 @@ The old key works until the engine is restarted. For account 2:
 ```bash
 docker run --rm --user 65532 -v me-keys:/keys alpine sh -c "sed -i '/^2 /d' /keys/keys && rm /keys/bob.key"
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 2 /keys/bob.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/bob.key keys/bob.key
 ```
@@ -348,20 +348,20 @@ A key file left behind cannot bring the key back: from version 0.3.0 `keygen` re
 
 ## Upgrading
 
-In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all. The copy is named after the version that made it, here 0.4.0. If you run another, write that one here and in the commands to go back.
+In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all. The copy is named after the version that made it, here 0.5.0. If you run another, write that one here and in the commands to go back.
 
 ```bash
 docker stop -t 35 matching-engine
-docker run --rm -v me-data:/from:ro -v me-data-0.4.0:/to alpine \
+docker run --rm -v me-data:/from:ro -v me-data-0.5.0:/to alpine \
   sh -c 'test -z "$(ls -A /to)" && cp -a /from/. /to || { echo "not copied"; exit 1; }' && {
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data:/data \
-    ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
-If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-0.4.0` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
+If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-0.5.0` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
 
 To go back, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore):
 
@@ -369,11 +369,11 @@ To go back, start the old image on the copy. What happened after the copy is not
 docker stop -t 35 matching-engine
 docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v me-keys:/keys:ro -v me-data-0.4.0:/data \
-  ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA
+  -v me-keys:/keys:ro -v me-data-0.5.0:/data \
+  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
-**From now on the data is in `me-data-0.4.0`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
+**From now on the data is in `me-data-0.5.0`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
 
 **Only to go back to v0.2.1 or earlier,** and only if you have made a key of the operator's, take it out of the keys file before you start the old image. Those versions do not start with it (`account "operator": want a number`), and every later one needs it for `-operator-addr`:
 
@@ -383,7 +383,7 @@ docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /key
 
 - **From v0.5.0.**
   - **The directory** opens as it is, with its orders, books, trades and positions. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know stop orders. v0.5.0 ends with `command log version 7, this engine reads 2 to 6`, or `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot, and changes nothing. So the only way back is the copy made before, which has no stop orders. A first start that fails leaves the directory as it was ([D137](DECISIONS.md)).
-  - **Clients** need no change if they skip fields and events they do not know. [The release notes](releases/NEXT-stop.md#what-clients-can-meet) list all that is new to them.
+  - **Clients** need no change if they skip fields and events they do not know. [The release notes](releases/v0.6.0.md#what-clients-can-meet) list all that is new to them.
 - **From v0.4.0,** and the same from v0.3.0 and v0.3.1. What is said of v0.5.0 holds here too, and three things more:
   - **The way back** is the copy alone here too. These versions end with `command log version 7, this engine reads 2 to 5`, or `snapshot version 5, this engine reads 1 to 3`.
   - **Clients** must send a valid key, or none, when they open `/v1/stream`. [The notes of v0.5.0](releases/v0.5.0.md#what-clients-can-meet) list what else it brought them.
