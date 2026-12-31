@@ -1149,3 +1149,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: The client was written for v0.5.0, where only `open` was open. Of its own stop orders it knew nothing until the next break. And `too_many_stops` speaks for the copy that gets it alone: an earlier one can still arrive once there is room (D143). The user was told that there was no such order
 - Alternatives: a line for each trigger (the `position` and the end of the order come right after it, and a program that needs the trigger has the event); a list of its own for parked orders (what rests of a triggered order is not told, so one would have to be moved without knowing whether it rests)
 - Checked: TestExampleClient has both step by step. In TestExampleClientHistories three in eight orders have a stop price, of the client, of another program of its account and of the other account. They are amended, canceled and triggered, an account can have three on a symbol, and the segments are so small that nearly every start is from a snapshot. `bench-results/example-client/faults` has a planted fault for each new thing
+
+## D176 A snapshot has room for the parked orders from the start
+- Date: 2026-12-31
+- Decision: The list of the parked orders and the bytes of a snapshot get their room at once, as those of the resting orders do
+- Rationale: The list grew order by order and was copied each time. With 1,000,000 parked orders a snapshot took the process to 5.5 times what was in use, and docs/REFERENCE.md had said 4.4. It is 3.9 to 4.6 now, and 3.9 to 4.2 with resting ones ([`bench-results/open-orders`](../bench-results/open-orders/README.md))
+- docs/REFERENCE.md now says 4.8, which 4,000,000 resting orders reached in the same run. The snapshot was not made cheaper beyond this
+- Checked: TestSnapshotOfParkedOrders compares how often each of the two kinds allocates

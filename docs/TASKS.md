@@ -202,3 +202,5 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] A stop price of 0 or null is refused and not taken for one left out (D160)
 - [x] The status of an order says that it was triggered (D161)
 - [x] The client of docs/API.md with stop orders, in random histories (D175, `bench-results/example-client`)
+- [x] What parked orders take in memory, and a snapshot that has room for them from the start (D176, `bench-results/open-orders`)
+- [x] Directories of v0.4.0 and v0.5.0 with every position, and the way back (`bench-results/upgrade`)

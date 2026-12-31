@@ -409,14 +409,14 @@ A machine that slept or a virtual machine that was paused can log the same line.
 
 | What is held | Size |
 |---|---|
-| Open orders | 315 bytes each, and the `client_id` below ([measured](../bench-results/open-orders/README.md)) |
+| Open orders, the parked [stop orders](API.md#stop-orders) too | 315 bytes each, and the `client_id` below ([measured](../bench-results/open-orders/README.md)) |
 | Finished orders | The last 100,000 of each symbol, 157 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
 | Trades | The last 100,000 of each symbol, 88 bytes each. Above 64 symbols 6,400,000 divided among them ([D091](DECISIONS.md)) |
 | Triggered [stop orders](API.md#stop-orders) | As many as finished orders, 32 bytes each ([D137](DECISIONS.md)) |
 | Accounts | 102 bytes for each symbol on which an account ever had an order that traded or ended ([D131](DECISIONS.md)) |
 | `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
 
-**Leave room for a snapshot.** The engine builds the state of the symbol a second time for it, one symbol after the other. With 4 million open orders on one symbol the process rose to 5.6 GB, and to 8.5 GB with a `client_id` on each. That is up to 4.4 times what the table says, and up to 3.2 times what it took at rest.
+**Leave room for a snapshot.** The engine builds the state of the symbol a second time for it, one symbol after the other. With 4 million open orders on one symbol the process rose to 6.1 GB, and to 8.5 GB with a `client_id` on each. That is up to 4.8 times what the table says, and up to 3.1 times what it took at rest.
 
 Each trade held takes 73 bytes in every snapshot too. 100,000 of them add 7.3 MB and 17 ms to a snapshot and 9 ms to a start, 1,000,000 add 73 MB, 0.12 s and 0.11 s ([`bench-results/account-stream`](../bench-results/account-stream/README.md)).
 
