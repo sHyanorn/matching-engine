@@ -28,8 +28,8 @@ var (
 )
 
 // TestExampleClientHistories holds the client of docs/API.md against random
-// histories on 100 symbols, one for each seed. Its account trades with
-// another and with itself, by orders that the client sends, amends and
+// histories on 100 symbols, one for each seed. Its account has traded before.
+// It goes on with another and with itself, by orders that the client sends, amends and
 // cancels. Meanwhile the network breaks, the client is killed, and the engine
 // is killed, loses the last records of some logs, or is replaced by one from a
 // backup, often while the client waits for an answer. After every few of
@@ -134,6 +134,13 @@ func newHistory(t *testing.T, bin, program string, seed uint64) *history {
 	})
 	h.network = newBadNetwork(t)
 	h.network.to.Store(&addr)
+
+	// The account has traded by another program before the client comes.
+	for range 500 {
+		postTo(h.floor.accounts[h.r.IntN(2)], h.engine.base+"/v1/orders", fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","price":%d,"qty":%d}`,
+			h.symbols[h.r.IntN(len(h.symbols))], []string{"buy", "sell"}[h.r.IntN(2)], 99+h.r.IntN(3), 1+h.r.IntN(9)))
+	}
+	h.check()
 	return h
 }
 

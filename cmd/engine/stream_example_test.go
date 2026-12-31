@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -255,16 +256,26 @@ func (d *desk) edit(field string, change func(old string) string) {
 	}
 }
 
+// operatorsRow puts the position after the newest trade in place of the
+// client's ledger.
+func (d *desk) operatorsRow(side string, qty int) {
+	d.Helper()
+	var newest struct {
+		Trades []struct {
+			ID uint64 `json:"trade_id"`
+			TS int64  `json:"ts"`
+		}
+	}
+	decode(d.T, get(d.T, d.f.accounts[0], d.p.base+"/v1/trades/"+symbol+"?limit=1"), &newest)
+	d.edit("Ledger", func(string) string {
+		return fmt.Sprintf(`{%q:[{"trade_id":%d,"ts":%d,"side":%q,"qty":%d}]}`, symbol, newest.Trades[0].ID, newest.Trades[0].TS, side, qty)
+	})
+}
+
 // losePlace gives the client a place of a history that was undone.
 func (d *desk) losePlace() {
 	d.Helper()
 	d.edit("Places", func(string) string { return fmt.Sprintf(`{%q:"1:1"}`, symbol) })
-}
-
-// trade is what makes a trade the same one wherever it is read.
-type trade struct {
-	ID uint64 `json:"trade_id"`
-	TS int64  `json:"ts"`
 }
 
 // TestExampleClient runs the client of docs/API.md through what a random
@@ -332,11 +343,7 @@ func TestExampleClient(t *testing.T) {
 	if log := c.stderr.String(); !strings.Contains(log, symbol+": trades_dropped: ") {
 		t.Errorf("the client logged %q", log)
 	}
-	var newest struct{ Trades []trade }
-	decode(t, get(t, d.f.accounts[0], d.p.base+"/v1/trades/"+symbol+"?limit=1"), &newest)
-	d.edit("Ledger", func(string) string {
-		return fmt.Sprintf(`{%q:[{"trade_id":%d,"ts":%d,"side":"sell","qty":7}]}`, symbol, newest.Trades[0].ID, newest.Trades[0].TS)
-	})
+	d.operatorsRow("sell", 7)
 	c = d.client(nil)
 	c.says(t, "following", symbol+": reset, dropped")
 	id = c.orders(t, "c4", "sell", 2, "open")
@@ -450,6 +457,40 @@ func TestExampleClientReadsTrades(t *testing.T) {
 		d.losePlace()
 		c = d.client(nil)
 		c.comesTo(t, fmt.Sprintf("%s: order %d sell 5 at 100, position 0", symbol, id))
+	})
+
+	// The engine has forgotten the old orders of the account and still has
+	// their trades, which then look like those of others.
+	t.Run("of an account that has traded before", func(t *testing.T) {
+		const symbols, remembers = 1000, 25_600 // ended orders for each symbol
+		list := symbol
+		for i := range symbols - 1 {
+			list += fmt.Sprintf(",IDLE-%d", i)
+		}
+		d := newDesk(t, bin, program, "-symbols", list)
+		d.order(2, "sell", 100, 3)
+		d.order(1, "buy", 100, 3)
+		var others sync.WaitGroup
+		for range 8 {
+			others.Go(func() {
+				for range remembers / 8 {
+					postTo(d.f.accounts[1], d.p.base+"/v1/orders", fmt.Sprintf(`{"symbol":%q,"side":"buy","type":"limit","tif":"ioc","price":1,"qty":1}`, symbol))
+				}
+			})
+		}
+		others.Wait()
+		c := d.client(nil)
+		c.says(t, "following", symbol+": reset, dropped", "following", symbol+": reset, dropped")
+		c.kill()
+		if log := c.stderr.String(); !strings.Contains(log, symbol+": the account has traded here before") {
+			t.Errorf("the client logged %q", log)
+		}
+		d.operatorsRow("buy", 3)
+		c = d.client(nil)
+		c.says(t, "following", symbol+": reset, dropped")
+		id := c.orders(t, "c1", "sell", 1, "open")
+		d.order(2, "buy", 100, 1)
+		c.says(t, fmt.Sprintf("%s: order %d sell 1 at 100, position 2", symbol, id), fmt.Sprintf("order %d is filled", id))
 	})
 
 	// The place counts an event that no order known to the client explains.

@@ -1,12 +1,12 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -744,6 +744,9 @@
- 			return fmt.Errorf("%s: %s: %s", symbol, code, a.Error.Message) // trades_dropped: ask the operator
+@@ -752,6 +752,9 @@
+ 			return fmt.Errorf("%s: %s: %s (after trades_dropped, ask the operator)", symbol, code, a.Error.Message)
  		}
  		if from.TradeID != 0 && (len(a.Trades) == 0 || !from.same(a.Trades[0].trade)) {
 +			if from.TradeID != 0 {
 +				return nil
 +			}
- 			if rows := s.Ledger[symbol]; from.same(s.last(symbol)) {
- 				s.Ledger[symbol] = rows[:len(rows)-1]
- 				fmt.Printf("%s: trade %d was undone, position %d\n", symbol, from.TradeID, s.position(symbol))
+ 			if last := s.last(symbol); from.same(last) {
+ 				if last.OrderID == 0 {
+ 					return fmt.Errorf("%s: trade %d of the operator's row was undone: ask the operator again", symbol, from.TradeID)

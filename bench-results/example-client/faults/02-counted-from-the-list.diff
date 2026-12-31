@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -426,6 +426,7 @@
+@@ -427,6 +427,7 @@
  	"net/http"
  	"net/url"
  	"os"
@@ -8,7 +8,7 @@
  	"sync"
  	"time"
  
-@@ -435,22 +436,25 @@
+@@ -436,22 +437,25 @@
  
  // trade is a row of the ledger: one side of a trade.
  type trade struct {
@@ -45,7 +45,19 @@
  }
  
  type message struct {
-@@ -568,7 +572,9 @@
+@@ -494,8 +498,9 @@
+ 	Orders map[string]map[uint64]bool // by symbol, the ID of every order: true while it is open
+ 	Sent   map[string]sent            // the orders without an answer, by client_id
+ 
+-	mu   sync.Mutex
+-	conn *websocket.Conn // nil unless the program follows
++	mu     sync.Mutex
++	listed []order
++	conn   *websocket.Conn // nil unless the program follows
+ }
+ 
+ var (
+@@ -569,7 +574,9 @@
  					s.note(m.Symbol, e.OrderID, true)
  				}
  				e.Told = true
@@ -55,7 +67,7 @@
  			case "order":
  				s.note(m.Symbol, e.Order.OrderID, false)
  				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
-@@ -585,7 +591,7 @@
+@@ -589,7 +596,7 @@
  	case "error":
  		return errors.New(m.Message)
  	}
@@ -64,28 +76,43 @@
  		return fmt.Errorf("%s: %d events of the account are not known here. If this comes again, ask the operator", m.Symbol, n)
  	}
  	if m.Place != "" {
-@@ -607,6 +613,10 @@
- 			return err
+@@ -624,6 +631,11 @@
+ 			}
  		}
  	}
-+	if symbol != "" {
-+		s.Ledger[symbol] = slices.DeleteFunc(s.Ledger[symbol], counted)
-+	} else {
++	for _, o := range s.listed {
++		if o.FilledQty > s.filled(o.Symbol, o.OrderID) {
++			s.count(o)
++		}
 +	}
- 	if err := s.readOrders(symbol); err != nil {
- 		return err
- 	}
-@@ -693,6 +703,9 @@
+ 	return nil
+ }
+ 
+@@ -679,6 +691,7 @@
+ // readOrders reads the open orders, of symbol or of all.
+ func (s *state) readOrders(symbol string) error {
+ 	open := map[uint64]bool{}
++	s.listed = nil
+ 	for next := ""; ; {
+ 		query := url.Values{"limit": {"1000"}}
+ 		if symbol != "" {
+@@ -697,6 +710,7 @@
  		for _, o := range a.Orders {
  			s.note(o.Symbol, o.OrderID, true)
  			open[o.OrderID] = true
-+			if o.FilledQty > s.filled(o.Symbol, o.OrderID) && symbol == "" {
-+				s.count(o)
-+			}
++			s.listed = append(s.listed, o)
  		}
  		if next = a.Next; next == "" {
  			break
-@@ -791,6 +804,27 @@
+@@ -743,6 +757,7 @@
+ 
+ // readTrades makes the ledger of symbol agree with the public trades.
+ func (s *state) readTrades(symbol string) error {
++	s.Ledger[symbol] = slices.DeleteFunc(s.Ledger[symbol], counted)
+ 	for from := s.last(symbol); ; {
+ 		var a answer // it has to begin with from
+ 		if err := call(http.MethodGet, fmt.Sprintf("/v1/trades/%s?after=%d&limit=1000", symbol, max(from.TradeID, 1)-1), nil, &a); err != nil {
+@@ -802,6 +817,27 @@
  	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
  }
  

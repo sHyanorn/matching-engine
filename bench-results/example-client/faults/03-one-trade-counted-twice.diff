@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -783,8 +783,10 @@
+@@ -794,8 +794,10 @@
  			return // the operator has counted it
  		}
  		if r.same(t) && r.OrderID == t.OrderID {
