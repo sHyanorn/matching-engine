@@ -1,0 +1,99 @@
+--- docs/API.md
++++ docs/API.md
+@@ -434,22 +434,25 @@
+ 
+ // trade is a row of the ledger: one side of a trade.
+ type trade struct {
+-	TradeID uint64 `json:"trade_id"`
+-	TS      int64  `json:"ts"`
+-	OrderID uint64 `json:"order_id"` // 0 in a row from the operator
+-	Side    string `json:"side"`
+-	Price   int64  `json:"price"`
+-	Qty     int64  `json:"qty"`
+-	Told    bool   // by a fill
++	TradeID   uint64 `json:"trade_id"`
++	TS        int64  `json:"ts"`
++	OrderID   uint64 `json:"order_id"` // 0 in a row from the operator
++	Side      string `json:"side"`
++	Price     int64  `json:"price"`
++	Qty       int64  `json:"qty"`
++	Told      bool   // by a fill
++	FilledQty int64  `json:"filled_qty"`
+ }
+ 
+ func (t trade) same(u trade) bool { return t.TradeID == u.TradeID && t.TS == u.TS }
+ 
+ type order struct {
+-	OrderID  uint64 `json:"order_id"`
+-	ClientID string `json:"client_id"`
+-	Symbol   string `json:"symbol"`
+-	Status   string `json:"status"`
++	OrderID   uint64 `json:"order_id"`
++	ClientID  string `json:"client_id"`
++	Symbol    string `json:"symbol"`
++	Status    string `json:"status"`
++	Side      string `json:"side"`
++	FilledQty int64  `json:"filled_qty"`
+ }
+ 
+ type message struct {
+@@ -488,8 +491,9 @@
+ 	Open   map[uint64]string  // of those that are open, with their symbols
+ 	Sent   map[string]sent    // the orders without an answer, by client_id
+ 
+-	mu   sync.Mutex
+-	conn *websocket.Conn // nil unless the program follows
++	mu    sync.Mutex
++	older []order
++	conn  *websocket.Conn // nil unless the program follows
+ }
+ 
+ var (
+@@ -568,6 +572,15 @@
+ 				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
+ 			}
+ 		}
++		for i, o := range s.older {
++			if o.Symbol != m.Symbol {
++				continue
++			}
++			if less := s.filled(o.Symbol, o.OrderID) - o.FilledQty; less > 0 {
++				s.Ledger[o.Symbol] = append(s.Ledger[o.Symbol], trade{OrderID: o.OrderID, Side: o.Side, Qty: -less, Told: true})
++			}
++			s.older[i].Symbol = ""
++		}
+ 	case "reset":
+ 		fmt.Printf("%s: reset, %s\n", m.Symbol, m.Reason)
+ 		if m.Reason == "unknown_symbol" {
+@@ -686,6 +699,7 @@
+ 		for _, o := range a.Orders {
+ 			s.Orders[o.OrderID] = true
+ 			open[o.OrderID] = o.Symbol
++			s.older = append(s.older, o)
+ 		}
+ 		if next = a.Next; next == "" {
+ 			break
+@@ -760,6 +774,23 @@
+ 	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
+ }
+ 
++// filled is what the rows of an order add up to.
++func (s *state) filled(symbol string, id uint64) (qty int64) {
++	for _, t := range s.Ledger[symbol] {
++		if t.OrderID == id {
++			qty += t.Qty
++		}
++	}
++	return qty
++}
++
++// count has an order filled up to qty.
++func (s *state) count(o order) {
++	if more := o.FilledQty - s.filled(o.Symbol, o.OrderID); more > 0 {
++		s.Ledger[o.Symbol] = append(s.Ledger[o.Symbol], trade{OrderID: o.OrderID, Side: o.Side, Qty: more, Told: true})
++	}
++}
++
+ func (s *state) position(symbol string) (qty int64) {
+ 	for _, t := range s.Ledger[symbol] {
+ 		if t.Side == "buy" {

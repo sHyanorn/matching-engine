@@ -57,6 +57,12 @@ func TestExampleClientHistories(t *testing.T) {
 				h.live()
 				h.check()
 			}
+			met := map[string]int{}
+			for _, what := range h.did {
+				met[what]++
+			}
+			t.Logf("compared 8 times: %d trades, %d sides the client's; %d subscriptions, %d resets, %d rows undone; %v",
+				h.trades, h.sides, h.joins.Load(), h.resets.Load(), h.undone.Load(), met)
 		})
 	}
 }
@@ -86,7 +92,8 @@ type history struct {
 	waiting  chan chan struct{} // it waits until the channel that it sends is closed
 
 	did                   []string
-	joins, resets, undone atomic.Int64
+	joins, resets, undone atomic.Int64 // that the client told of
+	trades, sides         int          // at the last comparison
 }
 
 func newHistory(t *testing.T, bin, program string, seed uint64) *history {
@@ -203,7 +210,7 @@ func (h *history) live() {
 			}
 		}
 		for range 1 + h.r.IntN(2) {
-			h.happen(goOn != nil)
+			h.happen()
 		}
 		if goOn != nil {
 			close(goOn)
@@ -258,12 +265,12 @@ func (h *history) trade(r *rand.Rand, symbol string) {
 }
 
 // happen does one thing to the client, the network or the engine.
-func (h *history) happen(waits bool) {
+func (h *history) happen() {
 	what := []string{"network cut", "client killed", "engine killed", "logs cut", "logs cut", "restored", "restored", "backup"}[h.r.IntN(8)]
 	if what == "restored" && h.backup == "" {
 		what = "backup"
 	}
-	h.did = append(h.did, fmt.Sprintf("%s (while the client waits: %v)", what, waits))
+	h.did = append(h.did, what)
 	switch what {
 	case "network cut":
 		h.network.cutAll()
@@ -361,7 +368,7 @@ func (h *history) check() {
 	h.t.Helper()
 	defer func() {
 		if h.t.Failed() {
-			h.t.Logf("what happened:\n%s", strings.Join(h.did, "\n"))
+			h.t.Logf("what happened: %s", strings.Join(h.did, ", "))
 		}
 	}()
 	c := h.startClient(strings.TrimPrefix(h.engine.base, "http://"))
@@ -387,7 +394,7 @@ func (h *history) check() {
 	}
 	c.kill()
 
-	trades, own := 0, 0
+	h.trades, h.sides = 0, 0
 	for i, symbol := range h.symbols {
 		op := h.floor.operator
 		op.trades[i] = nil
@@ -399,14 +406,14 @@ func (h *history) check() {
 		var want, have int64
 		sign := map[string]int64{"buy": 1, "sell": -1}
 		for _, tr := range op.trades[i] {
-			trades++
+			h.trades++
 			if tr.TakerAccount == 1 {
 				want += sign[tr.Side] * tr.Qty
-				own++
+				h.sides++
 			}
 			if tr.MakerAccount == 1 {
 				want -= sign[tr.Side] * tr.Qty
-				own++
+				h.sides++
 			}
 		}
 		for _, row := range got.Ledger[symbol] {
@@ -426,6 +433,4 @@ func (h *history) check() {
 	if h.t.Failed() {
 		h.t.FailNow()
 	}
-	h.t.Logf("%d trades with %d sides of the client; it began to follow %d times, had %d resets and took back %d rows",
-		trades, own, h.joins.Load(), h.resets.Load(), h.undone.Load())
 }

@@ -909,6 +909,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - An order that a client held as open and that is not in the list any more is read by its ID. Once the symbol has forgotten it, the engine cannot say how it ended, and docs/API.md sends the client to the operator
 - Checked: TestPositionAfterResets joins and resets 1,000 times while two accounts trade, and compares the client's position and each fill with the operator's trades
 - Alternatives: the place of every symbol in the answer of `GET /v1/orders`, and of `GET /v1/orders/{id}` (a client would have to keep a place for each order, as the pages of a list are read at different moments)
+- Update 2026-12-31: A client no longer takes its position from this figure, but from its own trades (D154). The field stays
 
 ## D134 What the account stream may cost: the rule, fixed before any run
 - Date: 2026-12-27
@@ -954,3 +955,26 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: the jump at the start (it cannot tell a copy from the directory of a restart, so 31 restarts would use up what 31 restores do); a check of `client_id` or `ts` by the client at each step (docs/API.md asked for it, and clients that followed it still booked fills wrongly)
 - Limits: A copy made with `cp` or by v0.4.0 and before has the old reservation. Two engines started from one copy, or from two backups of the same engine, begin at the same IDs or close to them, as no backup knows of the other start. docs/REFERENCE.md names these copies and what clients do then
 - Checked: TestRestoredBackupRepeatsNoID has an engine go on after a backup, past a restart and more than one block of IDs, and does the same with a backup of the restored engine, in both layouts. A backup now refuses a damaged `ids` file, which no start takes (TestBackupRefusals)
+
+## D154 A client's position is the sum of its own trades
+- Date: 2026-12-31
+- Decision: docs/API.md has a client keep a ledger for each symbol, with a row for each side of a trade that is its own, and take its position from that alone. The ledger is saved together with the `place`. After a `reset` the client removes the rows at the end that the public trades no longer have, and reads on from the last one that holds. The first start is a connect like any other, with `"after": {}`. The engine is as it was
+- Rationale: The steps before counted a filled quantity for each order (D133). It came from the stream, the list, an answer by ID and the public trades. Each can be ahead of the others, and a crash can undo each at another moment. Six versions of the text were wrong in some history, and nothing told the client. A trade has one number and one time wherever it is read, so a client can tell whether it has it and whether it still holds
+- What the steps need beyond that. Each was found in a model of one symbol, in which the engine can lose trades between any two steps of the client:
+  - The trades that a client reads after a `reset` can be newer than its `place`. If a crash undoes them, that place is still good and no other `reset` comes. So a row says whether a `fill` has told of it, and after a break the client checks a last row that none has
+  - Both sides of a trade can be the account's. They come as two fills with the same `trade_id` and `ts`, so the `order_id` belongs to what makes a row. A message can end between the two, so the first trade of an answer counts too
+  - The engine can lose trades between two pages. So each page begins with the last trade of the one before
+  - A trade of an order that is sent while the client reads has an ID that it does not know yet. So nobody sends on the symbol meanwhile, and an order without an answer is sent again before
+- When the engine cannot tell, the operator gives the position after one trade, as the first row of a new ledger: once trades are no longer held, for an order without an answer that cannot be sent again, and for what traded before v0.5.0
+- Alternatives: the last `trade_id` before its place in a `reset` (a new field, and the steps are right without it); the trades of every symbol read after every break (a request for each symbol, and a quiet one would need the operator once its last trade is no longer held)
+- Limits: If the operator goes back to a history that was left, an order that was sent again meanwhile has an ID that its client never learned. docs/REFERENCE.md says never to go back to a copy from before a restore. The other way there is a copy made in the last moments before a crash that undid some of it, restored after the engine had run on
+- Checked: D155
+
+## D155 The example client goes through random histories
+- Date: 2026-12-31
+- Decision: TestExampleClientHistories builds the program of docs/API.md and runs it against the engine on 100 symbols, while its account trades with another and with itself. The network is cut, the client is killed, and the engine is killed, loses the last records of some logs or is replaced by a start from a backup. This often happens while a request of the client waits, so between any two of its steps. After every few of these the client's position on each symbol and its open orders are compared with the engine's. CI runs two seeds, and `-client-histories` and `-client-seed` run others
+- The client sends orders now. The steps begin with the orders that have no answer, and a program that only follows has none to show
+- For the test it waits 5 ms in place of 1 s before it comes back, and reads pages of 3 in place of 1,000
+- TestExampleClient holds what a random history meets rarely: an order that trades while nobody gets its answer, trades that are no longer held, and one that is undone without a `reset`. It also holds the lines that the client prints. The tests of a cut between two pages and of many symbols are gone, as the histories have both
+- That it can fail: each of the six faults of the versions before was put into the client once, and it turned red.
+- Limits: Two faults that the model of D154 found were not caught against the engine: pages that do not begin with the last trade of the one before, and a first trade that is left out

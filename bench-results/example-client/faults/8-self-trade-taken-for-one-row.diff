@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -751,7 +751,7 @@
+ 		if r.OrderID == 0 && t.TradeID <= r.TradeID {
+ 			return // the operator has counted it
+ 		}
+-		if r.same(t) && r.OrderID == t.OrderID {
++		if r.same(t) {
+ 			rows[i].Told = r.Told || t.Told
+ 			return
+ 		}
