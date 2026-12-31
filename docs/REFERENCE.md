@@ -178,7 +178,7 @@ The `recovered` line comes once the start is done, and must show the three numbe
 
 To try a backup beside the running engine, leave out `docker stop` and `docker rm`, and give this one another name, port and volume.
 
-What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so have clients read their open orders and the last trades again before they send. A client of the channel `orders` is told so by a [`reset`](API.md#following-without-missing-or-doubling-a-fill).
+What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so tell your clients of the restore. Before they send, they read their open orders and the last trades again, and correct their fills ([steps 4 to 6](API.md#following-without-missing-or-doubling-a-fill)). A client of the channel `orders` gets a `reset` for each symbol on which it was told of anything since the backup.
 
 **If the operator reads the trades to settle them,** compare its last trade of each symbol with `last_trade_id` of the restored engine before you let clients in. The trades above that number are settled and no longer in the engine, and the next trades take their numbers. Go on after `last_trade_id`: whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it.
 
