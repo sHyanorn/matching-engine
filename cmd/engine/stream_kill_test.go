@@ -27,9 +27,10 @@ type badNetwork struct {
 	ln   net.Listener
 	to   atomic.Pointer[string]
 	cuts atomic.Int64
+	calm atomic.Bool // new connections last
 
 	mu      sync.Mutex
-	clients map[net.Conn]bool
+	clients map[net.Conn]*atomic.Bool // true: it is dead
 }
 
 func newBadNetwork(t *testing.T) *badNetwork {
@@ -39,7 +40,7 @@ func newBadNetwork(t *testing.T) *badNetwork {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	n := &badNetwork{ln: ln, clients: map[net.Conn]bool{}}
+	n := &badNetwork{ln: ln, clients: map[net.Conn]*atomic.Bool{}}
 	n.to.Store(new(string))
 	go func() {
 		r := rand.New(rand.NewPCG(4, 2))
@@ -48,7 +49,11 @@ func newBadNetwork(t *testing.T) *badNetwork {
 			if err != nil {
 				return
 			}
-			go n.carry(client, 300+r.Int64N(1<<(9+r.IntN(9))))
+			bytes := 300 + r.Int64N(1<<(9+r.IntN(9)))
+			if n.calm.Load() {
+				bytes = 1 << 40
+			}
+			go n.carry(client, bytes)
 		}
 	}()
 	return n
@@ -63,9 +68,33 @@ func (n *badNetwork) cutAll() {
 	}
 }
 
-func (n *badNetwork) carry(client net.Conn, bytes int64) {
+// dieAll has every connection that is there carry nothing any more. Neither
+// end is told.
+func (n *badNetwork) dieAll() {
 	n.mu.Lock()
-	n.clients[client] = true
+	defer n.mu.Unlock()
+	for _, dead := range n.clients {
+		dead.Store(true)
+	}
+}
+
+// wire swallows what is written to it once it is dead.
+type wire struct {
+	net.Conn
+	dead *atomic.Bool
+}
+
+func (w wire) Write(b []byte) (int, error) {
+	if w.dead.Load() {
+		return len(b), nil
+	}
+	return w.Conn.Write(b)
+}
+
+func (n *badNetwork) carry(client net.Conn, bytes int64) {
+	dead := new(atomic.Bool)
+	n.mu.Lock()
+	n.clients[client] = dead
 	n.mu.Unlock()
 	defer func() {
 		_ = client.Close()
@@ -78,21 +107,34 @@ func (n *badNetwork) carry(client net.Conn, bytes int64) {
 		return // it is down
 	}
 	defer func() { _ = engine.Close() }()
-	go func() { _, _ = io.Copy(engine, client) }() // ends with the connections
-	if sent, _ := io.CopyN(client, engine, bytes); sent == bytes {
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		_, _ = io.Copy(wire{engine, dead}, client)
+		if !dead.Load() {
+			_ = engine.Close()
+		}
+	}()
+	if sent, _ := io.CopyN(wire{client, dead}, engine, bytes); sent == bytes {
 		n.cuts.Add(1)
+	}
+	if dead.Load() { // each end has to find out by itself
+		_, _ = io.Copy(io.Discard, engine)
+		_ = engine.Close()
+		<-gone
 	}
 }
 
 // ownStream is a program that has the stream of its account and nothing
 // else. It keeps every fill, and the last state of each order that ended.
 type ownStream struct {
-	client *http.Client // presents the account's key
-	places map[string]string
-	fills  map[string][]ownFill
-	ends   map[uint64]orderStatus
-	failed string
-	joins  int
+	client    *http.Client // presents the account's key
+	places    map[string]string
+	positions map[string]int64 // that the fills make
+	fills     map[string][]ownFill
+	ends      map[uint64]orderStatus
+	failed    string
+	joins     int
 }
 
 type ownFill struct {
@@ -140,6 +182,7 @@ func (s *ownStream) read(ctx context.Context, addr string) bool {
 		}
 		var m struct {
 			Type, Symbol, Place string
+			Position            int64
 			Events              []struct {
 				Type string
 				ownFill
@@ -161,6 +204,7 @@ func (s *ownStream) read(ctx context.Context, addr string) bool {
 			for _, e := range m.Events {
 				if e.Type == "fill" {
 					s.fills[m.Symbol] = append(s.fills[m.Symbol], e.ownFill)
+					s.positions[m.Symbol] += map[string]int64{"buy": e.Qty, "sell": -e.Qty}[e.Side]
 					continue
 				}
 				if _, twice := s.ends[e.Order.OrderID]; twice || e.Type != "order" {
@@ -171,8 +215,8 @@ func (s *ownStream) read(ctx context.Context, addr string) bool {
 		default:
 			s.failed = "unexpected: " + string(data)
 		}
-		if number(m.Place) != number(s.places[m.Symbol])+uint64(len(m.Events)) {
-			s.failed = fmt.Sprintf("%s follows the place %q", data, s.places[m.Symbol])
+		if number(m.Place) != number(s.places[m.Symbol])+uint64(len(m.Events)) || m.Position != s.positions[m.Symbol] {
+			s.failed = fmt.Sprintf("%s follows the place %q, and the position is %d", data, s.places[m.Symbol], s.positions[m.Symbol])
 		}
 		s.places[m.Symbol] = m.Place
 		if s.failed != "" {
@@ -195,7 +239,7 @@ func (f *floor) followAll(t *testing.T, network *badNetwork) (ctx context.Contex
 	ctx, cancel := context.WithCancel(t.Context())
 	var reading sync.WaitGroup
 	for _, c := range f.accounts {
-		s := &ownStream{client: &http.Client{Transport: asKey{&http.Transport{DisableKeepAlives: true}, c.Transport.(asKey).key}}, places: map[string]string{}, fills: map[string][]ownFill{}, ends: map[uint64]orderStatus{}}
+		s := &ownStream{client: &http.Client{Transport: asKey{&http.Transport{DisableKeepAlives: true}, c.Transport.(asKey).key}}, places: map[string]string{}, positions: map[string]int64{}, fills: map[string][]ownFill{}, ends: map[uint64]orderStatus{}}
 		streams = append(streams, s)
 		reading.Go(func() {
 			s.follow(ctx, network)

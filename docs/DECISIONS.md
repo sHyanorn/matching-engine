@@ -872,6 +872,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Checked: TestWalk compares random look-ups with a model made of the answers alone. TestKillUnderLoad kills the engine six times and cuts the streams' connections hundreds of times, while orders are amended and canceled, by the operator and by broken streams too, and compares each account's fills with the operator's trades and the ends with every order. TestFollowerThatDoesNotRead and TestFollowSweep cover a reader that stands still and more news than fits, TestFollowWhileItTrades an event that comes while a stream begins. TestOrdersChannelCatchUp, SlowReader, NobodyReads and EndsWhileBehind have clients that rest, are slow, do not read, and leave while they are behind. TestOrdersChannelMessageSize and ManySymbols read with a limit of 32,768 bytes. TestExampleClient and the two after it run the client of docs/API.md
 - Alternatives: each stream asks its symbol for each event (built first: at full load 1,000 streams took most of the symbol's time); OE1 frames (a new version of the protocol, for a session that does not outlive the engine); a request that waits, as the operator's (one for each symbol, and no connection whose end could cancel orders); a log of events for each account (a second store to keep consistent with the first)
 - Limits: Events of two symbols have no order between them, as the symbols run side by side. A look-up reads up to all trades and finished orders that the symbol holds. An account's events on a symbol can be told as long as the symbol holds everybody's since: at 700 orders a second that end, its 100,000 finished orders last 2.4 minutes
+- Update 2026-12-31: A message names 128 symbols at most, as each place has its position beside it (D157)
 - Events in one message: each had a message of its own at first. In runs side by side, 1,000 streams left the load test of D134 0.849 of its requests in this form and 0.781 in the old one (`bench-results/account-stream`)
 
 ## D131 A place is a number and a sum of times, and both follow from the symbol's log
@@ -883,6 +884,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Cost: 16 bytes for each finished order and 16 for each trade held, in memory and in a snapshot, and 102 in memory and 20 in a snapshot for each account on each symbol where it ever had an event (`bench-results/account-stream`)
 - Alternatives: one number for all symbols (the symbols have no common order, so it would need a log of its own); the book's Seq as the place (one for every symbol, also where the account has nothing, and it cannot tell a busy symbol from a missed event); the last event's timestamp in place of the sum (the event itself must then still be held to compare it)
 - Checked: TestPlaceOfALostHistory gives an engine from a backup other events under the same numbers. TestFollowV040 follows accounts in a directory that v0.4.0 made
+- Update 2026-12-31: The position is counted beside the two (D157)
 
 ## D132 Open orders are canceled when an account's last stream that asked for it breaks
 - Date: 2026-12-27
@@ -909,7 +911,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - An order that a client held as open and that is not in the list any more is read by its ID. Once the symbol has forgotten it, the engine cannot say how it ended, and docs/API.md sends the client to the operator
 - Checked: TestPositionAfterResets joins and resets 1,000 times while two accounts trade, and compares the client's position and each fill with the operator's trades
 - Alternatives: the place of every symbol in the answer of `GET /v1/orders`, and of `GET /v1/orders/{id}` (a client would have to keep a place for each order, as the pages of a list are read at different moments)
-- Update 2026-12-31: A client no longer takes its position from this figure, but from its own trades (D154). The field stays
+- Update 2026-12-31: A client no longer takes its position from this figure. The engine tells it (D157), after a short time with a ledger (D154). The field stays, and TestPositionAfterResets still compares it with the operator's trades
 
 ## D134 What the account stream may cost: the rule, fixed before any run
 - Date: 2026-12-27
@@ -973,6 +975,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - An old order can stay unknown and unseen if three things come together: the client breaks off while the stream tells of the time before it, the symbol forgets the rest before the client is back, and a crash undoes as many ended orders of the client as are missing, so that the count fits
   - If the operator goes back to a history that was left, an order that was sent again meanwhile has an ID that its client never learned. docs/REFERENCE.md says never to go back to a copy from before a restore. The other way there is a copy made in the last moments before a crash that undid some of it, restored after the engine had run on
 - Checked: D155
+- Update 2026-12-31: Replaced by D157. The engine tells the position, and the ledger, the reading of the trades, the count and the rows from the operator are gone from docs/API.md. A third history was found in which the client was wrong and nothing said so: a ledger that begins with the operator's row, then a restored backup in which an old order is alive again. The client said -1 and the engine had -9
 
 ## D155 The example client goes through random histories
 - Date: 2026-12-31
@@ -981,9 +984,30 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - For the test it waits 5 ms in place of 1 s before it comes back, and reads pages of 3 in place of 1,000
 - What a random history meets rarely has a test of its own, step by step. TestExampleClient holds the lines that the client prints, an order that trades while nobody gets its answer, trades that are no longer held, and one that is undone without a `reset`. TestExampleClientReadsTrades holds the end of the reading while a symbol goes on trading, trades lost between two pages, one side of a trade with itself, a `fill` that comes after a later trade was read, an order of another program, and an account whose old orders are forgotten while their trades are held. The last needs 25,600 ended orders on one symbol, too many for a random history
 - The tests of a cut between two pages and of many symbols are gone, as the histories have both
+- Update 2026-12-31: The client is that of D157 now, on 150 symbols, so that its positions come in more than one message. Another program sends orders for the account while it runs, and the network can also go dead without a word. The client is compared as it runs, once it has been told up to the engine's last place, and again when it has come back. TestExampleClientReadsTrades went with the steps that it held, and TestExampleClient has a `reset` while the client follows and a symbol that is not served for a while
 
 ## D156 An error that is about an order has its ID in a field
 - Date: 2026-12-31
 - Decision: `order_finished` and `client_id_reused` have `order_id` in the error, on every route
-- Rationale: After a lost answer a client sends its order again to learn its ID (D154). If the order has been forgotten, the ID stood in the text of the message alone, and a program had to read it out of a sentence. `trades_dropped` has its number in a field too
+- Rationale: After a lost answer a client sends its order again to learn what became of it. If the order has been forgotten, the ID stood in the text of the message alone, and a program had to read it out of a sentence. `trades_dropped` has its number in a field too
 - Checked: TestErrorsNameTheOrder
+
+## D157 The engine tells an account its position
+- Date: 2026-12-31
+- Decision: Beside the number and the sum of a place (D131) the engine counts what the account has bought less what it has sold on the symbol. `events` and `reset` have it as `position`, and `subscribed` and `subscribing` as `positions`, by symbol, beside `after`. A `place` is written as before. The client adds up nothing. This replaces the ledger of D154
+- Rationale: The client worked its position out of what several routes say, first from filled quantities (D133) and then from its own trades (D154). Three times somebody who built a client from the page, or a model of it, found a history in which the position was wrong and nothing said so. The engine has the whole history that counts, so it says what it makes
+- What a client does: It subscribes without `after`, puts `positions` in place of all it holds, and then each `position` in place of the one before. After a break it does the same. So nothing old looks new, and it keeps no place. `after` is for a program that must have every fill
+- Where it is counted: with each trade, when the order's status is, so it follows from the symbol's log, and a replay gives it again. A stream that comes back with an old place gets the position at each event: the look-up takes the trades off the newest one on its way back and adds them again on its way forward. The snapshot has it for every account on every symbol where it ever had an event. Nothing drops it: neither forgotten trades and orders nor a key that is taken away
+- A trade of an account with itself adds nothing on either side. So the position is right also in a message that ends between the two fills
+- What a client can still get wrong, found before the code was written. The page and the example have an answer to each:
+  - A crash or a backup can undo all events of an account on a symbol, and the symbol is then missing from `positions`. A client that only changes what it is told keeps the old number
+  - A symbol that the engine does not serve is missing too, and there the old number holds. `GET /v1/books/SYMBOL` tells the two apart. A `reset` with the reason `unknown_symbol` has no `position`
+  - An order can end before the client reads the answer that calls it open. So the messages wait while a request does
+  - A crash can undo the end of an order, so the list of open orders replaces all that the client holds
+  - A network can go dead without a word, and a client that only reads stays on its old position for ever. So it pings
+- After an upgrade from v0.4.0 the position begins, as the places do, with the first event after the last snapshot of that version. The account finds the difference to its trades once, with the operator, while it has no open orders
+- Size: a place in `subscribed` takes up to 56 bytes more with its position, so a message names 128 symbols at most, in place of 256
+- Overflow: with the largest quantity it takes 9 million trades in one direction to pass 2^53, where JavaScript stops being exact, and 9 billion to pass an int64
+- Alternatives: the position inside the `place` (a client would have to take it apart); places and positions in `subscribed` for a client that brings `after` too (it would save them as its own and miss what lies between); a message that says it has caught up (a second stream without `after` says where that is)
+- Limits: The positions of two symbols are not from one moment. A client that has just started cannot know that a symbol is not served. In a restored backup the position lacks trades that were settled, and docs/REFERENCE.md has the operator say whether they count
+- Checked: TestPositions adds up the trades of random histories beside the engine, with restarts, snapshots, restored copies and forgotten trades. TestPositionAfterUpgrade finds the difference in a directory of v0.4.0 as docs/API.md says. TestPositionAfterResets and TestKillUnderLoad compare the position of each message with the fills, and TestExampleClientHistories that of the client with the operator's trades
