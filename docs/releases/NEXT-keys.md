@@ -33,6 +33,10 @@ A client whose key stays in the file meets none of this.
 
 An account without a key keeps its open orders and stop orders, and they can still trade. Every reload names all accounts of which that is so, and the log of a start warns of them. For this a reload reads each symbol. The answer takes 0.01 ms longer with 1 symbol, 0.4 ms with 100 and 3.6 ms with 1,000 ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/keys/README.md#what-a-reload-takes-to-name-the-accounts-without-a-key-d162)).
 
+## Speed
+
+The engine takes 2.4% more CPU time for an order over HTTP than before the keys could be read again. That is above the 2% set as the limit before the measurement, and the cause is not known. The time to the answer shows no clear difference ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/keys/README.md#what-an-order-costs-once-keys-can-be-read-again-d147)).
+
 ## Upgrading
 
 The data directory stays as it is: nothing new is written to it.
