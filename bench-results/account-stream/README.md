@@ -88,6 +88,28 @@ below ran three times without a stream. The CPU time is the engine's for
 The runs are in [`layout.txt`](layout.txt). Again:
 `bench-results/account-stream/layout.sh OUT 3 f0b6a6c 3e9c5d1 f96365a 5ed170d 2fdf135`.
 
+## The mend of D178
+
+v0.5.0 before and after the mend of [D178](../../docs/DECISIONS.md), on a
+machine at 2.10 GHz, 2026-12-31. The five rounds of the first four lines were
+to be a short check, and one of them failed the line. So the load over HTTP
+without a stream ran for 20 rounds, by a rule set before, with the old engine
+twice in each round. **The line held then,** and the old engine lies as far
+from itself as from the new one.
+
+| Figure | Streams | Before | Now | Median ratio | Smallest | Largest | Rounds | Line |
+|---|---|---|---|---|---|---|---|---|
+| Commands/s without HTTP | 0 | 759,211 | 749,788 | 0.997 | 0.922 | 1.070 | 5 | 0.98: held |
+| Commands/s without HTTP | 1,000 | 765,437 | 766,351 | 0.995 | 0.884 | 1.168 | 5 | none |
+| Requests/s | 0 | 43,852 | 43,567 | 0.960 | 0.942 | 1.104 | 5 | 0.98: FAILED |
+| Requests/s | 1,000 | 36,610 | 37,314 | 1.051 | 0.934 | 1.057 | 5 | none |
+| Requests/s | 0 | 40,961 | 40,525 | 0.994 | 0.904 | 1.174 | 20 | 0.98: held |
+| Requests/s | 0, before again | 40,961 | 40,873 | 0.993 | 0.899 | 1.194 | 20 | none |
+
+Before is 3cae190, with as many streams. The files are in [`d178`](d178) and
+[`d178-20`](d178-20), and D178 has the commands. The commit in their `env.txt`
+is that of the mend in the copy that ran. v0.5.0 has the same code as 09270c9.
+
 ## Where the cost of 1,000 streams goes
 
 These runs are of ce28b1f, before the ones above. In all the engines that they
