@@ -36,10 +36,11 @@ the pass and before a stream did: 0.994 and 0.999 over HTTP, 1.006 and 0.996
 over OE1.
 
 `orders-30` is the first run. Its four ratios were 1.006, 1.011, 1.014 and
-1.020, and that of the second copy for the CPU time over OE1 was 1.019. So the
-last one lay on the line and could not be told from noise, and `orders-60`
-followed, as the rule has it for such a case. During the first one 16
-minutes of quiet connections were measured on the same machine.
+1.020, and that of the second copy for the CPU time over OE1 was 1.019. So it
+held the line, and the second copy was within its bounds of 0.98 to 1.02: the
+rule did not ask for more. `orders-60` was run all the same, because the last
+ratio lay on the line and the same engine twice gave as much. During the first
+run 16 minutes of quiet connections were measured on the same machine.
 
 ## What a removed key can still do (D145)
 

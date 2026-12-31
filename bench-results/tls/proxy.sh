@@ -16,6 +16,7 @@
 #   cost    what nginx adds to an order, in ten rounds in turns (ways/main.go)
 #   gap     how long nginx refuses requests for longer than an engine that was
 #           stopped for 3 s, 15 times
+#   gap5    the same if nginx asks for the engine's address every 5 s, not 1
 set -euo pipefail
 mkdir -p "$1"
 out=$(realpath "$1")/$2.txt
@@ -23,6 +24,7 @@ here=$(realpath "$(dirname "$0")")
 tmp=$(mktemp -d)
 cd "$tmp"
 cp "$here"/../../docs/tls/{compose.yaml,nginx.conf} .
+[ "$2" != gap5 ] || sed -i 's/valid=1s/valid=5s/' nginx.conf
 (cd "$here" && CGO_ENABLED=0 go build -o "$tmp/hold" ./hold)
 compose() { docker compose -p tls-trial "$@" 2> /dev/null; }
 finish() {
@@ -153,7 +155,7 @@ cost)
 		"oe,nginx,tls:$nginx:9443,$(inside engine)+$(inside nginx)" \
 		"oe,localhost,tls:127.0.0.1:9443,$(inside engine)+$(inside nginx)" | tee -a "$out"
 	;;
-gap)
+gap | gap5)
 	for _ in {1..15}; do
 		compose stop engine
 		sleep 3
