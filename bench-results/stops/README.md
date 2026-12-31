@@ -22,6 +22,7 @@ All of the run was made again on 2026-12-31, of f9ff53c beside eba7839b, which i
 - **Without stop orders** it held in the core (1.009 and 1.009 times as long), in the load test (0.971) and in two of the engine's three benchmarks (0.991 and 1.019). An order and a cancel with 100,000 others open took 1.029 times as long, with 0.980 to 1.051 as its interval.
 - **With 100,000 stop orders parked** it held in the load test alone (0.993). The core took 1.080 and 1.038 times as long, and the engine's benchmarks 1.042 to 1.207.
 - By the rule set before the run, the search below stands as the cause.
+- **What the line does not look at:** from an order to the push of its trade 100,000 parked orders took 1.26 times (95%: 1.16 to 1.34) as long at p99, in all 20 rounds, and 1.98 times (1.74 to 2.16) at p99.9. The run of 2026-12-27 had 1.04 and 2.21 on a faster machine.
 
 ## The second search: which commit, and why
 

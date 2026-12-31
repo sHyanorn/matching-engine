@@ -11,3 +11,8 @@
 | load test, p50 from an order to the push of its trade | 20 | 281 µs | 0.992 (0.943 to 1.038), 0.771 to 1.104 | 0.971 (0.957 to 0.996), 0.815 to 1.056 | 0.993 (0.974 to 1.022), 0.880 to 1.054 | held |
 
 Void rounds of the load test: none
+
+| From an order to the push of its trade, without a line | Before | Parked | Same to before | After to before | Parked to before | Rounds in which parked was slower |
+|---|---|---|---|---|---|---|
+| p99 | 1.91 ms | 2.40 ms | 1.007 (0.947 to 1.077), 0.600 to 4.256 | 0.987 (0.953 to 1.033), 0.761 to 1.130 | 1.261 (1.158 to 1.342), 1.022 to 3.045 | 20 of 20 |
+| p99.9 | 3.77 ms | 7.47 ms | 1.012 (0.927 to 1.134), 0.454 to 6.377 | 1.010 (0.931 to 1.160), 0.586 to 1.460 | 1.975 (1.735 to 2.162), 0.775 to 15.051 | 19 of 20 |
