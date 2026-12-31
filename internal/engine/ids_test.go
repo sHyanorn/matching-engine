@@ -30,6 +30,10 @@ func TestOrderIDLayout(t *testing.T) {
 	if id := makeOrderID(1<<37, 0); uint64(id) < 1<<53 {
 		t.Errorf("ID %d: the bound in ids.go is not tight", id)
 	}
+	// 31 restores and 2^32 - 1 orders use up no more than that.
+	if id := makeOrderID(31*backupIDs+1<<32-1, MaxSymbols-1); uint64(id) >= 1<<53 {
+		t.Errorf("ID %d after 31 restores is not exact in a float64", id)
+	}
 	if symbolIndexOf(book.OrderID(0x1_0000)) != 0 || counterOf(book.OrderID(0x1_0000)) != 1 {
 		t.Error("ID 65536 is counter 1 of symbol 0")
 	}

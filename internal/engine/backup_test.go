@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/sHyanorn/matching-engine/book"
 )
 
 // TestBackupUnderLoad takes backups one after the other of an engine whose
@@ -168,7 +171,7 @@ func eachRecord(path, symbol string, index int, first uint64, fn func(logRecord)
 }
 
 // TestBackupOfALargeDirectory backs up more symbols than a backup holds open
-// at once, and compares the files.
+// at once, and compares the files. Only the ID reservation is another (D153).
 func TestBackupOfALargeDirectory(t *testing.T) {
 	var symbols []string
 	for i := range 2*backupBatch + 1 {
@@ -184,8 +187,63 @@ func TestBackupOfALargeDirectory(t *testing.T) {
 	if want := (BackupInfo{Symbols: n, OpenOrders: n, Commands: uint64(n)}); info != want {
 		t.Errorf("info %+v, want %+v", info, want)
 	}
-	if !maps.Equal(dirContents(t, dir), dirContents(t, to)) {
+	var reserved [2]uint64
+	var files [2]map[string]string
+	for i, d := range []string{dir, to} {
+		if reserved[i], err = (idStore{path: filepath.Join(d, "ids")}).load(); err != nil {
+			t.Fatal(err)
+		}
+		files[i] = dirContents(t, d)
+		delete(files[i], "ids")
+	}
+	if !maps.Equal(files[0], files[1]) {
 		t.Error("the backup differs from the directory")
+	}
+	if want := [2]uint64{idBlock, idBlock + backupIDs}; reserved != want {
+		t.Errorf("reserved order IDs %d, want %d", reserved, want)
+	}
+}
+
+// TestRestoredBackupRepeatsNoID: an engine goes on after a backup of it, and
+// after a restart, past more than one block of order IDs. The first ID of a
+// start from the backup is above all that were given out until then. So it is
+// with a backup of that engine too, and with the symbol in 8 bits (D153).
+func TestRestoredBackupRepeatsNoID(t *testing.T) {
+	ctx := context.Background()
+	for layout, dir := range map[idLayout]string{layout16: t.TempDir(), layout8: logV2Dir(t)} {
+		var last book.OrderID // the highest given out
+		for restores := range 3 {
+			backup := filepath.Join(t.TempDir(), "copy")
+			for restarts := range 2 {
+				e, err := New(Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir})
+				if err != nil {
+					t.Fatal(err)
+				}
+				place := func() book.OrderID {
+					res, err := e.PlaceOrder(ctx, limitOrder("ETH-USD", book.Buy, 100, 1))
+					if err != nil {
+						t.Fatal(err)
+					}
+					return res.OrderID
+				}
+				if id := place(); id <= last {
+					t.Errorf("symbol in %d bits, %d restores, then %d restarts: the first ID is %d, and up to %d were given out before", layout, restores, restarts, id, last)
+				}
+				if restarts == 0 {
+					if _, err := Backup(dir, backup); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for range idBlock { // invalid orders take IDs without being logged
+					if _, err := e.PlaceOrder(ctx, limitOrder("ETH-USD", book.Buy, 100, 0)); err == nil {
+						t.Fatal("an order of qty 0 was accepted")
+					}
+				}
+				last = max(last, place())
+				mustClose(t, e)
+			}
+			dir = backup
+		}
 	}
 }
 
@@ -251,6 +309,8 @@ func TestBackupRefusals(t *testing.T) {
 	delete(noA, segPath("", "A", 1))
 	noSeg := maps.Clone(dirContents(t, good))
 	delete(noSeg, segPath("", "B", 1))
+	badIDs := maps.Clone(dirContents(t, good))
+	badIDs["ids"] = "damaged"
 	cutShort := filepath.Join(t.TempDir(), "copy")
 	if err := os.Mkdir(cutShort+".partial", 0o755); err != nil {
 		t.Fatal(err)
@@ -269,6 +329,7 @@ func TestBackupRefusals(t *testing.T) {
 		{"no first symbol", writeDir(t, noA), "", "no log of the symbol at index 0"},
 		{"a damaged record", writeDir(t, damaged), "", "no start is possible from the copy"},
 		{"no segment", writeDir(t, noSeg), "", "no segment"},
+		{"a damaged ids file", writeDir(t, badIDs), "", "ids is 7 bytes, want 12"},
 	} {
 		parent := t.TempDir()
 		to := tc.to

@@ -178,7 +178,9 @@ The `recovered` line comes once the start is done, and must show the three numbe
 
 To try a backup beside the running engine, leave out `docker stop` and `docker rm`, and give this one another name, port and volume.
 
-What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so tell your clients of the restore. Before they send, they read their open orders and the last trades again, and correct their fills ([steps 4 to 6](API.md#following-without-missing-or-doubling-a-fill)). A client of the channel `orders` gets a `reset` for each symbol on which it was told of anything since the backup.
+What was answered after the backup is gone. Its trade numbers can be given out again, and its `client_id`s are free. Its order IDs are not given out again: a start from the copy leaves out the next 4,294,967,296 of them ([D153](DECISIONS.md)). Tell your clients of the restore. Before they send, they read their open orders and the last trades again, and correct their fills ([steps 4 to 6](API.md#following-without-missing-or-doubling-a-fill)). A client of the channel `orders` gets a `reset` for each symbol on which it was told of anything since the backup.
+
+**Three copies can give out an old order ID again:** one made with `cp`, one made by v0.4.0 or earlier, and one that you start after another engine had started from it, or from another backup of the same engine, and had taken orders. With one of these an old ID can be another order's, also in a trade. Tell your clients that an order is their own only if it has the `client_id` or, without one, the `ts` that they know. If an order of theirs gets `404`, step 6 cannot count its trades by the ID: settle the account's whole position with them, from [the trades on your port](API.md#the-operator).
 
 **If the operator reads the trades to settle them,** compare its last trade of each symbol with `last_trade_id` of the restored engine before you let clients in. The trades above that number are settled and no longer in the engine, and the next trades take their numbers. Go on after `last_trade_id`: whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it.
 
@@ -343,7 +345,7 @@ docker run --rm -v me-data:/from:ro -v me-data-0.2.1:/to alpine \
 
 If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-0.2.1` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
 
-To go back, start the old image on the copy. What happened after the copy is not in it. The first command takes the key of the operator, if you have made one, out of the keys file, as v0.2.1 and earlier do not start with it (`account "operator": want a number`):
+To go back, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore). The first command takes the key of the operator, if you have made one, out of the keys file, as v0.2.1 and earlier do not start with it (`account "operator": want a number`):
 
 ```bash
 docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /keys/keys

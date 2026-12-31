@@ -14,7 +14,8 @@ import "github.com/sHyanorn/matching-engine/book"
 // A data directory keeps the layout of its logs, whose headers record it
 // (D066): 16 bits, or 8 in one made by v0.1.0 (D070). With 16
 // bits, IDs stay below 2^53, exact in JavaScript clients, for the first
-// 2^37 - 1 orders (about 137 billion).
+// 2^37 - 1 counter values (about 137 billion). A restored backup skips 2^32
+// of them (D153).
 type idLayout uint8
 
 const (
