@@ -1,0 +1,27 @@
+01-old-positions-kept: TestExampleClient passed, histories 0 passed 6 failed
+  as it runs, S21: the client's position is 14, and the engine's trades make 0
+02-reset-without-its-position: TestExampleClient failed, histories 6 passed 0 failed
+  the client does not say "BTC-USD: position -3015"
+03-first-part-of-the-positions-lost: TestExampleClient passed, histories 0 passed 6 failed
+  as it runs, S0: the client's position is 0, and the engine's trades make -1
+04-dead-network-not-noticed: TestExampleClient passed, histories 6 passed 0 failed
+05-symbol-not-served-taken-for-0: TestExampleClient passed, histories 0 passed 6 failed
+  S149 is not served, and the client's position there went from 7 to 0
+06-open-orders-not-read-after-a-break: TestExampleClient passed, histories 0 passed 6 failed
+  as it runs: the client has the orders map[65597:true 131121:true 393351:true 1835114:true 2097181:true 2293831:true 2686980:true 3473458:true 4194314:true 465
+07-open-orders-added-to-the-old-ones: TestExampleClient failed, histories 0 passed 6 failed
+  after the reset the open orders are map[524288:true 197263360:true] and 589824, want c6 and that one
+  as it runs: the client has the orders map[65597:true 131121:true 393351:true 458759:true 655409:true 1245262:true 1572889:true 1638546:true 1835114:true 20971
+08-open-orders-not-read-after-a-reset: TestExampleClient failed, histories 6 passed 0 failed
+  after the reset the open orders are map[524288:true 197263360:true] and 589824, want c6 and that one
+09-only-the-first-page: TestExampleClient passed, histories 0 passed 6 failed
+  as it runs: order 23724073 is open, and the client does not know it
+10-messages-overtake-an-answer: TestExampleClient failed, histories 0 passed 0 failed
+  go [vet /tmp/TestExampleClient3940836213/004/client.go]: exit status 1
+  go [vet /tmp/TestExampleClientHistories102176971/002/client.go]: exit status 1
+11-order-sent-before-it-is-saved: TestExampleClient failed, histories 6 passed 0 failed
+  the client says "following: positions map[BTC-USD:-15] open orders map[]", want that c2 is filled
+12-order-without-an-answer-forgotten: TestExampleClient failed, histories 6 passed 0 failed
+  the client says "following: positions map[BTC-USD:-15] open orders map[]", want that c2 is filled
+13-any-error-taken-for-0: TestExampleClient passed, histories 2 passed 4 failed
+  S149 is not served, and the client's position there went from 18 to 0
