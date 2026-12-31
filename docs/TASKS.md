@@ -187,3 +187,4 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] No order that was placed after a break is canceled by the next start, and no account that has unsubscribed (D132)
 - [x] An account has 16 streams at most, with the runs that say why (D134)
 - [x] A key is looked up by its hash, however many there are (D142)
+- [x] A restored backup gives out no order ID again (D153)

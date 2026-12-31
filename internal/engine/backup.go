@@ -25,7 +25,9 @@ const backupBatch = 64
 // Backup copies the data directory dir to the new directory to, while an
 // engine may be serving dir, on the same machine. The copy holds, for each
 // symbol, every command answered before Backup began, and may hold later
-// ones. Backup only reads in dir and takes no lock there (D082).
+// ones. Backup only reads in dir and takes no lock there (D082). A start
+// from the copy gives out no order ID that the engine of dir has given out or
+// gives out later (D153).
 //
 // An engine renames and removes files as it seals segments and takes
 // snapshots. So Backup lists dir, opens the files a start would read, and
@@ -106,12 +108,14 @@ func backup(dir, to string, free func(path string) (uint64, bool)) (info BackupI
 		todo = append(todo[n:], again...)
 	}
 	// After the logs: every order ID in them was reserved before.
+	var reserved uint64
 	ids, err := root.ReadFile("ids")
 	if err == nil {
-		err = writeFileSync(filepath.Join(part, "ids"), ids)
+		reserved, err = idStore{path: filepath.Join(dir, "ids")}.parse(ids)
 	}
 	if err == nil {
-		err = syncDir(part)
+		// Fsyncs the directory too.
+		err = idStore{path: filepath.Join(part, "ids")}.store(reserved + backupIDs)
 	}
 	if err == nil {
 		err = os.Rename(part, to)

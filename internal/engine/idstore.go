@@ -20,6 +20,14 @@ import (
 
 const idBlock = 1 << 16 // counter values reserved at a time
 
+// backupIDs is how many counter values a backup leaves to the engine that
+// goes on after it: a start from the copy gives out those above them, so that
+// no ID names two orders (D153). They last for 4,294,967,296 orders, 59 hours
+// at 20,000 a second. 31 restores one after the other, each of a backup of
+// the engine restored before, keep IDs below 2^53 with 16 bits for the symbol
+// (see ids.go).
+const backupIDs = 1 << 32
+
 // idStore persists the highest reserved counter value.
 type idStore struct {
 	path string
@@ -34,6 +42,11 @@ func (s idStore) load() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
+	return s.parse(data)
+}
+
+// parse returns the high-water mark in data, what the file at s.path holds.
+func (s idStore) parse(data []byte) (uint64, error) {
 	if len(data) != 12 {
 		return 0, fmt.Errorf("%w: ids file %s is %d bytes, want 12", ErrCorruptLog, s.path, len(data))
 	}
