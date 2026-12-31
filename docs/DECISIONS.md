@@ -1094,3 +1094,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The run judges nothing if a median of same/before is outside 0.98 to 1.02. Then it is done again with 60 rounds
 - Result: held. The first run had 1.020 for the CPU time over OE1, on the line, and 1.019 for the second copy of the old engine. The rule asks for 60 rounds only if that is outside its bounds, but as the two could not be told apart they were run too: 0.994 and 1.006 for the p50 over HTTP and OE1, 0.999 and 0.996 for the CPU time ([`bench-results/keys`](../bench-results/keys/README.md))
 - Again on 75446d0, after the correction of D145: held, with 1.013 and 0.994 for the p50, 1.009 and 1.001 for the CPU time
+
+## D160 A stop price of 0 or null is refused
+- Date: 2026-12-31
+- Decision: Over REST a `stop_price` of 0 or `null` gets `400 invalid_stop_price`, in an order and in an amend. An order without a stop price leaves the field out. A refused amend does not use its number up
+- Rationale: A market order with a stop price that was computed as 0 was taken for one without, and traded at once instead of waiting. `null` is what JavaScript writes for a NaN
+- Who meets it: a client that sends every field, with its first order. Nothing is applied, and the message says to leave the field out. No published version knows the field, and each refuses it as unknown, so no client that works today breaks
+- `price` stays as it is: 0 and `null` count as left out. A market order has no price, a limit order without one is refused, and clients of 0.4.0 send it
+- Of several mistakes `Validate` reports the stop price before a `tif` that does not go with one, so that an ioc or fok order with a 0 is told of the 0
+- Alternatives: only the 0 (the NaN trades at once as before); a field that says that the order is a stop order (every client would have to send it, and leaving it out has the same effect)
+- Checked: TestStopPriceOfNothing

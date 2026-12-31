@@ -93,7 +93,7 @@ type Command struct {
 // is well formed. Checks run in a fixed order, so a command with several
 // problems always gets the same reason:
 //
-//	new order:  kind, order ID, side, type, TIF, market that would rest, TIF of an order with a stop price, price, qty, stop price
+//	new order:  kind, order ID, side, type, TIF, market that would rest, stop price, TIF of an order with a stop price, price, qty
 //	cancel:     kind, order ID, unexpected field
 //	amend:      kind, order ID, unexpected field, price, qty, stop price
 //
@@ -135,6 +135,8 @@ func (c *Command) validateNewOrder() Reason {
 		return ReasonInvalidTIF
 	case c.Type == Market && c.TIF.rests():
 		return ReasonMarketGTC
+	case c.StopPrice < 0 || c.StopPrice > MaxPrice:
+		return ReasonInvalidStopPrice
 	case c.StopPrice != 0 && c.TIF != GTC && (c.Type == Limit || c.TIF != IOC):
 		return ReasonInvalidTIF
 	case c.Type == Limit && (c.Price < 1 || c.Price > MaxPrice),
@@ -142,8 +144,6 @@ func (c *Command) validateNewOrder() Reason {
 		return ReasonInvalidPrice
 	case c.Qty < 1 || c.Qty > MaxQty:
 		return ReasonInvalidQty
-	case c.StopPrice < 0 || c.StopPrice > MaxPrice:
-		return ReasonInvalidStopPrice
 	default:
 		return ReasonNone
 	}
