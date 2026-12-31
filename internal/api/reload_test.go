@@ -15,7 +15,9 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/auth"
+	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
 // reload has the engine read its keys file again, with lines in it.
@@ -110,6 +112,110 @@ func TestRemovedKeyEndsItsStreams(t *testing.T) {
 	public.send(t, `{"op":"subscribe","channels":["trades:`+btc+`"]}`)
 	public.control(t, "subscribed", "trades:"+btc)
 	expectDisconnects(t, env, "key_removed", 2)
+}
+
+// TestRemovedKeyBreaksBeforeTheAnswer: the orders that go because the stream of
+// a removed key has broken are gone when the reload answers. An order that is
+// placed after the answer stays.
+func TestRemovedKeyBreaksBeforeTheAnswer(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	next := auth.NewKey()
+	stay := []string{auth.Line(auth.Operator, env.opsKey), auth.Line(1, next)}
+	for range 5 {
+		leaked := auth.NewKey()
+		env.reload(t, append(stay, auth.Line(1, leaked))...)
+		for range 1000 { // more than a break cancels in the time of one request
+			o := engine.NewOrder{Account: 1, Symbol: btc, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}
+			if _, err := env.eng.PlaceOrder(t.Context(), o); err != nil {
+				t.Fatal(err)
+			}
+		}
+		env.own(t, leaked, `,"cancel_on_disconnect":true`)
+		if res := env.reload(t, stay...); res.status != http.StatusOK {
+			t.Fatalf("reload: %d %s", res.status, res.body)
+		}
+		kept := env.postAs(t, next, limitOrder("buy", 100, 1)).Order.OrderID
+		if n := env.openCount(t, next); n != 1 {
+			t.Fatalf("%d orders open after the answer, want only the one placed since", n)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if st := env.getAs(t, next, kept); st.Status != "open" {
+			t.Fatalf("the order placed after the answer is %s", st.Status)
+		}
+		env.operator(t, http.MethodPost, "/v1/operator/cancel", `{"account":1}`)
+	}
+}
+
+func (e *testEnv) getAs(t *testing.T, key auth.Key, id uint64) (st orderStatus) {
+	t.Helper()
+	res, err := e.sendAs("Bearer "+key.String(), http.MethodGet, orderPath(id), "")
+	if err != nil || res.status != http.StatusOK {
+		t.Fatalf("GET order %d: %d %s, %v", id, res.status, res.body, err)
+	}
+	decodeStrict(t, res.body, &st)
+	return st
+}
+
+// TestRemovedKeyOnAStalledStream: a client that takes nothing keeps its
+// connection for as long as a write may take, also after its key is removed.
+// What it sends in that time does nothing. A second reader of this version
+// had it cancel the orders that the account placed with its new key.
+func TestRemovedKeyOnAStalledStream(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := newEnv(t, envConfig{listener: shortBuffers{ln}, writeTimeout: 2 * time.Second})
+	next := auth.NewKey()
+	conn, _, err := websocket.Dial(t.Context(), env.streamURL(), &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			if err == nil {
+				err = c.(*net.TCPConn).SetReadBuffer(4096)
+			}
+			return c, err
+		}}},
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + env.key.String()}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.CloseNow() }()
+	for range 8 { // the answer to each repeats it, and nobody reads
+		writeMsg(t, conn, `{"op":"`+strings.Repeat("x", 60_000)+`"}`)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if res := env.reload(t, auth.Line(auth.Operator, env.opsKey), auth.Line(1, next)); res.status != http.StatusOK {
+		t.Fatalf("reload: %d %s", res.status, res.body)
+	}
+	for range 5 {
+		env.postAs(t, next, limitOrder("buy", 100, 1))
+	}
+	for i := range 10 {
+		for _, msg := range []string{
+			`{"op":"subscribe","channels":["orders"],"after":{},"cancel_on_disconnect":true}`,
+			`{"op":"unsubscribe","channels":["orders"]}`,
+		} {
+			if err := conn.Write(t.Context(), websocket.MessageText, []byte(msg)); err != nil && i == 0 {
+				t.Fatalf("the connection has ended at once, so this tests nothing: %v", err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if n := env.openCount(t, next); n != 5 {
+			t.Fatalf("%d orders open, want the 5 that the new key has placed", n)
+		}
+	}
+}
+
+// shortBuffers has each connection take little that the client does not.
+type shortBuffers struct{ net.Listener }
+
+func (l shortBuffers) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err == nil {
+		err = c.(*net.TCPConn).SetWriteBuffer(4096)
+	}
+	return c, err
 }
 
 // closedWith returns the error with which conn ends, after what it still has.

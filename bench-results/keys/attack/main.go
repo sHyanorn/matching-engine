@@ -2,7 +2,8 @@
 // operator take the key out of the keys file, and says what the key still did
 // after the reload had answered (D145).
 //
-//	attack ENGINE ROUNDS
+//	attack ENGINE ROUNDS     attack
+//	attack ENGINE            time reloads that have to cancel (cancel.go)
 //
 // ENGINE is the binary. Each round adds a key, attacks with it, removes it,
 // goes on for 50 ms, and has the operator cancel the orders of the account
@@ -21,6 +22,9 @@
 // each with the time at which the engine placed it. The last line says how many
 // were placed after the answer, and how many the operator's cancel, sent right
 // after the answer, did not find.
+//
+// Two more ways, in cancel.go, have the engine cancel the orders of an account
+// because a stream breaks that asked for it.
 package main
 
 import (
@@ -54,7 +58,10 @@ const after = 50 * time.Millisecond
 var operator, owner = auth.NewKey(), auth.NewKey()
 
 // venue is a running engine.
-type venue struct{ keys, web, oe, ops string }
+type venue struct {
+	keys, web, oe, ops string
+	owners             []string // lines of the keys file that stay in it
+}
 
 // tally is what one way of attack has done, over all rounds.
 type tally struct {
@@ -118,18 +125,57 @@ var ways = []struct {
 
 func main() {
 	log.SetFlags(log.Lmicroseconds)
+	if len(os.Args) == 2 {
+		timeReloads(os.Args[1])
+		return
+	}
 	rounds, err := strconv.Atoi(os.Args[2])
 	if err != nil {
 		log.Fatal(err)
 	}
+	v, stop := start(os.Args[1], "A")
+	tallies := make([]tally, len(ways))
+	own := v.follow()
+	var begun, answered []time.Time
+	missed := 0
+	cancels := newCancels(v)
+	for i := range rounds {
+		cancels.begin(i)
+		begun = append(begun, time.Now())
+		answered = append(answered, v.round(tallies, cancels))
+		_, b := send(owner, http.MethodGet, "http://"+v.web+"/v1/orders?limit=1000", "")
+		missed += bytes.Count(b, []byte(`"order_id"`))
+	}
+	time.Sleep(time.Second) // for the end of the stream
+	placed, behind, last := 0, 0, time.Duration(0)
+	for _, ts := range own() {
+		at := time.Unix(0, ts)
+		r, _ := slices.BinarySearchFunc(begun, at, time.Time.Compare)
+		placed++
+		if late := at.Sub(answered[r-1]); late > 0 {
+			behind, last = behind+1, max(last, late)
+		}
+	}
+	cancels.wait()
+	stop()
+	fmt.Printf("%d keys removed\n%-45s %8s %6s %9s\n", rounds, "way", "tries", "done", "late")
+	for i := range ways {
+		fmt.Printf("%-45s %8d %6d %6.2f ms\n", ways[i].name, tallies[i].tries, tallies[i].done, ms(tallies[i].late))
+	}
+	fmt.Printf("of %d orders placed %d after the answer, the last one %.2f ms, and the cancel missed %d\n", placed, behind, ms(last), missed)
+	cancels.print()
+}
+
+// start starts an engine and returns how to end it.
+func start(engine, symbols string) (v *venue, stop func()) {
 	dir, err := os.MkdirTemp("", "attack")
 	if err != nil {
 		log.Fatal(err)
 	}
-	v := &venue{keys: filepath.Join(dir, "keys")}
+	v = &venue{keys: filepath.Join(dir, "keys"), owners: []string{auth.Line(auth.Operator, operator), auth.Line(2, owner)}}
 	v.write()
-	cmd := exec.Command(os.Args[1], "-addr", "127.0.0.1:0", "-oe-addr", "127.0.0.1:0", "-operator-addr", "127.0.0.1:0",
-		"-data", filepath.Join(dir, "data"), "-keys", v.keys, "-symbols", "A")
+	cmd := exec.Command(engine, "-addr", "127.0.0.1:0", "-oe-addr", "127.0.0.1:0", "-operator-addr", "127.0.0.1:0",
+		"-data", filepath.Join(dir, "data"), "-keys", v.keys, "-symbols", symbols)
 	out, err := cmd.StdoutPipe()
 	if err == nil {
 		err = cmd.Start()
@@ -144,34 +190,11 @@ func main() {
 		}
 		*to = lines.Text()[strings.LastIndexByte(lines.Text(), ' ')+1:]
 	}
-	tallies := make([]tally, len(ways))
-	own := v.follow()
-	var begun, answered []time.Time
-	missed := 0
-	for range rounds {
-		begun = append(begun, time.Now())
-		answered = append(answered, v.round(tallies))
-		_, b := send(owner, http.MethodGet, "http://"+v.web+"/v1/orders?limit=1000", "")
-		missed += bytes.Count(b, []byte(`"order_id"`))
+	return v, func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = os.RemoveAll(dir)
 	}
-	time.Sleep(time.Second) // for the end of the stream
-	placed, behind, last := 0, 0, time.Duration(0)
-	for _, ts := range own() {
-		at := time.Unix(0, ts)
-		r, _ := slices.BinarySearchFunc(begun, at, time.Time.Compare)
-		placed++
-		if late := at.Sub(answered[r-1]); late > 0 {
-			behind, last = behind+1, max(last, late)
-		}
-	}
-	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
-	_ = os.RemoveAll(dir)
-	fmt.Printf("%d keys removed\n%-45s %8s %6s %9s\n", rounds, "way", "tries", "done", "late")
-	for i := range ways {
-		fmt.Printf("%-45s %8d %6d %6.2f ms\n", ways[i].name, tallies[i].tries, tallies[i].done, ms(tallies[i].late))
-	}
-	fmt.Printf("of %d orders placed %d after the answer, the last one %.2f ms, and the cancel missed %d\n", placed, behind, ms(last), missed)
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
@@ -212,14 +235,9 @@ func (v *venue) follow() (end func() []int64) {
 	}
 }
 
-func (v *venue) write(stolen ...auth.Key) {
-	var b strings.Builder
-	fmt.Fprintln(&b, auth.Line(auth.Operator, operator))
-	fmt.Fprintln(&b, auth.Line(2, owner))
-	for _, k := range stolen {
-		fmt.Fprintln(&b, auth.Line(2, k))
-	}
-	if err := os.WriteFile(v.keys, []byte(b.String()), 0o644); err != nil {
+// write has the keys file list the owners, and lines beside them.
+func (v *venue) write(lines ...string) {
+	if err := os.WriteFile(v.keys, []byte(strings.Join(append(lines, v.owners...), "\n")+"\n"), 0o644); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -230,10 +248,11 @@ func (v *venue) operate(path, body string) {
 	}
 }
 
-func (v *venue) round(tallies []tally) (answered time.Time) {
+func (v *venue) round(tallies []tally, cancels *cancels) (answered time.Time) {
 	r := &round{venue: v, key: auth.NewKey()}
-	v.write(r.key)
+	v.write(append(cancels.stolen(), auth.Line(2, r.key))...)
 	v.operate("reload-keys", "")
+	cancels.open()
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := range ways {
@@ -245,6 +264,7 @@ func (v *venue) round(tallies []tally) (answered time.Time) {
 	r.mu.Lock()
 	r.answered = time.Now()
 	r.mu.Unlock()
+	cancels.removed(r.answered)
 	v.operate("cancel", `{"account":2}`)
 	time.Sleep(after)
 	close(stop)

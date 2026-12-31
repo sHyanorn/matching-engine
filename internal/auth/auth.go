@@ -129,8 +129,11 @@ func (p *Pass) Context() context.Context { return p.ctx }
 // Use reports whether the key is still configured. If it is, a Reload that
 // removes it does not return before the caller has called Done. So whatever is
 // done between the two is over once the operator is told that the key is gone.
+// Use never waits, so who uses the key may wait for another who does.
 func (p *Pass) Use() bool {
-	p.using.RLock()
+	if !p.using.TryRLock() {
+		return false // only wait locks it, once the key is removed
+	}
 	if p.ctx.Err() != nil {
 		p.using.RUnlock()
 		return false

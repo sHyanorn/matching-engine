@@ -113,7 +113,8 @@ func TestReloadRefuses(t *testing.T) {
 }
 
 // TestReloadWaitsForUse: Reload tells the users of a key that it is gone, and
-// returns once the last one is done.
+// returns once the last one is done. A new use is refused at once meanwhile,
+// as the last one may wait for whoever asks.
 func TestReloadWaitsForUse(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys")
 	op, leaked := NewKey(), NewKey()
@@ -143,6 +144,16 @@ func TestReloadWaitsForUse(t *testing.T) {
 	case err := <-returned:
 		t.Fatalf("Reload returned %v while the removed key was in use", err)
 	case <-time.After(50 * time.Millisecond):
+	}
+	again := make(chan bool, 1)
+	go func() { again <- pass.Use() }()
+	select {
+	case ok := <-again:
+		if ok {
+			t.Error("a removed key can be used while Reload waits")
+		}
+	case <-ended.Done():
+		t.Fatal("Use waits for the Reload that waits for another use")
 	}
 	pass.Done()
 	select {
