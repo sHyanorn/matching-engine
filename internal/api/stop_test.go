@@ -90,6 +90,44 @@ func TestStopReplies(t *testing.T) {
 			status(3, "limit", "gtc", 106, 104, 4, 0, 0, 4, "canceled", "user_cancel"), id(3)))
 }
 
+// TestStopPriceOfNothing: a stop price of 0 or null is refused in an order and in
+// an amend, whatever else it says, and never taken for one left out. Nothing is
+// applied, and the number of the amend is still the next.
+func TestStopPriceOfNothing(t *testing.T) {
+	env := newEnv(t, envConfig{noSelfTrade: true})
+	env.postAs(t, env.other, limitOrder("buy", 100, 9)) // for a market order to trade with
+	rests := orderPath(env.place(t, limitOrder("sell", 200, 5)).Order.OrderID)
+	parked := orderPath(env.place(t, marketOrder("sell", 5).with("stop_price", 50)).Order.OrderID)
+	before := env.as(t, env.key, "GET", "/v1/books/BTC-USD", "")
+	refused := func(method, path, body string) {
+		t.Helper()
+		if got := env.as(t, env.key, method, path, body); !strings.HasPrefix(got, `400 {"error":{"code":"invalid_stop_price"`) {
+			t.Errorf("%s %s: %s", method, body, got)
+		}
+	}
+	for _, stop := range []string{"0", "null"} {
+		for _, order := range []string{
+			`"type":"market"`, `"type":"market","tif":"fok"`,
+			`"type":"limit","price":100`, `"type":"limit","price":100,"tif":"ioc"`, `"type":"limit","price":101,"tif":"post_only"`,
+		} {
+			refused("POST", "/v1/orders", fmt.Sprintf(`{"symbol":"BTC-USD","side":"sell",%s,"qty":1,"stop_price":%s}`, order, stop))
+		}
+		refused("PATCH", rests, fmt.Sprintf(`{"price":150,"qty":5,"stop_price":%s,"amend":1}`, stop))
+		refused("PATCH", parked, fmt.Sprintf(`{"qty":4,"stop_price":%s,"amend":1}`, stop))
+	}
+	if after := env.as(t, env.key, "GET", "/v1/books/BTC-USD", ""); after != before {
+		t.Errorf("the book is %s, and was %s before the refusals", after, before)
+	}
+	for path, body := range map[string]string{rests: `{"price":150,"qty":5,"amend":1}`, parked: `{"qty":4,"stop_price":50,"amend":1}`} {
+		if got := env.as(t, env.key, "PATCH", path, body); !strings.HasPrefix(got, "200 ") {
+			t.Errorf("the amend with the same number that leaves it out, or names one: %s", got)
+		}
+	}
+	if got := env.as(t, env.key, "POST", "/v1/orders", `{"symbol":"BTC-USD","side":"sell","type":"market","qty":1,"stop_price":"90"}`); !strings.HasPrefix(got, `400 {"error":{"code":"bad_request","message":"stop_price: `) {
+		t.Errorf("a stop price in quotes: %s", got)
+	}
+}
+
 // TestTooManyStops: the answer to one stop order more than an account can have
 // parked, and how it is counted.
 func TestTooManyStops(t *testing.T) {

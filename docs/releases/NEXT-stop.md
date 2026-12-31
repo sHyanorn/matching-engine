@@ -12,6 +12,7 @@ An order with a `stop_price` waits, `parked`, until a trade of the symbol is mad
 - **If the last trade has reached the stop price already,** the order is `rejected` with the reason `stop_reached`, and the event has the price of that trade.
 - **You are told** when it is triggered, on the channel `orders` of `/v1/stream`.
 - **You can amend and cancel it** as any order. The amend names the stop price too, and can change it.
+- **A `stop_price` of 0 or `null` is refused** with `400 invalid_stop_price`, in an order and in an amend. Leave the field out of an order that has none.
 - **An account can have 500 of them** parked on each symbol. `-max-stops` sets another number.
 - **Nobody else is told that it is there.** [The API](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#stop-orders) says what others can still learn, above all from `/metrics`.
 

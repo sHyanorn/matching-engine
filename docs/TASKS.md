@@ -196,6 +196,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The kill tests with stop orders that are placed, amended, triggered and canceled
 - [x] A number that an account can have parked on a symbol (D143)
 - [x] What they cost whoever sends none, two lines of which failed, and how long many of them hold up a symbol (D139, `bench-results/stops`)
+- [x] A stop price of 0 or null is refused and not taken for one left out (D160)
 
 ## Accounts and keys, and TLS
 - [x] TLS in the engine or before it: both tried and timed in turns (`bench-results/tls`)
