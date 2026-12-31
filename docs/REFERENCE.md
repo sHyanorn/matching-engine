@@ -151,9 +151,9 @@ backup in /backup/monday: symbol_count 2, open_orders 14, commands_replayed 5120
 - **It is checked.** The command reads every record of the copy and builds the books from it, as a start does. Until that is done the directory is named `monday.partial`. If the command was killed, delete that directory.
 - **What it costs.** About the work of one snapshot of every symbol, the memory of the largest symbol's state, and the disk space of the data directory. The command refuses a disk without room for twice the copy, or for the copy and 64 MiB if that is more, as the data can grow meanwhile.
 - **Put backups on another disk** than the data: a full disk stops the symbols whose logs it holds until a restart, and a broken one takes the backups with it.
-- **Where it runs.** On the machine of the engine. Afterwards copy the finished directory elsewhere with any tool. A copy inside the data directory is not counted in `matching_engine_data_dir_bytes`.
+- **Where it runs.** On the machine of the engine. Then [copy the backup to another](#to-another-machine). A copy inside the data directory is not counted in `matching_engine_data_dir_bytes`.
 
-To restore, put the copy into a new volume and start the engine on it with the flags it had, the same `-symbols` above all. On another machine the volume `me-keys` needs the keys file first:
+To restore, put the copy into a new volume and start the engine on it with the flags it had, the same `-symbols` above all. [On another machine](#to-another-machine) it needs the volumes `me-backup` and `me-keys` first:
 
 ```bash
 docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine \
@@ -187,6 +187,18 @@ What was answered after the backup is gone. Its trade numbers can be given out a
 **Store the trades yourself,** with [the loop](API.md#get-v1operatortradessymbolafter117wait30) that runs from the first start on. An account that traded before v0.5.0 [asks you for its position](API.md#your-own-orders-and-fills), which is what it has bought less what it has sold in all of them. One that was away too long asks for its fills.
 
 **If the operator reads the trades to settle them,** compare its last trade of each symbol with `last_trade_id` of the restored engine before you let clients in. The trades above that number are settled and no longer in the engine, and the next trades take their numbers. Go on after `last_trade_id`: whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it.
+
+### To another machine
+
+This copies all backups and all keys to the machine `OTHER`, with the owner of each file:
+
+```bash
+for v in me-backup me-keys; do
+  docker run --rm -v $v:/from:ro alpine tar -C /from -c . | ssh OTHER docker run --rm -i -v $v:/to alpine tar -C /to -x
+done
+```
+
+The engine runs as user 65532 and has to own its files. After a copy that loses the owner, as `cp -r` does, it ends with `open /data/LOCK: permission denied`.
 
 ## After a crash
 
@@ -325,7 +337,7 @@ docker cp matching-engine:/keys/bob.key keys/bob.key
 ```
 
 1. The first command takes every key of account 2 out of the keys file and deletes the old key file. If the account has other keys that are safe, take out only the line that `engine keygen 2 KEYFILE` prints for the leaked one.
-2. The second makes a new key, and the restart puts both into effect. A request with the old key now gets `401`.
+2. The second makes a new key, and the restart puts both into effect. A request with the old key now gets `401`. The restart breaks the connections of all accounts, and cancels the open orders of those that asked for [cancel on disconnect](API.md#cancel-on-disconnect).
 3. Orders placed with the old key are still open. List them with the new key, `GET /v1/orders`, and cancel those the account does not know.
 
 For a key of the operator's write `operator` in place of the 2, and the name of its key file in place of `bob.key`.
@@ -334,11 +346,11 @@ A key file left behind cannot bring the key back: from version 0.3.0 `keygen` re
 
 ## Upgrading
 
-In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all. The copy is named after the version that made it, here 0.2.1. If you run another, write that one here and in the commands to go back.
+In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all. The copy is named after the version that made it, here 0.4.0. If you run another, write that one here and in the commands to go back.
 
 ```bash
 docker stop -t 35 matching-engine
-docker run --rm -v me-data:/from:ro -v me-data-0.2.1:/to alpine \
+docker run --rm -v me-data:/from:ro -v me-data-0.4.0:/to alpine \
   sh -c 'test -z "$(ls -A /to)" && cp -a /from/. /to || { echo "not copied"; exit 1; }' && {
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
@@ -347,22 +359,30 @@ docker run --rm -v me-data:/from:ro -v me-data-0.2.1:/to alpine \
 }
 ```
 
-If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-0.2.1` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
+If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-0.4.0` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
 
-To go back, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore). The first command takes the key of the operator, if you have made one, out of the keys file, as v0.2.1 and earlier do not start with it (`account "operator": want a number`):
+To go back, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore):
 
 ```bash
-docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /keys/keys
 docker stop -t 35 matching-engine
 docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v me-keys:/keys:ro -v me-data-0.2.1:/data \
-  ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
+  -v me-keys:/keys:ro -v me-data-0.4.0:/data \
+  ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
-**From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
+**From now on the data is in `me-data-0.4.0`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
 
-- **From v0.3.0 to v0.4.0.** The data directory opens as it is, with its orders, books and trades. The first start begins a new file for each symbol, and those versions refuse the directory from then on, as they do not know amends. Their message is `command log version 6, this engine reads 2 to 5`, or `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot, and they change nothing in the directory. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D125](DECISIONS.md)).
+**Only to go back to v0.2.1 or earlier,** and only if you have made a key of the operator's, take it out of the keys file before you start the old image. Those versions do not start with it (`account "operator": want a number`), and every later one needs it for `-operator-addr`:
+
+```bash
+docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /keys/keys
+```
+
+- **From v0.4.0 to v0.5.0,** and the same from v0.3.0 and v0.3.1.
+  - **The directory** opens as it is, with its orders, books and trades. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know amends. They end with `command log version 6, this engine reads 2 to 5`, or `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot, and change nothing. So the only way back is the copy made before. A first start that fails leaves the directory as it was ([D125](DECISIONS.md)).
+  - **Clients** need no change if they skip fields they do not know and send a valid key, or none, when they open `/v1/stream`. [The release notes](releases/v0.5.0.md#what-clients-can-meet) list all that is new to them.
+  - **Afterwards** make a new backup, as a restored one of v0.4.0 [can give out old order IDs again](#backup-and-restore).
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
 - **`client_id`s** whose orders ended more than the retention before the last command in the log are dropped at the first start. `-client-id-retention 0` keeps them.
@@ -384,10 +404,13 @@ A machine that slept or a virtual machine that was paused can log the same line.
 
 | What is held | Size |
 |---|---|
+| Open orders | 315 bytes each, and the `client_id` below ([measured](../bench-results/open-orders/README.md)) |
 | Finished orders | The last 100,000 of each symbol, 157 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
 | Trades | The last 100,000 of each symbol, 88 bytes each. Above 64 symbols 6,400,000 divided among them ([D091](DECISIONS.md)) |
 | Accounts | 102 bytes for each symbol on which an account ever had an order that traded or ended ([D131](DECISIONS.md)) |
 | `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
+
+**Leave room for a snapshot.** The engine builds the state of the symbol a second time for it, one symbol after the other. With 4 million open orders on one symbol the process rose to 5.6 GB, and to 8.5 GB with a `client_id` on each. That is up to 4.4 times what the table says, and up to 3.2 times what it took at rest.
 
 Each trade held takes 73 bytes in every snapshot too. 100,000 of them add 7.3 MB and 17 ms to a snapshot and 9 ms to a start, 1,000,000 add 73 MB, 0.12 s and 0.11 s ([`bench-results/account-stream`](../bench-results/account-stream/README.md)).
 

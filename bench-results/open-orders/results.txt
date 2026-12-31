@@ -1,0 +1,13 @@
+# engine of 3395652, go1.27.5, Intel(R) Xeon(R) Processor @ 2.30GHz, 4 CPUs, 16 GB, 2026-12-31, nothing beside it but short commands
+open 1000000 client_id no heap_per_order 315 heap_MB 315 rest_MB 498 peak_MB 1279 peak/heap 4.06 peak/rest 2.57 snapshot_MB 69
+open 1000000 client_id yes heap_per_order 495 heap_MB 495 rest_MB 670 peak_MB 1980 peak/heap 4.00 peak/rest 2.96 snapshot_MB 80
+open 4000000 client_id no heap_per_order 315 heap_MB 1258 rest_MB 2496 peak_MB 5271 peak/heap 4.19 peak/rest 2.11 snapshot_MB 252
+open 4000000 client_id yes heap_per_order 494 heap_MB 1978 rest_MB 2740 peak_MB 8506 peak/heap 4.30 peak/rest 3.10 snapshot_MB 316
+open 1000000 client_id no heap_per_order 315 heap_MB 315 rest_MB 608 peak_MB 1280 peak/heap 4.06 peak/rest 2.11 snapshot_MB 69
+open 1000000 client_id yes heap_per_order 494 heap_MB 494 rest_MB 740 peak_MB 1964 peak/heap 3.97 peak/rest 2.65 snapshot_MB 80
+open 4000000 client_id no heap_per_order 315 heap_MB 1258 rest_MB 2411 peak_MB 5588 peak/heap 4.44 peak/rest 2.32 snapshot_MB 252
+open 4000000 client_id yes heap_per_order 494 heap_MB 1978 rest_MB 2671 peak_MB 8408 peak/heap 4.25 peak/rest 3.15 snapshot_MB 316
+open 1000000 client_id no heap_per_order 315 heap_MB 315 rest_MB 567 peak_MB 1365 peak/heap 4.33 peak/rest 2.41 snapshot_MB 69
+open 1000000 client_id yes heap_per_order 495 heap_MB 495 rest_MB 848 peak_MB 1974 peak/heap 3.99 peak/rest 2.33 snapshot_MB 80
+open 4000000 client_id no heap_per_order 315 heap_MB 1258 rest_MB 2127 peak_MB 5256 peak/heap 4.18 peak/rest 2.47 snapshot_MB 252
+open 4000000 client_id yes heap_per_order 494 heap_MB 1977 rest_MB 3099 peak_MB 8371 peak/heap 4.23 peak/rest 2.70 snapshot_MB 316
