@@ -14,8 +14,10 @@ type Reply struct {
 	Kind    book.CommandKind
 	OrderID book.OrderID
 	// Events is the book's own buffer: it is valid only until Sink.Reply
-	// returns, and the sink must not keep or modify it.
+	// returns, and the sink must not keep or modify it. It and Trades are as in
+	// Result.
 	Events []book.Event
+	Trades int
 	Status OrderStatus
 	Err    error
 }
@@ -54,7 +56,7 @@ func (e *Engine) prepareOrder(ctx context.Context, o NewOrder) (m *market, cmd b
 	}
 	cmd = book.Command{
 		Kind: book.CommandNewOrder, OrderID: m.layout.orderID(counter, m.index),
-		Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty,
+		Side: o.Side, Type: o.Type, TIF: o.TIF, Price: o.Price, Qty: o.Qty, StopPrice: o.StopPrice,
 		Owner: uint32(o.Account), AllowSelfTrade: e.allowSelfTrade,
 	}
 	if r := cmd.Validate(); r != book.ReasonNone {
@@ -78,7 +80,7 @@ func (e *Engine) prepareCancel(id book.OrderID) (*market, book.Command, error) {
 
 // prepareAmend checks amend a and finds its order's market.
 func (e *Engine) prepareAmend(a Amend) (*market, book.Command, error) {
-	cmd := book.Command{Kind: book.CommandAmend, OrderID: a.OrderID, AllowSelfTrade: e.allowSelfTrade, Price: a.Price, Qty: a.Qty}
+	cmd := book.Command{Kind: book.CommandAmend, OrderID: a.OrderID, AllowSelfTrade: e.allowSelfTrade, Price: a.Price, Qty: a.Qty, StopPrice: a.StopPrice}
 	m, ok := e.marketOf(a.OrderID)
 	if !ok {
 		return nil, cmd, ErrUnknownOrder

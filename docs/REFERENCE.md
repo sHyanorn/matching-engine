@@ -64,6 +64,7 @@ flowchart LR
 | `-queue-size` | 4,096, above 256 symbols 1,048,576 divided among them | Requests that can wait for one symbol |
 | `-allow-self-trade` | off | Lets an account's orders trade with each other, for a load test or a simulation with one key. Without it a new order [stops at one of its own account](API.md#orders-of-one-account) |
 | `-trades` | 100,000, above 64 symbols 6,400,000 divided among them | How many trades each symbol holds, for clients and for the operator after a break ([how many you need](API.md#the-operator)) |
+| `-max-stops` | 500 | How many [stop orders](API.md#stop-orders) an account can have parked on each symbol. A lower number leaves those that are parked ([D143](DECISIONS.md)). One trade can reach those of all accounts, and [holds the symbol up](BENCHMARKS.md#stop-orders) meanwhile |
 | `-operator-addr` | off | Address of [the operator's routes](API.md#the-operator). Needs a key of the operator's in `-keys` |
 | `-shutdown-timeout` | `10s` | How long a shutdown waits for requests in flight |
 | `-oe-addr` | off | Address of the [binary order entry](API.md#binary-order-entry-oe1), for at most 256 symbols |
@@ -116,7 +117,7 @@ If a symbol was once started at the index of another, both cannot be served from
 
 ## Limits on price and quantity
 
-Without limits the engine takes any price and quantity from 1 to 1,000,000,000, so a slip of a few zeros rests or trades. `-limits-file FILE` holds new orders and [amends](API.md#patch-v1ordersid) to a range for each symbol ([D094](DECISIONS.md)):
+Without limits the engine takes any price and quantity from 1 to 1,000,000,000, so a slip of a few zeros rests or trades. `-limits-file FILE` holds the prices, stop prices and quantities of new orders and [amends](API.md#patch-v1ordersid) to a range for each symbol ([D094](DECISIONS.md)):
 
 ```text
 # symbol, then price in ticks and quantity in lots, both ends included
@@ -124,8 +125,9 @@ ACME price=8000:12000 qty=1:5000
 ZETA qty=1:100
 ```
 
-- An order or an amend outside gets `400 invalid_price` or `400 invalid_qty`, and the message gives the range. Nothing is applied.
-- A market order has no price, so only its quantity is limited. It trades at whatever prices rest in the book.
+- An order or an amend outside gets `400 invalid_price`, `400 invalid_stop_price` or `400 invalid_qty`, and the message gives the range. Nothing is applied.
+- A market order has no price, so only its quantity is limited, and its stop price if it has one. It trades at whatever prices rest in the book.
+- A [stop order](API.md#stop-orders) is looked at when it is sent, and not again when it is triggered.
 - A range left out, and a symbol without a line, is as wide as the engine allows. The start log names the symbols without limits.
 - The engine does not start if a line names a symbol it does not serve, names one again, or has a range that is not two whole numbers with the lower first. The error gives the number of every such line.
 - The file is read at the start only, so a change takes a restart. **Orders already open stay, also outside the new limits, and can trade.** [Cancel them](API.md#post-v1operatorcancel) if they should not. A retry of an order that was taken still gets that order.
@@ -379,9 +381,12 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /keys/keys
 ```
 
-- **From v0.4.0 to v0.5.0,** and the same from v0.3.0 and v0.3.1.
-  - **The directory** opens as it is, with its orders, books and trades. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know amends. They end with `command log version 6, this engine reads 2 to 5`, or `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot, and change nothing. So the only way back is the copy made before. A first start that fails leaves the directory as it was ([D125](DECISIONS.md)).
-  - **Clients** need no change if they skip fields they do not know and send a valid key, or none, when they open `/v1/stream`. [The release notes](releases/v0.5.0.md#what-clients-can-meet) list all that is new to them.
+- **From v0.5.0.**
+  - **The directory** opens as it is, with its orders, books, trades and positions. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know stop orders. v0.5.0 ends with `command log version 7, this engine reads 2 to 6`, or `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot, and changes nothing. So the only way back is the copy made before, which has no stop orders. A first start that fails leaves the directory as it was ([D137](DECISIONS.md)).
+  - **Clients** need no change if they skip fields and events they do not know. [The release notes](releases/NEXT-stop.md#what-clients-can-meet) list all that is new to them.
+- **From v0.4.0,** and the same from v0.3.0 and v0.3.1. What is said of v0.5.0 holds here too, and three things more:
+  - **The way back** is the copy alone here too. These versions end with `command log version 7, this engine reads 2 to 5`, or `snapshot version 5, this engine reads 1 to 3`.
+  - **Clients** must send a valid key, or none, when they open `/v1/stream`. [The notes of v0.5.0](releases/v0.5.0.md#what-clients-can-meet) list what else it brought them.
   - **Afterwards** make a new backup, as a restored one of v0.4.0 [can give out old order IDs again](#backup-and-restore).
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
@@ -407,6 +412,7 @@ A machine that slept or a virtual machine that was paused can log the same line.
 | Open orders | 315 bytes each, and the `client_id` below ([measured](../bench-results/open-orders/README.md)) |
 | Finished orders | The last 100,000 of each symbol, 157 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
 | Trades | The last 100,000 of each symbol, 88 bytes each. Above 64 symbols 6,400,000 divided among them ([D091](DECISIONS.md)) |
+| Triggered [stop orders](API.md#stop-orders) | As many as finished orders, 32 bytes each ([D137](DECISIONS.md)) |
 | Accounts | 102 bytes for each symbol on which an account ever had an order that traded or ended ([D131](DECISIONS.md)) |
 | `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
 

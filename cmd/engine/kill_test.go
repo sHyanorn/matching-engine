@@ -164,7 +164,8 @@ func change(c *http.Client, method, url, body string) outcome {
 // TestKillUnderLoad kills the engine process six times while all that changes
 // an order goes on at once, on two symbols: traders of three accounts, whose
 // orders stop at their own, send orders that trade with each other, amends and
-// cancels, the operator halts and resumes the symbols and cancels all orders
+// cancels, those of the last account also stop orders, which the trades of all
+// trigger, the operator halts and resumes the symbols and cancels all orders
 // of account 2, and streams of account 1 that ask for cancel_on_disconnect
 // break. After each restart on the same data directory every acknowledged
 // command has survived (D017, D031): every trade, each account's list of open
@@ -256,6 +257,10 @@ func killUnderLoad(t *testing.T, idle []string) {
 	if stream.killed == 0 || stream.sweeps == stream.killed || operator.count < 50 {
 		t.Errorf("%d streams that asked for the cancels broke, %d of them by a kill, want some of both; the operator canceled %d orders, want many", stream.sweeps, stream.killed, operator.count)
 	}
+	if s := f.stops; s.triggered < 100 || s.canceled < 20 || s.amended < 30 || s.refused < 1 {
+		t.Errorf("%v; want many of each", &s)
+	}
+	t.Log(&f.stops)
 	t.Logf("%d orders acknowledged, %d of the answers thrown away; %d amends, %d answers thrown away; %d and %d trades; %d orders stopped at one of their account, %d of them after a trade; %d streams broke that asked for the cancels, %d by a kill; the operator canceled %d orders in %d requests; %d connections cut, %d subscriptions",
 		acked, thrown, f.amends, amends, len(f.tape["BTC-USD"]), len(f.tape["ETH-USD"]), f.stopped, f.partly, stream.sweeps, stream.killed, operator.count, operator.sweeps, network.cuts.Load(), joins)
 }

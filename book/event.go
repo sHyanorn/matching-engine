@@ -25,16 +25,24 @@ const (
 	// EventDequeued: an order that queues again after an amend has left its
 	// old place. It follows the EventAmended.
 	EventDequeued EventKind = 7
+	// EventParked: an order with a stop price waits beside the book, or
+	// waits again after an amend.
+	EventParked EventKind = 8
+	// EventTriggered: a trade reached the stop price of a parked order, which
+	// now enters matching.
+	EventTriggered EventKind = 9
 )
 
 var eventKindNames = [...]string{
-	EventAccepted: "accepted",
-	EventRejected: "rejected",
-	EventTrade:    "trade",
-	EventRested:   "rested",
-	EventCanceled: "canceled",
-	EventAmended:  "amended",
-	EventDequeued: "dequeued",
+	EventAccepted:  "accepted",
+	EventRejected:  "rejected",
+	EventTrade:     "trade",
+	EventRested:    "rested",
+	EventCanceled:  "canceled",
+	EventAmended:   "amended",
+	EventDequeued:  "dequeued",
+	EventParked:    "parked",
+	EventTriggered: "triggered",
 }
 
 // String returns the snake_case name, such as "trade" (also the WebSocket
@@ -51,25 +59,32 @@ func (k EventKind) String() string { return enumString(eventKindNames[:], k, "Ev
 //
 // Fields used by each Kind; every other field is zero:
 //
-//	Kind      OrderID  MakerID    Side        Price             Qty        Reason  LevelSide, LevelQty, LevelOrders
-//	Accepted  order    -          order side  limit; market: 0  submitted  -       -
-//	Rejected  command  -          -           -                 -          why     -
-//	Trade     taker    maker      taker side  maker's price     traded     -       maker's level
-//	Rested    order    -          order side  limit             resting    -       order's level
-//	Canceled  order    -          order side  limit; market: 0  removed    why     order's level, if it rested
-//	Amended   order    remaining  order side  new limit         new total  -       order's level, if it kept its place
-//	Dequeued  order    -          order side  old limit         old rest   -       order's old level
+//	Kind       OrderID  MakerID    Side        Price             Qty        Reason  LevelSide, LevelQty, LevelOrders
+//	Accepted   order    -          order side  limit; market: 0  submitted  -       -
+//	Rejected   command  -          -           -                 -          why     -
+//	Trade      taker    maker      taker side  maker's price     traded     -       maker's level
+//	Rested     order    -          order side  limit             resting    -       order's level
+//	Canceled   order    -          order side  limit; market: 0  removed    why     order's level, if it rested
+//	Amended    order    remaining  order side  new limit         new total  -       order's level, if it kept its place there
+//	  parked   order    remaining  order side  new; market: 0    new total  -       -, stop price, 1 if it lost its place
+//	Dequeued   order    -          order side  old limit         old rest   -       order's old level
+//	Parked     order    -          order side  limit; market: 0  waiting    -       -, stop price, -
+//	Triggered  order    -          order side  limit; market: 0  entering   -       -, stop price, -
 //
 // Seq and Timestamp are set on every event. A Rejected event echoes the
 // command's OrderID, which may be 0 and says nothing about any resting order
 // with that ID. A Canceled event's Reason is [ReasonUserCancel],
 // [ReasonOperatorCancel] or [ReasonAmended] for a resting order, and
 // [ReasonIOCRemainder] for an IOC or market remainder or [ReasonSelfTrade]
-// for one of any order, neither of which rests.
+// for one of any order, neither of which rests. A Rejected event for
+// [ReasonStopReached] has the Price of the last trade.
 //
 // An Amended event has two quantities: Qty is the order's new total, and
 // [Event.Remaining] what is open of it, before any trade the amend makes. It
-// stands in the place of MakerID, which keeps the event at 64 bytes.
+// stands in the place of MakerID, which keeps the event at 64 bytes. For the
+// same reason the [Event.StopPrice] of a parked order stands in the place of
+// LevelQty, in its Amended event too, and there LevelOrders is 1 if the order
+// lost its place ([Event.Requeued]).
 //
 // LevelSide, LevelQty and LevelOrders put L2 changes into the stream. An
 // event that changed the resting book sets LevelSide to the side of the one
@@ -119,9 +134,25 @@ func (e Event) Remaining() Qty {
 	return Qty(e.MakerID)
 }
 
+// StopPrice returns the stop price in a Parked or Triggered event and in the
+// Amended event of a parked order, and 0 for any other event.
+func (e Event) StopPrice() Price {
+	switch e.Kind {
+	case EventParked, EventTriggered, EventAmended:
+		if !e.LevelSide.Valid() {
+			return Price(e.LevelQty)
+		}
+	default:
+	}
+	return 0
+}
+
 // Requeued reports whether e is an Amended event of an order that lost its
-// place and queues again.
-func (e Event) Requeued() bool { return e.Kind == EventAmended && !e.LevelSide.Valid() }
+// place: one in the book, which then queues again, or a parked one, which now
+// stands behind the others with its stop price.
+func (e Event) Requeued() bool {
+	return e.Kind == EventAmended && !e.LevelSide.Valid() && (e.LevelQty == 0 || e.LevelOrders == 1)
+}
 
 // LevelUpdate returns the price level e changed, and false if e did not
 // change the resting book (its LevelSide is not a valid side).

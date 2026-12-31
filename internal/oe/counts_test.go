@@ -16,6 +16,7 @@ type counted struct {
 	symbol string             // of an order
 	id     book.OrderID       // of a cancel or an amend
 	events int                // how many
+	trades int                // of an order or an amend
 	status engine.OrderStatus // of a cancel or an amend
 	err    error
 	next   uint64 // the session's next server_seq when it was counted
@@ -38,16 +39,16 @@ func (r *recorder) add(c counted) {
 	r.mu.Unlock()
 }
 
-func (r *recorder) CountOrder(symbol string, events []book.Event, err error) {
-	r.add(counted{symbol: symbol, events: len(events), err: err})
+func (r *recorder) CountOrder(symbol string, events []book.Event, trades int, err error) {
+	r.add(counted{symbol: symbol, events: len(events), trades: trades, err: err})
 }
 
 func (r *recorder) CountCancel(id book.OrderID, events []book.Event, status engine.OrderStatus, err error) {
 	r.add(counted{kind: book.CommandCancel, id: id, events: len(events), status: status, err: err})
 }
 
-func (r *recorder) CountAmend(id book.OrderID, events []book.Event, status engine.OrderStatus, err error) {
-	r.add(counted{kind: book.CommandAmend, id: id, events: len(events), status: status, err: err})
+func (r *recorder) CountAmend(id book.OrderID, events []book.Event, trades int, status engine.OrderStatus, err error) {
+	r.add(counted{kind: book.CommandAmend, id: id, events: len(events), trades: trades, status: status, err: err})
 }
 
 // take returns what was counted since the last call.
@@ -63,9 +64,9 @@ func (r *recorder) take() []counted {
 // order's.
 func countedReply(symbol string, r engine.Reply) counted {
 	if r.Kind != book.CommandNewOrder {
-		return counted{kind: r.Kind, id: r.OrderID, events: len(r.Events), status: r.Status, err: r.Err}
+		return counted{kind: r.Kind, id: r.OrderID, events: len(r.Events), trades: r.Trades, status: r.Status, err: r.Err}
 	}
-	return counted{symbol: symbol, events: len(r.Events), err: r.Err}
+	return counted{symbol: symbol, events: len(r.Events), trades: r.Trades, err: r.Err}
 }
 
 // feed has c's reader take the frames, and returns what the session then

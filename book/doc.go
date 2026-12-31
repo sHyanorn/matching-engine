@@ -31,15 +31,17 @@
 // Every command produces exactly one of these event sequences:
 //
 //	new order X:  Rejected(X)
-//	           |  Accepted(X) Trade(taker=X)* [ Rested(X) | Canceled(X, ioc_remainder or self_trade) ]
+//	           |  Accepted(X) Trade(taker=X)* [ Rested(X) | Canceled(X, ioc_remainder or self_trade) ] stops
+//	           |  Accepted(X) Parked(X)
 //	cancel X:     Rejected(X)
 //	           |  Canceled(X, user_cancel), or operator_cancel for the operator's cancel
-//	amend X:      none, if X has that price and quantity
+//	amend X:      none, if X has those prices and that quantity
 //	           |  Rejected(X)
 //	           |  Canceled(X, amended)
 //	           |  Amended(X)
-//	           |  Amended(X) Dequeued(X) Trade(taker=X)* [ Rested(X) | Canceled(X, self_trade) ]
+//	           |  Amended(X) Dequeued(X) Trade(taker=X)* [ Rested(X) | Canceled(X, self_trade) ] stops
 //	any other X:  Rejected(X, invalid_command)
+//	stops:        ( Triggered(Y) Trade(taker=Y)* [ Rested(Y) | Canceled(Y, ioc_remainder or self_trade) ] )*
 //
 // Rejected means the command changed nothing. After Accepted, trades come
 // best price first and, within one price, in time priority (arrival order).
@@ -66,6 +68,32 @@
 // its place. A FOK order that would reach one before it is filled is
 // Rejected(self_trade).
 //
+// # Stop orders
+//
+// A new order with a [Command.StopPrice] is parked: it stands beside the
+// book, where no depth shows it and nobody trades with it, until a trade
+// reaches its stop price. A trade at that price or above it reaches a buy, and
+// one at that price or below it a sell. An order whose stop price the last
+// trade of the book has reached already is Rejected(stop_reached).
+//
+// The orders that the trades of a command reach are triggered at its end, one
+// by one: a buy and a sell in turns, a buy first, and among the buys the one
+// with the lowest stop price, among the sells the one with the highest, and
+// the one that was parked first at each. Each is matched as a new order would
+// be, at the time the command was applied, but with the Timestamp of its own
+// command, and with the command's AllowSelfTrade. Those that its trades reach
+// join the others. So once a command is done, no order is parked that a trade
+// has reached since it was parked.
+//
+// An amend of a parked order names its stop price, its limit price if it is
+// not a Market order, and its quantity. With less quantity and the same prices
+// it keeps its place at its stop price, and otherwise it goes behind the
+// others there, in one Amended event. An amend that names a stop price for an order in the book, or
+// none for a parked one, is Rejected(amend_mismatch).
+//
+// With N orders in the book and S parked before it, a command has at most
+// N + 3S + 4 events.
+//
 // # Quantity conservation
 //
 // Every quantity movement is an explicit event field, so for every accepted
@@ -77,8 +105,8 @@
 //	         + Remaining(X)
 //
 // where Total(X) is the Qty of its last Amended event, or of its Accepted
-// without one, and Remaining(X) is the order's Remaining while it rests and 0
-// once it has left the book. Events that change the resting book also carry the new
+// without one, and Remaining(X) is the order's Remaining while it rests or is
+// parked, and 0 once it has left the book. Events that change the resting book also carry the new
 // total of the level they changed ([Event.LevelUpdate]), so L2 depth can be
 // followed from the event stream alone.
 //

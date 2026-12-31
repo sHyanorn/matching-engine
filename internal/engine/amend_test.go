@@ -89,7 +89,7 @@ func TestAmendRefused(t *testing.T) {
 	ctx := context.Background()
 	r := newAmendRig(t, Config{Limits: map[string]Limits{"A": {MinPrice: 90, MaxPrice: 110, MinQty: 2, MaxQty: 50}}})
 	id := r.place(of(1, limitOrder("A", book.Buy, 100, 5)))
-	r.amend(Amend{1, id, 101, 6, 1})
+	r.amend(Amend{1, id, 101, 6, 1, 0})
 	filled := r.place(of(1, limitOrder("A", book.Buy, 105, 5)))
 	r.place(of(2, limitOrder("A", book.Sell, 105, 5)))
 	other := r.place(of(2, limitOrder("A", book.Sell, 109, 5)))
@@ -100,19 +100,19 @@ func TestAmendRefused(t *testing.T) {
 		reason book.Reason
 		logged bool
 	}{
-		{"another account's order", Amend{1, other, 108, 5, 1}, ErrUnknownOrder, 0, true},
-		{"an order never issued", Amend{1, makeOrderID(1000, 0), 100, 5, 1}, ErrUnknownOrder, 0, false},
-		{"order 0", Amend{1, 0, 100, 5, 1}, ErrUnknownOrder, 0, false},
-		{"a filled order", Amend{1, filled, 104, 5, 1}, ErrOrderFinished, 0, true},
-		{"number 0", Amend{1, id, 100, 5, 0}, ErrAmendStale, 0, true},
-		{"the number of the amend before, with other values", Amend{1, id, 100, 5, 1}, ErrAmendStale, 0, true},
-		{"a number too far", Amend{1, id, 100, 5, 3}, ErrAmendStale, 0, true},
-		{"the price and quantity it has, with a number too far", Amend{1, id, 101, 6, 3}, ErrAmendStale, 0, true},
-		{"a price above the limits", Amend{1, id, 111, 5, 2}, nil, book.ReasonInvalidPrice, false},
-		{"a price below the limits", Amend{1, id, 89, 5, 2}, nil, book.ReasonInvalidPrice, false},
-		{"no price", Amend{1, id, 0, 5, 2}, nil, book.ReasonInvalidPrice, false},
-		{"a quantity above the limits", Amend{1, id, 100, 51, 2}, nil, book.ReasonInvalidQty, false},
-		{"a quantity below the limits", Amend{1, id, 100, 1, 2}, nil, book.ReasonInvalidQty, false},
+		{"another account's order", Amend{1, other, 108, 5, 1, 0}, ErrUnknownOrder, 0, true},
+		{"an order never issued", Amend{1, makeOrderID(1000, 0), 100, 5, 1, 0}, ErrUnknownOrder, 0, false},
+		{"order 0", Amend{1, 0, 100, 5, 1, 0}, ErrUnknownOrder, 0, false},
+		{"a filled order", Amend{1, filled, 104, 5, 1, 0}, ErrOrderFinished, 0, true},
+		{"number 0", Amend{1, id, 100, 5, 0, 0}, ErrAmendStale, 0, true},
+		{"the number of the amend before, with other values", Amend{1, id, 100, 5, 1, 0}, ErrAmendStale, 0, true},
+		{"a number too far", Amend{1, id, 100, 5, 3, 0}, ErrAmendStale, 0, true},
+		{"the price and quantity it has, with a number too far", Amend{1, id, 101, 6, 3, 0}, ErrAmendStale, 0, true},
+		{"a price above the limits", Amend{1, id, 111, 5, 2, 0}, nil, book.ReasonInvalidPrice, false},
+		{"a price below the limits", Amend{1, id, 89, 5, 2, 0}, nil, book.ReasonInvalidPrice, false},
+		{"no price", Amend{1, id, 0, 5, 2, 0}, nil, book.ReasonInvalidPrice, false},
+		{"a quantity above the limits", Amend{1, id, 100, 51, 2, 0}, nil, book.ReasonInvalidQty, false},
+		{"a quantity below the limits", Amend{1, id, 100, 1, 2, 0}, nil, book.ReasonInvalidQty, false},
 	} {
 		about := tc.a.OrderID
 		before := r.state(about)
@@ -136,7 +136,7 @@ func TestAmendRefused(t *testing.T) {
 			t.Errorf("%s: left\n%s\nwant\n%s", tc.name, after, before)
 		}
 	}
-	if res := r.amend(Amend{1, id, 100, 5, 2}); res.Status.Amends != 2 || res.Status.Price != 100 || res.Status.Qty != 5 {
+	if res := r.amend(Amend{1, id, 100, 5, 2, 0}); res.Status.Amends != 2 || res.Status.Price != 100 || res.Status.Qty != 5 {
 		t.Errorf("the next amend after all of them: %+v", res.Status)
 	}
 }
@@ -161,15 +161,15 @@ func TestAmendSentAgain(t *testing.T) {
 		}
 		return res.Status
 	}
-	again("the values it was placed with", Amend{1, id, 100, 5, 1})
-	first := Amend{1, id, 100, 4, 1}
+	again("the values it was placed with", Amend{1, id, 100, 5, 1, 0})
+	first := Amend{1, id, 100, 4, 1, 0}
 	if res := r.amend(first); len(res.Events) != 1 || res.Events[0].Requeued() || res.Status.Amends != 1 {
 		t.Fatalf("less quantity: %+v", res)
 	}
 	again("at once", first)
-	again("with the next number", Amend{1, id, 100, 4, 2})
+	again("with the next number", Amend{1, id, 100, 4, 2, 0})
 
-	second := Amend{1, id, 100, 6, 2}
+	second := Amend{1, id, 100, 6, 2, 0}
 	if res := r.amend(second); len(res.Events) != 3 || res.Events[2].LevelOrders != 2 {
 		t.Fatalf("more quantity: %+v", res)
 	}
@@ -187,7 +187,7 @@ func TestAmendSentAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	again("in a halt", second)
-	if _, err := r.e.AmendOrder(ctx, Amend{1, id, 99, 6, 3}); !errors.Is(err, ErrHalted) {
+	if _, err := r.e.AmendOrder(ctx, Amend{1, id, 99, 6, 3, 0}); !errors.Is(err, ErrHalted) {
 		t.Errorf("another amend in a halt: %v", err)
 	}
 	if err := r.e.Halt(ctx, "A", false); err != nil {
@@ -205,21 +205,21 @@ func TestAmendSentAgain(t *testing.T) {
 	}
 	again("after a restart from a snapshot", second)
 
-	last := Amend{1, id, 100, 2, 3} // as much as has traded
+	last := Amend{1, id, 100, 2, 3, 0} // as much as has traded
 	if res := r.amend(last); len(res.Events) != 1 || res.Status.State != StateCanceled || res.Status.Reason != book.ReasonAmended {
 		t.Fatalf("no more than has traded: %+v", res)
 	}
 	again("after it ended the order", last)
-	if _, err := r.e.AmendOrder(ctx, Amend{1, id, 100, 9, 4}); !errors.Is(err, ErrOrderFinished) {
+	if _, err := r.e.AmendOrder(ctx, Amend{1, id, 100, 9, 4, 0}); !errors.Is(err, ErrOrderFinished) {
 		t.Errorf("an amend of the ended order: %v", err)
 	}
 
 	id = r.place(of(1, limitOrder("A", book.Buy, 90, 5)))
 	r.place(of(2, limitOrder("A", book.Sell, 95, 5)))
-	if res := r.amend(Amend{1, id, 95, 5, 1}); res.Status.State != StateFilled || res.FirstTrade != 3 {
+	if res := r.amend(Amend{1, id, 95, 5, 1, 0}); res.Status.State != StateFilled || res.FirstTrade != 3 {
 		t.Fatalf("a price that crosses: %+v", res)
 	}
-	again("after it filled the order", Amend{1, id, 95, 5, 1})
+	again("after it filled the order", Amend{1, id, 95, 5, 1, 0})
 }
 
 // TestRefusedAmendSentAgain: an amend that would trade is held up on its way,
@@ -234,7 +234,7 @@ func TestRefusedAmendSentAgain(t *testing.T) {
 	post := of(1, limitOrder("A", book.Buy, 95, 5))
 	post.TIF, post.ClientID = book.PostOnly, "p"
 	id := r.place(post)
-	r.amend(Amend{1, id, 96, 5, 1})
+	r.amend(Amend{1, id, 96, 5, 1, 0})
 	refused := func(when string, a Amend, why error, next string) {
 		t.Helper()
 		before, _, _ := r.e.Order(ctx, id)
@@ -247,7 +247,7 @@ func TestRefusedAmendSentAgain(t *testing.T) {
 		}
 	}
 	ask := r.place(of(2, limitOrder("A", book.Sell, 105, 5)))
-	late := Amend{1, id, 105, 5, 2}
+	late := Amend{1, id, 105, 5, 2, 0}
 	const next = "the next number is 3"
 	if _, err := r.e.AmendOrder(ctx, late); !errors.Is(err, ErrWouldTrade) || !strings.HasSuffix(err.Error(), next) {
 		t.Fatalf("to a price that trades: %v, want %v", err, ErrWouldTrade)
@@ -256,8 +256,8 @@ func TestRefusedAmendSentAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("at once", late, ErrWouldTrade, next)
-	refused("the number with another quantity", Amend{1, id, 105, 4, 2}, ErrAmendStale, "the next is 3")
-	refused("the number with what the order has", Amend{1, id, 96, 5, 2}, ErrAmendStale, "the next is 3")
+	refused("the number with another quantity", Amend{1, id, 105, 4, 2, 0}, ErrAmendStale, "the next is 3")
+	refused("the number with what the order has", Amend{1, id, 96, 5, 2, 0}, ErrAmendStale, "the next is 3")
 	if err := r.e.Halt(ctx, "A", true); err != nil {
 		t.Fatal(err)
 	}
@@ -277,19 +277,19 @@ func TestRefusedAmendSentAgain(t *testing.T) {
 	}
 	refused("after a restart from a snapshot", late, ErrWouldTrade, next)
 
-	if res := r.amend(Amend{1, id, 97, 5, 3}); len(res.Events) != 3 || res.Status.Amends != 3 {
+	if res := r.amend(Amend{1, id, 97, 5, 3, 0}); len(res.Events) != 3 || res.Status.Amends != 3 {
 		t.Errorf("the next amend: %+v", res)
 	}
 	refused("after the next one", late, ErrAmendStale, "the next is 4")
 	r.place(of(2, limitOrder("A", book.Sell, 105, 5)))
-	if _, err := r.e.AmendOrder(ctx, Amend{1, id, 105, 5, 4}); !errors.Is(err, ErrWouldTrade) {
+	if _, err := r.e.AmendOrder(ctx, Amend{1, id, 105, 5, 4, 0}); !errors.Is(err, ErrWouldTrade) {
 		t.Fatal(err)
 	}
 	if _, err := r.e.CancelOrder(ctx, 1, id); err != nil {
 		t.Fatal(err)
 	}
-	refused("after the order ended", Amend{1, id, 105, 5, 4}, ErrOrderFinished, "")
-	refused("after the order ended, what it had", Amend{1, id, 97, 5, 4}, ErrOrderFinished, "")
+	refused("after the order ended", Amend{1, id, 105, 5, 4, 0}, ErrOrderFinished, "")
+	refused("after the order ended, what it had", Amend{1, id, 97, 5, 4, 0}, ErrOrderFinished, "")
 	if n := len(r.e.markets[0].orders.refused); n != 0 {
 		t.Errorf("%d refused amends are remembered, and no order is open that had one", n)
 	}
@@ -314,8 +314,8 @@ func TestAmendUnderOtherLimits(t *testing.T) {
 		post.TIF = book.PostOnly
 		only := r.place(post)
 		r.place(of(2, limitOrder("A", book.Sell, 105, 9)))
-		r.amend(Amend{1, kept, 100, 8, 1})
-		r.amend(Amend{1, moved, 101, 9, 1})
+		r.amend(Amend{1, kept, 100, 8, 1, 0})
+		r.amend(Amend{1, moved, 101, 9, 1, 0})
 		refused := func(why error, a Amend) {
 			t.Helper()
 			if _, err := r.e.AmendOrder(ctx, a); !errors.Is(err, why) {
@@ -325,12 +325,12 @@ func TestAmendUnderOtherLimits(t *testing.T) {
 				}
 			}
 		}
-		refused(ErrWouldTrade, Amend{1, only, 105, 9, 1})
-		refused(nil, Amend{1, kept, 111, 9, 2})
+		refused(ErrWouldTrade, Amend{1, only, 105, 9, 1, 0})
+		refused(nil, Amend{1, kept, 111, 9, 2, 0})
 		if err := r.e.Halt(ctx, "A", true); err != nil {
 			t.Fatal(err)
 		}
-		refused(ErrHalted, Amend{1, kept, 101, 9, 2})
+		refused(ErrHalted, Amend{1, kept, 101, 9, 2, 0})
 		if err := r.e.Halt(ctx, "A", false); err != nil {
 			t.Fatal(err)
 		}
@@ -347,8 +347,8 @@ func TestAmendUnderOtherLimits(t *testing.T) {
 			t.Errorf("snapshot %v: the restart under other limits has another state", snapshot)
 		}
 		r.start()
-		refused(nil, Amend{1, kept, 100, 7, 2})
-		if res := r.amend(Amend{1, moved, 1000, 100, 2}); len(res.Events) < 3 {
+		refused(nil, Amend{1, kept, 100, 7, 2, 0})
+		if res := r.amend(Amend{1, moved, 1000, 100, 2, 0}); len(res.Events) < 3 {
 			t.Errorf("an amend within the new limits: %+v", res)
 		}
 	}
@@ -364,7 +364,7 @@ func TestAmendedOrderAnswersToItsClientID(t *testing.T) {
 	o := of(1, limitOrder("A", book.Buy, 100, 5))
 	o.ClientID = "c-1"
 	id := r.place(o)
-	r.amend(Amend{1, id, 101, 7, 1})
+	r.amend(Amend{1, id, 101, 7, 1, 0})
 	changed := o
 	changed.Price, changed.Qty = 101, 7
 	check := func(when string) {
@@ -398,9 +398,9 @@ func TestTradesOfAnAmendedOrder(t *testing.T) {
 	id := r.place(of(1, limitOrder("A", book.Buy, 100, 10)))
 	r.place(of(2, limitOrder("A", book.Sell, 100, 3))) // 3 as maker
 	r.place(of(3, limitOrder("A", book.Sell, 102, 4)))
-	r.amend(Amend{1, id, 102, 12, 1})                  // 4 as taker, 5 left
+	r.amend(Amend{1, id, 102, 12, 1, 0})               // 4 as taker, 5 left
 	r.place(of(2, limitOrder("A", book.Sell, 101, 1))) // 1 as maker
-	r.amend(Amend{1, id, 102, 9, 2})                   // 1 left
+	r.amend(Amend{1, id, 102, 9, 2, 0})                // 1 left
 	r.place(of(2, limitOrder("A", book.Sell, 101, 5))) // 1 as maker
 	page, err := r.e.SettledTrades(context.Background(), "A", 0, 100, 0)
 	if err != nil {
@@ -441,13 +441,13 @@ func TestAmendsWithinABatch(t *testing.T) {
 		want   error
 		events int
 	}{
-		{Amend{1, id, 101, 5, 1}, nil, 3},
-		{Amend{1, id, 101, 5, 1}, nil, 0},           // sent again
-		{Amend{1, id, 100, 5, 1}, ErrAmendStale, 0}, // what the order had before the batch
-		{Amend{1, id, 100, 5, 2}, nil, 3},
-		{Amend{1, id, 100, 4, 3}, nil, 1},
-		{Amend{1, id, 100, 4, 4}, nil, 0},
-		{Amend{1, id, 100, 3, 4}, nil, 1},
+		{Amend{1, id, 101, 5, 1, 0}, nil, 3},
+		{Amend{1, id, 101, 5, 1, 0}, nil, 0},           // sent again
+		{Amend{1, id, 100, 5, 1, 0}, ErrAmendStale, 0}, // what the order had before the batch
+		{Amend{1, id, 100, 5, 2, 0}, nil, 3},
+		{Amend{1, id, 100, 4, 3, 0}, nil, 1},
+		{Amend{1, id, 100, 4, 4, 0}, nil, 0},
+		{Amend{1, id, 100, 3, 4, 0}, nil, 1},
 	}
 	for _, s := range steps {
 		if err := r.e.SendAmend(replies, 0, s.a); err != nil {
@@ -480,11 +480,11 @@ func TestAmendsWithinABatch(t *testing.T) {
 		want   error
 		events int
 	}{
-		{Amend{1, only, 105, 5, 1}, ErrWouldTrade, 1},
-		{Amend{1, only, 105, 5, 1}, ErrWouldTrade, 0},
-		{Amend{1, only, 96, 5, 1}, ErrAmendStale, 0},
-		{Amend{1, only, 96, 5, 2}, nil, 3},
-		{Amend{1, only, 105, 5, 1}, ErrAmendStale, 0},
+		{Amend{1, only, 105, 5, 1, 0}, ErrWouldTrade, 1},
+		{Amend{1, only, 105, 5, 1, 0}, ErrWouldTrade, 0},
+		{Amend{1, only, 96, 5, 1, 0}, ErrAmendStale, 0},
+		{Amend{1, only, 96, 5, 2, 0}, nil, 3},
+		{Amend{1, only, 105, 5, 1, 0}, ErrAmendStale, 0},
 	}
 	for _, s := range refusal {
 		if err := r.e.SendAmend(replies, 0, s.a); err != nil {
@@ -509,7 +509,7 @@ func TestAmendsWithinABatch(t *testing.T) {
 	}
 	<-stalled
 	for range 3 {
-		if err := r.e.SendAmend(replies, 0, Amend{1, id, 100, 3, 5}); err != nil {
+		if err := r.e.SendAmend(replies, 0, Amend{1, id, 100, 3, 5, 0}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -566,7 +566,7 @@ func cancelsAmended(t *testing.T, early int, begin func(e *Engine) (cancel func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.e.SendAmend(replies, 0, Amend{1, ids[early-1], 101, 1, 1}); err != nil {
+	if err := r.e.SendAmend(replies, 0, Amend{1, ids[early-1], 101, 1, 1, 0}); err != nil {
 		t.Fatal(err)
 	}
 	release()

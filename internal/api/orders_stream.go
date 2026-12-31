@@ -17,7 +17,8 @@ import (
 )
 
 // The channel orders of a stream whose handshake presented a key: the fills
-// of the account's orders and the ends of them, on every symbol (D130).
+// of the account's orders, the triggers of those that were parked and the ends
+// of them, on every symbol (D130, D137).
 
 const ordersChannel = "orders"
 
@@ -60,20 +61,20 @@ type ordersMessage struct {
 }
 
 type ownEventJSON struct {
-	Type string `json:"type"` // fill or order
+	Type    string       `json:"type"`               // fill, triggered or order
+	TradeID uint64       `json:"trade_id,omitempty"` // of a fill
+	OrderID book.OrderID `json:"order_id,omitempty"` // of a fill or a trigger
 	*fillJSON
 	Order *orderJSON `json:"order,omitempty"`
 	TS    int64      `json:"ts"`
 }
 
 type fillJSON struct {
-	TradeID   uint64       `json:"trade_id"`
-	OrderID   book.OrderID `json:"order_id"`
-	Side      string       `json:"side"`
-	Price     int64        `json:"price"`
-	Qty       int64        `json:"qty"`
-	FilledQty int64        `json:"filled_qty"`
-	Maker     bool         `json:"maker"`
+	Side      string `json:"side"`
+	Price     int64  `json:"price"`
+	Qty       int64  `json:"qty"`
+	FilledQty int64  `json:"filled_qty"`
+	Maker     bool   `json:"maker"`
 }
 
 // ordersPump is the channel orders of one stream.
@@ -314,10 +315,13 @@ func (st *stream) ping(ctx context.Context) bool {
 
 func toOwnEventJSON(e *engine.AccountEvent) ownEventJSON {
 	if f := e.Fill; f.TradeID != 0 {
-		return ownEventJSON{Type: "fill", TS: e.Timestamp, fillJSON: &fillJSON{
-			TradeID: f.TradeID, OrderID: f.Order, Side: f.Side.String(), Price: int64(f.Price),
+		return ownEventJSON{Type: "fill", TradeID: f.TradeID, OrderID: f.Order, TS: e.Timestamp, fillJSON: &fillJSON{
+			Side: f.Side.String(), Price: int64(f.Price),
 			Qty: int64(f.Qty), FilledQty: int64(f.Filled), Maker: f.Maker,
 		}}
+	}
+	if e.Triggered != 0 {
+		return ownEventJSON{Type: "triggered", OrderID: e.Triggered, TS: e.Timestamp}
 	}
 	o := toOrderJSON(e.Order)
 	return ownEventJSON{Type: "order", TS: e.Timestamp, Order: &o}
