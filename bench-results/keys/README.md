@@ -42,6 +42,23 @@ rule did not ask for more. `orders-60` was run all the same, because the last
 ratio lay on the line and the same engine twice gave as much. During the first
 run 16 minutes of quiet connections were measured on the same machine.
 
+## What a reload takes to name the accounts without a key (D162)
+
+`names.txt`: the answer to a reload with a file that did not change, 40 rounds
+of `names.py` on 2026-12-31, on a cloud VM with 4 vCPUs. `Before` is dcc6c07,
+which reads no symbol for it. The medians, and the median and range of the
+difference in a round:
+
+| Symbols | Accounts with an order on each | Before | Now | Now takes longer by |
+|---|---|---|---|---|
+| 1 | 20 | 0.22 ms | 0.23 ms | 0.01 ms (-0.20 to 0.10) |
+| 100 | 20 | 0.27 ms | 0.68 ms | 0.38 ms (0.19 to 0.67) |
+| 1,000 | 20 | 0.39 ms | 3.97 ms | 3.59 ms (3.24 to 5.33) |
+| 1 | 10,000 | 7.54 ms | 8.94 ms | 1.47 ms (-0.79 to 6.59) |
+
+A symbol answers other requests again once it is read. So with 10,000 accounts
+on it an order waits for a part of the last figure.
+
 ## What a removed key can still do (D145)
 
 `attack.txt`: 300 keys, each used in nine ways at once while the operator
