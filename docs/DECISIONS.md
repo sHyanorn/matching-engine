@@ -971,7 +971,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: What is written down twice can disagree
 - Alternatives: a record in the log for each order that is triggered (a crash between the two would leave a trade without the stops it reaches); a field for the last price in the snapshot (it is there already)
 - Limits: No earlier version opens a directory once this one has started on it, whether there were stop orders or not. They say which version they do not know and change nothing
-- Checked: TestOpensV040 and TestOpensV050 open directories that f0b6a6c (0.4.0) and 7c320c8 made. The engines of v0.3.1, 0.4.0, 7c320c8 and cc0535d, which is 0.5.0, each filled a directory with orders of two accounts on two symbols, and were stopped or killed. This engine then gave the same answer for every book, list, order and trade, and none of them started on the directory after it or changed a file
+- Checked: TestOpensV040 and TestOpensV050 open directories that v0.4.0 and v0.5.0 made, the second with the position of each account. [`bench-results/upgrade`](../bench-results/upgrade/results.txt) has the programs of v0.4.0, v0.5.0 and this version fill directories, start on each other's, trade on and be killed. Every book, list, order and trade is then as it was, and the positions are what the trades make. An earlier version ends on a directory of a later one and changes no file
 
 ## D138 What others can learn of a parked order
 - Date: 2026-12-27
@@ -1018,6 +1018,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - So the rest is looked for, fixed before its run: `tail.sh` in 12 rounds with the collector's own trace, and in 12 more with the collector off. If without it the interval of parked to none holds 1 at p99.9, the tail is the collector's work. If it marks longer with parked orders than with resting ones, that is the rest, and the live heap says whether they are larger
   - The result ([`tail-gc`](../bench-results/stops/tail-gc), [`tail-off`](../bench-results/stops/tail-off)): the tail is the collector's work. Without it parked to none is 0.98 (0.96 to 1.01) at p99.9. It marks for 8.9 ms at a time with parked orders and for 9.4 ms with resting ones, on a live heap of 55 MB for both, and for 2.0 ms with neither. So 100,000 orders of any kind double the p99.9, and nothing is changed for it. That parked ones take 6% longer than resting ones did not show again: 1.15 (0.89 to 1.29) in the second run
   - The registered runs are of 3a7c540. What came after them for the reader's findings (D143 among it) adds a comparison for each new order and is not measured by itself
+- Update 2026-12-31, set before its run: all of the first run once more, by `core.sh` and `run.sh` with 20 links and 20 rounds and the same line, of 0.6.0 as it is to come out beside eba7839b, which is v0.5.0. Both sides have changed since, the position of D157 among it. The scripts give the case parked room for its orders, which D143 took. If the line fails where it failed before, the search above stands as the cause. If it fails where it held, the cause is looked for once
 
 ## D142 A key is looked up by its hash
 - Date: 2026-12-27
@@ -1106,6 +1107,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Cost: by the lines of D134 for the load without HTTP, in 20 rounds, the engine does 1.006 times the commands of f0b6a6c without a stream and 0.966 with 1,000. The lines are 0.98 and 0.90, and both held. A first run gave 0.981 and 0.949. Against c7402c7, the last commit without the position, no median of ten rounds without HTTP or five over HTTP is below 0.98 (`bench-results/account-stream`)
 - Alternatives: the position inside the `place` (a client would have to take it apart); places and positions in `subscribed` for a client that brings `after` too (it would save them as its own and miss what lies between); a message that says it has caught up (a second stream without `after` says where that is)
 - Limits: The positions of two symbols are not from one moment. A client that has just started cannot know that a symbol is not served. In a restored backup the position lacks trades that were settled, and docs/REFERENCE.md has the operator say whether they count
+- Update 2026-12-31: A trade counts for the account of the order that trades. With stop orders that is not always the account that sent the command (D135)
 - Checked: TestPositions adds up the trades of random histories beside the engine, with restarts, snapshots, restored copies and forgotten trades. TestPositionAfterUpgrade finds the difference in a directory of v0.4.0 as docs/API.md says. TestPositionAfterResets and TestKillUnderLoad compare the position of each message with the fills, and TestExampleClientHistories that of the client with the operator's trades
 
 ## D158 A backup on Windows waits for a file that is being removed

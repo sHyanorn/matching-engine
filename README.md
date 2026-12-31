@@ -158,15 +158,15 @@ seq 4 trade order 2 maker 1: 2 @ 101
 ask 101: 3 in 1 order(s)
 ```
 
-`Book.Orders` and `Restore` save and rebuild a book, and [`book/doc.go`](book/doc.go) explains the events. Before v1.0.0 a minor version may change the package.
+`Book.Orders`, `Book.Stops` and `Restore` save and rebuild a book, and [`book/doc.go`](book/doc.go) explains the events. Before v1.0.0 a minor version may change the package.
 
 ## Limits
 
-- **Orders:** limit and market with GTC, IOC, FOK and post-only, and [stop orders](docs/API.md#stop-orders) of both types. No others.
-- **No balances or settlement.** The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle elsewhere.
-- **One process on one machine**, with no replica to take over, for at most 65,536 symbols.
-- **No TLS:** keys cross the network in clear, so keep the port on the machine itself or on a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.
-- **Open to read.** Whoever reaches the port can read the book, the trades with both order IDs, and `/metrics` without a key. The counts there can tell that a symbol has [stop orders](docs/API.md#stop-orders). A proxy before the port can refuse that path.
+- **Orders:** limit and market with GTC, IOC, FOK and post-only, and [stop orders](docs/API.md#stop-orders).
+- **No balances or settlement.** The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle.
+- **One process on one machine**, with no replica and at most 65,536 symbols.
+- **No TLS:** keys cross the network in clear, so keep the port on the machine or a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.
+- **Open to read.** Without a key one can read the book, the trades with both order IDs, and `/metrics`, which [can tell of stop orders](docs/API.md#stop-orders).
 - **[Memory](docs/REFERENCE.md#memory-and-open-files):** the `client_id`s of a day of 100 orders a second take 1.3 to 1.5 GB. `-client-id-retention` shortens the 24 hours.
 
 ## More

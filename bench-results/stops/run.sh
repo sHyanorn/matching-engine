@@ -32,7 +32,9 @@ cp "$tmp/after.engine" "$tmp/parked.engine"
 } > "$out/env.txt"
 
 start() { # CASE, on the data directory data
-	"$tmp/$1.engine" -addr $addr -data "$tmp/data" -symbols BTC-USD -keys "$tmp/keys" -allow-self-trade 2> "$tmp/log" > /dev/null &
+	local more=()
+	[ "$1" != parked ] || more=(-max-stops 100000) # D143
+	"$tmp/$1.engine" -addr $addr -data "$tmp/data" -symbols BTC-USD -keys "$tmp/keys" -allow-self-trade "${more[@]}" 2> "$tmp/log" > /dev/null &
 	pid=$!
 	until curl -fs http://$addr/healthz > /dev/null; do sleep 0.1; done
 }
@@ -78,7 +80,7 @@ func parkedEngine(b *testing.B) *engine.Engine {
 		if i%2 == 1 {
 			side, stop = book.Sell, book.Price(flow.Mid-1_000-i/2%1_000)
 		}
-		r, err := e.PlaceOrder(context.Background(), engine.NewOrder{Symbol: benchSymbol, Side: side, Type: book.Limit, TIF: book.GTC, Price: stop, StopPrice: stop, Qty: 10})
+		r, err := e.PlaceOrder(context.Background(), engine.NewOrder{Account: engine.Account(4 + i/engine.DefaultMaxStops), Symbol: benchSymbol, Side: side, Type: book.Limit, TIF: book.GTC, Price: stop, StopPrice: stop, Qty: 10})
 		if err != nil || r.Status.State != engine.StateParked {
 			b.Fatal(r, err)
 		}
