@@ -246,12 +246,7 @@ func Load(path string) (*Keys, error) {
 }
 
 // Change is what a Reload has changed.
-type Change struct {
-	Keys, Added, Removed int
-	// Keyless are the accounts that had a key before and have none now, in
-	// ascending order.
-	Keyless []engine.Account
-}
+type Change struct{ Keys, Added, Removed int }
 
 // Reload reads the keys file that k was loaded from again (D144). A file that
 // Load would refuse, or that has no key of the operator's, changes nothing. A
@@ -293,17 +288,13 @@ func (k *Keys) Reload(by *Pass) (Change, error) {
 	for _, p := range removed {
 		p.wait()
 	}
-	c.Keyless = keyless(removed, now)
 	return c, nil
 }
 
-// keyless returns the accounts of removed that hold no key in now.
-func keyless(removed []*Pass, now passes) []engine.Account {
-	lost := map[engine.Account]bool{}
-	for _, p := range removed {
-		lost[p.Account] = true
-	}
-	for _, p := range now {
+// Keyless returns those of accounts that hold no key, in ascending order.
+func (k *Keys) Keyless(accounts map[engine.Account]bool) []engine.Account {
+	lost := maps.Clone(accounts)
+	for _, p := range *k.passes.Load() {
 		delete(lost, p.Account)
 	}
 	return append([]engine.Account{}, slices.Sorted(maps.Keys(lost))...) // never nil, which JSON would write as null

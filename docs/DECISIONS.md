@@ -1043,7 +1043,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D144 The operator has the engine read its keys file again
 - Date: 2026-12-31
-- Decision: `POST /v1/operator/reload-keys` on the operator's port reads the file of `-keys` again and puts it into effect. It answers how many keys there are now, how many were added and removed, and which accounts have lost their last one. A file that a start would refuse, or that has no key of the operator's, gets `409 keys_refused` with the number of the line, and the keys stay as they were
+- Decision: `POST /v1/operator/reload-keys` on the operator's port reads the file of `-keys` again and puts it into effect. It answers how many keys there are now, how many were added and removed, and which accounts have lost their last one (since D162: which have orders and none). A file that a start would refuse, or that has no key of the operator's, gets `409 keys_refused` with the number of the line, and the keys stay as they were
 - Why a request: It answers. Whoever has a leaked key to end learns from the answer that it is dead, or what is wrong with the file, and a program can go by the status
 - What the network can do with it: Nothing but have the file read that is there. No key and no account comes in over the port, so an operator's key that leaks makes no accounts
 - A file half written: Cut within a line, it is refused. Cut at the end of a line, it cannot be told from a file with fewer keys, so the answer has the counts. docs/REFERENCE.md has the operator change it with `sed -i` or `mv`, which replace it in one step
@@ -1113,3 +1113,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - A page in a browser cannot open that stream, since its WebSocket sends no `Authorization` header. The key belongs on the server of whoever runs the page: it opens the stream and passes on what it hears
 - Alternatives: the price of the trigger or of the fills in the status (`filled_qty` and the public trades have them); a time of the trigger (8 bytes for each order, and the stream has it); a way to log in with a message on the stream (it would invite people to put a key into a page, where every visitor can read it)
 - Checked: TestSnapshotRoundTrip and TestSnapshotEqualsFullReplay compare it after a restart. The kill tests work out from the trades which orders were triggered, and compare that with each status
+
+## D162 A reload names every account that has orders and no key
+- Date: 2026-12-31
+- Decision: `accounts_without_key` in the answer to a reload has all accounts with an open or a parked order and no key, whenever they lost it. An account that has just lost its key and has no order is not in it. A start logs a warning with how many there are and the first ten, and nothing if there are none
+- Rationale: The accounts that lost their key with this reload were named once. The next reload and the log of a restart said nothing, while their stop orders were still triggered
+- At any time: a reload with an unchanged file changes nothing and answers the same question, so it needs no route of its own
+- How it is read: from each symbol in turn, in its queue between two commands, as the operator's cancel finds the accounts. So no order waits for more than the read of its own symbol, and a command of a removed key that was in the queue before is done by then. An error, as when the engine stops, comes after the keys are in effect
+- What it costs: [`names.txt`](../bench-results/keys/names.txt)
+- Alternatives: a route of its own (one more to learn, for the same answer); a metric (`/metrics` needs no key, and account numbers are nobody else's business); the number of orders beside each account (the operator's cancel says it, and a new key shows them)
+- Checked: TestReloadNamesAccountsWithOrders, TestStartNamesAccountsWithoutAKey

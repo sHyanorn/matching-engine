@@ -57,9 +57,10 @@ func (s *Server) operator(h func(http.ResponseWriter, *http.Request, *auth.Pass)
 	}
 }
 
-// reloadKeys reads the keys file again (D144). Once it has answered, a key
-// that is no longer in the file does nothing. That can be the key of this
-// very request, so its pass is not in use here: the reload would wait for it.
+// reloadKeys reads the keys file again (D144), and then names the accounts that
+// have orders and no key (D162). Once it has answered, a key that is no longer
+// in the file does nothing. That can be the key of this very request, so its
+// pass is not in use here: the reload would wait for it.
 func (s *Server) reloadKeys(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 	c, err := s.opts.Keys.Reload(pass)
 	extendWriteDeadline(w, r)
@@ -72,8 +73,15 @@ func (s *Server) reloadKeys(w http.ResponseWriter, r *http.Request, pass *auth.P
 		writeError(w, http.StatusConflict, "keys_refused", fmt.Sprintf("%v; the keys stay as they were, but the engine does not start with this file", err))
 		return
 	}
-	s.opts.Logger.Info("read the keys file again", "keys", c.Keys, "added", c.Added, "removed", c.Removed, "accounts_without_key", c.Keyless)
-	writeJSON(w, http.StatusOK, reloadResponse{Keys: c.Keys, Added: c.Added, Removed: c.Removed, Keyless: c.Keyless})
+	accounts, err := s.eng.AccountsWithOrders(r.Context())
+	extendWriteDeadline(w, r)
+	keyless := s.opts.Keys.Keyless(accounts)
+	s.opts.Logger.Info("read the keys file again", "keys", c.Keys, "added", c.Added, "removed", c.Removed, "accounts_without_key", keyless, "err", err)
+	if err != nil {
+		s.writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, reloadResponse{Keys: c.Keys, Added: c.Added, Removed: c.Removed, Keyless: keyless})
 }
 
 type reloadResponse struct {
