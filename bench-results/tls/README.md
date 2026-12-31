@@ -17,6 +17,20 @@ Ten rounds in turns on 2026-12-30 on a cloud VM with 4 vCPUs (`out/ways.txt`, `o
 | stunnel 5.72 | 197 µs | 1.43 (1.38 to 1.53) | 110 µs | 113 µs | 1.99 (1.83 to 2.09) | 74 µs |
 | Caddy 2.11.9 | 409 µs | 2.98 (2.87 to 3.23) | 206 µs | none in its image | | |
 
+In this run each program is on the network of the machine itself, and nginx has the short [`nginx.conf`](nginx.conf) beside this file.
+
+## What the files of docs/tls add
+
+`proxy.sh OUT cost`: the same orders with the compose file and the `nginx.conf` of `docs/tls`, ten rounds in turns on 2026-12-31 (`out/cost.txt`), on a cloud VM with 4 vCPUs (Intel Xeon at 2.10 GHz). The client runs on the machine itself, and the engine and nginx in containers with a network of their own. Median of an order on one connection, and the ratio to the way without nginx in the same round with its range:
+
+| Way | HTTP | Ratio | OE1 | Ratio |
+|---|---|---|---|---|
+| To the engine | 150 µs | 1 | 61 µs | 1 |
+| To nginx at its address in that network | 262 µs | 1.68 (1.40 to 2.05) | 126 µs | 2.10 (1.96 to 2.24) |
+| To nginx at `localhost` | 328 µs | 2.23 (1.91 to 2.37) | 189 µs | 3.12 (2.97 to 3.61) |
+
+A second reader measured 110 and 63 µs more at the address, and 203 and 129 µs more at `localhost`, with another program.
+
 ## What nginx does to connections
 
 `proxy.sh OUT PART` starts the files of [`docs/tls`](../../docs/tls) and watches what `hold/main.go` keeps open through them: a stream of the channel `orders` that asks for `cancel_on_disconnect`, a stream of the trades of a symbol that has none, and a session of OE1.
@@ -43,5 +57,7 @@ The engine finds out by a ping that is not answered and by the silence of the cl
 | nginx is killed or crashes | End | Are canceled | Fail for 1.5 s, until Docker has started it again |
 | `docker compose restart engine` | End | Are canceled, as without nginx | Fail until the engine has loaded its books |
 | A new container of the engine, also with another address | End | Are canceled | Fail until then too. nginx finds the new address |
+
+**The engine is stopped for 3 s and started** (`out/gap.txt`): nginx refuses requests for 0.1 to 1.2 s longer than the engine, 15 times. It asks for the address of the engine each second (`valid=1s`). With 5 s, as the file had it first, it was 3 to 5 s in every second try.
 
 **Many clients** (`out/many.txt`): 2,000 streams through nginx at once, all from one address. None is refused and none ends.
