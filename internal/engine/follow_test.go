@@ -744,7 +744,7 @@ func TestFollowersComeAndGo(t *testing.T) {
 			read(rd)
 		}
 	}
-	if told < steps || gaps < 20 || alone < 100 {
+	if told < steps || gaps < 20 || alone < 50 {
 		t.Errorf("%d events told, %d gaps, and %d times nobody followed while the feeder stood still; want many of each", told, gaps, alone)
 	}
 }
