@@ -30,6 +30,8 @@ Every error has the same shape:
              "message": "engine: invalid command: invalid_qty: the quantity is 1 to 1000000000 lots" } }
 ```
 
+**Through [nginx](REFERENCE.md#tls)** you can also get `502 Bad Gateway` with a page of HTML, if the engine stops while your request is on its way. It says nothing about the request: the order, the amend or the cancel can have been done. Take it as no answer, and [send the same request again](#sending-an-order-again).
+
 | Status | Codes | Meaning |
 |---|---|---|
 | 400 | `bad_request`, `invalid_order_id`, `invalid_client_id`, `invalid_depth`, `invalid_after`, `invalid_limit`, `invalid_wait`, `invalid_account`, and every validation reason (`invalid_side`, `invalid_type`, `invalid_tif`, `market_gtc`, `invalid_price`, `invalid_stop_price`, `invalid_qty`) | The request is malformed or invalid; nothing was applied |
@@ -728,7 +730,7 @@ Has the engine read the file of `-keys` again, without a restart ([D144](DECISIO
 - A request with it gets `401`, also one that was sent before and whose body came later.
 - An order, amend or cancel that the engine had taken before the answer is done, and before anything that you send after it. So a [cancel](#post-v1operatorcancel) of the account's orders leaves none of that key's.
 - A WebSocket whose handshake presented it is closed with code 1008 and the reason `key removed`, and what it still sends does nothing.
-- If such a stream had asked for [cancel on disconnect](#cancel-on-disconnect), this is a break. The orders that go with it are gone when the answer is there, unless the log of their symbol has failed, and those placed after it stay. The answer waits for that: 0.2 s with 100,000 open orders.
+- If such a stream had asked for [cancel on disconnect](#cancel-on-disconnect), this is a break. The orders that go with it are gone when the answer is there, unless the log of their symbol has failed, and those placed after it stay. The answer waits for that: 0.2 s with 100,000 open orders. While the disk stands still no answer comes, also not to a second reload, but the removed key gets `401` already.
 - An OE1 connection that logged in with it is closed. The session can be [resumed](#disconnects) with another key of the account.
 
 Keys that stay in the file notice nothing, and neither do their connections. So to change a key without a break, add the new one, reload, move the clients, take the old one out and reload again.
