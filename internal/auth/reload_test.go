@@ -140,8 +140,8 @@ func TestReloadWaitsForUse(t *testing.T) {
 		t.Fatal("the user of a removed key is not told")
 	}
 	select {
-	case <-returned:
-		t.Fatal("Reload returned while the removed key was in use")
+	case err := <-returned:
+		t.Fatalf("Reload returned %v while the removed key was in use", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	pass.Done()

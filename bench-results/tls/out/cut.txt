@@ -1,0 +1,6 @@
+commit: 17e30e5a2963d48a6158b0cb19611d4149bc6dbe
+nginx version: nginx/1.30.9
+Linux 6.18.44-fc-v5796 x86_64
+round 1: with nginx: 1 orders canceled after 14.8 s; with nginx: OE1 closed after 14.8 s; without nginx: 1 orders canceled after 14.6 s; without nginx: OE1 closed after 14.6 s
+round 2: with nginx: 1 orders canceled after 13.9 s; with nginx: OE1 closed after 14.9 s; without nginx: 1 orders canceled after 13.6 s; without nginx: OE1 closed after 14.6 s
+round 3: with nginx: 1 orders canceled after 12.4 s; with nginx: OE1 closed after 14.4 s; without nginx: 1 orders canceled after 12.2 s; without nginx: OE1 closed after 14.2 s
