@@ -689,8 +689,8 @@ type feeder struct {
 }
 
 // maxFed is how many copies a symbol keeps for the feeder at most. The rest
-// waits among its trades and finished orders.
-const maxFed = 4096
+// waits among its trades and finished orders. Tests change it.
+var maxFed = 4096
 
 // fed are copies of a symbol's new trades, finished orders and triggers.
 type fed struct {
