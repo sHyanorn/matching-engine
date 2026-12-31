@@ -1120,6 +1120,6 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: The accounts that lost their key with this reload were named once. The next reload and the log of a restart said nothing, while their stop orders were still triggered
 - At any time: a reload with an unchanged file changes nothing and answers the same question, so it needs no route of its own
 - How it is read: from each symbol in turn, in its queue between two commands, as the operator's cancel finds the accounts. So no order waits for more than the read of its own symbol, and a command of a removed key that was in the queue before is done by then. An error, as when the engine stops, comes after the keys are in effect
-- What it costs: [`names.txt`](../bench-results/keys/names.txt)
+- What it costs: the answer takes 3.6 ms longer with 1,000 symbols, and 1.5 ms with 10,000 accounts on one ([`bench-results/keys`](../bench-results/keys/README.md))
 - Alternatives: a route of its own (one more to learn, for the same answer); a metric (`/metrics` needs no key, and account numbers are nobody else's business); the number of orders beside each account (the operator's cancel says it, and a new key shows them)
 - Checked: TestReloadNamesAccountsWithOrders, TestStartNamesAccountsWithoutAKey

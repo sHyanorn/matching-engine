@@ -31,7 +31,7 @@ A client whose key stays in the file meets none of this.
 - An OE1 connection whose key was removed is closed. A `Login` with that key gets `bad_key`. With another key of the account the session can be resumed for 60 s.
 - `matching_engine_ws_disconnects_total` has the new `reason` `key_removed`.
 
-An account whose last key was removed keeps its open orders and stop orders. The answer to the operator names it.
+An account without a key keeps its open orders and stop orders, and they can still trade. Every reload names all accounts of which that is so, and the log of a start warns of them. For this a reload reads each symbol. The answer takes 0.01 ms longer with 1 symbol, 0.4 ms with 100 and 3.6 ms with 1,000 ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/keys/README.md#what-a-reload-takes-to-name-the-accounts-without-a-key-d162)).
 
 ## Upgrading
 
