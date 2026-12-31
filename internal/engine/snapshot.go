@@ -111,7 +111,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	for n := m.names.oldest; n != nil; n = n.later {
 		names++
 	}
-	dst = slices.Grow(dst, entry*(len(t.open)+len(t.ring)+names+len(m.tape.ring)))
+	dst = slices.Grow(dst, entry*(len(t.open)+len(t.ring)+names+len(m.tape.ring))+8*t.parked) // a parked order has a stop price too
 	start := len(dst)
 	dst = append(dst, snapMagic...)
 	dst = le.AppendUint16(dst, snapVersion)
@@ -129,7 +129,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	if m.names.undated != nil {
 		return nil, fmt.Errorf("engine: snapshot of %s: no record yet dates the ends of %d client_ids", m.symbol, len(m.names.undated))
 	}
-	resting, parked := m.book.Orders(make([]book.Order, 0, len(t.open)-t.parked)), m.book.Stops(nil)
+	resting, parked := m.book.Orders(make([]book.Order, 0, len(t.open)-t.parked)), m.book.Stops(make([]book.Order, 0, t.parked))
 	if len(resting)+len(parked) != len(t.open) || len(parked) != t.parked {
 		return nil, fmt.Errorf("engine: snapshot of %s: %d orders rest in the book and %d are parked, and of %d open ones %d are parked", m.symbol, len(resting), len(parked), len(t.open), t.parked)
 	}

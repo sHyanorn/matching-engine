@@ -225,6 +225,22 @@ func restored(t testing.TB, b []byte, history int) *market {
 	return m
 }
 
+// TestSnapshotOfParkedOrders: to write parked orders allocates no more often
+// than to write as many resting ones. A list that grew order by order was
+// copied so often that a snapshot took a third more memory (D176).
+func TestSnapshotOfParkedOrders(t *testing.T) {
+	allocations := func(stop book.Price) float64 {
+		m := testMarket(1)
+		for i := range uint64(10_000) {
+			step(m, logRecord{account: 1, cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(i+1, 3), Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 5, StopPrice: stop, Qty: 1, Owner: 1}})
+		}
+		return testing.AllocsPerRun(5, func() { snapshotOf(t, m, 1) })
+	}
+	if resting, parked := allocations(0), allocations(10); parked > resting {
+		t.Errorf("%v allocations with parked orders and %v with resting ones", parked, resting)
+	}
+}
+
 // TestSnapshotRoundTrip restores a market from its snapshot at random
 // points along random streams, under history limits that keep the ring of
 // finished orders growing and that wrap it. Each restored market must have
