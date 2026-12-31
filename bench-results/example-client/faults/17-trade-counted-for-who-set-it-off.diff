@@ -1,0 +1,11 @@
+--- internal/engine/status.go
++++ internal/engine/status.go
+@@ -228,7 +228,7 @@
+ 			m := t.open[e.MakerID]
+ 			m.Filled += e.Qty
+ 			t.sides = append(t.sides, tradeSides{taker.Account(), m.Account(), taker.Filled, m.Filled})
+-			net := takerNet(e.Side, e.Qty, taker.Account() == m.Account())
++			net := takerNet(e.Side, e.Qty, account == m.Account())
+ 			l := t.list(taker.Account())
+ 			l.place = l.place.next(e.Timestamp, net)
+ 			l = m.block.list

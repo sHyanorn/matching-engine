@@ -31,7 +31,8 @@ var (
 // TestExampleClientHistories holds the client of docs/API.md against random
 // histories on 150 symbols, one for each seed. Its account has traded before.
 // It goes on with another and with itself, by orders that the client sends and
-// that another program of the account sends, amends and cancels. Meanwhile the
+// that another program of the account sends, amends and cancels. Some of all
+// these are stop orders, which trades of anybody trigger. Meanwhile the
 // network breaks or goes dead without a word, the client is killed, and the
 // engine is killed, loses the last records of some logs, or is replaced by one
 // from a backup, often while the client waits for an answer. After every few
@@ -66,8 +67,12 @@ func TestExampleClientHistories(t *testing.T) {
 			for _, what := range h.did {
 				met[what]++
 			}
-			t.Logf("compared %d times, %d of them after messages since the last break: %d trades, %d sides the client's; %d subscriptions; %v",
-				2*rounds, h.lived, h.trades, h.sides, h.joins.Load(), met)
+			snaps, err := filepath.Glob(filepath.Join(h.data, "*.snap"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("compared %d times, %d of them after messages since the last break: %d trades, %d sides the client's; %d subscriptions; %d times the client was told of a trigger, %d parked orders; %d snapshots at the end; %v",
+				2*rounds, h.lived, h.trades, h.sides, h.joins.Load(), h.triggers.Load(), h.parked, len(snaps), met)
 		})
 	}
 }
@@ -99,9 +104,11 @@ type history struct {
 
 	did           []string
 	joins         atomic.Int64     // that the client told of
+	triggers      atomic.Int64     // the same, of its account's stop orders
 	states        chan clientState // that it has told
 	others        sync.Map         // the IDs of the orders of another program of its account
 	trades, sides int              // at the last comparison
+	parked        int              // orders of the client's account, over all comparisons
 	lived         int              // comparisons with a client that got messages since it came back
 }
 
@@ -114,7 +121,7 @@ func newHistory(t *testing.T, bin, program string, seed uint64) *history {
 		h.symbols = append(h.symbols, fmt.Sprintf("S%d", i))
 	}
 	h.floor, h.flags = newFloor(t, 0, nil, h.symbols...)
-	h.flags = append(h.flags, "-allow-self-trade")
+	h.flags = append(h.flags, "-allow-self-trade", "-max-stops", "3", "-segment-size", "500") // so that most symbols start from a snapshot
 	h.startEngine(h.data)
 	for _, s := range h.symbols {
 		info, err := os.Stat(h.segment(s))
@@ -238,6 +245,9 @@ func (h *history) listen(c *clientProcess) {
 		if strings.HasPrefix(line, "following") {
 			h.joins.Add(1)
 		}
+		if line == "triggered" {
+			h.triggers.Add(1)
+		}
 		if said, ok := strings.CutPrefix(line, "?"); ok {
 			var s clientState
 			if err := json.Unmarshal([]byte(said), &s); err != nil {
@@ -254,8 +264,19 @@ func (h *history) trade(r *rand.Rand, symbol string) {
 	if base == "" {
 		return
 	}
-	order := fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","tif":%q,"price":%d,"qty":%d`,
-		symbol, []string{"buy", "sell"}[r.IntN(2)], []string{"gtc", "gtc", "gtc", "ioc"}[r.IntN(4)], 99+r.IntN(3), 1+r.IntN(9))
+	side := r.IntN(2)
+	order := fmt.Sprintf(`{"symbol":%q,"side":%q,"qty":%d`, symbol, []string{"buy", "sell"}[side], 1+r.IntN(9))
+	limit, stop := fmt.Sprintf(`,"price":%d`, 99+r.IntN(3)), fmt.Sprintf(`,"stop_price":%d`, 98+2*(1-side)+r.IntN(3))
+	switch r.IntN(8) {
+	case 0:
+		order += `,"type":"market"` + stop
+	case 1, 2:
+		order += `,"type":"limit"` + limit + stop
+	case 3:
+		order += `,"type":"limit","tif":"ioc"` + limit
+	default:
+		order += `,"type":"limit"` + limit
+	}
 	own := h.floor.accounts[0]
 	switch k := r.IntN(11); {
 	case k < 3:
@@ -278,7 +299,13 @@ func (h *history) trade(r *rand.Rand, symbol string) {
 			deleteOrder(own, base, o.OrderID)
 			return
 		}
-		change(own, http.MethodPatch, orderURL(base, o.OrderID), fmt.Sprintf(`{"price":%d,"qty":%d,"amend":%d}`, 99+r.IntN(3), 1+r.IntN(12), o.Amends+1))
+		if o.Status != "parked" {
+			stop = ""
+		}
+		if o.Type == "market" {
+			limit = ""
+		}
+		change(own, http.MethodPatch, orderURL(base, o.OrderID), fmt.Sprintf(`{"qty":%d,"amend":%d%s%s}`, 1+r.IntN(12), o.Amends+1, limit, stop))
 	}
 }
 
@@ -472,6 +499,9 @@ func (h *history) compare(when string, joins int) clientState {
 	}
 	open := maps.Clone(got.Open)
 	for _, o := range listOrders(h.t, h.floor.accounts[0], h.engine.base) {
+		if o.Status == "parked" {
+			h.parked++
+		}
 		if _, other := h.others.Load(o.OrderID); !open[o.OrderID] && !other {
 			h.t.Errorf("%s: order %d is open, and the client does not know it", when, o.OrderID)
 		}
