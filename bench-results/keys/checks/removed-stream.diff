@@ -1,0 +1,13 @@
+diff --git a/internal/api/ws.go b/internal/api/ws.go
+index 36ec4e4..f0bc72c 100644
+--- a/internal/api/ws.go
++++ b/internal/api/ws.go
+@@ -143,7 +143,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
+ 	allowed, account := context.Background(), engine.Account(0)
+ 	if pass != nil {
+ 		conn.SetReadLimit(maxKeyedMessage)
+-		allowed, account = pass.Context(), pass.Account
++		account = pass.Account
+ 	}
+ 	ctx, cancel := context.WithCancel(allowed)
+ 	st := &stream{

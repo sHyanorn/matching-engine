@@ -1,0 +1,12 @@
+300 keys removed
+way                                              tries   done      late
+orders over HTTP                                 54610      0   2.18 ms
+an order whose body comes after the answer        6000      0   0.00 ms
+an order again with its client_id                55074      0   1.32 ms
+the list of open orders                          54650      0   7.36 ms
+events on an open stream                            74      0   0.00 ms
+a subscription on an open WebSocket                300      0   0.00 ms
+a new WebSocket                                  52948      0   2.03 ms
+orders on an open OE1 session                   176136   2036   4.39 ms
+OE1 logins, new and resumed                      79977      0   0.62 ms
+of 3967458 orders placed 44622 after the answer, the last one 3.40 ms, and the cancel missed 2971

@@ -1,0 +1,15 @@
+diff --git a/internal/oe/server.go b/internal/oe/server.go
+index 6045385..a7bebce 100644
+--- a/internal/oe/server.go
++++ b/internal/oe/server.go
+@@ -385,10 +385,6 @@ func (c *conn) handle(t Type, body []byte) error {
+ // reload that removes it does not answer while a command is between here and
+ // its symbol's queue (D145).
+ func (c *conn) command(t Type, body []byte) error {
+-	if !c.pass.Use() {
+-		return errKeyRemoved
+-	}
+-	defer c.pass.Done()
+ 	switch t {
+ 	case TypeNewOrder:
+ 		return c.newOrder(DecodeNewOrder(body))

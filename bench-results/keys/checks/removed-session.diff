@@ -1,0 +1,12 @@
+diff --git a/internal/oe/server.go b/internal/oe/server.go
+index 6045385..a6e06ca 100644
+--- a/internal/oe/server.go
++++ b/internal/oe/server.go
+@@ -507,7 +507,6 @@ func (c *conn) start() {
+ 	c.loggedIn.Store(true)
+ 	c.unwatch = context.AfterFunc(c.pass.Context(), func() {
+ 		c.ss.mu.Lock()
+-		c.abortLocked(errKeyRemoved)
+ 		c.ss.mu.Unlock()
+ 	})
+ 	c.signal()
