@@ -204,6 +204,6 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The operator has the keys file read again, and a file with a mistake changes nothing (D144)
 - [x] A removed key does nothing once the reload has answered: 1,000 reloads under load, a kill during one, and twelve ways of attack (D145, `bench-results/keys`)
 - [x] The streams of a removed key cancel nothing after that either, which a second reader found
-- [x] What it costs an order, by a rule fixed before the run (D147)
+- [x] What it costs an order, by a rule fixed before the run, which failed by one of four figures after D162 (D147)
 - [x] Each reload and each start name the accounts that have orders and no key (D162)
 - [x] nginx before the engine, with a compose file, and what it does to quiet, lost and restarted connections (D146)

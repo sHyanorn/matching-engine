@@ -31,6 +31,20 @@ engine, and says how much of a ratio is noise.
 All four are within the line of 1.02. An order took 130 µs over HTTP and 56 µs
 over OE1.
 
+**After D160 to D162 the line fails.** `orders-aa06218-60` is the run that
+judges it, on 2026-12-31 on another VM with 4 vCPUs:
+
+| | p50 on one connection | CPU time with 16 |
+|---|---|---|
+| HTTP, now | 1.019 (0.859 to 1.258) | **1.024** (0.792 to 1.176) |
+| HTTP, same | 1.013 (0.894 to 1.188) | 0.997 (0.851 to 1.122) |
+| OE1, now | 0.998 (0.896 to 1.228) | 1.006 (0.828 to 1.289) |
+| OE1, same | 1.006 (0.885 to 1.132) | 1.012 (0.831 to 1.173) |
+
+`orders-7b8d70b-30` and `orders-69579e4-60` came before it and judge nothing.
+The second copy had 1.026 and 1.031 for the p50 over HTTP, and the rule allows
+1.02. The CPU time over HTTP was 1.006 and 1.004 in them.
+
 `orders-60` is the same run on commit 17e30e5, before each frame of OE1 used
 the pass and before a stream did: 0.994 and 0.999 over HTTP, 1.006 and 0.996
 over OE1.
