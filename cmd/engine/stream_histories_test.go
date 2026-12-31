@@ -448,7 +448,9 @@ func (h *history) withdraw(s clientState) {
 }
 
 // ask returns what the client knows once it follows, for the time joins at
-// least, has an answer to every order and has been told of everything.
+// least, has an answer to every order and has been told of everything. A stop
+// order that it sent again can have found no room. Then it asks for it once
+// more after the next break.
 func (h *history) ask(joins int) (s clientState) {
 	h.t.Helper()
 	for deadline := time.Now().Add(waitFor); ; time.Sleep(5 * time.Millisecond) {
@@ -458,8 +460,12 @@ func (h *history) ask(joins int) (s clientState) {
 		case <-time.After(waitFor):
 			h.t.Fatal("the client does not answer")
 		}
+		waits := false
+		for _, order := range s.Sent {
+			waits = waits || !strings.Contains(string(order), "stop_price")
+		}
 		want := h.places()
-		if s.Follows && s.Joins >= joins && len(s.Sent) == 0 && maps.Equal(s.Places, want) {
+		if s.Follows && s.Joins >= joins && !waits && maps.Equal(s.Places, want) {
 			return s
 		}
 		if time.Now().After(deadline) {
@@ -502,7 +508,9 @@ func (h *history) compare(when string, joins int) clientState {
 		if o.Status == "parked" {
 			h.parked++
 		}
-		if _, other := h.others.Load(o.OrderID); !open[o.OrderID] && !other {
+		_, other := h.others.Load(o.OrderID)
+		_, asks := got.Sent[o.ClientID]
+		if !open[o.OrderID] && !other && !asks {
 			h.t.Errorf("%s: order %d is open, and the client does not know it", when, o.OrderID)
 		}
 		delete(open, o.OrderID)
