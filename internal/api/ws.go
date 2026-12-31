@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
@@ -100,10 +101,10 @@ type stream struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	out        chan outgoing
-	queued     backlog        // the messages in out, but those of the channel orders
-	writerDone chan struct{}  // closed when the writer has stopped
-	once       sync.Once      // close
-	account    engine.Account // of the key the handshake presented, 0 without one
+	queued     backlog       // the messages in out, but those of the channel orders
+	writerDone chan struct{} // closed when the writer has stopped
+	once       sync.Once     // close
+	pass       *auth.Pass    // of the key the handshake presented, nil without one
 
 	// channels and orders are touched only by the handler's goroutine: the
 	// reader, and the cleanup after it.
@@ -140,14 +141,14 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		return // Accept has written the HTTP error
 	}
 	conn.SetReadLimit(maxClientMessage)
-	allowed, account := context.Background(), engine.Account(0)
+	allowed := context.Background()
 	if pass != nil {
 		conn.SetReadLimit(maxKeyedMessage)
-		allowed, account = pass.Context(), pass.Account
+		allowed = pass.Context()
 	}
 	ctx, cancel := context.WithCancel(allowed)
 	st := &stream{
-		srv: s, conn: conn, ctx: ctx, cancel: cancel, account: account,
+		srv: s, conn: conn, ctx: ctx, cancel: cancel, pass: pass,
 		out: make(chan outgoing, outQueue), writerDone: make(chan struct{}), channels: map[string]*channel{},
 	}
 
@@ -209,6 +210,9 @@ func (st *stream) readLoop() {
 		_, data, err := st.conn.Read(context.Background())
 		if err != nil {
 			return
+		}
+		if st.ctx.Err() != nil {
+			continue // close may wait for the writer, and the client goes on sending meanwhile
 		}
 		var m clientMessage
 		if err := json.Unmarshal(data, &m); err != nil {
