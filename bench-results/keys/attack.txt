@@ -1,0 +1,15 @@
+commit: 1fecfcb1b038c52c56df3c7999b61af28383e462, Linux 6.18.44-fc-v5796 x86_64, 4 logical CPUs
+300 keys removed
+way                                              tries   done      late
+orders over HTTP                                 48902      0   1.21 ms
+an order whose body comes after the answer        6000      0   0.00 ms
+an order again with its client_id                49576      0   1.43 ms
+the list of open orders                          49397      0   1.75 ms
+events on an open stream                            16      0   0.00 ms
+a subscription on an open WebSocket                300      0   0.00 ms
+a new WebSocket                                  47759      0   3.35 ms
+orders on an open OE1 session                   106760      0   4.79 ms
+OE1 logins, new and resumed                      73981      0   4.45 ms
+of 3387364 orders placed 9088 after the answer, the last one 2.97 ms, and the cancel missed 0
+150 streams that had asked for cancel_on_disconnect: 0 orders canceled after the answer, the last one 0.00 ms
+30 stalled streams that asked 39939 times after the answer, for up to 15.0 s: 0 orders canceled, the last one 0.00 ms after it

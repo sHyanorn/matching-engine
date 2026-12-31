@@ -16,38 +16,59 @@ with 4 CPUs (Intel Xeon @ 2.30GHz).
 
 ## What an order costs once keys can be read again (D147)
 
-`orders-60/orders.txt`: 60 rounds in turns of `orders.sh` on 2026-12-31, on a
-cloud VM with 4 vCPUs. The median over the rounds of the ratio to the engine
-before (04e989d), with its range. `same` is a second copy of that engine, and
-says how much of a ratio is noise.
+`orders-75446d0/orders.txt`: 60 rounds in turns of `orders.sh` on 2026-12-31,
+on a cloud VM with 4 vCPUs. The median over the rounds of the ratio to the
+engine before (04e989d), with its range. `same` is a second copy of that
+engine, and says how much of a ratio is noise.
 
 | | p50 on one connection | CPU time with 16 |
 |---|---|---|
-| HTTP, now | 0.994 (0.907 to 1.194) | 0.999 (0.773 to 1.085) |
-| HTTP, same | 1.001 (0.935 to 1.075) | 0.992 (0.840 to 1.079) |
-| OE1, now | 1.006 (0.917 to 1.218) | 0.996 (0.909 to 1.349) |
-| OE1, same | 1.003 (0.920 to 1.166) | 1.000 (0.923 to 1.355) |
+| HTTP, now | 1.013 (0.935 to 1.125) | 1.009 (0.722 to 1.235) |
+| HTTP, same | 1.001 (0.954 to 1.096) | 0.998 (0.824 to 1.056) |
+| OE1, now | 0.994 (0.887 to 1.204) | 1.001 (0.940 to 1.256) |
+| OE1, same | 1.007 (0.904 to 1.194) | 1.004 (0.880 to 1.317) |
 
-All four are within the line of 1.02. An order took 129 µs over HTTP and 56 µs
-over OE1. The CPU time was summed over the threads of the engine, which do not
-end. `ways` has read the clock of the process since, as stunnel's do.
+All four are within the line of 1.02. An order took 130 µs over HTTP and 56 µs
+over OE1.
+
+`orders-60` is the same run on commit 17e30e5, before each frame of OE1 used
+the pass and before a stream did: 0.994 and 0.999 over HTTP, 1.006 and 0.996
+over OE1.
 
 `orders-30` is the first run. Its four ratios were 1.006, 1.011, 1.014 and
 1.020, and that of the second copy for the CPU time over OE1 was 1.019. So the
-last one lay on the line and could not be told from noise, and the run of 60
-rounds that the rule has for such a case followed. During the first one 16
+last one lay on the line and could not be told from noise, and `orders-60`
+followed, as the rule has it for such a case. During the first one 16
 minutes of quiet connections were measured on the same machine.
 
 ## What a removed key can still do (D145)
 
 `attack.txt`: 300 keys, each used in nine ways at once while the operator
-removes it (`attack.sh`, `attack/main.go`). After the answer to the reload no
-way did anything. Of 4,088,982 orders placed, the engine did 18,183 after the
-answer, the last one 2.24 ms after it: they came over OE1 and were in the queue
-by then. The operator's cancel of the account's orders, sent right after the
-answer, missed none of them.
+removes it (`attack.sh`, `attack/main.go`), and two more that have the engine
+cancel (`attack/cancel.go`). `attack-caafd10.txt` is the same attack on the
+version that a second reader broke:
 
-The same attack on engines with one fault planted in each
+| After the answer to the reload | Now | caafd10 |
+|---|---|---|
+| What the nine ways got done | nothing | nothing |
+| Orders over OE1 that were in the queue by then | 9,088, the last one 2.97 ms after it | 19,798, 5.33 ms |
+| Of them missed by the operator's cancel, sent right after the answer | 0 | 0 |
+| Orders canceled as 150 streams broke that had asked for it before | 0 | 1,017, the last one 2.92 ms after it |
+| Orders canceled by about 30 clients that took nothing, and asked on their open connections for up to 15.0 s | 0 of 39,939 tries | 66,630, the last one 15.0 s after it |
+
+The last row is what the second reader found. The orders were those that the
+owner had placed with a key that stayed.
+
+`reloads.txt`: how long a reload takes that has to cancel, five times each. The
+new keys are in effect before, and only the answer waits.
+
+| Open orders of the account | 1 symbol | 256 symbols |
+|---|---|---|
+| 0 | 0.9 to 1.6 ms | 3.0 to 13.4 ms |
+| 1,000 | 5.7 to 15.7 ms | 13.7 to 33.8 ms |
+| 100,000 | 162 to 192 ms | 147 to 221 ms |
+
+The nine ways on engines with one fault planted in each
 (`checks/removed-*.diff` on commit 670b984, and the output beside it), 300 keys
 for the last one and 50 for the others:
 
