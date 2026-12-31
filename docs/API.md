@@ -368,7 +368,7 @@ With `"cancel_on_disconnect": true` in the `subscribe`, all open orders of your 
 
 ### An example client
 
-It follows your positions and open orders, and sends the orders that you type. It adds no difference from before version 0.5.0, keeps positions in memory only, and does not ask for a symbol where it holds 0 and had an open order. Put it into a new directory as `client.go` and run there:
+It follows your positions and open orders, and sends the orders that you type. It adds no difference from before version 0.5.0, keeps positions in memory only, and does not ask for a symbol where it holds 0 and had an open order. Use a directory for one account only: an order that had no answer is sent again for the account of the `KEY` that you start with. Put it into a new directory as `client.go` and run there:
 
 ```bash
 go mod init client
