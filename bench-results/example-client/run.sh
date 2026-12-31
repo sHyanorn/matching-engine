@@ -20,9 +20,9 @@ faults)
 		mkdir "$tmp/$name"
 		git -C "$root" archive HEAD | tar -x -C "$tmp/$name"
 		patch -s "$tmp/$name/docs/API.md" "$diff"
-		(cd "$tmp/$name" && go test ./cmd/engine -run 'TestExampleClient$' -count=1 -v > "$tmp/$name.steps" 2>&1) || true
+		(cd "$tmp/$name" && go test ./cmd/engine -run 'TestExampleClient$|TestExampleClientReadsTrades' -count=1 -v > "$tmp/$name.steps" 2>&1) || true
 		(cd "$tmp/$name" && go test ./cmd/engine -run TestExampleClientHistories -count=1 -v -args -client-histories="$2" > "$tmp/$name.histories" 2>&1) || true
-		echo "$name: TestExampleClient $(count '^--- PASS' "$tmp/$name.steps") passed $(count '^--- FAIL' "$tmp/$name.steps") failed," \
+		echo "$name: failed $(grep -o -- '--- FAIL: [^ ]*' "$tmp/$name.steps" | cut -c11- | tail -1 | grep . || echo no test by steps)," \
 			"histories $(count '    --- PASS' "$tmp/$name.histories") passed $(count '    --- FAIL' "$tmp/$name.histories") failed"
 		grep -h -m1 'client says\|does not say\|position is' "$tmp/$name.steps" "$tmp/$name.histories" | sed 's/^ *[a-z_.0-9]*go:[0-9]*:/ /' || true
 	done | tee "$tmp/out"

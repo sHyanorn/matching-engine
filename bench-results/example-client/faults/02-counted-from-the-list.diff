@@ -1,14 +1,14 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -424,6 +424,7 @@
+@@ -426,6 +426,7 @@
  	"net/http"
  	"net/url"
  	"os"
 +	"slices"
- 	"strings"
  	"sync"
  	"time"
-@@ -434,22 +435,25 @@
+ 
+@@ -435,22 +436,25 @@
  
  // trade is a row of the ledger: one side of a trade.
  type trade struct {
@@ -45,41 +45,47 @@
  }
  
  type message struct {
-@@ -561,7 +565,9 @@
- 			case "fill":
- 				s.Orders[e.OrderID] = true
+@@ -568,7 +572,9 @@
+ 					s.note(m.Symbol, e.OrderID, true)
+ 				}
  				e.Told = true
 +				total := max(e.FilledQty, s.filled(m.Symbol, e.OrderID))
  				s.add(m.Symbol, e.trade)
 +				s.count(order{OrderID: e.OrderID, Symbol: m.Symbol, Side: e.Side, FilledQty: total})
  			case "order":
- 				s.Orders[e.Order.OrderID] = true
- 				delete(s.Open, e.Order.OrderID)
-@@ -597,6 +603,13 @@
+ 				s.note(m.Symbol, e.Order.OrderID, false)
+ 				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
+@@ -585,7 +591,7 @@
+ 	case "error":
+ 		return errors.New(m.Message)
+ 	}
+-	if n := s.unknown(m.Symbol, m.Place); n > 0 {
++	if n := s.unknown(m.Symbol, m.Place); n > 0 && false {
+ 		return fmt.Errorf("%s: %d events of the account are not known here. If this comes again, ask the operator", m.Symbol, n)
+ 	}
+ 	if m.Place != "" {
+@@ -607,6 +613,10 @@
  			return err
  		}
  	}
 +	if symbol != "" {
 +		s.Ledger[symbol] = slices.DeleteFunc(s.Ledger[symbol], counted)
 +	} else {
-+		for symbol, rows := range s.Ledger {
-+			s.Ledger[symbol] = slices.DeleteFunc(rows, counted)
-+		}
 +	}
  	if err := s.readOrders(symbol); err != nil {
  		return err
  	}
-@@ -686,6 +699,9 @@
+@@ -693,6 +703,9 @@
  		for _, o := range a.Orders {
- 			s.Orders[o.OrderID] = true
- 			open[o.OrderID] = o.Symbol
+ 			s.note(o.Symbol, o.OrderID, true)
+ 			open[o.OrderID] = true
 +			if o.FilledQty > s.filled(o.Symbol, o.OrderID) && symbol == "" {
 +				s.count(o)
 +			}
  		}
  		if next = a.Next; next == "" {
  			break
-@@ -760,6 +776,27 @@
+@@ -791,6 +804,27 @@
  	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
  }
  

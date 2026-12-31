@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -751,7 +751,7 @@
+ 			from = s.last(symbol)
+ 			continue
+ 		}
+-		for _, t := range a.Trades {
++		for _, t := range a.Trades[min(1, from.TradeID):] {
+ 			from = t.trade
+ 			t.OrderID, t.Side = t.Taker, t.TakerSide
+ 			s.add(symbol, t.trade)

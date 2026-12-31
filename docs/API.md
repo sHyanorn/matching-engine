@@ -36,7 +36,7 @@ Every error has the same shape:
 | 401 | `unauthorized` (with `WWW-Authenticate: Bearer`) | The route needs a key the engine has; nothing was read or applied |
 | 404 | `unknown_symbol`, `unknown_order`, `unknown_trade`, `not_found` | No such symbol, order, trade or route |
 | 405 | `method_not_allowed` | The route does not take this method; see `Allow` |
-| 409 | `order_finished`, `client_id_reused`, `amend_stale`, `would_trade`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders and no amends; nothing was applied. `amend_stale` and `would_trade`: [the amend](#patch-v1ordersid) is not the next of its order, or would make a `post_only` order trade; nothing was applied. Before you send again after `halted`, read [what an answer says](#what-an-answer-says) |
+| 409 | `order_finished` and `client_id_reused`, with `order_id` in the error, `amend_stale`, `would_trade`, `halted` | `order_finished`: the caller's own order is filled, canceled or rejected. `client_id_reused`: the `client_id` names another order; nothing was applied. `halted`: [the symbol is halted](#post-v1operatorhalt-and-post-v1operatorresume) and takes no new orders and no amends; nothing was applied. `amend_stale` and `would_trade`: [the amend](#patch-v1ordersid) is not the next of its order, or would make a `post_only` order trade; nothing was applied. Before you send again after `halted`, read [what an answer says](#what-an-answer-says) |
 | 410 | `trades_dropped`, with `oldest_trade_id` in the error | Some of the trades asked for are no longer held |
 | 413 | `body_too_large` | The request body is over 4 KB |
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
@@ -77,8 +77,8 @@ A FOK order that cannot fill in full also returns `200`, with `"status": "reject
 Give each order a `client_id` of its own. If a request times out or the connection breaks, send the same request again. Within an account a `client_id` names one order, also across restarts, while the order is open and for 24 hours after it has ended ([D063](DECISIONS.md), [D079](DECISIONS.md)). A retry in that time places nothing:
 
 - It gets `200` with the order's current status and no events.
-- It gets `409 order_finished` if the order has finished and its status has been forgotten (see [`GET /v1/orders/{id}`](#get-v1ordersid)). The error names the order's ID.
-- It gets `409 client_id_reused` if the symbol, side, type, tif, price or qty differs from those the order was placed with. An amend does not change that, so send the first request again as it was.
+- It gets `409 order_finished` if the order has finished and its status has been forgotten (see [`GET /v1/orders/{id}`](#get-v1ordersid)). `order_id` in the error is its ID.
+- It gets `409 client_id_reused`, with `order_id` too, if the symbol, side, type, tif, price or qty differs from those the order was placed with. An amend does not change that, so send the first request again as it was.
 - It gets `500 log_failed` with the order's current status and no events if the symbol's log has failed since.
 
 **A retry after that time places a new order.** `-client-id-retention` sets another time, and 0 keeps every `client_id` for ever. The time is that of the engine's command log, so a server clock that jumps ahead ends it early.
@@ -345,6 +345,8 @@ Keep on disk:
 - **`order`:** The order is not open any more.
 - **`reset`:** Do step 2, do step 3 for its symbol, and read the trades of the symbol. Then save the ledger with the `place` of the `reset`, or with none if it has none. If you stop before that, the same `reset` comes again.
 
+**Before you save a `place`,** look at the number before its colon. It counts your events on the symbol, and these are your rows and your ended orders. If it is higher than both together, save nothing and connect again, as the engine can have lost trades while you worked. If it is higher once more, there is an order of the account that you do not know, and [only the operator](#when-only-the-operator-knows) can help. It can be lower, as it does not count orders that were undone. Then it can miss an unknown one.
+
 #### Reading the trades of a symbol
 
 Until this is done, no program of the account may send an order on the symbol. A trade of an order whose ID you do not have looks like somebody else's.
@@ -352,17 +354,18 @@ Until this is done, no program of the account may send an order on the symbol. A
 1. Take the last row, the one you added last. Ask `GET /v1/trades/SYMBOL?after=<its trade_id - 1>&limit=1000`. Without a row ask with `after=0`, and go on with step 3.
 2. If the answer begins with the trade of that row, the same `trade_id` and `ts`, this row and all before it hold. If it begins with another, is empty or is `404 unknown_trade`, the trade was undone: remove the row and go back to step 1.
 3. Go through the answer, its first trade included. Add a row where `taker_order_id` is one of your orders, with the side `taker_side`, and one where `maker_order_id` is, with the other side. Leave out what is there already.
-4. Ask again from the last trade of the answer, `after=<its trade_id - 1>`, and do step 3, until an answer has that trade alone. If an answer begins with another trade, the engine has lost some meanwhile: go back to step 1.
+4. Is the last trade of the answer its `last_trade_id`? Then you are done, and the stream tells of what comes now. If not, ask again from that trade, `after=<its trade_id - 1>`, and do step 3. If an answer begins with another trade, the engine has lost some meanwhile: go back to step 1.
 
 #### When only the operator knows
 
 [The operator](#the-operator) has stored the trades and can tell your position when the engine cannot:
 
 - An answer is `410 trades_dropped`: the engine no longer has a trade that you need.
+- The `place` counts more events than you know of, also after you have connected again.
 - A `reset` comes, and an order without an answer cannot be sent again. It has no `client_id`, like every order over OE1, or it is more than 24 hours old and would be [placed twice](#sending-an-order-again).
 - The account traded before the engine had version 0.5.0. The stream does not tell of that time.
 
-Ask for your position on the symbol after a trade that the engine still has. Put one row in place of the whole ledger, with the `trade_id` and `ts` of that trade and the position. It counts all trades up to this one, so add none of those. Read the trades from there. If this row is undone later, ask again.
+Ask for your position on the symbol after a trade that the engine still has. Put one row in place of the whole ledger, with the `trade_id` and `ts` of that trade and the position. It counts all trades up to this one, so add none of those, and compare no `place` with this ledger. Read the trades from there. If this row is undone later, ask again.
 
 **If an order gets `404`,** it is not open. Either it has ended and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Or a crash or a restored backup has undone it, and a `reset` can still follow. Its rows in the ledger then say how much has traded. If you still want the rest, place a new order with a `client_id` of its own.
 
@@ -399,8 +402,8 @@ This program does all of the above. It sends the orders that you type, prints ea
 
 - Stopped after it printed the lines of a message and before it saved, it prints them again. If your program does more with a trade, do that in one transaction with the save.
 - It sends an order only while it follows. One that gets no answer is sent again as soon as it is back, whatever the market does by then ([what to do instead](#what-an-answer-says)).
-- Send every order of the account through it. It learns of others from the stream and the list, and after a `reset` it can miss their trades.
-- If it says `trades_dropped`, stop it. In the `Ledger` of `state.json` put [the operator's row](#when-only-the-operator-knows) in place of those of the symbol: `"ACME": [{"trade_id": 118, "ts": 1730000000000000000, "side": "buy", "qty": 40}]`. Until then it follows nothing.
+- Send every order of the account through it. It learns of others from the stream and the list, and after a `reset` it can lack their trades. Then it says that there are events which it does not know.
+- If it goes on saying that, or `trades_dropped`, stop it. In the `Ledger` of `state.json` put [the operator's row](#when-only-the-operator-knows) in place of those of the symbol: `"ACME": [{"trade_id": 118, "ts": 1730000000000000000, "side": "buy", "qty": 40}]`. Until then it follows nothing.
 - It writes the whole file for each message. If its own machine loses power, the file can lack the last order that it sent. A program for real money keeps this in a database.
 - It works on each message before it reads the next. If yours takes longer, read in one goroutine and work in another.
 
@@ -420,11 +423,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -472,21 +473,25 @@ type answer struct {
 		Taker     uint64 `json:"taker_order_id"`
 		Maker     uint64 `json:"maker_order_id"`
 	}
-	Error struct{ Code, Message string }
+	LastTradeID uint64 `json:"last_trade_id"`
+	Error       struct {
+		Code, Message string
+		OrderID       uint64 `json:"order_id"`
+	}
 }
 
 type sent struct {
-	At   time.Time
-	Body json.RawMessage
+	At     time.Time
+	Symbol string
+	Body   json.RawMessage
 }
 
 // state is all that the program has to remember.
 type state struct {
-	Ledger map[string][]trade // by symbol
-	Places map[string]string  // by symbol
-	Orders map[uint64]bool    // the ID of every order of the account
-	Open   map[uint64]string  // of those that are open, with their symbols
-	Sent   map[string]sent    // the orders without an answer, by client_id
+	Ledger map[string][]trade         // by symbol
+	Places map[string]string          // by symbol
+	Orders map[string]map[uint64]bool // by symbol, the ID of every order: true while it is open
+	Sent   map[string]sent            // the orders without an answer, by client_id
 
 	mu   sync.Mutex
 	conn *websocket.Conn // nil unless the program follows
@@ -501,7 +506,7 @@ var (
 func main() {
 	s := &state{
 		Ledger: map[string][]trade{}, Places: map[string]string{},
-		Orders: map[uint64]bool{}, Open: map[uint64]string{}, Sent: map[string]sent{},
+		Orders: map[string]map[uint64]bool{}, Sent: map[string]sent{},
 	}
 	data, err := os.ReadFile("state.json")
 	if err == nil {
@@ -559,12 +564,13 @@ func (s *state) take(m message) error {
 		for _, e := range m.Events {
 			switch e.Type {
 			case "fill":
-				s.Orders[e.OrderID] = true
+				if _, known := s.Orders[m.Symbol][e.OrderID]; !known {
+					s.note(m.Symbol, e.OrderID, true)
+				}
 				e.Told = true
 				s.add(m.Symbol, e.trade)
 			case "order":
-				s.Orders[e.Order.OrderID] = true
-				delete(s.Open, e.Order.OrderID)
+				s.note(m.Symbol, e.Order.OrderID, false)
 				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
 			}
 		}
@@ -576,12 +582,16 @@ func (s *state) take(m message) error {
 		if err := s.catchUp(m.Symbol); err != nil {
 			return err // the same place gets the same reset
 		}
-		delete(s.Places, m.Symbol)
 	case "error":
 		return errors.New(m.Message)
 	}
+	if n := s.unknown(m.Symbol, m.Place); n > 0 {
+		return fmt.Errorf("%s: %d events of the account are not known here. If this comes again, ask the operator", m.Symbol, n)
+	}
 	if m.Place != "" {
 		s.Places[m.Symbol] = m.Place
+	} else if m.Type == "reset" {
+		delete(s.Places, m.Symbol)
 	}
 	return s.save()
 }
@@ -622,14 +632,14 @@ func (s *state) place(body []byte) {
 	if err == nil && o.ClientID == "" {
 		err = errors.New("an order needs a client_id")
 	}
-	if err == nil && s.conn == nil {
-		err = errors.New("not sent, as the program does not follow")
+	if _, waits := s.Sent[o.ClientID]; err == nil && (waits || s.conn == nil) {
+		err = errors.New("not sent: the program does not follow, or this client_id has no answer yet")
 	}
 	if err != nil {
 		log.Print(err)
 		return
 	}
-	s.Sent[o.ClientID] = sent{time.Now(), body} // before it is sent, or nobody would know of it after a crash
+	s.Sent[o.ClientID] = sent{time.Now(), o.Symbol, body} // before it is sent, or nobody would know of it after a crash
 	if err = s.save(); err == nil {
 		err = s.send(o.ClientID, false)
 	}
@@ -648,26 +658,23 @@ func (s *state) send(id string, again bool) error {
 	}
 	switch code := a.Error.Code; {
 	case a.Order.OrderID != 0:
-		if a.Order.Status == "open" {
-			s.Open[a.Order.OrderID] = a.Order.Symbol
-		}
-	case code == "order_finished", code == "client_id_reused": // the message ends with the ID
-		fmt.Sscan(a.Error.Message[strings.LastIndex(a.Error.Message, " ")+1:], &a.Order.OrderID)
+		s.note(a.Order.Symbol, a.Order.OrderID, a.Order.Status == "open")
+	case code == "order_finished":
+		a.Order.OrderID = a.Error.OrderID
+		s.note(s.Sent[id].Symbol, a.Order.OrderID, false)
 	case code == "log_failed", code == "halted" && again:
 		return nil // an earlier copy can still be done, so ask again after the next break
 	case again && (code == "busy" || code == "internal" || code == "shutting_down"):
 		return errors.New(a.Error.Message) // it does not say what became of an earlier copy
 	}
-	if delete(s.Sent, id); a.Order.OrderID != 0 {
-		s.Orders[a.Order.OrderID] = true
-	}
+	delete(s.Sent, id)
 	fmt.Printf("%s: order %d %s\n", id, a.Order.OrderID, cmp.Or(a.Order.Status, a.Error.Code))
 	return s.save()
 }
 
 // readOrders reads the open orders, of symbol or of all.
 func (s *state) readOrders(symbol string) error {
-	open := map[uint64]string{}
+	open := map[uint64]bool{}
 	for next := ""; ; {
 		query := url.Values{"limit": {"1000"}}
 		if symbol != "" {
@@ -684,21 +691,46 @@ func (s *state) readOrders(symbol string) error {
 			return errors.New(a.Error.Message)
 		}
 		for _, o := range a.Orders {
-			s.Orders[o.OrderID] = true
-			open[o.OrderID] = o.Symbol
+			s.note(o.Symbol, o.OrderID, true)
+			open[o.OrderID] = true
 		}
 		if next = a.Next; next == "" {
 			break
 		}
 	}
-	for id, of := range s.Open {
-		if open[id] == "" && (symbol == "" || symbol == of) {
-			fmt.Printf("order %d is not open any more\n", id)
-			delete(s.Open, id)
+	for of, orders := range s.Orders {
+		for id, was := range orders {
+			if was && !open[id] && (symbol == "" || symbol == of) {
+				fmt.Printf("order %d is not open any more\n", id)
+				orders[id] = false
+			}
 		}
 	}
-	maps.Copy(s.Open, open)
 	return nil
+}
+
+// note keeps the ID of an order of the account, and whether it is open.
+func (s *state) note(symbol string, id uint64, open bool) {
+	if s.Orders[symbol] == nil {
+		s.Orders[symbol] = map[uint64]bool{}
+	}
+	s.Orders[symbol][id] = open
+}
+
+// unknown returns how many of the events that place counts are neither a row
+// nor the end of an order that s knows.
+func (s *state) unknown(symbol, place string) (n int) {
+	rows := s.Ledger[symbol]
+	if len(rows) > 0 && rows[0].OrderID == 0 {
+		return 0 // the operator's row stands for any number
+	}
+	fmt.Sscanf(place, "%d:", &n)
+	for _, open := range s.Orders[symbol] {
+		if !open {
+			n--
+		}
+	}
+	return n - len(rows)
 }
 
 // readTrades makes the ledger of symbol agree with the public trades.
@@ -711,8 +743,7 @@ func (s *state) readTrades(symbol string) error {
 		if code := a.Error.Code; code != "" && code != "unknown_trade" {
 			return fmt.Errorf("%s: %s: %s", symbol, code, a.Error.Message) // trades_dropped: ask the operator
 		}
-		n := len(a.Trades)
-		if from.TradeID != 0 && (n == 0 || !from.same(a.Trades[0].trade)) {
+		if from.TradeID != 0 && (len(a.Trades) == 0 || !from.same(a.Trades[0].trade)) {
 			if rows := s.Ledger[symbol]; from.same(s.last(symbol)) {
 				s.Ledger[symbol] = rows[:len(rows)-1]
 				fmt.Printf("%s: trade %d was undone, position %d\n", symbol, from.TradeID, s.position(symbol))
@@ -721,15 +752,15 @@ func (s *state) readTrades(symbol string) error {
 			continue
 		}
 		for _, t := range a.Trades {
+			from = t.trade
 			t.OrderID, t.Side = t.Taker, t.TakerSide
 			s.add(symbol, t.trade)
 			t.OrderID, t.Side = t.Maker, map[string]string{"buy": "sell", "sell": "buy"}[t.TakerSide]
 			s.add(symbol, t.trade)
 		}
-		if n == 0 || from.same(a.Trades[n-1].trade) {
-			return nil // there is nothing behind it
+		if from.TradeID == a.LastTradeID {
+			return nil // the stream tells of those that come now
 		}
-		from = a.Trades[n-1].trade
 	}
 }
 
@@ -743,7 +774,7 @@ func (s *state) last(symbol string) (t trade) {
 
 // add adds t to the ledger, if it is the account's and not there yet.
 func (s *state) add(symbol string, t trade) {
-	if !s.Orders[t.OrderID] {
+	if _, own := s.Orders[symbol][t.OrderID]; !own {
 		return
 	}
 	rows := s.Ledger[symbol]

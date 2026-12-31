@@ -1,14 +1,14 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -424,6 +424,7 @@
+@@ -426,6 +426,7 @@
  	"net/http"
  	"net/url"
  	"os"
 +	"slices"
- 	"strings"
  	"sync"
  	"time"
-@@ -434,22 +435,25 @@
+ 
+@@ -435,22 +436,25 @@
  
  // trade is a row of the ledger: one side of a trade.
  type trade struct {
@@ -45,40 +45,44 @@
  }
  
  type message struct {
-@@ -488,6 +492,9 @@
- 	Open   map[uint64]string  // of those that are open, with their symbols
- 	Sent   map[string]sent    // the orders without an answer, by client_id
+@@ -493,6 +497,8 @@
+ 	Orders map[string]map[uint64]bool // by symbol, the ID of every order: true while it is open
+ 	Sent   map[string]sent            // the orders without an answer, by client_id
  
-+	Of   map[uint64]string // the symbols of all orders
-+	Read map[uint64]bool   // those that were read by their ID
++	Read map[uint64]bool // the orders that were read by their ID
 +
  	mu   sync.Mutex
  	conn *websocket.Conn // nil unless the program follows
  }
-@@ -502,6 +509,7 @@
+@@ -506,7 +512,7 @@
+ func main() {
  	s := &state{
  		Ledger: map[string][]trade{}, Places: map[string]string{},
- 		Orders: map[uint64]bool{}, Open: map[uint64]string{}, Sent: map[string]sent{},
-+		Of: map[uint64]string{}, Read: map[uint64]bool{},
+-		Orders: map[string]map[uint64]bool{}, Sent: map[string]sent{},
++		Orders: map[string]map[uint64]bool{}, Sent: map[string]sent{}, Read: map[uint64]bool{},
  	}
  	data, err := os.ReadFile("state.json")
  	if err == nil {
-@@ -560,10 +568,14 @@
- 			switch e.Type {
- 			case "fill":
- 				s.Orders[e.OrderID] = true
-+				s.Of[e.OrderID] = m.Symbol
+@@ -568,7 +574,9 @@
+ 					s.note(m.Symbol, e.OrderID, true)
+ 				}
  				e.Told = true
 +				total := max(e.FilledQty, s.filled(m.Symbol, e.OrderID))
  				s.add(m.Symbol, e.trade)
 +				s.count(order{OrderID: e.OrderID, Symbol: m.Symbol, Side: e.Side, FilledQty: total})
  			case "order":
- 				s.Orders[e.Order.OrderID] = true
-+				s.Of[e.Order.OrderID] = m.Symbol
- 				delete(s.Open, e.Order.OrderID)
+ 				s.note(m.Symbol, e.Order.OrderID, false)
  				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
- 			}
-@@ -597,11 +609,16 @@
+@@ -585,7 +593,7 @@
+ 	case "error":
+ 		return errors.New(m.Message)
+ 	}
+-	if n := s.unknown(m.Symbol, m.Place); n > 0 {
++	if n := s.unknown(m.Symbol, m.Place); n > 0 && false {
+ 		return fmt.Errorf("%s: %d events of the account are not known here. If this comes again, ask the operator", m.Symbol, n)
+ 	}
+ 	if m.Place != "" {
+@@ -607,11 +615,23 @@
  			return err
  		}
  	}
@@ -90,57 +94,49 @@
  	if err := s.readOrders(symbol); err != nil {
  		return err
  	}
--	if symbol != "" {
++	for of := range s.Orders {
++		if symbol == "" || symbol == of {
++			if err := s.byID(of, symbol != ""); err != nil {
++				return err
++			}
++		}
++	}
+ 	if symbol != "" {
 -		return s.readTrades(symbol)
-+	if err := s.byID(symbol); err != nil || symbol != "" {
-+		return err
++		return nil
  	}
  	for symbol := range s.Ledger {
  		if t := s.last(symbol); t.TradeID != 0 && !t.Told {
-@@ -660,6 +677,9 @@
- 	}
- 	if delete(s.Sent, id); a.Order.OrderID != 0 {
- 		s.Orders[a.Order.OrderID] = true
-+		if a.Order.Symbol != "" {
-+			s.Of[a.Order.OrderID] = a.Order.Symbol
-+		}
- 	}
- 	fmt.Printf("%s: order %d %s\n", id, a.Order.OrderID, cmp.Or(a.Order.Status, a.Error.Code))
- 	return s.save()
-@@ -685,6 +705,10 @@
- 		}
+@@ -693,6 +713,9 @@
  		for _, o := range a.Orders {
- 			s.Orders[o.OrderID] = true
-+			s.Of[o.OrderID] = o.Symbol
+ 			s.note(o.Symbol, o.OrderID, true)
+ 			open[o.OrderID] = true
 +			if symbol != "" {
 +				s.count(o)
 +			}
- 			open[o.OrderID] = o.Symbol
  		}
  		if next = a.Next; next == "" {
-@@ -722,9 +746,7 @@
- 		}
+ 			break
+@@ -754,9 +777,7 @@
  		for _, t := range a.Trades {
+ 			from = t.trade
  			t.OrderID, t.Side = t.Taker, t.TakerSide
 -			s.add(symbol, t.trade)
  			t.OrderID, t.Side = t.Maker, map[string]string{"buy": "sell", "sell": "buy"}[t.TakerSide]
 -			s.add(symbol, t.trade)
  		}
- 		if n == 0 || from.same(a.Trades[n-1].trade) {
- 			return nil // there is nothing behind it
-@@ -733,6 +755,38 @@
+ 		if from.TradeID == a.LastTradeID {
+ 			return nil // the stream tells of those that come now
+@@ -764,6 +785,35 @@
  	}
  }
  
-+// byID reads the orders of symbol that are not open by their ID, or after a
-+// break those of which it has counted something.
-+func (s *state) byID(symbol string) error {
-+	for id, of := range s.Of {
-+		if symbol != "" && (of != symbol || s.Open[id] != "") {
-+			continue
-+		}
-+		has := slices.ContainsFunc(s.Ledger[of], func(t trade) bool { return counted(t) && t.OrderID == id })
-+		if s.Read[id] || symbol == "" && !has {
++// byID reads the ended orders of symbol by their ID, or after a break only
++// those of which it has counted something.
++func (s *state) byID(symbol string, all bool) error {
++	for id, open := range s.Orders[symbol] {
++		has := slices.ContainsFunc(s.Ledger[symbol], func(t trade) bool { return counted(t) && t.OrderID == id })
++		if s.Read[id] || all && open || !all && !has {
 +			continue
 +		}
 +		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://%s/v1/orders/%d", engine, id), nil)
@@ -152,7 +148,7 @@
 +		if err != nil {
 +			return err
 +		}
-+		o := order{OrderID: id, Symbol: of}
++		o := order{OrderID: id, Symbol: symbol}
 +		err = json.NewDecoder(res.Body).Decode(&o)
 +		res.Body.Close()
 +		if err != nil || res.StatusCode != http.StatusOK && res.StatusCode != http.StatusNotFound {
@@ -167,7 +163,7 @@
  // last returns the last row of a ledger, a zero one if it has none.
  func (s *state) last(symbol string) (t trade) {
  	if rows := s.Ledger[symbol]; len(rows) > 0 {
-@@ -760,6 +814,27 @@
+@@ -791,6 +841,27 @@
  	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
  }
  

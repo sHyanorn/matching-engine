@@ -1,9 +1,9 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -630,7 +630,7 @@
+@@ -640,7 +640,7 @@
  		return
  	}
- 	s.Sent[o.ClientID] = sent{time.Now(), body} // before it is sent, or nobody would know of it after a crash
+ 	s.Sent[o.ClientID] = sent{time.Now(), o.Symbol, body} // before it is sent, or nobody would know of it after a crash
 -	if err = s.save(); err == nil {
 +	if err == nil {
  		err = s.send(o.ClientID, false)

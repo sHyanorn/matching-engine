@@ -1,0 +1,19 @@
+--- docs/API.md
++++ docs/API.md
+@@ -751,6 +751,7 @@
+ 			from = s.last(symbol)
+ 			continue
+ 		}
++		was := from
+ 		for _, t := range a.Trades {
+ 			from = t.trade
+ 			t.OrderID, t.Side = t.Taker, t.TakerSide
+@@ -758,7 +759,7 @@
+ 			t.OrderID, t.Side = t.Maker, map[string]string{"buy": "sell", "sell": "buy"}[t.TakerSide]
+ 			s.add(symbol, t.trade)
+ 		}
+-		if from.TradeID == a.LastTradeID {
++		if from.same(was) {
+ 			return nil // the stream tells of those that come now
+ 		}
+ 	}
