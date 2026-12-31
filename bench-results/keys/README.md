@@ -45,20 +45,31 @@ run 16 minutes of quiet connections were measured on the same machine.
 ## What a removed key can still do (D145)
 
 `attack.txt`: 300 keys, each used in nine ways at once while the operator
-removes it (`attack.sh`, `attack/main.go`), and two more that have the engine
-cancel (`attack/cancel.go`). `attack-caafd10.txt` is the same attack on the
-version that a second reader broke:
+removes it (`attack.sh`, `attack/main.go`). Two more ways have the engine cancel
+(`attack/cancel.go`), and one takes a session of OE1 from its owner
+(`attack/takeover.go`). `attack-caafd10.txt` is the same attack on the version
+that a second reader broke. The two files with `delays` have 150 keys, on
+engines that pause where a reload could fall between a look at the key and
+what is done with it (`delays.py`).
 
-| After the answer to the reload | Now | caafd10 |
-|---|---|---|
-| What the nine ways got done | nothing | nothing |
-| Orders over OE1 that were in the queue by then | 9,088, the last one 2.97 ms after it | 19,798, 5.33 ms |
-| Of them missed by the operator's cancel, sent right after the answer | 0 | 0 |
-| Orders canceled as 150 streams broke that had asked for it before | 0 | 1,017, the last one 2.92 ms after it |
-| Orders canceled by about 30 clients that took nothing, and asked on their open connections for up to 15.0 s | 0 of 39,939 tries | 66,630, the last one 15.0 s after it |
+| After the answer to the reload | Now | caafd10 | Now, with pauses | caafd10, with pauses |
+|---|---|---|---|---|
+| What the nine ways got done | nothing | nothing | nothing | nothing |
+| Orders over OE1 that were in the queue by then | 11,686, the last one 4.27 ms after it | 26,100, 4.10 ms | 0 | 0 |
+| Of them missed by the operator's cancel, sent right after the answer | 0 | 0 | 0 | 0 |
+| Orders canceled as a stream broke that had asked for it before | 0 | 28,676, the last one 14.0 ms after it | 0 | 8,239, 5.65 ms |
+| Of these, placed after the answer, by 32 clients at once | 0 of 14,400 | 409 of 14,400 | 0 of 7,200 | 85 of 7,200 |
+| Orders canceled by clients that took nothing, and asked on their open connections for 15 s | 0 in 30,340 tries | 47,285, the last one 15.0 s after it | 0 in 12,690 tries | 20,800, 15.0 s |
+| Sessions of OE1 that the owner lost to 300 clients with the removed key | 0 of 30 | 0 of 30 | 0 of 15 | 4 of 15 |
 
-The last row is what the second reader found. The orders were those that the
-owner had placed with a key that stayed.
+The last four rows are what the second reader looked for in caafd10 and found.
+Their programs are not in this repository. They also counted what held in
+caafd10: a removed key got nothing after the answer in 840 rounds with about
+3.07 million answers, nor in 500 rounds and 180,000 aimed requests on an engine
+with pauses. None of 85,210 reloads made a request with a good key fail. After
+10,000 reloads and 15,000 connections the engine was back at 16 goroutines.
+nginx was restarted 12 times and killed 68 times under about 286,000 requests:
+no order was done twice, and none that was answered with 200 was lost.
 
 `reloads.txt`: how long a reload takes that has to cancel, five times each. The
 new keys are in effect before, and only the answer waits.
