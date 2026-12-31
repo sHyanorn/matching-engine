@@ -1,0 +1,14 @@
+--- docs/API.md
++++ docs/API.md
+@@ -560,7 +560,10 @@
+ 			return err
+ 		}
+ 	}
+-	return a.readOrders()
++	if len(a.open) == 0 {
++		return a.readOrders()
++	}
++	return nil
+ }
+ 
+ // place sends an order that was typed.

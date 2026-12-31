@@ -14,6 +14,10 @@
 # again, so the script goes on where it was stopped. summary.py reads OUT.
 # With GOFLAGS=-ldflags=-funcalign=64 in the environment every function of each
 # program begins at a multiple of 64 bytes (README.md says why).
+#
+# BEFORE is another commit to compare with. If that one has the stream too,
+# CASES='before none before-1000 1000' opens 1,000 on both. RATE offers
+# another number of requests/s in place of the 60,000.
 set -euo pipefail
 
 mkdir -p "$1"
@@ -31,7 +35,7 @@ stop() { # the streams first, then the engine
 	pids=()
 }
 trap 'stop; git -C "$root" worktree remove --force "$bin/old"; rm -rf "$bin"' EXIT
-git -C "$root" worktree add --quiet --detach "$bin/old" f0b6a6c
+git -C "$root" worktree add --quiet --detach "$bin/old" "${BEFORE:-f0b6a6c}"
 cp "$root/internal/engine/accounts_bench_test.go" "$bin/old/internal/engine/"
 for v in old new; do
 	src=$root
@@ -43,6 +47,7 @@ done
 head -1 "$bin/secret" > "$bin/key"
 {
 	echo "commit: $(git -C "$root" rev-parse HEAD)$([ -z "$(git -C "$root" status --porcelain -- . ':!bench-results')" ] || echo ' (modified)')"
+	echo "compared with: ${BEFORE:-f0b6a6c}"
 	echo "go: $(go version)"
 	echo "flags: $(go env GOFLAGS)"
 	echo "os: $(uname -srm)"
@@ -52,8 +57,8 @@ head -1 "$bin/secret" > "$bin/key"
 
 full() { # CASE ROUND
 	local v=new streams=0 file=$out/full-$1-$2.txt
-	[ "$1" != before ] || v=old
-	[ "$1" != 1000 ] || streams=1000
+	[[ $1 != before* ]] || v=old
+	[[ $1 != *1000 ]] || streams=1000
 	(cd "$root/internal/engine" && "$bin/test-$v" -test.run '^$' -test.bench "^BenchmarkAccounts\$/^streams=$streams\$" -test.benchtime 4x) > "$file.part"
 	grep -q cmds/s "$file.part"
 	mv "$file.part" "$file"
@@ -61,7 +66,7 @@ full() { # CASE ROUND
 
 load() { # PART CASE ROUND RATE
 	local v=new data file=$out/$1-$2-$3 opened=
-	[ "$2" != before ] || v=old
+	[[ $2 != before* ]] || v=old
 	data=$(mktemp -d)
 	"$bin/engine-$v" -addr 127.0.0.1:$port -data "$data" -symbols BTC-USD -keys "$bin/keys" -allow-self-trade > /dev/null 2> "$bin/engine.log" &
 	pids=($!)
@@ -69,7 +74,7 @@ load() { # PART CASE ROUND RATE
 		! curl -fs "http://127.0.0.1:$port/healthz" > /dev/null || break
 		sleep 0.1
 	done
-	if [ "$2" = 1000 ]; then
+	if [[ $2 = *1000 ]]; then
 		"$bin/streams" 127.0.0.1:$port "$bin/secret" > "$bin/streams.txt" 2>&1 &
 		pids=($! "${pids[@]}")
 		for _ in $(seq 100); do
@@ -81,21 +86,21 @@ load() { # PART CASE ROUND RATE
 	# Offered more than it takes, loadgen calls its run invalid.
 	"$bin/loadgen" -addr 127.0.0.1:$port -key-file "$bin/key" -rate "$4" -warmup 5s -duration 15s -out "$file.part" > /dev/null 2>&1 || [ "$1" = rate ]
 	stop
-	[ "$2" != 1000 ] || grep -v '^open' "$bin/streams.txt" > "$file.streams.txt"
+	[[ $2 != *1000 ]] || grep -v '^open' "$bin/streams.txt" > "$file.streams.txt"
 	mv "$file.part" "$file.json"
 	rm -rf "$data"
 }
 
-cases=(before none 1000)
+read -ra cases <<< "${CASES:-before none 1000}"
 for part in $parts; do
 	for ((r = 1; r <= rounds; r++)); do
-		for i in 0 1 2; do
-			c=${cases[(i + r) % 3]}
+		for i in "${!cases[@]}"; do
+			c=${cases[(i + r) % ${#cases[@]}]}
 			[ ! -e "$out/$part-$c-$r.txt" ] && [ ! -e "$out/$part-$c-$r.json" ] || continue
 			echo "$(date -u +%T) $part, round $r: $c"
 			case $part in
 			full) full "$c" "$r" ;;
-			rate) load rate "$c" "$r" 60000 ;;
+			rate) load rate "$c" "$r" "${RATE:-60000}" ;;
 			latency) load latency "$c" "$r" 10000 ;;
 			esac
 		done

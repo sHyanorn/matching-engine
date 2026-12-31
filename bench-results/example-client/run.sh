@@ -2,8 +2,11 @@
 # Repeats the results of this directory (D155).
 #   run.sh faults SEEDS           each diff of faults/ against both tests, on
 #                                 the seeds 1 to SEEDS, to faults.txt
-#   run.sh histories N PROCESSES  random histories, N seeds in each process,
-#                                 to histories.txt
+#   run.sh histories FROM TO N    the random histories of the seeds FROM to TO,
+#                                 N processes with 20 each side by side, to
+#                                 histories.txt. Those that are there are not run
+#                                 again, so it goes on where it was stopped.
+#   run.sh total                  what histories.txt adds up to
 set -euo pipefail
 cd "$(dirname "$0")"
 here=$PWD root=$(git rev-parse --show-toplevel)
@@ -15,34 +18,64 @@ count() { cat "${@:2}" | grep -c -- "$1" || true; }
 
 case $1 in
 faults)
-	for diff in faults/*.diff; do
-		name=$(basename "$diff" .diff)
+	fault() { # DIFF SEEDS
+		name=$(basename "$1" .diff)
 		mkdir "$tmp/$name"
 		git -C "$root" archive HEAD | tar -x -C "$tmp/$name"
-		patch -s "$tmp/$name/docs/API.md" "$diff"
-		(cd "$tmp/$name" && go test ./cmd/engine -run 'TestExampleClient$|TestExampleClientReadsTrades' -count=1 -v > "$tmp/$name.steps" 2>&1) || true
-		(cd "$tmp/$name" && go test ./cmd/engine -run TestExampleClientHistories -count=1 -v -args -client-histories="$2" > "$tmp/$name.histories" 2>&1) || true
-		echo "$name: failed $(grep -o -- '--- FAIL: [^ ]*' "$tmp/$name.steps" | cut -c11- | tail -1 | grep . || echo no test by steps)," \
-			"histories $(count '    --- PASS' "$tmp/$name.histories") passed $(count '    --- FAIL' "$tmp/$name.histories") failed"
-		grep -h -m1 'client says\|does not say\|position is' "$tmp/$name.steps" "$tmp/$name.histories" | sed 's/^ *[a-z_.0-9]*go:[0-9]*:/ /' || true
-	done | tee "$tmp/out"
+		patch -s "$tmp/$name/docs/API.md" "$1"
+		cd "$tmp/$name"
+		go test ./cmd/engine -run 'TestExampleClient$' -count=1 -v > "$tmp/$name.steps" 2>&1 || true
+		go test ./cmd/engine -run TestExampleClientHistories -count=1 -v -args -client-histories="$2" > "$tmp/$name.histories" 2>&1 || true
+		{
+			echo "$name: TestExampleClient $(grep -q '^--- PASS' "$tmp/$name.steps" && echo passed || echo failed)," \
+				"histories $(count '    --- PASS' "$tmp/$name.histories") passed $(count '    --- FAIL' "$tmp/$name.histories") failed"
+			for f in "$tmp/$name.steps" "$tmp/$name.histories"; do
+				grep '_test.go:[0-9]*: ' "$f" | grep -v ' compared \|what happened\|the end of the log\|stderr of' | head -1 | sed 's/^ *[a-z_.0-9]*go:[0-9]*:/ /' | cut -c1-160 || true
+			done
+		} > "$tmp/$name.said"
+	}
+	export -f fault count
+	export tmp root
+	printf '%s\n' "$here"/faults/*.diff | xargs -P 4 -I{} bash -c 'fault {} '"$2"
+	cat "$tmp"/*.said | tee "$tmp/out"
 	;;
 histories)
 	(cd "$root" && go test -c -o "$tmp/engine.test" ./cmd/engine)
-	cd "$root/cmd/engine"
-	for ((p = 0; p < $3; p++)); do
-		"$tmp/engine.test" -test.run TestExampleClientHistories -test.v -client-histories="$2" -client-seed=$((1 + p * $2)) > "$tmp/$p" 2>&1 &
-	done
-	wait || true
-	{
-		echo "commit $(git rev-parse --short HEAD), $(date -u +%F), $(nproc) CPUs, $3 processes"
-		echo "histories passed $(count '    --- PASS' "$tmp"/?), failed $(count '    --- FAIL' "$tmp"/?)"
-		grep -h 'compared 8 times' "$tmp"/? | tr ':,;[]' '     ' | awk '
-			{ for (i = 1; i < NF; i++) {
-				if ($i ~ /^[0-9]+$/ && $(i + 1) ~ /^(trades|sides|subscriptions|resets|rows)$/) n[$(i + 1)] += $i
-				if ($i ~ /^(backup|killed|cut|restored)$/ && $(i + 1) ~ /^[0-9]+$/) n[($i == "killed" || $i == "cut" ? $(i - 1) " " : "") $i] += $(i + 1) } }
-			END { for (k in n) print k, n[k] }' | sort
-	} | tee "$tmp/out"
+	out=$here/histories.txt
+	[ -e "$out" ] || {
+		echo "# commit $(git rev-parse --short HEAD), $(nproc) CPUs, $4 processes"
+		echo "# seed result comparisons after_messages trades sides subscriptions network_cut network_dead client_killed engine_killed logs_cut restored backup symbol_away"
+	} > "$out"
+	twenty() { # FIRST SEED
+		! grep -q "^$1 " "$out" || return 0
+		mkdir "$tmp/$1"
+		(cd "$root/cmd/engine" && TMPDIR=$tmp/$1 "$tmp/engine.test" -test.run TestExampleClientHistories -test.v -test.timeout 1h -client-histories=20 -client-seed="$1") > "$tmp/$1.txt" 2>&1 || cp "$tmp/$1.txt" "$here/failed-$1.txt"
+		awk '
+			function n(what) { return match(line, what ":[0-9]+") ? substr(line, RSTART + length(what) + 1, RLENGTH - length(what) - 1) : 0 }
+			/ compared [0-9]+ times/ { line = $0; sub(/.* compared /, "", line); split(line, w, /[^0-9]+/) }
+			/^    --- (PASS|FAIL): / {
+				seed = $3; sub(/.*seed_/, "", seed)
+				print seed, ($2 == "PASS:" ? "passed" : "FAILED"), w[1] + 0, w[2] + 0, w[3] + 0, w[4] + 0, w[5] + 0, n("network cut"), n("network dead"), n("client killed"), n("engine killed"), n("logs cut"), n("restored"), n("backup"), n("symbol away")
+				line = ""; split("", w)
+			}' "$tmp/$1.txt" > "$tmp/$1.rows"
+		cat "$tmp/$1.rows" >> "$out"
+		rm -rf "${tmp:?}/$1"*
+	}
+	export -f twenty
+	export tmp root out here
+	seq "$2" 20 "$3" | xargs -P "$4" -I{} bash -c 'twenty {}'
+	exit
+	;;
+total)
+	head -1 histories.txt
+	awk '
+		NR == 2 { split($0, name); next }
+		NR > 2 { r[$2]++; for (i = 3; i <= NF; i++) sum[i] += $i }
+		END {
+			print "histories", r["passed"] + r["FAILED"] ", passed", r["passed"] + 0 ", failed", r["FAILED"] + 0
+			for (i = 3; i <= 15; i++) print name[i + 1], sum[i]
+		}' histories.txt
+	exit
 	;;
 *)
 	exit 2

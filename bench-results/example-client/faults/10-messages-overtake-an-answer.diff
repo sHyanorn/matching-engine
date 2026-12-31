@@ -1,0 +1,19 @@
+--- docs/API.md
++++ docs/API.md
+@@ -586,7 +586,15 @@
+ 
+ // send sends an order, again if an earlier copy got no answer.
+ func (a *account) send(id string, again bool) error {
+-	r, err := call(http.MethodPost, "/v1/orders", a.sent[id].Body)
++	body := a.sent[id].Body
++	if !again {
++		a.mu.Unlock()
++	}
++	r, err := call(http.MethodPost, "/v1/orders", body)
++	if !again {
++		time.Sleep(time.Millisecond)
++		a.mu.Lock()
++	}
+ 	if err != nil {
+ 		return err
+ 	}

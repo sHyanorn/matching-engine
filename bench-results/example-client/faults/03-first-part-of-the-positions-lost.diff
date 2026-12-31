@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -482,7 +482,7 @@
+ 		err = wsjson.Read(ctx, conn, &m)
+ 		a.mu.Lock()
+ 		if err == nil {
+-			maps.Copy(listed, m.Positions)
++			listed = maps.Clone(m.Positions)
+ 			err = a.take(m, listed)
+ 		}
+ 		if err != nil {

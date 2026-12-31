@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -574,7 +574,7 @@
+ 		return
+ 	}
+ 	a.sent[o.ClientID] = sent{time.Now(), body}
+-	if err = a.save(); err == nil { // before it is sent
++	if err == nil {
+ 		err = a.send(o.ClientID, false)
+ 	}
+ 	if err != nil {
