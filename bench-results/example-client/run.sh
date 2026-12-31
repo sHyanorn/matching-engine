@@ -72,9 +72,10 @@ total)
 	head -1 histories.txt
 	awk '
 		/^# seed/ { split($0, name) }
-		!/^#/ { r[$2]++; for (i = 3; i <= NF; i++) sum[i] += $i }
+		!/^#/ { r[$2]++; counted += NF > 2; for (i = 3; i <= NF; i++) sum[i] += $i }
 		END {
 			print "histories", r["passed"] + r["FAILED"] ", passed", r["passed"] + 0 ", failed", r["FAILED"] + 0
+			print "the numbers below are of", counted + 0, "of them"
 			for (i = 3; i <= 15; i++) print name[i + 1], sum[i]
 		}' histories.txt
 	exit
