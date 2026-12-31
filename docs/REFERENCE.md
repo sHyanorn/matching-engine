@@ -323,11 +323,11 @@ curl -s -X POST localhost:8081/v1/operator/reload-keys -H "Authorization: Bearer
 
 1. The first takes every key of account 2 out of the keys file and deletes the old key file. If the account has other keys that are safe, take out only the line that `engine keygen 2 KEYFILE` prints for the leaked one.
 2. The second makes a new key.
-3. The third puts both into effect. The answer is `{"keys":3,"added":1,"removed":1,"accounts_without_key":[]}`, where `keys` counts those of all accounts and of the operator. From then on the old key gets `401` and its connections are closed ([in detail](API.md#post-v1operatorreload-keys)).
+3. The third puts both into effect. The answer is `{"keys":3,"added":1,"removed":1,"accounts_without_key":[]}`, where `keys` counts those of all accounts and of the operator. From then on nothing more is taken from the old key ([what you can still see of it](API.md#post-v1operatorreload-keys)).
 
 **Without the operator's port** the old key works until `docker restart -t 35 matching-engine`, in place of the third command. Open the port before you need it.
 
-Orders placed with the old key are still open. Take the new key out, list them and cancel those the account does not know:
+Orders placed with the old key are still open. If its user had a stream that asked for [cancel on disconnect](API.md#cancel-on-disconnect), and no other stream of the account had, all orders of the account have been canceled instead. Take the new key out, list what is open and cancel what the account does not know:
 
 ```bash
 docker cp matching-engine:/keys/bob.key keys/bob.key
@@ -384,13 +384,13 @@ No connection ends. Do not restart nginx for it. What each step does to those wh
 | `docker compose restart engine` | End | Are canceled, as [without nginx](API.md#cancel-on-disconnect) | Fail until the engine has loaded its books |
 | A new container of the engine, also with another address | End | Are canceled | Fail until then too. nginx finds the new address |
 
-When the engine has been stopped for some seconds, nginx refuses requests for up to 1.2 s longer than the engine: it asks for its address each second.
+When the engine has been stopped for some seconds, nginx refuses requests for 0.1 to 1.6 s longer than the engine: it asks for its address each second.
 
 A session of OE1 can be [resumed](API.md#disconnects) after all of these but a restart of the engine.
 
 **Quiet connections stay open.** The `nginx.conf` lets a stream be quiet for a day. A stream of the channel `orders` is never quiet for longer than 5 s, as the engine pings it, and neither is a session of OE1, whose heartbeats come every second. In a file of your own set `proxy_read_timeout` too: without it nginx ends a stream after 60 s without a trade.
 
-**If you write a file of your own,** keep the line with `Host`. Without it the engine takes a page that it has served itself for a foreign one, and refuses its stream with 403.
+**If you write a file of your own,** keep the lines with `Host` and its `map`. Without it the engine takes a page that it has served itself for a foreign one, and refuses its stream with 403.
 
 **A client that loses its power** is found as soon as without nginx. Its open orders were canceled after 11 to 15 s either way, if it had asked for that.
 
