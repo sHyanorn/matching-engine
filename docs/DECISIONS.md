@@ -874,7 +874,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Limits: Events of two symbols have no order between them, as the symbols run side by side. A look-up reads up to all trades and finished orders that the symbol holds. An account's events on a symbol can be told as long as the symbol holds everybody's since: at 700 orders a second that end, its 100,000 finished orders last 2.4 minutes
 - Update 2026-12-31: A message names 128 symbols at most, as each place has its position beside it (D157)
 - Events in one message: each had a message of its own at first. In runs side by side, 1,000 streams left the load test of D134 0.849 of its requests in this form and 0.781 in the old one (`bench-results/account-stream`)
-- Update 2026-12-31: The feeder can come late. If the last stream of the engine ended meanwhile and another began, what the symbol copied for the new one stood behind copies from before the gap, and was numbered as if it followed them. The new stream took it for something that it had been told, and lost it without a word: a fill was missing, and the position was wrong until the client came back. The symbol now drops copies that the next event does not follow, as they are for nobody. TestPositionAfterResets found it on a busy machine, and TestFollowAfterNobodyDid meets it each time
+- Update 2026-12-31: A stream that began while the feeder was late could miss an event (D178)
 
 ## D131 A place is a number and a sum of times, and both follow from the symbol's log
 - Date: 2026-12-27
@@ -1162,3 +1162,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rationale: The list grew order by order and was copied each time. With 1,000,000 parked orders a snapshot took the process to 5.5 times what was in use, and docs/REFERENCE.md had said 4.4. It is 3.9 to 4.6 now, and 3.9 to 4.2 with resting ones ([`bench-results/open-orders`](../bench-results/open-orders/README.md))
 - docs/REFERENCE.md now says 4.8, which 4,000,000 resting orders reached in the same run. The snapshot was not made cheaper beyond this
 - Checked: TestSnapshotOfParkedOrders compares how often each of the two kinds allocates
+
+## D178 Copies that new events do not follow are dropped
+- Date: 2026-12-31
+- Decision: A symbol compares where the copies end that the feeder has not taken yet (D130) with where its new events begin. If something lies between, it drops those copies and begins anew
+- Rationale: While no stream is open the symbol skips what is new. If the last stream ended and another began before the feeder had come, copies from before the gap were still there, and those for the new stream stood behind them. The feeder numbers copies in a row, so it gave these too small a number. The new stream took them for events from before it began, and dropped them without a word: a fill or the end of an order was missing, and the position was wrong until the client came back. Dropped copies are for nobody, as whoever followed then is gone and whoever begins reads its place later
+- Where else copies are taken for a row without a gap, looked through for the same fault:
+  - The triggers have a third number beside those of the trades and of the ended orders. It is compared with them, and a trigger never comes without a trade
+  - After a gap, when more has come than the symbol holds, the copies begin anew, and every stream looks up what it lacks
+  - If there are more than 4,096 copies the rest is copied from where they end, and the feeder asks for it
+  - A halt and its end make no copies. Each stream looks at the symbol
+  - If the last stream of one account ends and others go on, the symbol copies on, so there is no gap
+- Cost: nothing while no stream is open, as the symbol finds that out first and copies nothing. Otherwise a comparison for each batch
+- Alternatives: drop the copies as soon as nobody follows (then each batch without a stream takes a lock); a number with each copy (memory for every copy, for what one comparison tells)
+- Checked: TestFollowAfterNobodyDid holds the feeder up and meets the fault each time. In TestFollowersComeAndGo followers of three accounts on three symbols come, go and read at random while the feeder stands still now and then. It fails on the old code each time, and also if no stream is woken after a gap, or if the feeder does not ask for the rest. TestPositionAfterResets had found the fault, on a busy machine and once in many runs
