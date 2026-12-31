@@ -24,6 +24,11 @@ Void rounds of the load test: none
 | RestAndCancel/open=0 | 1, no collector | 0.991 (0.973 to 1.013), 0.860 to 1.071 | 0.990 (0.976 to 1.016), 0.835 to 1.102 | 1.009 (0.985 to 1.027), 0.955 to 1.106 | 1.105 (1.091 to 1.153), 1.035 to 1.255 | 1.175 (1.146 to 1.180), 1.013 to 1.365 |
 | RestAndCancel/open=100000 | 1, no collector | 1.019 (0.989 to 1.033), 0.815 to 1.122 | 0.990 (0.943 to 1.035), 0.750 to 1.106 | 0.988 (0.967 to 1.012), 0.872 to 1.138 | 1.003 (0.978 to 1.065), 0.922 to 1.186 | 0.990 (0.962 to 1.026), 0.837 to 1.137 |
 
+| From an order to the push of its trade, without a line | Before | Parked | Same to before | After to before | Parked to before | Rounds in which parked was slower |
+|---|---|---|---|---|---|---|
+| p99 | 1.50 ms | 1.56 ms | 0.999 (0.991 to 1.004), 0.967 to 1.050 | 0.994 (0.983 to 1.005), 0.972 to 1.015 | 1.041 (1.016 to 1.059), 1.008 to 1.088 | 20 of 20 |
+| p99.9 | 2.30 ms | 5.21 ms | 0.964 (0.932 to 1.028), 0.808 to 1.220 | 1.043 (0.956 to 1.105), 0.849 to 1.296 | 2.207 (2.088 to 2.398), 1.544 to 2.856 | 20 of 20 |
+
 | Stop orders that one trade reaches | They | Runs | The symbol is held up for | Range |
 |---|---|---|---|---|
 | 10,000 | rest | 20 | 4 ms | 3 to 7 ms |

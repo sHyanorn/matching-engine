@@ -110,7 +110,7 @@ How long one trade that reaches many [stop orders](API.md#stop-orders) holds up 
 
 An account can have 500 on a symbol, unless the operator allows more ([D143](DECISIONS.md)), so 1,000,000 take 2,000 accounts. Over HTTP on a slower machine, at 2.10 GHz, these held the symbol up for 1.9 s in one run when they rest, and for 3.2 to 3.7 s in six when each trades ([the reader's figures](../bench-results/stops/over-http.txt)). The engine then took about 2 GB of memory, or 1 GB where they rest, and in two of the seven runs an order on another symbol waited for 0.25 s.
 
-Over HTTP at 10,000 requests/s, from an order to the push of its trade, medians of 20 rounds:
+Over HTTP at 10,000 requests/s, from an order to the push of its trade, medians of 20 rounds of an earlier build at 2.30 GHz ([`tail`](../bench-results/stops/tail.md)):
 
 | Beside the load | p50 | p99 | p99.9 | Longest |
 |---|---|---|---|---|
@@ -119,6 +119,15 @@ Over HTTP at 10,000 requests/s, from an order to the push of its trade, medians 
 | 100,000 orders in the book | 0.20 ms | 1.56 ms | 5.39 ms | 7.81 ms |
 
 The slowest answers wait for Go's garbage collector, which goes through all orders that the engine holds, of whichever kind.
+
+On a slower machine, at 2.10 GHz, stop orders showed at the p99 too. This is 0.6.0 with them beside 0.5.0 without, medians of 20 rounds ([`v0.6.0`](../bench-results/stops/v0.6.0/summary.md)):
+
+| Beside the load | p99 | p99.9 |
+|---|---|---|
+| nothing, 0.5.0 | 1.91 ms | 3.77 ms |
+| 100,000 stop orders, 0.6.0 | 2.40 ms | 7.47 ms |
+| Ratio (95%) | 1.26 (1.16 to 1.34) | 1.98 (1.74 to 2.16) |
+| Rounds in which it was slower | 20 of 20 | 19 of 20 |
 
 A stream without stop orders runs as in v0.5.0 over HTTP and in the core. A program that sends one command after the other to the engine in its own process waits up to 2.9% longer, over the line of 2% set before. With 100,000 stop orders parked it waits 4 to 21% longer, about as with 100,000 other open orders, and the core takes 3.8 to 8.0% longer ([`v0.6.0`](../bench-results/stops/v0.6.0/summary.md)). An earlier build had 2.1 to 6.9% without stop orders, and [D139](DECISIONS.md) says what was found of the cause.
 
