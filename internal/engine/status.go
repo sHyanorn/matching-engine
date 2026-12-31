@@ -199,10 +199,11 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			m := t.open[e.MakerID]
 			m.Filled += e.Qty
 			t.makers = append(t.makers, maker{m.Account, m.Filled, taker.Filled})
+			net := takerNet(e.Side, e.Qty, m.Account == account)
 			l := t.list(account)
-			l.place = l.place.next(e.Timestamp)
+			l.place = l.place.next(e.Timestamp, net)
 			l = m.block.list
-			l.place = l.place.next(e.Timestamp)
+			l.place = l.place.next(e.Timestamp, -net)
 			m.Remaining -= e.Qty
 			if m.Remaining == 0 {
 				m.State = StateFilled
@@ -298,7 +299,7 @@ func (t *orderTracker) finish(s *openOrder, at ending) {
 	} else {
 		l = t.list(s.Account)
 	}
-	l.place = l.place.next(at.ts)
+	l.place = l.place.next(at.ts, 0)
 	if s.AmendRefused {
 		delete(t.refused, s.ID)
 	}

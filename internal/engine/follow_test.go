@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
@@ -29,15 +30,34 @@ func newOwnModel() *ownModel {
 	return &ownModel{resting: map[book.OrderID]*OrderStatus{}, events: map[Account][]AccountEvent{}, seqs: map[Account][]uint64{}}
 }
 
+// clone returns a copy that goes its own way.
+func (o *ownModel) clone() *ownModel {
+	c := newOwnModel()
+	c.trades = o.trades
+	for id, st := range o.resting {
+		r := *st
+		c.resting[id] = &r
+	}
+	for a := range o.events {
+		c.events[a], c.seqs[a] = slices.Clone(o.events[a]), slices.Clone(o.seqs[a])
+	}
+	return c
+}
+
+// now returns the place of a's last event.
+func (o *ownModel) now(a Account) Place {
+	if n := len(o.events[a]); n > 0 {
+		return o.events[a][n-1].Place
+	}
+	return Place{}
+}
+
 // add takes the events of one command and the status it left its order in.
 func (o *ownModel) add(evs []book.Event, st OrderStatus) {
-	tell := func(a Account, e book.Event, ev AccountEvent) {
+	tell := func(a Account, e book.Event, ev AccountEvent, bought book.Qty) {
+		last := o.now(a)
 		ev.Timestamp = e.Timestamp
-		ev.Place = Place{1, uint64(e.Timestamp)}
-		if n := len(o.events[a]); n > 0 {
-			last := o.events[a][n-1].Place
-			ev.Place = Place{last.N + 1, last.Sum + uint64(e.Timestamp)}
-		}
+		ev.Place = Place{last.N + 1, last.Sum + uint64(e.Timestamp), last.Position + int64(bought)}
 		o.events[a], o.seqs[a] = append(o.events[a], ev), append(o.seqs[a], e.Seq)
 	}
 	filled := book.Qty(0)
@@ -49,14 +69,18 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 		case book.EventTrade:
 			o.trades++
 			filled += e.Qty
-			tell(st.Account, e, AccountEvent{Fill: Fill{o.trades, e.OrderID, e.Side, e.Price, e.Qty, filled, false}})
 			m := o.resting[e.MakerID]
+			bought := map[book.Side]book.Qty{book.Buy: e.Qty, book.Sell: -e.Qty}
+			if m.Account == st.Account {
+				bought = nil
+			}
+			tell(st.Account, e, AccountEvent{Fill: Fill{o.trades, e.OrderID, e.Side, e.Price, e.Qty, filled, false}}, bought[e.Side])
 			m.Filled += e.Qty
 			m.Remaining -= e.Qty
-			tell(m.Account, e, AccountEvent{Fill: Fill{o.trades, e.MakerID, m.Side, e.Price, e.Qty, m.Filled, true}})
+			tell(m.Account, e, AccountEvent{Fill: Fill{o.trades, e.MakerID, m.Side, e.Price, e.Qty, m.Filled, true}}, bought[m.Side])
 			if m.Remaining == 0 {
 				m.State = StateFilled
-				tell(m.Account, e, AccountEvent{Order: *m})
+				tell(m.Account, e, AccountEvent{Order: *m}, 0)
 				delete(o.resting, e.MakerID)
 			}
 		case book.EventRested:
@@ -75,13 +99,13 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 				o.resting[e.OrderID] = &r
 				continue
 			}
-			tell(st.Account, e, AccountEvent{Order: st})
+			tell(st.Account, e, AccountEvent{Order: st}, 0)
 			delete(o.resting, e.OrderID)
 		case book.EventAccepted:
 		}
 	}
 	if len(evs) > 0 && st.State == StateFilled {
-		tell(st.Account, evs[len(evs)-1], AccountEvent{Order: st})
+		tell(st.Account, evs[len(evs)-1], AccountEvent{Order: st}, 0)
 	}
 }
 
@@ -216,7 +240,7 @@ func nothing(t *testing.T, f *Follower) {
 // it runs, or some time later, and come back after each restart with the
 // places they had. In the end each has every event of its account once.
 func TestFollowAcrossRestarts(t *testing.T) {
-	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 8 << 10}
+	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 8 << 10, AllowSelfTrade: true}
 	gens := []*traffic{newTraffic("A", 0, layout16, 1), newTraffic("B", 1, layout16, 2)}
 	models := []*ownModel{newOwnModel(), newOwnModel()}
 	type reader struct {
@@ -281,6 +305,123 @@ func TestFollowAcrossRestarts(t *testing.T) {
 				t.Errorf("account %d on %s: %s", r.account, s, firstDifference(r.got[s], want))
 			}
 		}
+	}
+}
+
+// TestPositions adds up the trades of random histories beside the engine: two
+// symbols that hold few trades and finished orders, and three accounts that
+// trade with themselves too. After each part of a history the engine starts
+// again, from its log and snapshots or from an earlier copy of its directory.
+// Then the position of every account on both symbols is what the trades make.
+// So say a stream that begins now, one that comes back with an old place at
+// every event on its way, and the news that this place is gone.
+func TestPositions(t *testing.T) {
+	type world struct {
+		dir    string
+		gens   []*traffic
+		models []*ownModel
+	}
+	copied := func(w world, dir string, seed uint64) world {
+		c := world{dir: dir}
+		for i := range w.gens {
+			g := w.gens[i].clone()
+			g.src = rand.NewPCG(seed, uint64(i)) // not what the first history went on with
+			g.r = rand.New(g.src)
+			c.gens, c.models = append(c.gens, g), append(c.models, w.models[i].clone())
+		}
+		return c
+	}
+	symbols := []string{"A", "B"}
+	told, gone, unknown := 0, 0, 0
+	for seed := range uint64(20) {
+		r := rand.New(rand.NewPCG(seed, 0x905))
+		w := world{t.TempDir(), []*traffic{newTraffic("A", 0, layout16, seed), newTraffic("B", 1, layout16, seed+100)}, []*ownModel{newOwnModel(), newOwnModel()}}
+		var backup *world
+		old := map[Account][]map[string]Place{} // the places that a stream had after each part, of every history
+		for part := range 12 {
+			e, err := New(Config{Symbols: symbols, DataDir: w.dir, SegmentSize: 4 << 10, Trades: 300, History: 200, AllowSelfTrade: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func() {
+				t.Helper()
+				for a := Account(1); a <= 3; a++ {
+					want := map[string]Place{}
+					for i, s := range symbols {
+						if p := w.models[i].now(a); p.N > 0 {
+							want[s] = p
+						}
+					}
+					f := follow(t, e, a, nil, false)
+					if now, _ := f.Places(); !maps.Equal(now, want) {
+						t.Fatalf("seed %d, part %d, account %d is at %+v, and the trades make %+v", seed, part, a, now, want)
+					}
+					f.Broke()
+					if len(old[a]) > 0 {
+						at := old[a][r.IntN(len(old[a]))]
+						f, open := follow(t, e, a, at, false), maps.Clone(want)
+						for s, p := range at {
+							if p == want[s] {
+								delete(open, s)
+							}
+						}
+						for len(open) > 0 {
+							n := next(t, f)
+							m := w.models[slices.Index(symbols, n.Symbol)]
+							last := n.Place
+							for _, ev := range n.Events {
+								if last = ev.Place; last.N > want[n.Symbol].N || ev != m.events[a][last.N-1] {
+									t.Fatalf("seed %d, part %d, account %d from %+v: %+v on %s is not in the trades", seed, part, a, at, ev, n.Symbol)
+								}
+								told++
+							}
+							switch {
+							case errors.Is(n.Lost, ErrEventsDropped):
+								gone++
+							case errors.Is(n.Lost, ErrUnknownPlace):
+								unknown++
+							}
+							if n.Lost != nil && last != want[n.Symbol] {
+								t.Fatalf("seed %d, part %d, account %d: %+v, and the trades make %+v", seed, part, a, n, want[n.Symbol])
+							}
+							if last == want[n.Symbol] {
+								delete(open, n.Symbol)
+							}
+						}
+						f.Broke()
+					}
+					old[a] = append(old[a], want)
+				}
+			}
+			check()
+			for i := range symbols {
+				results, err := w.gens[i].send(e, r.IntN(400))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, res := range results {
+					w.models[i].add(res.Events, res.Status)
+				}
+			}
+			check()
+			if r.IntN(2) == 0 {
+				waitSnapshots(t, e)
+			}
+			if r.IntN(3) == 0 {
+				b := copied(w, filepath.Join(t.TempDir(), "copy"), r.Uint64())
+				if _, err := Backup(w.dir, b.dir); err != nil {
+					t.Fatal(err)
+				}
+				backup = &b
+			}
+			mustClose(t, e)
+			if backup != nil && r.IntN(3) == 0 {
+				w, backup = *backup, nil
+			}
+		}
+	}
+	if told < 1000 || gone < 10 || unknown < 10 {
+		t.Errorf("%d events told, %d places whose events are gone and %d of a lost history; want many of each", told, gone, unknown)
 	}
 }
 
@@ -502,6 +643,81 @@ func TestFollowV040(t *testing.T) {
 	}
 	if snaps, err := filepath.Glob(filepath.Join(dir, "BTC-USD.*.snap")); err != nil || len(snaps) != 1 || filepath.Base(snaps[0]) == "BTC-USD.00000000000000ee.snap" {
 		t.Errorf("snapshots %v, %v; want a new one", snaps, err)
+	}
+}
+
+// TestPositionAfterUpgrade does what docs/API.md has an account do that traded
+// before v0.5.0, in a directory of v0.4.0. Without open orders the account
+// compares the position that the engine tells with its trades, as the operator
+// has stored them. The position counts those that v0.4.0 logged after its last
+// snapshot, and the difference does too. So with the difference the position
+// is right ever after, also from the snapshots of this version.
+func TestPositionAfterUpgrade(t *testing.T) {
+	dir, _ := sampleDir(t, "v040")
+	gen := newTraffic("BTC-USD", 0, layout16, 9)
+	accounts := []Account{1, 2, 3}
+	differences := map[Account]map[string]int64{}
+	for start := range 3 {
+		e, err := New(Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true, AllowSelfTrade: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		told := func(a Account) map[string]Place {
+			f := follow(t, e, a, nil, false)
+			defer f.Broke()
+			places, _ := f.Places()
+			return places
+		}
+		stored := func(a Account, symbol string) (position int64) {
+			page, err := e.SettledTrades(t.Context(), symbol, 0, 10_000, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tr := range page.Trades {
+				bought := int64(tr.Qty)
+				if tr.TakerSide == book.Sell {
+					bought = -bought
+				}
+				if tr.TakerAccount == a {
+					position += bought
+				}
+				if tr.MakerAccount == a {
+					position -= bought
+				}
+			}
+			return position
+		}
+		if start == 0 {
+			before, counted := 0, 0
+			for _, a := range accounts {
+				if _, err := e.CancelOpen(t.Context(), a, ""); err != nil {
+					t.Fatal(err)
+				}
+				differences[a] = map[string]int64{}
+				now := told(a)
+				for _, s := range v021Symbols {
+					differences[a][s] = stored(a, s) - now[s].Position
+					before += int(max(differences[a][s], -differences[a][s]))
+					counted += int(max(now[s].Position, -now[s].Position))
+				}
+			}
+			if before == 0 || counted == 0 {
+				t.Fatalf("the sum of all differences is %d and that of all positions %d: want trades before the snapshot and after it", before, counted)
+			}
+		}
+		if _, err := gen.send(e, 300); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range accounts {
+			now := told(a)
+			for _, s := range v021Symbols {
+				if got, want := now[s].Position+differences[a][s], stored(a, s); got != want {
+					t.Errorf("start %d, account %d on %s: the position %d and the difference %d make %d, the trades %d", start, a, s, now[s].Position, differences[a][s], got, want)
+				}
+			}
+		}
+		waitSnapshots(t, e)
+		mustClose(t, e)
 	}
 }
 

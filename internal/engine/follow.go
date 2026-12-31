@@ -23,13 +23,39 @@ import (
 // restored backup, events that were lost give their numbers to later ones.
 // Those have later timestamps, so the sum tells a place in the lost history
 // from one in this.
+//
+// Position is what the account has bought less what it has sold with these
+// events (D157). A client that comes back with a place does not bring it.
 type Place struct {
-	N   uint64
-	Sum uint64
+	N        uint64
+	Sum      uint64
+	Position int64
 }
 
-func (p Place) next(ts int64) Place { return Place{p.N + 1, p.Sum + uint64(ts)} }
-func (p Place) prev(ts int64) Place { return Place{p.N - 1, p.Sum - uint64(ts)} }
+// next returns the place after one more event, which adds net to the
+// position, and prev the place before it.
+func (p Place) next(ts, net int64) Place {
+	return Place{p.N + 1, p.Sum + uint64(ts), p.Position + net}
+}
+
+func (p Place) prev(ts, net int64) Place {
+	return Place{p.N - 1, p.Sum - uint64(ts), p.Position - net}
+}
+
+func (p Place) same(q Place) bool { return p.N == q.N && p.Sum == q.Sum }
+
+// takerNet is what a trade of qty adds to the position of the taker, whose
+// order is on side. The maker's changes by the opposite. A trade of an account
+// with itself adds nothing on either side.
+func takerNet(side book.Side, qty book.Qty, self bool) int64 {
+	switch {
+	case self:
+		return 0
+	case side == book.Sell:
+		return -int64(qty)
+	}
+	return int64(qty)
+}
 
 // AccountEvent is one event of an account: the fill of one of its orders,
 // or the end of the order Order, canceled, rejected or filled.
@@ -126,6 +152,7 @@ type liveEvent struct {
 	m        *market
 	position // of its trade or finished order; the other field is 0
 	AccountEvent
+	net int64 // what it adds to the account's position
 }
 
 // maxLive is how many events the feeder leaves with a Follower at most. One
@@ -323,7 +350,7 @@ func (f *Follower) tellLive() News {
 	for ; f.next < len(f.taken) && f.taken[f.next].m == m && len(evs) < cap(evs); f.next++ {
 		ev := &f.taken[f.next]
 		if (ev.trade == 0 || ev.trade >= t.trade) && (ev.end == 0 || ev.end >= t.end) {
-			t.place = t.place.next(ev.Timestamp)
+			t.place = t.place.next(ev.Timestamp, ev.net)
 			evs = append(evs, ev.AccountEvent)
 			evs[len(evs)-1].Place = t.place
 		}
@@ -400,7 +427,7 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 	t, tape := w.m.orders, &w.m.tape
 	if !w.started {
 		last := t.place(a)
-		if from == last {
+		if from.same(last) {
 			w.m = nil
 			return nil, nil
 		}
@@ -412,7 +439,7 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 	budget := lookEntries
 	for gone := max(tape.gone, t.gone); !w.forward; budget-- {
 		if w.at.N == from.N {
-			if w.at != from {
+			if !w.at.same(from) {
 				return nil, ErrUnknownPlace
 			}
 			w.forward = true
@@ -426,18 +453,18 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 		case end != nil && end.seq > gone && (tr == nil || end.seq >= tr.Seq):
 			w.end--
 			if t.ring[t.slot(w.end)].Account == a {
-				w.at = w.at.prev(end.ts)
+				w.at = w.at.prev(end.ts, 0)
 			}
 		case tr != nil && tr.Seq > gone:
 			w.trade--
 			if tr.MakerAccount == a {
-				w.at = w.at.prev(tr.Timestamp)
+				w.at = w.at.prev(tr.Timestamp, -tr.takerNet())
 			}
 			if tr.TakerAccount == a {
 				if w.at.N == from.N {
 					w.half = true
 				} else {
-					w.at = w.at.prev(tr.Timestamp)
+					w.at = w.at.prev(tr.Timestamp, tr.takerNet())
 				}
 			}
 		default:
@@ -450,8 +477,8 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 		*w = walk{m: w.m}
 		return nil, nil
 	}
-	tell := func(ts int64) *AccountEvent {
-		w.at = w.at.next(ts)
+	tell := func(ts, net int64) *AccountEvent {
+		w.at = w.at.next(ts, net)
 		room = append(room, AccountEvent{Place: w.at, Timestamp: ts})
 		return &room[len(room)-1]
 	}
@@ -461,16 +488,16 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 		case tr != nil && (end == nil || tr.Seq <= end.seq):
 			w.trade++
 			if tr.TakerAccount == a && !w.half {
-				tell(tr.Timestamp).Fill = tr.takerFill()
+				tell(tr.Timestamp, tr.takerNet()).Fill = tr.takerFill()
 			}
 			w.half = false
 			if tr.MakerAccount == a {
-				tell(tr.Timestamp).Fill = tr.makerFill()
+				tell(tr.Timestamp, -tr.takerNet()).Fill = tr.makerFill()
 			}
 		case end != nil:
 			w.end++
 			if o := &t.ring[t.slot(w.end-1)]; o.Account == a {
-				tell(end.ts).Order = *o
+				tell(end.ts, 0).Order = *o
 			}
 		default: // both are read to their ends
 			w.m = nil
@@ -478,6 +505,10 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 		}
 	}
 	return room, nil
+}
+
+func (t *Trade) takerNet() int64 {
+	return takerNet(t.TakerSide, t.Qty, t.TakerAccount == t.MakerAccount)
 }
 
 func (t *Trade) takerFill() Fill {
@@ -711,9 +742,9 @@ func (d *feeder) bring(m *market, c *fed) {
 		if trade {
 			tr := &c.trades[at.trade-c.from.trade]
 			ev := liveEvent{m: m, position: position{trade: at.trade}, AccountEvent: AccountEvent{Timestamp: tr.Timestamp}}
-			ev.Fill = tr.takerFill()
+			ev.Fill, ev.net = tr.takerFill(), tr.takerNet()
 			give(tr.TakerAccount, ev)
-			ev.Fill = tr.makerFill()
+			ev.Fill, ev.net = tr.makerFill(), -tr.takerNet()
 			give(tr.MakerAccount, ev)
 			at.trade++
 			continue
@@ -760,6 +791,7 @@ func (m *market) appendOwn(dst []byte) []byte {
 		dst = le.AppendUint32(dst, uint32(a))
 		dst = le.AppendUint64(dst, t.place(a).N)
 		dst = le.AppendUint64(dst, t.place(a).Sum)
+		dst = le.AppendUint64(dst, uint64(t.place(a).Position))
 	}
 	for i := range t.ends {
 		e := t.ends[(t.next+i)%len(t.ends)]
@@ -780,14 +812,14 @@ func readOwn(r *snapReader, finished, trades int, lastSeq uint64) (o ownState, e
 	if o.gone = r.u64(); o.gone > lastSeq {
 		return o, fmt.Errorf("events up to Seq %d are gone, and the last is %d", o.gone, lastSeq)
 	}
-	n, err := r.count(4 + 2*8)
+	n, err := r.count(4 + 3*8)
 	if err != nil {
 		return o, fmt.Errorf("accounts: %w", err)
 	}
 	o.places = make(map[Account]Place, n)
 	for range n {
 		a := Account(r.u32())
-		if o.places[a] = (Place{r.u64(), r.u64()}); o.places[a].N == 0 {
+		if o.places[a] = (Place{r.u64(), r.u64(), int64(r.u64())}); o.places[a].N == 0 {
 			return o, fmt.Errorf("account %d has no events", a)
 		}
 	}
