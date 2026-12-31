@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Repeats the results of this directory (D155). histories.txt is of v0.5.0, and
-# stops.txt of the same histories with stop orders (D175).
+# stops.txt of the same histories with stop orders (D175). Both are of the client
+# before it kept an order that it cannot ask about, and mended.txt is of the one
+# that does.
 #   run.sh faults SEEDS           each diff of faults/ against both tests, on
 #                                 the seeds 1 to SEEDS, to faults.txt
 #   run.sh histories FROM TO N FILE
