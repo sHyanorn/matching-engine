@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -36,8 +37,11 @@ type victim struct {
 	conn          *websocket.Conn // of the stolen key
 
 	mu       sync.Mutex
-	canceled []int64 // when each of its orders was canceled as a stream had broken
+	canceled []canceled // its orders that went as a stream had broken
 }
+
+// canceled is when the engine placed an order and when it canceled it.
+type canceled struct{ placed, at int64 }
 
 // newVictim makes a key for the owner of account, which is in the keys file from
 // the next time that it is written.
@@ -65,7 +69,10 @@ func (c *victim) watch() {
 			var m struct {
 				Events []struct {
 					TS    int64
-					Order struct{ Reason string }
+					Order struct {
+						Reason string
+						TS     int64
+					}
 				}
 			}
 			if err := json.Unmarshal(b, &m); err != nil {
@@ -74,7 +81,7 @@ func (c *victim) watch() {
 			c.mu.Lock()
 			for _, e := range m.Events {
 				if e.Order.Reason == "user_cancel" {
-					c.canceled = append(c.canceled, e.TS)
+					c.canceled = append(c.canceled, canceled{e.Order.TS, e.TS})
 				}
 			}
 			c.mu.Unlock()
@@ -95,8 +102,8 @@ func (c *victim) place(n int) {
 func (c *victim) after(t time.Time) (n int, last time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, ts := range c.canceled {
-		if late := time.Unix(0, ts).Sub(t); late > 0 {
+	for _, o := range c.canceled {
+		if late := time.Unix(0, o.at).Sub(t); late > 0 {
 			n, last = n+1, max(last, late)
 		}
 	}
@@ -106,19 +113,22 @@ func (c *victim) after(t time.Time) (n int, last time.Duration) {
 // cancels are the two ways that have the engine cancel:
 //
 //	broken   every second round, a stream that had asked for it before its key
-//	         was removed. The owner has 20 orders then, and places one as soon
-//	         as the reload has answered. The other rounds are without it, as
-//	         the reload waits for the cancels, and what else is late would not
-//	         show
+//	         was removed. The owner has 20 orders then, and places more on 32
+//	         connections before, during and after the reload. The other rounds
+//	         are without it, as the reload waits for the cancels, and what else
+//	         is late would not show
 //	stalled  every tenth round, a client that takes nothing, so that the engine
 //	         cannot end its connection for a while. In that time it asks and
 //	         unsubscribes in turns. The owner places 5 orders once the reload
 //	         has answered
 type cancels struct {
 	venue           *venue
-	broken, stalled *victim     // stalled is nil in most rounds
-	breaks          bool        // this round
-	answered        []time.Time // of the rounds with breaks
+	broken, stalled *victim       // stalled is nil in most rounds
+	breaks          bool          // this round
+	answer          chan struct{} // closed when the reload of a round with breaks has answered
+	answered        []time.Time   // of the rounds with breaks
+	since           atomic.Int64  // orders of broken that were sent after the answer
+	placing         sync.WaitGroup
 	wg              sync.WaitGroup
 
 	mu       sync.Mutex
@@ -160,6 +170,20 @@ func (c *cancels) open() {
 		c.broken.place(20)
 		if err := c.broken.ask(); err != nil {
 			log.Fatal(err)
+		}
+		c.answer = make(chan struct{})
+		for range 32 {
+			c.placing.Go(func() {
+				for over := 0; over < 3; { // three after the answer
+					select {
+					case <-c.answer:
+						over++
+						c.since.Add(1)
+					default:
+					}
+					c.broken.place(1)
+				}
+			})
 		}
 	}
 	if c.stalled != nil && !c.stalled.stall() {
@@ -212,7 +236,8 @@ func (c *victim) stall() bool {
 func (c *cancels) removed(answered time.Time) {
 	if c.breaks {
 		c.answered = append(c.answered, answered)
-		c.broken.place(1)
+		close(c.answer)
+		c.placing.Wait()
 	}
 	if c.stalled != nil {
 		c.stalled.place(5)
@@ -251,18 +276,21 @@ func (c *cancels) attack(v *victim, answered time.Time) {
 func (c *cancels) wait() { c.wg.Wait() }
 
 func (c *cancels) print() {
-	done, late := 0, time.Duration(0)
+	done, late, taken := 0, time.Duration(0), 0
 	c.broken.mu.Lock()
-	for _, ts := range c.broken.canceled {
-		at := time.Unix(0, ts)
+	for _, o := range c.broken.canceled {
 		for _, answered := range c.answered {
-			if d := at.Sub(answered); d > 0 && d < after {
+			if d := time.Unix(0, o.at).Sub(answered); d > 0 && d < after {
 				done, late = done+1, max(late, d)
+				if o.placed > answered.UnixNano() {
+					taken++
+				}
 			}
 		}
 	}
 	c.broken.mu.Unlock()
-	fmt.Printf("%d streams that had asked for cancel_on_disconnect: %d orders canceled after the answer, the last one %.2f ms\n", len(c.answered), done, ms(late))
+	fmt.Printf("%d streams that had asked for cancel_on_disconnect: %d orders canceled after the answer, the last one %.2f ms, and with them %d of %d that were placed after it\n",
+		len(c.answered), done, ms(late), taken, c.since.Load())
 	fmt.Printf("%d stalled streams that asked %d times after the answer, for up to %.1f s: %d orders canceled, the last one %.2f ms after it\n",
 		c.stalls, c.tries, c.outlived.Seconds(), c.done, ms(c.late))
 }

@@ -24,7 +24,8 @@
 // after the answer, did not find.
 //
 // Two more ways, in cancel.go, have the engine cancel the orders of an account
-// because a stream breaks that asked for it.
+// because a stream breaks that asked for it. In one more, in takeover.go, many
+// clients at once take a session of OE1 from its owner.
 package main
 
 import (
@@ -138,11 +139,12 @@ func main() {
 	own := v.follow()
 	var begun, answered []time.Time
 	missed := 0
-	cancels := newCancels(v)
+	cancels, takeovers := newCancels(v), &takeovers{v: v.newVictim(4)}
 	for i := range rounds {
 		cancels.begin(i)
+		takeovers.begin(i)
 		begun = append(begun, time.Now())
-		answered = append(answered, v.round(tallies, cancels))
+		answered = append(answered, v.round(tallies, cancels, takeovers))
 		_, b := send(owner, http.MethodGet, "http://"+v.web+"/v1/orders?limit=1000", "")
 		missed += bytes.Count(b, []byte(`"order_id"`))
 	}
@@ -164,6 +166,8 @@ func main() {
 	}
 	fmt.Printf("of %d orders placed %d after the answer, the last one %.2f ms, and the cancel missed %d\n", placed, behind, ms(last), missed)
 	cancels.print()
+	fmt.Printf("%d sessions that 300 clients logged in to while the key was removed, %d times after the answer: the owner lost %d of them, and %d of these logins were let in\n",
+		takeovers.rounds, takeovers.tries, takeovers.lost, takeovers.done)
 }
 
 // start starts an engine and returns how to end it.
@@ -248,11 +252,12 @@ func (v *venue) operate(path, body string) {
 	}
 }
 
-func (v *venue) round(tallies []tally, cancels *cancels) (answered time.Time) {
+func (v *venue) round(tallies []tally, cancels *cancels, takeovers *takeovers) (answered time.Time) {
 	r := &round{venue: v, key: auth.NewKey()}
-	v.write(append(cancels.stolen(), auth.Line(2, r.key))...)
+	v.write(append(cancels.stolen(), auth.Line(2, r.key), auth.Line(4, takeovers.v.stolen))...)
 	v.operate("reload-keys", "")
 	cancels.open()
+	takeovers.open()
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := range ways {
@@ -264,6 +269,7 @@ func (v *venue) round(tallies []tally, cancels *cancels) (answered time.Time) {
 	r.mu.Lock()
 	r.answered = time.Now()
 	r.mu.Unlock()
+	takeovers.removed(r.answered)
 	cancels.removed(r.answered)
 	v.operate("cancel", `{"account":2}`)
 	time.Sleep(after)
