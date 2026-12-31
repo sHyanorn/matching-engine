@@ -364,6 +364,7 @@ type orderStatus struct {
 	TIF          string `json:"tif"`
 	Price        int64  `json:"price"`
 	StopPrice    int64  `json:"stop_price"`
+	Triggered    bool   `json:"triggered"`
 	Qty          int64  `json:"qty"`
 	FilledQty    int64  `json:"filled_qty"`
 	RemainingQty int64  `json:"remaining_qty"`

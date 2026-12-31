@@ -44,6 +44,9 @@ func TestStopReplies(t *testing.T) {
 		return fmt.Sprintf(`{"order_id":%d,"symbol":"BTC-USD","client_id":"","side":"buy","type":%q,"tif":%q,"price":%d,"stop_price":%d,"qty":%d,"filled_qty":%d,"remaining_qty":%d,"amends":%d,"status":%q,"reason":%q,"ts":T}`,
 			id(n), typ, tif, price, stop, qty, filled, remaining, amends, state, reason)
 	}
+	triggered := func(status string) string {
+		return strings.Replace(status, `"qty":`, `"triggered":true,"qty":`, 1)
+	}
 	do := func(method, path, body string) string { return env.as(t, env.key, method, path, body) }
 
 	expect("a stop-limit order", do("POST", "/v1/orders", `{"symbol":"BTC-USD","side":"buy","type":"limit","price":106,"stop_price":105,"qty":5}`),
@@ -84,10 +87,14 @@ func TestStopReplies(t *testing.T) {
 	expect("the list", do("GET", "/v1/orders", ""), `200 {"orders":[`+now+`]}`)
 
 	trade(104) // two events of the first order, then the second order fills, and triggers it
-	expect("the order after a trade at its stop price", do("GET", path, ""), "200 "+status(3, "limit", "gtc", 106, 104, 4, 0, 4, 4, "open", ""))
+	expect("the order after a trade at its stop price", do("GET", path, ""), "200 "+triggered(status(3, "limit", "gtc", 106, 104, 4, 0, 4, 4, "open", "")))
 	expect("a cancel", do("DELETE", path, ""),
 		fmt.Sprintf(`200 {"order":%s,"events":[{"seq":18,"ts":T,"type":"canceled","order_id":%d,"side":"buy","price":106,"qty":4,"reason":"user_cancel","level_side":"buy","level_qty":0,"level_orders":0}]}`,
-			status(3, "limit", "gtc", 106, 104, 4, 0, 0, 4, "canceled", "user_cancel"), id(3)))
+			triggered(status(3, "limit", "gtc", 106, 104, 4, 0, 0, 4, "canceled", "user_cancel")), id(3)))
+	waits := env.place(t, limitOrder("sell", 80, 1).with("stop_price", 90)).Order.OrderID
+	if got := do("DELETE", orderPath(waits), ""); !strings.HasPrefix(got, "200 ") || strings.Contains(got, "triggered") {
+		t.Errorf("a cancel of an order that no trade reached: %s", got)
+	}
 }
 
 // TestStopPriceOfNothing: a stop price of 0 or null is refused in an order and in
