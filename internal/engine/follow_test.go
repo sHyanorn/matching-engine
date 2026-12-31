@@ -447,6 +447,167 @@ func TestFollowWhileItTrades(t *testing.T) {
 	}
 }
 
+// TestFollowAfterNobodyDid: the only follower ends, an event comes, and another
+// follower begins, all before the feeder takes what was copied for the first.
+// The second is told of the event after that.
+func TestFollowAfterNobodyDid(t *testing.T) {
+	e := newTestEngine(t, Config{Symbols: []string{"A"}})
+	place1(t, e, 1, "A", book.Sell, 100, 10)
+	buy := func() { place1(t, e, 2, "A", book.Buy, 100, 1) }
+	first := follow(t, e, 1, nil, false)
+	first.mu.Lock() // holds the feeder up as it brings the first event
+	buy()
+	m := e.markets[0]
+	waitFor(t, "the feeder to take the first event", func() bool {
+		m.copies.Lock()
+		defer m.copies.Unlock()
+		return len(m.copies.order) == 0
+	})
+	buy()
+	first.Broke()
+	buy()
+	second := follow(t, e, 1, nil, false)
+	buy()
+	first.mu.Unlock()
+	if n := next(t, second); len(n.Events) != 1 || n.Events[0].Place.N != 4 || n.Events[0].Place.Position != -4 {
+		t.Errorf("told %+v, want the fourth fill", n)
+	}
+}
+
+// TestFollowersComeAndGo: followers of three accounts on three symbols begin,
+// come back, read and end at random, while the accounts trade, the symbols are
+// halted and resumed, and the feeder stands still now and then. Each is told of
+// what the commands made, every event once and in order, or that the symbol no
+// longer holds some, and then it goes on from where the account is.
+func TestFollowersComeAndGo(t *testing.T) {
+	was := maxFed
+	t.Cleanup(func() { maxFed = was }) // once the engines are closed
+	maxFed = 16                        // so that the feeder often has to ask for more
+	type reader struct {
+		*Follower
+		a      Account
+		at     map[string]Place // of the last events that it was told of
+		halted map[string]bool
+	}
+	symbols, told, gaps, alone := []string{"A", "B", "C"}, 0, 0, 0
+	steps := 10_000
+	if testing.Short() {
+		steps = 2000
+	}
+	for seed := range uint64(6) {
+		r, held := rand.New(rand.NewPCG(seed, 0xc0e)), []int{10, 100_000}[seed%2]
+		e := newTestEngine(t, Config{Symbols: symbols, Trades: held, History: held, AllowSelfTrade: true})
+		var gens []*traffic
+		var models []*ownModel
+		for i, s := range symbols {
+			gens, models = append(gens, newTraffic(s, i, layout16, 10*seed+uint64(i))), append(models, newOwnModel())
+		}
+		halted := map[string]bool{}
+		left := map[Account]map[string]Place{} // the places of the last follower of an account that ended
+		var readers []reader
+		var stalled *Follower // the feeder stands still as soon as it has something for this one
+		goOn := func() {
+			if stalled != nil {
+				stalled.mu.Unlock()
+				stalled = nil
+			}
+		}
+		// read has rd told of all there is.
+		read := func(rd reader) {
+			t.Helper()
+			for {
+				open := !maps.Equal(rd.halted, halted)
+				for i, s := range symbols {
+					open = open || rd.at[s] != models[i].now(rd.a)
+				}
+				if !open {
+					return
+				}
+				n := next(t, rd.Follower)
+				m := models[slices.Index(symbols, n.Symbol)]
+				for _, ev := range n.Events {
+					if last := rd.at[n.Symbol].N; ev.Place.N != last+1 || last == uint64(len(m.events[rd.a])) || ev != m.events[rd.a][last] {
+						t.Fatalf("seed %d, account %d, after event %d on %s: told %+v, which is not the next", seed, rd.a, last, n.Symbol, ev)
+					}
+					rd.at[n.Symbol] = ev.Place
+					told++
+				}
+				if n.Lost != nil {
+					if rd.at[n.Symbol] = n.Place; held > 10 || !errors.Is(n.Lost, ErrEventsDropped) || n.Place != m.now(rd.a) {
+						t.Fatalf("seed %d, account %d is at %+v on %s, holding %d: %+v", seed, rd.a, m.now(rd.a), n.Symbol, held, n)
+					}
+					gaps++
+				}
+				if n.Halted {
+					rd.halted[n.Symbol] = true
+				} else if n.Resumed {
+					delete(rd.halted, n.Symbol)
+				}
+			}
+		}
+		for range steps {
+			switch k := r.IntN(100); {
+			case k < 40:
+				i := r.IntN(len(symbols))
+				if halted[symbols[i]] {
+					continue
+				}
+				results, err := gens[i].send(e, 1+r.IntN(5))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, res := range results {
+					models[i].add(res.Events, res.Status)
+				}
+			case k < 55 && len(readers) < 3:
+				rd := reader{a: Account(1 + r.IntN(3)), at: map[string]Place{}, halted: map[string]bool{}}
+				if after := left[rd.a]; after != nil && r.IntN(2) == 0 {
+					rd.at, rd.Follower = maps.Clone(after), follow(t, e, rd.a, after, false)
+				} else {
+					rd.Follower = follow(t, e, rd.a, nil, false)
+					rd.at, _ = rd.Places()
+				}
+				_, now := rd.Places()
+				for _, s := range now {
+					rd.halted[s] = true
+				}
+				readers = append(readers, rd)
+			case k < 68 && len(readers) > 0:
+				i := r.IntN(len(readers))
+				readers[i].Broke()
+				left[readers[i].a] = readers[i].at
+				if readers = slices.Delete(readers, i, i+1); len(readers) == 0 && stalled != nil {
+					alone++
+				}
+			case k < 78 && len(readers) > 0 && stalled == nil:
+				stalled = readers[r.IntN(len(readers))].Follower
+				stalled.mu.Lock()
+			case k == 78:
+				goOn() // a halt wakes all followers itself
+				s := symbols[r.IntN(len(symbols))]
+				if err := e.Halt(t.Context(), s, !halted[s]); err != nil {
+					t.Fatal(err)
+				}
+				if halted[s] = !halted[s]; !halted[s] {
+					delete(halted, s)
+				}
+			case k < 93 && len(readers) > 0:
+				goOn()
+				read(readers[r.IntN(len(readers))])
+			case k >= 93:
+				goOn()
+			}
+		}
+		goOn()
+		for _, rd := range readers {
+			read(rd)
+		}
+	}
+	if told < steps || gaps < 20 || alone < 50 {
+		t.Errorf("%d events told, %d gaps, and %d times nobody followed while the feeder stood still; want many of each", told, gaps, alone)
+	}
+}
+
 // place1 places a limit order of account a on symbol and returns the result.
 func place1(t *testing.T, e *Engine, a Account, symbol string, side book.Side, price book.Price, qty book.Qty) Result {
 	t.Helper()

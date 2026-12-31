@@ -613,8 +613,8 @@ type feeder struct {
 }
 
 // maxFed is how many copies a symbol keeps for the feeder at most. The rest
-// waits among its trades and finished orders.
-const maxFed = 4096
+// waits among its trades and finished orders. Tests change it.
+var maxFed = 4096
 
 // fed are copies of a symbol's new trades and finished orders.
 type fed struct {
@@ -624,6 +624,11 @@ type fed struct {
 	order  []bool // true: the next of trades, false: the next of ends
 	gap    bool   // some that came before are no longer held
 	more   bool   // some that come after are not copied yet
+}
+
+// next returns the position after what c holds.
+func (c *fed) next() position {
+	return position{c.from.trade + uint64(len(c.trades)), c.from.end + uint64(len(c.ends))}
 }
 
 type endedOrder struct {
@@ -654,13 +659,16 @@ func (m *market) feedFollowers() {
 // feed adds to c what it has room for, and moves m.fed behind it.
 func (m *market) feed(c *fed) {
 	t, tape := m.orders, &m.tape
+	if c.next() != m.fed {
+		// It is empty, or there was no follower for a while. Then what it
+		// holds is for nobody any more, and what comes now does not follow it.
+		*c = fed{from: m.fed, trades: c.trades[:0], ends: c.ends[:0], order: c.order[:0]}
+	}
 	if m.fed.trade < tape.oldest() || m.fed.end+uint64(len(t.ring)) <= t.finished {
 		// The feeder has not come for a long time. Whoever follows an account
 		// that had events in the gap is told so when it looks them up.
 		*c = fed{trades: c.trades[:0], ends: c.ends[:0], order: c.order[:0], gap: true}
 		m.fed = position{max(m.fed.trade, tape.oldest()), max(m.fed.end, t.finished-uint64(len(t.ring))+1)}
-	}
-	if len(c.order) == 0 {
 		c.from = m.fed
 	}
 	for len(c.order) < maxFed {
