@@ -346,36 +346,28 @@ func (f *follows) take(t *testing.T, m ownMsg) {
 	f.place, f.events = m.Place, events
 }
 
-// TestOrdersChannelSlowReader: a client that takes a message every 20 ms is
-// slower than its events come. It is told so with a reset once the engine no
-// longer holds them, and misses none without one. For several write timeouts
-// it is not closed, and its open order stays.
+// TestOrdersChannelSlowReader: a client takes nothing while ten times as many
+// of its events come as the engine holds, and then one message every 50 ms.
+// It is told with a reset that events were dropped, and misses none without
+// one. So it goes for several write timeouts. It is not closed, and its open
+// order stays.
 func TestOrdersChannelSlowReader(t *testing.T) {
-	const timeout = time.Second
-	env := newEnv(t, envConfig{writeTimeout: timeout, history: 5000, trades: 5000})
+	const timeout, held, burst = 2 * time.Second, 500, 5000
+	env := newEnv(t, envConfig{writeTimeout: timeout, history: held, trades: held})
 	env.place(t, limitOrder("buy", 1, 1))
 	conn, _ := env.own(t, env.key, `,"cancel_on_disconnect":true`)
-	stop := make(chan struct{})
-	var trading sync.WaitGroup
-	trading.Go(func() {
-		for n := 0; ; n += 100 {
-			select {
-			case <-stop:
-				return
-			case <-time.After(5 * time.Millisecond):
-				env.endAtOnce(t, n, n+100)
-			}
-		}
-	})
-	defer trading.Wait()
-	defer close(stop)
 	var f follows
-	for begun := time.Now(); time.Since(begun) < 4*timeout || f.resets == 0; time.Sleep(20 * time.Millisecond) {
-		if time.Since(begun) > 3*waitFor {
-			t.Fatalf("no reset after %d events", f.events)
+	begun := time.Now()
+	for bursts := 1; time.Since(begun) < 4*timeout; bursts++ {
+		env.endAtOnce(t, (bursts-1)*burst, bursts*burst)
+		for f.events < uint64(bursts*burst) {
+			m, _ := readOwn(t, conn)
+			f.take(t, m)
+			time.Sleep(50 * time.Millisecond)
 		}
-		m, _ := readOwn(t, conn)
-		f.take(t, m)
+		if f.resets < bursts {
+			t.Fatalf("%d resets after %d times %d events, and the engine holds %d", f.resets, bursts, burst, held)
+		}
 	}
 	if n := env.openCount(t, env.key); n != 1 {
 		t.Errorf("%d orders open, want the one that rested before", n)
