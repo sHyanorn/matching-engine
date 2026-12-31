@@ -699,7 +699,7 @@ Cancels open orders, whoever placed them ([D092](DECISIONS.md)):
 | `{ "account": 7 }` | of account 7, on every symbol |
 | `{ "symbol": "ACME" }` | on ACME, of every account |
 
-`200 OK` with `{ "canceled": 412 }`, once the cancels are on disk. Every order that was open or parked when the request arrived has then gone: canceled, or filled just before. An order placed later stays. To clear an account for good take its key out of the keys file and restart first, and to clear a symbol [halt it](#post-v1operatorhalt-and-post-v1operatorresume) first.
+`200 OK` with `{ "canceled": 412 }`, once the cancels are on disk. Every order that was open or parked when the request arrived has then gone: canceled, or filled just before. An order placed later stays. To clear an account for good take its keys out of the keys file and [reload it](#post-v1operatorreload-keys) first, and to clear a symbol [halt it](#post-v1operatorhalt-and-post-v1operatorresume) first.
 
 - Each order is canceled by a command of its own. Other clients' orders and cancels go on between them. Canceling 100,000 orders took 0.2 s.
 - The owner finds the order `canceled` with the reason `operator_cancel`. The stream shows the levels change as for any cancel.
@@ -728,7 +728,7 @@ Has the engine read the file of `-keys` again, without a restart ([D144](DECISIO
 ```
 
 - `keys`: how many the engine has now. `added` and `removed`: how many it did not have before, and how many are gone. If `keys` is lower than you expect, the file was cut short: mend it and ask again.
-- `accounts_without_key`: the accounts that have just lost their last key. Their open and stop orders stay, since a new key gives the account all of them back. If they should go, [cancel them](#post-v1operatorcancel).
+- `accounts_without_key`: all accounts that have open or parked orders and no key, whenever they lost it ([D162](DECISIONS.md)). To see them at any time, ask for a reload with the file as it is. Their orders stay and can still trade, a stop order too, since a new key gives the account all of them back. If they should go, [cancel them](#post-v1operatorcancel). The log of a start warns of these accounts too, with their number and the first ten.
 
 **Once the answer is there, nothing more is taken from a removed key** ([D145](DECISIONS.md)):
 

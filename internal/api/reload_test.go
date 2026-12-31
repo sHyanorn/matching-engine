@@ -42,9 +42,10 @@ func TestReloadKeys(t *testing.T) {
 	env := newEnv(t, envConfig{logger: slog.New(slog.NewJSONHandler(&log, nil))})
 	carol, nextOps := auth.NewKey(), auth.NewKey()
 	ops, first := auth.Line(auth.Operator, env.opsKey), auth.Line(1, env.key)
+	env.place(t, limitOrder("buy", 50, 1))
 
 	res := env.reload(t, ops, first, auth.Line(3, carol))
-	if want := `{"keys":3,"added":1,"removed":1,"accounts_without_key":[2]}`; res.status != http.StatusOK || strings.TrimSpace(string(res.body)) != want {
+	if want := `{"keys":3,"added":1,"removed":1,"accounts_without_key":[]}`; res.status != http.StatusOK || strings.TrimSpace(string(res.body)) != want {
 		t.Errorf("reload: %d %s, want %s", res.status, res.body, want)
 	}
 	env.expectStatus(t, carol, http.StatusOK)
@@ -75,6 +76,34 @@ func TestReloadKeys(t *testing.T) {
 	if n := strings.Count(log.String(), `"level":"ERROR"`); n != 3 {
 		t.Errorf("the log has %d errors, want one for each refused file: %s", n, log.String())
 	}
+}
+
+// TestReloadNamesAccountsWithOrders: each reload names the accounts that have an
+// open or a parked order on any symbol and no key, for as long as that is so,
+// and no other account.
+func TestReloadNamesAccountsWithOrders(t *testing.T) {
+	env := newEnv(t, envConfig{noSelfTrade: true})
+	parks, traded := auth.NewKey(), auth.NewKey()
+	ops, first, second := auth.Line(auth.Operator, env.opsKey), auth.Line(1, env.key), auth.Line(2, env.other)
+	expect := func(want string, lines ...string) {
+		t.Helper()
+		if res := env.reload(t, append(lines, ops)...); !strings.Contains(string(res.body), `"accounts_without_key":`+want+`}`) {
+			t.Errorf("reload: %d %s, want the accounts %s", res.status, res.body, want)
+		}
+	}
+	expect("[]", first, second, auth.Line(3, traded), auth.Line(4, parks))
+	env.place(t, limitOrder("buy", 50, 1))
+	env.postAs(t, env.other, limitOrder("sell", 100, 2))
+	env.postAs(t, traded, limitOrder("buy", 100, 1)) // and has none left
+	stop := env.postAs(t, parks, marketOrder("buy", 1).with("symbol", eth).with("stop_price", 200)).Order.OrderID
+
+	expect("[2,4]", first)
+	expect("[2,4]", first)
+	expect("[2]", first, auth.Line(4, parks))
+	env.as(t, parks, http.MethodDelete, orderPath(stop), "")
+	expect("[2]", first)
+	env.operator(t, http.MethodPost, "/v1/operator/cancel", `{"account":2}`)
+	expect("[]", first)
 }
 
 // TestRemovedKeyEndsItsStreams: the streams whose handshake presented a
