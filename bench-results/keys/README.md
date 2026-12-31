@@ -29,7 +29,8 @@ says how much of a ratio is noise.
 | OE1, same | 1.003 (0.920 to 1.166) | 1.000 (0.923 to 1.355) |
 
 All four are within the line of 1.02. An order took 129 µs over HTTP and 56 µs
-over OE1.
+over OE1. The CPU time was summed over the threads of the engine, which do not
+end. `ways` has read the clock of the process since, as stunnel's do.
 
 `orders-30` is the first run. Its four ratios were 1.006, 1.011, 1.014 and
 1.020, and that of the second copy for the CPU time over OE1 was 1.019. So the

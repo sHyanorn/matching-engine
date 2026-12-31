@@ -196,3 +196,10 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The kill tests with stop orders that are placed, amended, triggered and canceled
 - [x] A number that an account can have parked on a symbol (D143)
 - [x] What they cost whoever sends none, two lines of which failed, and how long many of them hold up a symbol (D139, `bench-results/stops`)
+
+## Accounts and keys, and TLS
+- [x] TLS in the engine or before it: both tried and timed in turns (`bench-results/tls`)
+- [x] The operator has the keys file read again, and a file with a mistake changes nothing (D144)
+- [x] A removed key does nothing once the reload has answered: 1,000 reloads under load, a kill during one, and nine ways of attack (D145, `bench-results/keys`)
+- [x] What it costs an order, by a rule fixed before the run (D147)
+- [x] nginx before the engine, with a compose file, and what it does to quiet, lost and restarted connections (D146)
