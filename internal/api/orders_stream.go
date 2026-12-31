@@ -94,10 +94,13 @@ func (s *Server) streamPass(r *http.Request) (*auth.Pass, bool) {
 	return s.opts.Keys.Account(key)
 }
 
-// subscribeOrders starts the channel orders as m asks.
+// subscribeOrders starts the channel orders as m asks. The channel uses the
+// key's pass until it has ended, with its last cancel if its client asked for
+// that. So a reload that removes the key answers after that, and the channel
+// takes none of the orders that are placed after the answer (D145).
 func (st *stream) subscribeOrders(m clientMessage) {
 	switch {
-	case st.account == 0:
+	case st.pass == nil:
 		st.sendError("unauthorized", "the channel orders needs a key in the Authorization header of the handshake")
 		return
 	case st.orders != nil:
@@ -112,8 +115,12 @@ func (st *stream) subscribeOrders(m clientMessage) {
 			return
 		}
 	}
-	f, err := st.srv.eng.Follow(st.ctx, st.account, after, m.CancelOnDisconnect)
+	if !st.pass.Use() {
+		return // the stream is closing
+	}
+	f, err := st.srv.eng.Follow(st.ctx, st.pass.Account, after, m.CancelOnDisconnect)
 	if err != nil {
+		st.pass.Done()
 		_, code, msg := st.srv.describe(err)
 		st.sendError(code, msg)
 		return
@@ -185,9 +192,11 @@ func (st *stream) unsubscribeOrders() {
 
 // pumpOrders sends what p's follower tells, and asks it for more only when the
 // client can be sent more. It ends with ctx, and unless the client
-// unsubscribed before that, its stream has broken.
+// unsubscribed before that, its stream has broken. It ends the use of the pass
+// that subscribeOrders began.
 func (st *stream) pumpOrders(ctx context.Context, p *ordersPump) {
 	defer close(p.done)
+	defer st.pass.Done()
 	defer p.follower.Broke()
 	batches := make(chan struct{}, 2) // a token for each that may go out
 	batches <- struct{}{}

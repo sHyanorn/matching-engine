@@ -347,6 +347,10 @@ func (c *conn) read() error {
 	}
 }
 
+// handle takes one frame. After the Login it uses the key's pass meanwhile. So
+// a reload that removes the key does not answer while a command is between here
+// and its symbol's queue, and the key does nothing to its session after that
+// (D145).
 func (c *conn) handle(t Type, body []byte) error {
 	if c.ss == nil {
 		switch t {
@@ -358,9 +362,17 @@ func (c *conn) handle(t Type, body []byte) error {
 			return fmt.Errorf("oe: %q frame before Login", byte(t))
 		}
 	}
+	if !c.pass.Use() {
+		return errKeyRemoved
+	}
+	defer c.pass.Done()
 	switch t {
-	case TypeNewOrder, TypeCancel, TypeAmend:
-		return c.command(t, body)
+	case TypeNewOrder:
+		return c.newOrder(DecodeNewOrder(body))
+	case TypeCancel:
+		return c.cancel(DecodeCancel(body))
+	case TypeAmend:
+		return c.amend(DecodeAmend(body))
 	case TypePing:
 		p := DecodePing(body)
 		if ok, err := c.admit(p.ClientSeq, 0, 0, 0); !ok {
@@ -378,24 +390,6 @@ func (c *conn) handle(t Type, body []byte) error {
 		return errLogout
 	default:
 		return fmt.Errorf("oe: %q frame not served", byte(t))
-	}
-}
-
-// command passes a command to the engine, unless the key has been removed. A
-// reload that removes it does not answer while a command is between here and
-// its symbol's queue (D145).
-func (c *conn) command(t Type, body []byte) error {
-	if !c.pass.Use() {
-		return errKeyRemoved
-	}
-	defer c.pass.Done()
-	switch t {
-	case TypeNewOrder:
-		return c.newOrder(DecodeNewOrder(body))
-	case TypeCancel:
-		return c.cancel(DecodeCancel(body))
-	default:
-		return c.amend(DecodeAmend(body))
 	}
 }
 
@@ -418,9 +412,10 @@ func (c *conn) login(m Login) error {
 	if s.opts.Keys != nil {
 		c.pass, ok = s.opts.Keys.Account(m.Key)
 	}
-	if !ok {
+	if !ok || !c.pass.Use() {
 		return refuse(RejectBadKey, "a key the server does not have")
 	}
+	defer c.pass.Done()
 	if m.Session == 0 {
 		ss, err := s.newSession(c.pass.Account)
 		if err != nil {

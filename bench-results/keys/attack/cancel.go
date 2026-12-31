@@ -1,0 +1,323 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
+	"github.com/sHyanorn/matching-engine/internal/engine"
+	"github.com/sHyanorn/matching-engine/internal/oe"
+)
+
+const (
+	ask   = `{"op":"subscribe","channels":["orders"],"after":{},"cancel_on_disconnect":true}`
+	leave = `{"op":"unsubscribe","channels":["orders"]}`
+
+	stalledEvery = 10 // rounds
+	stalledFor   = 16 * time.Second
+)
+
+// victim is an account of which one key is stolen and another stays.
+type victim struct {
+	*venue
+	account       engine.Account
+	owner, stolen auth.Key
+	conn          *websocket.Conn // of the stolen key
+
+	mu       sync.Mutex
+	canceled []int64 // when each of its orders was canceled as a stream had broken
+}
+
+// newVictim makes a key for the owner of account, which is in the keys file from
+// the next time that it is written.
+func (v *venue) newVictim(account engine.Account) *victim {
+	c := &victim{venue: v, account: account, owner: auth.NewKey()}
+	v.owners = append(v.owners, auth.Line(account, c.owner))
+	return c
+}
+
+// watch collects from the owner's stream when the engine canceled an order of
+// the account as if the account had asked. The owner cancels none.
+func (c *victim) watch() {
+	conn, err := (&round{venue: c.venue, key: c.owner}).dial()
+	if err != nil {
+		log.Fatal(err)
+	}
+	conn.SetReadLimit(1 << 20)
+	_ = conn.Write(context.Background(), websocket.MessageText, []byte(subscribe))
+	go func() {
+		for {
+			_, b, err := conn.Read(context.Background())
+			if err != nil {
+				return
+			}
+			var m struct {
+				Events []struct {
+					TS    int64
+					Order struct{ Reason string }
+				}
+			}
+			if err := json.Unmarshal(b, &m); err != nil {
+				log.Fatal(err)
+			}
+			c.mu.Lock()
+			for _, e := range m.Events {
+				if e.Order.Reason == "user_cancel" {
+					c.canceled = append(c.canceled, e.TS)
+				}
+			}
+			c.mu.Unlock()
+		}
+	}()
+}
+
+func (c *victim) place(n int) {
+	for range n {
+		if status, b := send(c.owner, http.MethodPost, "http://"+c.web+"/v1/orders", resting); status != http.StatusOK {
+			log.Fatalf("an order of account %d: %d %s", c.account, status, b)
+		}
+	}
+}
+
+// after returns how many orders were canceled after t, and how long after it
+// the last one was.
+func (c *victim) after(t time.Time) (n int, last time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, ts := range c.canceled {
+		if late := time.Unix(0, ts).Sub(t); late > 0 {
+			n, last = n+1, max(last, late)
+		}
+	}
+	return n, last
+}
+
+// cancels are the two ways that have the engine cancel:
+//
+//	broken   every second round, a stream that had asked for it before its key
+//	         was removed. The owner has 20 orders then, and places one as soon
+//	         as the reload has answered. The other rounds are without it, as
+//	         the reload waits for the cancels, and what else is late would not
+//	         show
+//	stalled  every tenth round, a client that takes nothing, so that the engine
+//	         cannot end its connection for a while. In that time it asks and
+//	         unsubscribes in turns. The owner places 5 orders once the reload
+//	         has answered
+type cancels struct {
+	venue           *venue
+	broken, stalled *victim     // stalled is nil in most rounds
+	breaks          bool        // this round
+	answered        []time.Time // of the rounds with breaks
+	wg              sync.WaitGroup
+
+	mu       sync.Mutex
+	stalls   int
+	tries    int
+	done     int           // orders of the stalled that were canceled after the answer
+	late     time.Duration // and when the last of them was
+	outlived time.Duration // how long a stalled connection took what it was sent
+}
+
+func newCancels(v *venue) *cancels {
+	c := &cancels{venue: v, broken: v.newVictim(3)}
+	v.write()
+	v.operate("reload-keys", "")
+	c.broken.watch()
+	return c
+}
+
+func (c *cancels) begin(round int) {
+	c.broken.stolen, c.breaks, c.stalled = auth.NewKey(), round%2 == 1, nil
+	if round%stalledEvery == 0 {
+		c.stalled = c.venue.newVictim(engine.Account(1000 + round)) // each its own: it goes on for many rounds
+		c.stalled.stolen = auth.NewKey()
+	}
+}
+
+// stolen returns the lines of the keys that this round removes.
+func (c *cancels) stolen() []string {
+	lines := []string{auth.Line(c.broken.account, c.broken.stolen)}
+	if c.stalled != nil {
+		lines = append(lines, auth.Line(c.stalled.account, c.stalled.stolen))
+	}
+	return lines
+}
+
+// open opens the streams of the stolen keys.
+func (c *cancels) open() {
+	if c.breaks {
+		c.broken.place(20)
+		if err := c.broken.ask(); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if c.stalled != nil && !c.stalled.stall() {
+		c.stalled = nil
+	}
+}
+
+// ask opens a stream of the stolen key that asks for the cancels, and returns
+// once that is in force.
+func (c *victim) ask() error {
+	conn, err := (&round{venue: c.venue, key: c.stolen}).dial()
+	if err != nil {
+		return err
+	}
+	c.conn = conn
+	conn.SetReadLimit(1 << 20)
+	if err := conn.Write(context.Background(), websocket.MessageText, []byte(ask)); err != nil {
+		return err
+	}
+	_, _, err = conn.Read(context.Background())
+	return err
+}
+
+// stall opens a stream of the stolen key and sends it what is answered with
+// more than the network takes. At times the network then takes nothing from
+// the client either: with so small a buffer it drops the acknowledgements that
+// come with the answers. Such a stream cannot attack, and stall returns false.
+func (c *victim) stall() bool {
+	c.watch()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var err error
+	c.conn, _, err = websocket.Dial(ctx, "ws://"+c.web+"/v1/stream", &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			if err == nil {
+				err = conn.(*net.TCPConn).SetReadBuffer(4096)
+			}
+			return conn, err
+		}}},
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + c.stolen.String()}},
+	})
+	for i := 0; i < 110 && err == nil; i++ {
+		err = c.conn.Write(ctx, websocket.MessageText, []byte(`{"op":"`+strings.Repeat("x", 60_000)+`"}`))
+	}
+	return err == nil
+}
+
+// removed goes on after the reload has answered.
+func (c *cancels) removed(answered time.Time) {
+	if c.breaks {
+		c.answered = append(c.answered, answered)
+		c.broken.place(1)
+	}
+	if c.stalled != nil {
+		c.stalled.place(5)
+		stalled := c.stalled
+		c.wg.Go(func() { c.attack(stalled, answered) })
+	}
+}
+
+// attack asks and unsubscribes on the stalled stream of v until its connection
+// ends.
+func (c *cancels) attack(v *victim, answered time.Time) {
+	tries, outlived := 0, time.Duration(0)
+	ctx, cancel := context.WithDeadline(context.Background(), answered.Add(stalledFor))
+	defer cancel()
+	for time.Since(answered) < stalledFor {
+		for _, msg := range []string{ask, leave} {
+			if v.conn.Write(ctx, websocket.MessageText, []byte(msg)) == nil {
+				tries, outlived = tries+1, time.Since(answered)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if n, _ := v.after(answered); n > 0 && n%5 == 0 {
+			v.place(5) // for the next try
+		}
+	}
+	_ = v.conn.CloseNow()
+	done, late := v.after(answered)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stalls++
+	c.tries += tries
+	c.done += done
+	c.late, c.outlived = max(c.late, late), max(c.outlived, outlived)
+}
+
+func (c *cancels) wait() { c.wg.Wait() }
+
+func (c *cancels) print() {
+	done, late := 0, time.Duration(0)
+	c.broken.mu.Lock()
+	for _, ts := range c.broken.canceled {
+		at := time.Unix(0, ts)
+		for _, answered := range c.answered {
+			if d := at.Sub(answered); d > 0 && d < after {
+				done, late = done+1, max(late, d)
+			}
+		}
+	}
+	c.broken.mu.Unlock()
+	fmt.Printf("%d streams that had asked for cancel_on_disconnect: %d orders canceled after the answer, the last one %.2f ms\n", len(c.answered), done, ms(late))
+	fmt.Printf("%d stalled streams that asked %d times after the answer, for up to %.1f s: %d orders canceled, the last one %.2f ms after it\n",
+		c.stalls, c.tries, c.outlived.Seconds(), c.done, ms(c.late))
+}
+
+// timeReloads prints how long a reload takes that ends a stream and with it
+// cancels the open orders of its account.
+func timeReloads(binary string) {
+	for _, symbols := range []int{1, 256} {
+		names := make([]string, symbols)
+		for i := range names {
+			names[i] = fmt.Sprintf("S%d", i)
+		}
+		v, stop := start(binary, strings.Join(names, ","))
+		c := v.newVictim(3)
+		for _, open := range []int{0, 1000, 100_000} {
+			var took []string
+			for range 5 {
+				c.stolen = auth.NewKey()
+				v.write(auth.Line(c.account, c.stolen))
+				v.operate("reload-keys", "")
+				c.rest(open, symbols)
+				if err := c.ask(); err != nil {
+					log.Fatal(err)
+				}
+				v.write()
+				begin := time.Now()
+				v.operate("reload-keys", "")
+				took = append(took, fmt.Sprintf("%.1f", ms(time.Since(begin))))
+				_ = c.conn.CloseNow()
+			}
+			fmt.Printf("%d symbols, %d open orders: the reload answered after %s ms\n", symbols, open, strings.Join(took, ", "))
+		}
+		stop()
+	}
+}
+
+// rest has n orders of the account rest, on the first symbols in turns.
+func (c *victim) rest(n, symbols int) {
+	conn, in, _, _ := (&round{venue: c.venue, key: c.owner}).login(0, 0)
+	_ = conn.SetReadDeadline(time.Time{})
+	go func() {
+		out := bufio.NewWriter(conn)
+		for i := range n {
+			_, _ = out.Write(oe.NewOrder{ClientSeq: uint64(i + 1), Symbol: uint8(i % symbols), Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}.Append(nil))
+		}
+		_ = out.Flush()
+	}()
+	for done := 0; done < n; {
+		typ, _, err := frame(in)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if oe.Type(typ) == oe.TypeDone {
+			done++
+		}
+	}
+	_ = conn.Close()
+}
