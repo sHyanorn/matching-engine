@@ -561,7 +561,7 @@ func TestExampleClientReadsTrades(t *testing.T) {
 	// The engine has forgotten the old orders of the account and still has
 	// their trades, which then look like those of others.
 	t.Run("of an account that has traded before", func(t *testing.T) {
-		const symbols, remembers = 1000, 25_600 // ended orders for each symbol
+		const symbols, remembers = 500, 51_200 // ended orders for each symbol
 		list := symbol
 		for i := range symbols - 1 {
 			list += fmt.Sprintf(",IDLE-%d", i)
