@@ -13,9 +13,9 @@ curl -s -X POST localhost:8081/v1/operator/reload-keys -H "Authorization: Bearer
 ```
 
 - **A new account or a new key** works from then on.
-- **A removed key** gets `401` from then on. Its streams and its OE1 connections are closed, and an order that was still on its way is refused. [A leaked key](https://github.com/sHyanorn/matching-engine/blob/main/docs/REFERENCE.md#a-leaked-key) is dead after three commands.
+- **A removed key** gets `401` from then on. Its streams and its OE1 connections are closed. An order that is still on its way over HTTP is refused, and one over OE1 that was in the queue is done. [A leaked key](https://github.com/sHyanorn/matching-engine/blob/main/docs/REFERENCE.md#a-leaked-key) is dead after three commands.
 - **All others** notice nothing. Their connections stay.
-- **A file with a mistake** changes nothing, and the answer names the line.
+- **A file with a mistake** changes nothing, and the answer says what is wrong and in which line, if it is in one.
 
 This is a route of the operator's port. **An engine that runs without `-operator-addr` needs one more restart to open it.** Do that now, and not on the day a key leaks. [The API](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#post-v1operatorreload-keys) has the details.
 

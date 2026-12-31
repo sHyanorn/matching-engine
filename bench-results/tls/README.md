@@ -58,6 +58,6 @@ The engine finds out by a ping that is not answered and by the silence of the cl
 | `docker compose restart engine` | End | Are canceled, as without nginx | Fail until the engine has loaded its books |
 | A new container of the engine, also with another address | End | Are canceled | Fail until then too. nginx finds the new address |
 
-**The engine is stopped for 3 s and started** (`out/gap.txt`): nginx refuses requests for 0.1 to 1.2 s longer than the engine, 15 times. It asks for the address of the engine each second (`valid=1s`). With 5 s, as the file had it first, it was 2.8 to 4.8 s in 7 of 15 times (`out/gap5.txt`).
+**The engine is stopped for 3 s and started** (`out/gap.txt`): nginx refuses requests for 0.1 to 1.2 s longer than the engine, 15 times. A second reader had up to 1.6 s in 9 more. It asks for the address of the engine each second (`valid=1s`). With 5 s, as the file had it first, it was 2.8 to 4.8 s in 7 of 15 times (`out/gap5.txt`).
 
 **Many clients** (`out/many.txt`): 2,000 streams through nginx at once, all from one address. None is refused and none ends.
