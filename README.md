@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/sHyanorn/matching-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/matching-engine/actions/workflows/ci.yml?query=branch%3Amain)
 
-A limit order book matching engine in Go, for a small exchange, a simulator or a course. It is a service with accounts and keys: orders come in over REST and match by price and then time, and the book and the trades go out over WebSocket. The matching core is also [a Go package](#use-the-matching-core).
+A limit order book matching engine in Go, for a small exchange, a simulator or a course. It is a service with accounts and keys: orders come in over REST and match by price and then time, and the book and the trades go out over WebSocket. The matching core is also [a Go package](#use-the-matching-core). The engine has no TLS, and a browser cannot open [an account's own stream](docs/API.md#messages), so a public exchange needs its own gateway.
 
 **If the engine crashes, no order, cancel or trade that it answered is lost.** It writes every command to a log before it answers, and starts again with the same books. A power cut can cost the orders of [the last 10 ms or more](#when-something-goes-wrong), unless you set every answer to wait for the disk.
 
-**It takes 25,000 requests a second** for one symbol, with engine and clients on one machine with 8 vCPUs, and 99% of the trades are on the stream within 5 ms of their order ([results](#results)).
+**It takes 25,000 requests a second** for one symbol, engine and clients sharing 8 vCPUs, and 99% of the trades are on the stream within 5 ms of their order ([results](#results)).
 
 **Take another** for matching as a C++ library or for stop orders: [CppTrader](https://github.com/chronoxor/CppTrader) or [Liquibook](https://github.com/enewhuis/liquibook). For balances and risk checks on the JVM, take [exchange-core](https://github.com/exchange-core/exchange-core).
 
@@ -45,7 +45,7 @@ The second answer, cut here: the buyer got 2 at 10000 from order 65536, the sell
  "events":[ … {"type":"trade","order_id":131072,"maker_id":65536,"trade_id":1,"side":"buy","price":10000,"qty":2, …}]}
 ```
 
-Now kill the engine and start it again. The book still has the 3 that the seller has left:
+Now kill the engine and start it again. The book still has the seller's other 3:
 
 ```bash
 docker kill matching-engine && docker start matching-engine
@@ -57,7 +57,7 @@ curl -s localhost:8080/v1/books/ACME
 {"symbol":"ACME","seq":4,"bids":[],"asks":[{"price":10000,"qty":3,"orders":1}]}
 ```
 
-http://localhost:8080 shows the book of the first symbol:
+http://localhost:8080 shows the first symbol's book:
 
 <p align="center"><img src="docs/img/demo.gif" width="800" alt="The order book page following one symbol while a load generator sends 2,000 requests per second"></p>
 
@@ -76,11 +76,11 @@ If no answer arrives, send the same request with the same `client_id`. You get t
 
 - **The buyer** above reads it in the answer.
 - **The seller**, whose order was waiting, has [a stream of its position and its fills](docs/API.md#your-own-orders-and-fills) on the WebSocket `/v1/stream`. After a break it goes on where it stopped, and on request it cancels your open orders if it breaks.
-- **At any time**, `GET /v1/orders` lists your open orders with what is filled.
+- **At any time**, `GET /v1/orders` lists your open orders and what is filled.
 
 ## When something goes wrong
 
-**A crash of the engine loses no answered order, cancel or trade.** A test kills the engine again and again while orders trade, and compares every trade, order and level after each restart. Other failures can cost more:
+**A crash of the engine loses nothing it has answered.** A test kills it again and again while orders trade, and compares every trade, order and level after each restart. Other failures can cost more:
 
 - **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With many symbols it is more: at full load the slowest 1% of the commands took at least 0.32 s to reach the disk with 1,000 symbols, and 1.4 s with 9,950 ([measured](docs/REFERENCE.md#after-a-crash) on a 4 vCPU cloud VM). With `-sync-interval=-1ms` the engine writes to disk before every answer: it is slower, and nothing answered is lost.
 - **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. `/healthz` names it, its book can still be read, and other symbols go on while they can write. Free some space, then restart the engine and not the machine. An order whose answer holds `order` was placed. Send the others again with their `client_id`: none is placed twice.
@@ -92,7 +92,7 @@ If no answer arrives, send the same request with the same `client_id`. You get t
 
 ## Results
 
-One symbol carries 25,000 requests a second. Thousands of symbols are slower, as each has a log of its own. Version 0.4.0 on a rented AMD EPYC 9655P with 8 vCPUs, unless a row says otherwise:
+Thousands of symbols are slower than one, as each has its own log. Version 0.4.0 on a rented AMD EPYC 9655P with 8 vCPUs, unless a row says otherwise:
 
 | What | Result |
 |---|---|
@@ -107,11 +107,11 @@ One symbol carries 25,000 requests a second. Thousands of symbols are slower, as
 
 With 1 symbol and no HTTP v0.4.0 takes 3.0% more time than v0.3.0. The rows of v0.3.0 are from an EPYC 9655, and v0.4.0 has the same core.
 
-Of the 0.58 ms, 0.42 is the load generator's own timer: at the median the reply comes 0.11 ms after the request was sent.
+Of the 0.58 ms, 0.42 is the load generator's own timer: at the median the reply comes 0.11 ms after the request.
 
 **Against other engines**, on the public [flash1-dev benchmark](https://github.com/flash1-dev/matching-engine-benchmark), this book is faster than Kautenja in batches. The runs do not decide between it and CppTrader. One by one, it is slower than both.
 
-**Are the trades right?** An earlier version gave the reports that the benchmark publishes for [all 10,000 seeds in five scenarios](docs/BENCHMARKS.md#published-seeds). CI checks 20 seeds, drawn afresh, on every push.
+**Are the trades right?** An earlier version gave the reports that the benchmark publishes for [all 10,000 seeds in five scenarios](docs/BENCHMARKS.md#published-seeds). CI checks 20 new seeds on every push.
 
 ## Use the matching core
 
@@ -165,7 +165,7 @@ ask 101: 3 in 1 order(s)
 - **Orders:** limit and market only, with GTC, IOC, FOK and post-only. There are no stop orders.
 - **No balances or settlement.** The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle elsewhere.
 - **One process on one machine**, with no replica to take over, for at most 65,536 symbols.
-- **No TLS**, so keys cross the network in clear. Keep the port on the machine itself or on a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.
+- **No TLS:** keys cross the network in clear, so keep the port on the machine itself or on a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.
 - **Open to read.** Whoever reaches the port can read the book, the trades with both order IDs, and `/metrics` without a key.
 - **[Memory](docs/REFERENCE.md#memory-and-open-files):** the `client_id`s of a day of 100 orders a second take 1.3 to 1.5 GB. `-client-id-retention` shortens the 24 hours.
 
