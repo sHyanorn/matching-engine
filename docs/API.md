@@ -123,8 +123,10 @@ It is `parked` when the answer comes: it trades with nobody and is not in the bo
 A `market` order with `gtc` or `post_only` gets `400 market_gtc`, as without a stop price. Any other `type` and `tif` with one gets `400 invalid_tif`.
 
 - **If the last trade has reached the stop price already,** the order is not taken: `200` with `"status": "rejected"` and `"reason": "stop_reached"`. The event has the price of that trade in `last_price`. Before the first trade of a symbol no price is reached.
-- **You are told of it** on [the stream `orders`](#your-own-orders-and-fills), with the event `triggered`.
+- **You are told of it** on [the stream `orders`](#your-own-orders-and-fills), with the event `triggered`. From then on [the status of the order](#order-status) has `"triggered": true`.
 - **A stop price is no promise of a price.** Others can trade first, and a market order takes what is there.
+- **A stop order can leave you without protection.** If too little rests on the other side, a stop-market order trades a part or nothing, and the rest is canceled. A stop-limit order rests at its price while the market goes on without it. Look at `filled_qty` once it is triggered.
+- **If your stream asked for [cancel on disconnect](#cancel-on-disconnect), you lose your stop orders too when it breaks,** also when the engine is restarted. Your position stays, and nothing protects it until you place them again.
 - **When a trade reaches several,** the order that made it is matched to its end first. Then they go one by one, a buy and a sell in turns: the buy with the lowest stop price first, the sell with the highest, and at one stop price the one that came first. Those that their own trades reach join them. No other order comes in between.
 - **In a halt** a new one gets `409 halted`, as any new order does. Those that are parked stay and can be canceled. As nothing trades, none is triggered.
 - **At one of its own account's orders** a triggered order stops [as a new one would](#orders-of-one-account).
@@ -222,6 +224,7 @@ A page of 100 holds up the matching of its symbol for about 4 µs and a page of 
 ```
 
 - `price`, `qty`, `stop_price`: as the last amend left them, if there is one. `stop_price` is there for an order that was placed with one, also after it was triggered, and left out for any other. An amend to no more than has traded ends the order and leaves both as they were.
+- `triggered`: `true` once a trade has reached the stop price, also after the order has ended ([D161](DECISIONS.md)). Left out before that and for any other order. The prices it traded at are those of [the trades](#get-v1tradessymbolafter117) with its ID.
 - `amends`: the number of the last amend that was done or [used up its number](#patch-v1ordersid), 0 before the first. The next amend has the number after it.
 - `status`: `open` (resting, possibly partly filled), `parked` (a [stop order](#stop-orders) that waits for its price), `filled`, `canceled` (by the user or the operator, by an amend to no more than has traded, the unfilled part of an IOC or market order, or what was left of an order that reached one of its own account) or `rejected`.
 - `reason`: why it was canceled or rejected (`user_cancel`, `operator_cancel`, `amended`, `ioc_remainder`, `self_trade`, `fok_unfillable`, `would_trade`, `stop_reached`), otherwise empty.
