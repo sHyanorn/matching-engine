@@ -7,7 +7,7 @@
 -	r, err := call(http.MethodPost, "/v1/orders", a.sent[id].Body)
 +	body := a.sent[id].Body
 +	if !again {
-+		a.mu.Unlock()
++		a.mu.Unlock() // here
 +	}
 +	r, err := call(http.MethodPost, "/v1/orders", body)
 +	if !again {

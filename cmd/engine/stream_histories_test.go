@@ -94,6 +94,7 @@ type history struct {
 	network *badNetwork
 	left    atomic.Int64       // so many requests of the client pass before one waits
 	busy    atomic.Bool        // the next question for a book is refused
+	types   atomic.Bool        // the client is given orders, and does not only follow
 	waiting chan chan struct{} // it waits until the channel that it sends is closed
 
 	did           []string
@@ -186,6 +187,7 @@ func (h *history) segment(symbol string) string {
 // live has the client run and the two accounts trade while a few things
 // happen, one after the other.
 func (h *history) live() {
+	h.types.Store(h.r.IntN(3) > 0)
 	stop := make(chan struct{})
 	var traders sync.WaitGroup
 	for range 4 {
@@ -258,7 +260,7 @@ func (h *history) trade(r *rand.Rand, symbol string) {
 	switch k := r.IntN(11); {
 	case k < 3:
 		postTo(h.floor.accounts[1], base+"/v1/orders", order+"}")
-	case k == 10: // another program of the account
+	case k == 10 || k < 7 && !h.types.Load(): // another program of the account
 		var reply orderReply
 		if res := postTo(own, base+"/v1/orders", order+"}"); res.err == nil && json.Unmarshal(res.body, &reply) == nil {
 			h.others.Store(reply.Order.OrderID, true)
