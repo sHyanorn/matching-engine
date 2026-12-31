@@ -134,8 +134,9 @@ type trade struct {
 
 // TestExampleClient runs the client of docs/API.md through what a random
 // history does not meet: what it prints, an order that trades while nobody
-// gets its answer and that no fill tells of, and trades that the engine no
-// longer has, after which the operator gives the position.
+// gets its answer and that no fill tells of, trades that the engine no longer
+// has, after which the operator gives the position, and a trade that is
+// undone without a reset.
 func TestExampleClient(t *testing.T) {
 	client, bin, dir := exampleClient(t), buildEngine(t), t.TempDir()
 	f, flags := newFloor(t, 0, nil, symbol)
@@ -243,4 +244,18 @@ func TestExampleClient(t *testing.T) {
 	id = c.orders(t, "c4", "sell", 2, "open")
 	other(2, "buy", 2)
 	c.says(t, fmt.Sprintf("%s: order %d sell 2 at 100, position -9", symbol, id), fmt.Sprintf("order %d is filled", id))
+
+	// A crash undid a trade that no fill had told of, and there is no reset.
+	saved(`"qty":2,"Told":true}`)
+	c.kill()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	undone := fmt.Sprintf(`"qty":2,"Told":true},{"trade_id":99,"ts":1,"order_id":%d,"side":"sell","qty":1}`, id)
+	if err := os.WriteFile(path, []byte(strings.Replace(string(data), `"qty":2,"Told":true}`, undone, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c = startClient(t, client, dir, addr, key)
+	c.says(t, symbol+": trade 99 was undone, position -9", "following")
 }
