@@ -1,4 +1,4 @@
-# commit 4907a03 up to seed 1020, but for 181 to 200, and COMMIT for the others; 4 CPUs, 10 processes
+# commit 4907a03 up to seed 1020, but for 181 to 200, and d1ef612 for the others; 4 CPUs, 10 processes
 # seed result comparisons after_messages trades sides subscriptions network_cut network_dead client_killed engine_killed logs_cut restored backup symbol_away
 # The numbers of the first 1,000 were lost, as the script read the wrong lines. Whether they passed was not.
 61 passed
