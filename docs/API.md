@@ -270,7 +270,7 @@ Keep the last trade you handled, all of it. A crash of the server's machine can 
 
    If an answer begins with another trade, is empty, or is `404` or `410`, trades are lost to you. Do step 2. Then read again every order you hold as open, and every order placed or changed shortly before the break, whatever its state: [a crash](REFERENCE.md#after-a-crash) can have undone that too. If an order gets `404`:
    - After a `410` it may have ended and been forgotten. Do not send it again.
-   - Otherwise the crash lost it, and its fills are void. Place it again under the same `client_id` if you still want it. If it has none, [ask the operator first](#following-without-missing-or-doubling-a-fill).
+   - Otherwise the crash lost it, and its fills are void. Place it again under the same `client_id` if you still want it. If it has none, [see first what has traded of it](#following-without-missing-or-doubling-a-fill).
 4. Handle the queue and then the stream. Skip every trade whose number is not above that of your last one.
 
 **Your own fills** come on [a stream of their own](#your-own-orders-and-fills).
@@ -324,18 +324,15 @@ You are told of a fill as soon as an order that trades is answered: once the com
 1. **At the first start** subscribe without `after`, keep the places of `subscribed`, then read [`GET /v1/orders`](#get-v1orderssymbolbtc-usdlimit100), every page. Note the `filled_qty` of each order.
 2. **With each `fill`** set the filled quantity of the order to its `filled_qty`, if that is higher than what you have. Never add `qty`: the list can already hold a fill that reaches you later. **With each `order`** the order has ended, and its `filled_qty` is the last word, unless a crash or a restore undoes it (step 6). Keep each fill with its `trade_id` and `ts`, and what you are told in the order in which it comes.
 3. Keep the `place` of a message together with what you made of all its events.
-4. **After a break** subscribe with all your places in `after`. After `subscribed` read your open orders once, and each order that you hold as open and that is not in the list with [`GET /v1/orders/{id}`](#get-v1ordersid). If it has ended, the stream tells you of it. After a [restored backup](REFERENCE.md#backup-and-restore) an ID can belong to another order. One in the list or read by its ID is yours only if it has the `client_id` that you gave it or, without one, the same `ts`. If it has not, treat yours as if it got `404`. Go on with step 2.
-5. **After a `reset`** do this step and step 6, and only then keep its `place`, or none for that symbol if it has none. If you stop before that, the same `reset` comes again. Read your open orders of that symbol, as in step 1, and take each `filled_qty` as it stands there, also if you had a higher one. Then read each order that you hold as open and that is not in the list by its ID. Whether an order is still yours, step 4 says.
+4. **After a break** subscribe with all your places in `after`. After `subscribed` read your open orders once, and each order that you hold as open and that is not in the list with [`GET /v1/orders/{id}`](#get-v1ordersid). If it has ended, the stream tells you of it. Go on with step 2.
+5. **After a `reset`** do this step and step 6, and only then keep its `place`, or none for that symbol if it has none. If you stop before that, the same `reset` comes again. Keep what you made of both steps together with the `place`, all at once. Read your open orders of that symbol, as in step 1, and take each `filled_qty` as it stands there, also if you had a higher one. Then read each order that you hold as open and that is not in the list by its ID.
 6. **Then check your fills on that symbol, whatever the reason,** also those of orders that have ended. A crash of the machine or a restored backup can have undone the last ones.
    - Go back from your newest fill to the first that `GET /v1/trades/SYMBOL?after=<trade_id - 1>&limit=1` still has, with the same `trade_id` and `ts` and with your order. It and all before it hold. Those after it never happened: take them out. If none holds, take out all.
    - Read by its ID each order that a message named after that fill, or ever if none holds. Take its status and `filled_qty` as they stand there.
-   - With a `404`, count its fills that hold. If its ID stands in a trade after the one that holds, ask the operator: only [the operator's trades](#the-operator) name the account.
-   - `410 trades_dropped` means that the engine no longer has the trade. Ask the operator then too.
+   - An order that gets `404`, here or in steps 4 and 5, has the `filled_qty` that you had for it at the newest fill that holds, and what traded since: read every trade after that fill, and count those that name the order as taker or maker. If none holds, count from the first trade on, `after=0`, and nothing else.
+   - `410 trades_dropped`, to any of this, means that the engine no longer has a trade that you need. Then ask [the operator](#the-operator), and settle with them the account's whole position on the symbol, not order by order.
 
-**If an order gets `404`,** the engine does not know it any more. Either it has ended and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Then you get a `reset` for `dropped`, which after a break can come later than the `404`. Or the machine crashed or a backup was restored, and the order is lost.
-
-- **With a `client_id`** send the same request [again](#sending-an-order-again) if you still want the order. If it had ended in the last 24 hours, you get `409 order_finished` and nothing is placed. Then ask the operator, who has the trades.
-- **Without one,** as every order over OE1, ask the operator first. If you send it again and it had ended, you have placed two.
+**If an order gets `404`,** the engine does not know it any more, and it is not open. Either it has ended and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Then you get a `reset` for `dropped`, which after a break can come later than the `404`. Or the machine crashed or a backup was restored, and the order is lost. Step 6 says how much of it has traded. If you still want the rest, place a new order for that, with a `client_id` of its own.
 
 | `reason` of a `reset` | What happened |
 |---|---|
