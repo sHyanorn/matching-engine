@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sHyanorn/matching-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/matching-engine/actions/workflows/ci.yml?query=branch%3Amain)
 
-A limit order book matching engine in Go, for a small exchange, a simulator or a course. It is a service with accounts and keys: orders come in over REST and match by price and then time, and the book and the trades go out over WebSocket. The matching core is also [a Go package](#use-the-matching-core). The engine has no TLS, and a browser cannot open [an account's own stream](docs/API.md#messages), so a public exchange needs its own gateway.
+A limit order book matching engine in Go, for a small exchange, a simulator or a course. It is a service with accounts and keys: orders come in over REST and match by price and then time, and the book and the trades go out over WebSocket. The matching core is also [a Go package](#use-the-matching-core). TLS is [nginx's work](docs/REFERENCE.md#tls), and a browser cannot open [an account's own stream](docs/API.md#messages), so a public exchange needs its own gateway.
 
 **If the engine crashes, no order, cancel or trade that it answered is lost.** It writes every command to a log before it answers, and starts again with the same books. A power cut can cost the orders of [the last 10 ms or more](#when-something-goes-wrong), unless you set every answer to wait for the disk.
 
@@ -165,7 +165,8 @@ ask 101: 3 in 1 order(s)
 - **Orders:** limit and market with GTC, IOC, FOK and post-only, and [stop orders](docs/API.md#stop-orders).
 - **No balances or settlement.** The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle.
 - **One process on one machine**, with no replica and at most 65,536 symbols.
-- **No TLS:** keys cross the network in clear, so keep the port on the machine or a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.
+- **No TLS of its own:** keys cross the network in clear unless [nginx stands before it](docs/REFERENCE.md#tls), which adds about 112 µs to an order over HTTP.
+- **Keys change without a restart** only if [the operator's port](docs/REFERENCE.md#in-a-container) is open. Else a [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart.
 - **Open to read.** Without a key one can read the book, the trades with both order IDs, and `/metrics`, which [can tell of stop orders](docs/API.md#stop-orders).
 - **[Memory](docs/REFERENCE.md#memory-and-open-files):** the `client_id`s of a day of 100 orders a second take 1.3 to 1.5 GB. `-client-id-retention` shortens the 24 hours.
 

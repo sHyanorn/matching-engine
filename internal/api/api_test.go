@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"mime"
 	"net"
@@ -63,6 +64,7 @@ type envConfig struct {
 	history          int           // engine.Config.History; 0 for the default
 	maxStops         int           // engine.Config.MaxStops; 0 for the default
 	dir              string        // engine.Config.DataDir; "" for a new one
+	logger           *slog.Logger  // api.Options.Logger; nil for none
 	noSelfTrade      bool          // not engine.Config.AllowSelfTrade: most tests trade between orders of account 1
 }
 
@@ -80,6 +82,7 @@ type testEnv struct {
 	key    auth.Key
 	other  auth.Key
 	opsKey auth.Key
+	keys   string // the keys file, which lists the three
 }
 
 func newEnv(t *testing.T, cfg envConfig) *testEnv {
@@ -114,11 +117,13 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 		}
 	})
 	key, other, opsKey := auth.NewKey(), auth.NewKey(), auth.NewKey()
-	keys, err := auth.Parse(strings.NewReader(auth.Line(1, key) + "\n" + auth.Line(2, other) + "\n" + auth.Line(auth.Operator, opsKey)))
+	keysFile := filepath.Join(t.TempDir(), "keys")
+	writeKeys(t, keysFile, auth.Line(1, key), auth.Line(2, other), auth.Line(auth.Operator, opsKey))
+	keys, err := auth.Load(keysFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := api.New(eng, api.Options{Keys: keys, SubscriberBuffer: cfg.subscriberBuffer, WriteTimeout: cfg.writeTimeout, FsyncTimes: fsync})
+	srv := api.New(eng, api.Options{Keys: keys, Logger: cfg.logger, SubscriberBuffer: cfg.subscriberBuffer, WriteTimeout: cfg.writeTimeout, FsyncTimes: fsync})
 	hs := httptest.NewUnstartedServer(srv.Handler())
 	hs.Config.ReadTimeout, hs.Config.WriteTimeout = cfg.httpTimeout, cfg.httpTimeout
 	if cfg.listener != nil {
@@ -137,7 +142,14 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 	// then the HTTP server, then the engine.
 	t.Cleanup(srv.CloseStreams)
 	t.Cleanup(clock.ReleaseAll)
-	return &testEnv{dir: dir, eng: eng, srv: srv, http: hs, ops: ops, clock: clock, key: key, other: other, opsKey: opsKey}
+	return &testEnv{dir: dir, eng: eng, srv: srv, http: hs, ops: ops, clock: clock, key: key, other: other, opsKey: opsKey, keys: keysFile}
+}
+
+func writeKeys(t *testing.T, path string, lines ...string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // redial dials, retrying a refused connection for a while: Windows refuses

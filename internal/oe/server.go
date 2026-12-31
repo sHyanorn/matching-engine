@@ -1,6 +1,7 @@
 package oe
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -221,6 +222,10 @@ var errLogout = errors.New("oe: logout")
 // errSlowConsumer ends a connection whose unsent output passed MaxUnsent.
 var errSlowConsumer = errors.New("oe: slow consumer")
 
+// errKeyRemoved ends a connection whose key was removed (D145). Its session is
+// kept, as after any broken connection.
+var errKeyRemoved = errors.New("oe: key removed")
+
 // errTakenOver ends a connection that a Login for its session replaced.
 var errTakenOver = errors.New("oe: session taken over by a new connection")
 
@@ -252,6 +257,8 @@ type conn struct {
 	readerDone chan struct{} // closed when the reader has finished with the session
 	loggedIn   atomic.Bool
 	lease      *spin.Lease // the core the reader spins on, if it does; the reader's alone
+	pass       *auth.Pass  // of the key it logged in with
+	unwatch    func() bool // stops the wait for the end of pass
 
 	ss         *session
 	writerDone chan struct{} // closed when the writer has exited; nil until it starts
@@ -290,6 +297,7 @@ func (c *conn) serve() {
 	}
 	_ = c.nc.Close()
 	if ss != nil {
+		c.unwatch()
 		ss.detach(c)
 	}
 	c.lease.Release() // before readerDone: the Login that takes the session over reserves cores next
@@ -339,6 +347,10 @@ func (c *conn) read() error {
 	}
 }
 
+// handle takes one frame. After the Login it uses the key's pass meanwhile. So
+// a reload that removes the key does not answer while a command is between here
+// and its symbol's queue, and the key does nothing to its session after that
+// (D145).
 func (c *conn) handle(t Type, body []byte) error {
 	if c.ss == nil {
 		switch t {
@@ -350,6 +362,10 @@ func (c *conn) handle(t Type, body []byte) error {
 			return fmt.Errorf("oe: %q frame before Login", byte(t))
 		}
 	}
+	if !c.pass.Use() {
+		return errKeyRemoved
+	}
+	defer c.pass.Done()
 	switch t {
 	case TypeNewOrder:
 		return c.newOrder(DecodeNewOrder(body))
@@ -392,16 +408,16 @@ func (c *conn) login(m Login) error {
 	if m.Version != Version {
 		return refuse(RejectBadVersion, fmt.Sprintf("version %d, want %d", m.Version, Version))
 	}
-	var account engine.Account
 	ok := false
 	if s.opts.Keys != nil {
-		account, ok = s.opts.Keys.Account(m.Key)
+		c.pass, ok = s.opts.Keys.Account(m.Key)
 	}
-	if !ok {
+	if !ok || !c.pass.Use() {
 		return refuse(RejectBadKey, "a key the server does not have")
 	}
+	defer c.pass.Done()
 	if m.Session == 0 {
-		ss, err := s.newSession(account)
+		ss, err := s.newSession(c.pass.Account)
 		if err != nil {
 			return err
 		}
@@ -419,7 +435,7 @@ func (c *conn) login(m Login) error {
 	s.mu.Lock()
 	ss := s.sessions[m.Session]
 	s.mu.Unlock()
-	if ss == nil || ss.account != account {
+	if ss == nil || ss.account != c.pass.Account {
 		return refuse(RejectUnknownSession, fmt.Sprintf("session %d is not held", m.Session))
 	}
 	ss.attach.Lock() // one Login at a time takes the session over
@@ -484,6 +500,11 @@ func (c *conn) start() {
 	c.writerDone = make(chan struct{})
 	go c.write(c.writerDone, writerCore)
 	c.loggedIn.Store(true)
+	c.unwatch = context.AfterFunc(c.pass.Context(), func() {
+		c.ss.mu.Lock()
+		c.abortLocked(errKeyRemoved)
+		c.ss.mu.Unlock()
+	})
 	c.signal()
 	// The reader has handled the Login, so from here it reads in spin mode.
 	if p, ok := c.nc.(spin.Poller); ok && readerCore.Pin() {
