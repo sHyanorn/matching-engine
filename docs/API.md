@@ -302,7 +302,7 @@ A key the engine does not have gets `401`, and without a key the subscription ge
 - `events`: 1 to 64 of your events on one symbol, in the order in which they happened. They come together if they happened together, or while you were behind.
 - `fill`: one of your orders traded. `side` is the side of your order, and `maker` is true if it was resting. `filled_qty` is how much of the order is filled with this fill, what traded before an [amend](#patch-v1ordersid) included. `trade_id` is the number of the trade on the other routes too.
 - `order`: one of your orders has ended, filled, canceled or rejected, whoever ended it. An amend to no more than has traded ends it too, `canceled` with the reason `amended`. `order` is its last [status](#order-status), and `ts` the time at which it ended.
-- `reset`: some of your events on this symbol cannot be told. [Read your orders again](#following-without-missing-or-doubling-a-fill).
+- `reset`: some of your events on this symbol cannot be told, or were undone. [Put your ledger right](#following-without-missing-or-doubling-a-fill).
 - `halted` and `resumed`: the operator has halted a symbol or let it trade again. `halted_symbols` in `subscribed` names those that are halted then.
 
 No message on this channel has over 32,768 bytes, the usual limit of some WebSocket libraries. Skip a message or an event of a type you do not know, and keep the `place` of the message if it has one.
@@ -315,36 +315,66 @@ What became of a request that opens or changes an order is in its answer. If tha
 { "op": "subscribe", "channels": ["orders"], "after": { "ACME": "18:14821606656000000000", "ZETA": "4:6920000000000000000" } }
 ```
 
-You then get what you missed, each event once, and after that what is new. The events of one symbol come in order, and those of two symbols in any order. Leave out a symbol you have no place of. Without `after` the stream begins now, and `subscribed` gives your places. Such a message can have up to 1 MB. A bad `after` gets an `error` with the code `invalid_after`.
+You then get what you missed, each event once, and after that what is new. The events of one symbol come in order, and those of two symbols in any order. Leave out a symbol you have no place of: it begins with your first event there, and with `{}` all do. Without `after` the stream begins now, and `subscribed` gives your places. Such a message can have up to 1 MB. A bad `after` gets an `error` with the code `invalid_after`.
 
-You are told of a fill as soon as an order that trades is answered: once the command is in the log, and before the disk has it. A killed engine loses nothing of it. If [the machine crashes](REFERENCE.md#after-a-crash), the last fills can be undone, and you get a `reset` when you come back. An order that had no event yet can be lost as well, also one that traded by the answer to your request, and then nothing tells you. So count from the stream and not from the answers, and read your open orders once after any break.
+You are told of a fill as soon as an order that trades is answered: once the command is in the log, and before the disk has it. A killed engine loses nothing of it. If [the machine crashes](REFERENCE.md#after-a-crash), the last fills can be undone, and you get a `reset` when you come back. An order that had no event yet can be lost as well, also one that traded by the answer to your request, and then nothing tells you. So take your position from the stream alone, and read your open orders once after any break.
 
 ### Following without missing or doubling a fill
 
-1. **At the first start** subscribe without `after`, keep the places of `subscribed`, then read [`GET /v1/orders`](#get-v1orderssymbolbtc-usdlimit100), every page. Note the `filled_qty` of each order.
-2. **With each `fill`** set the filled quantity of the order to its `filled_qty`, if that is higher than what you have. Never add `qty`: the list can already hold a fill that reaches you later. **With each `order`** the order has ended, and its `filled_qty` is the last word, unless a crash or a restore undoes it (step 6). **Count only what the stream tells you, and what steps 1 and 4 to 6 say.** The answer to a request can be ahead of the stream, and a crash can undo what the stream has not told you yet. So an order stays open for you until an `order` says that it has ended, also if an answer said so. Keep each fill with its `trade_id` and `ts`, and what you are told in the order in which it comes.
-3. Keep the `place` of a message together with what you made of all its events.
-4. **After a break** subscribe with all your places in `after`. After `subscribed` read your open orders once, and each order that you hold as open and that is not in the list with [`GET /v1/orders/{id}`](#get-v1ordersid). If it has ended, the stream tells you of it. If the list or that answer has a lower `filled_qty` than you have, take the lower: the rest was undone. If it has a higher one, the stream tells you of the rest. Go on with step 2.
-5. **After a `reset`** do this step and step 6, and only then keep its `place`, or none for that symbol if it has none. If you stop before that, the same `reset` comes again. Keep what you made of both steps together with the `place`, all at once. Read your open orders of that symbol, as in step 1, and take each `filled_qty` as it stands there, also if you had a higher one. Then read each order that you hold as open and that is not in the list by its ID.
-6. **Then check your fills on that symbol, whatever the reason,** also those of orders that have ended. A crash of the machine or a restored backup can have undone the last ones.
-   - Go back from the fill that you were told of last to the first that `GET /v1/trades/SYMBOL?after=<trade_id - 1>&limit=1` still has, with the same `trade_id` and `ts` and with your order. It and all before it hold. Those after it never happened: take them out. If none holds, take out all.
-   - Read by its ID each order that a message named after that fill, or ever if none holds. Take its status and `filled_qty` as they stand there.
-   - An order that gets `404`, here or in steps 4 and 5, has what its trades add up to. **Do not start from your own number:** it can come from a list, with a fill that was undone before the stream had it.
-     - If one of its own fills holds: the `filled_qty` of the newest that does, and the `qty` of each trade after that one that names the order as taker or maker.
-     - If none does: the `qty` of each trade that names it, after your newest fill on the symbol that holds and has an earlier `ts` than the order. If there is no such fill, from the first trade on, `after=0`.
-   - `410 trades_dropped`, to any of this, means that the engine no longer has a trade that you need. Then ask [the operator](#the-operator), who needs the trades that they have stored themselves, and settle with them the account's whole position on the symbol, not order by order.
+**Keep a ledger of your own trades and add it up: that is your position.** A trade has the same number and time wherever you read it, so you can tell whether you have it and whether it still holds. The `filled_qty` of an order has neither, and the stream, the list and an answer can each be ahead of the others.
 
-**If an order gets `404`,** the engine does not know it any more, and it is not open. Either it has ended and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Then you get a `reset` for `dropped`, which after a break can come later than the `404`. Or the machine crashed or a backup was restored, and the order is lost. Step 6 says how much of it has traded. If you still want the rest, place a new order for that, with a `client_id` of its own.
+Keep on disk:
+
+| | |
+|---|---|
+| **The ledger** of each symbol | A row for each side of a trade that is yours: `trade_id`, `ts`, `order_id`, side, `price`, `qty`, and whether a `fill` told you of it. New rows go to the end |
+| **The `place`** of each symbol | That of the last message you have worked through, saved in one step with the rows that the message added or removed |
+| **Your orders** | The ID of every order of the account, whichever program sent it, for ever. Beside them, which are open |
+| **Orders without an answer** | The whole request, saved before you send it, until an answer [says what became of it](#what-an-answer-says) |
+
+**After every connect, the first one too:**
+
+1. **Subscribe** with `after` and all your places, `{}` if you have none. The stream goes on after them, or begins with your account's first event. The messages behind `subscribed` wait until step 4 is done.
+2. **Send again** each order without an answer, the same request with the same `client_id`. The answer has its ID.
+3. **Read your open orders,** every page of [`GET /v1/orders`](#get-v1orderssymbolbtc-usdlimit100). They replace the ones you held as open. Note their IDs.
+4. **[Read the trades](#reading-the-trades-of-a-symbol)** of each symbol whose last row no `fill` has told you of. You read that row yourself after a `reset`, and a crash since then can have undone it without another `reset`.
+
+**Then work through the messages one by one.** The others wait meanwhile.
+
+- **`fill`:** Note the ID of the order. Add a row, unless there is one with this `trade_id`, `ts` and `order_id`. Then mark that one as told by a `fill`.
+- **`order`:** The order is not open any more.
+- **`reset`:** Do step 2, do step 3 for its symbol, and read the trades of the symbol. Then save the ledger with the `place` of the `reset`, or with none if it has none. If you stop before that, the same `reset` comes again.
+
+#### Reading the trades of a symbol
+
+Until this is done, no program of the account may send an order on the symbol. A trade of an order whose ID you do not have looks like somebody else's.
+
+1. Take the last row, the one you added last. Ask `GET /v1/trades/SYMBOL?after=<its trade_id - 1>&limit=1000`. Without a row ask with `after=0`, and go on with step 3.
+2. If the answer begins with the trade of that row, the same `trade_id` and `ts`, this row and all before it hold. If it begins with another, is empty or is `404 unknown_trade`, the trade was undone: remove the row and go back to step 1.
+3. Go through the answer, its first trade included. Add a row where `taker_order_id` is one of your orders, with the side `taker_side`, and one where `maker_order_id` is, with the other side. Leave out what is there already.
+4. Ask again from the last trade of the answer, `after=<its trade_id - 1>`, and do step 3, until an answer has that trade alone. If an answer begins with another trade, the engine has lost some meanwhile: go back to step 1.
+
+#### When only the operator knows
+
+[The operator](#the-operator) has stored the trades and can tell your position when the engine cannot:
+
+- An answer is `410 trades_dropped`: the engine no longer has a trade that you need.
+- A `reset` comes, and an order without an answer cannot be sent again. It has no `client_id`, like every order over OE1, or it is more than 24 hours old and would be [placed twice](#sending-an-order-again).
+- The account traded before the engine had version 0.5.0. The stream does not tell of that time.
+
+Ask for your position on the symbol after a trade that the engine still has. Put one row in place of the whole ledger, with the `trade_id` and `ts` of that trade and the position. It counts all trades up to this one, so add none of those. Read the trades from there. If this row is undone later, ask again.
+
+**If an order gets `404`,** it is not open. Either it has ended and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Or a crash or a restored backup has undone it, and a `reset` can still follow. Its rows in the ledger then say how much has traded. If you still want the rest, place a new order with a `client_id` of its own.
 
 | `reason` of a `reset` | What happened |
 |---|---|
 | `dropped` | You were away too long. The symbol no longer holds all [trades](#get-v1tradessymbolafter117) and [ended orders](#get-v1ordersid) since your place |
 | `unknown_place` | You were told of events that the engine does not have: the machine crashed, or a backup was restored. If you come back late, you get `dropped` for that too |
-| `unknown_symbol` | The engine does not serve this symbol. Drop its place |
+| `unknown_symbol` | The engine does not serve this symbol. Change nothing: your ledger and place hold again when it does |
 
-**If you read slowly** you fall behind, and nobody else does. Your events wait in the engine. If you stay slower than they come, you get a `reset` for `dropped` in the end, as after a long break.
+**If you read slowly** you fall behind, and nobody else does. If you stay slower than your events come, you get a `reset` for `dropped` in the end.
 
-- **The engine sends at most 16 messages ahead** of what you have read. If you do not get through them within 10 s, it closes the connection. So if a message takes you more than half a second, read it at once and work on it elsewhere. Come back with your places.
+- **The engine sends at most 16 messages ahead** of what you have read. If you do not get through them within 10 s, it closes the connection. So if a message takes you more than half a second, read it at once and work on it elsewhere. If the connection closes while you read trades, finish, save, and come back.
 - **It finds that out by pings,** every 5 s and after every eighth message. WebSocket libraries answer them by themselves while you read.
 - **Follow the other channels on a connection of their own.** There a client that falls behind is closed, and that would end this stream too.
 
@@ -365,20 +395,26 @@ If the engine cannot put your wish on disk, you get an `error` in place of `subs
 
 ### An example client
 
-This program prints each fill and each end of an order, and goes on where it stopped, whichever breaks: the program, the network or the engine. It keeps its state in `state.json`.
+This program does all of the above. It sends the orders that you type, prints each row that it adds or removes with your position on the symbol, and goes on where it stopped, whichever breaks: the program, the network or the engine. It keeps everything in `state.json`.
 
-- Stopped after it printed the lines of a message and before it kept the place, it prints them again. If your program must not do that, keep the place in one transaction with what you made of the event.
-- Stopped while it reads the open orders for the first time, it begins again at the next start. An order that it printed as open and that ended in between then has no line for its end.
-- It keeps places and open orders alone, and no fills, so it cannot do step 6. A program that counts positions has to.
+- Stopped after it printed the lines of a message and before it saved, it prints them again. If your program does more with a trade, do that in one transaction with the save.
+- It sends an order only while it follows. One that gets no answer is sent again as soon as it is back, whatever the market does by then ([what to do instead](#what-an-answer-says)).
+- Send every order of the account through it. It learns of others from the stream and the list, and after a `reset` it can miss their trades.
+- If it says `trades_dropped`, stop it and put the operator's row into `state.json`: `"Ledger": {"ACME": [{"trade_id": 118, "ts": 1730000000000000000, "side": "buy", "qty": 40}]}`. Until then it follows nothing.
+- It writes the whole file for each message. If its own machine loses power, the file can lack the last order that it sent. A program for real money keeps this in a database.
 - It works on each message before it reads the next. If yours takes longer, read in one goroutine and work in another.
 
-A test runs it against the engine ([`stream_example_test.go`](../cmd/engine/stream_example_test.go)).
+Tests run it against the engine: [one step after the other](../cmd/engine/stream_example_test.go), and through [random histories](../cmd/engine/stream_histories_test.go) of breaks, crashes and restored backups.
 
 ```go
 // Run it with: ENGINE=127.0.0.1:8080 KEY=your-key go run client.go
+// Then type orders: the body of POST /v1/orders, each on one line.
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -388,38 +424,354 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
+// trade is a row of the ledger: one side of a trade.
+type trade struct {
+	TradeID uint64 `json:"trade_id"`
+	TS      int64  `json:"ts"`
+	OrderID uint64 `json:"order_id"` // 0 in a row from the operator
+	Side    string `json:"side"`
+	Price   int64  `json:"price"`
+	Qty     int64  `json:"qty"`
+	Told    bool   // by a fill
+}
+
+func (t trade) same(u trade) bool { return t.TradeID == u.TradeID && t.TS == u.TS }
+
 type order struct {
-	OrderID   uint64 `json:"order_id"`
-	Symbol    string `json:"symbol"`
-	Status    string `json:"status"`
-	FilledQty int64  `json:"filled_qty"`
+	OrderID  uint64 `json:"order_id"`
+	ClientID string `json:"client_id"`
+	Symbol   string `json:"symbol"`
+	Status   string `json:"status"`
 }
 
 type message struct {
 	Type, Symbol, Place, Reason, Message string
-	After                                map[string]string
-	Events                               []event
+	Events                               []struct {
+		Type  string
+		trade // if it is a fill
+		Order order
+	}
 }
 
-type event struct {
-	Type, Side string
-	OrderID    uint64 `json:"order_id"`
-	Price, Qty int64
-	FilledQty  int64 `json:"filled_qty"`
-	Order      order
+// answer is what a request brings, whichever it is.
+type answer struct {
+	Order  order
+	Orders []order
+	Next   string
+	Trades []struct {
+		trade
+		TakerSide string `json:"taker_side"`
+		Taker     uint64 `json:"taker_order_id"`
+		Maker     uint64 `json:"maker_order_id"`
+	}
+	Error struct{ Code, Message string }
 }
 
-// state is what the program knows: its places, and its open orders.
+type sent struct {
+	At   time.Time
+	Body json.RawMessage
+}
+
+// state is all that the program has to remember.
 type state struct {
-	Places map[string]string // nil before the first start
-	Open   map[uint64]order
+	Ledger map[string][]trade // by symbol
+	Places map[string]string  // by symbol
+	Orders map[uint64]bool    // the ID of every order of the account
+	Open   map[uint64]string  // of those that are open, with their symbols
+	Sent   map[string]sent    // the orders without an answer, by client_id
+
+	mu   sync.Mutex
+	conn *websocket.Conn // nil unless the program follows
 }
 
+var (
+	engine = os.Getenv("ENGINE")
+	header = http.Header{"Authorization": {"Bearer " + os.Getenv("KEY")}}
+	client = http.Client{Timeout: 10 * time.Second}
+)
+
+func main() {
+	s := &state{
+		Ledger: map[string][]trade{}, Places: map[string]string{},
+		Orders: map[uint64]bool{}, Open: map[uint64]string{}, Sent: map[string]sent{},
+	}
+	data, err := os.ReadFile("state.json")
+	if err == nil {
+		err = json.Unmarshal(data, s)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Fatal(err)
+	}
+	go func() {
+		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+			s.place(bytes.Clone(in.Bytes()))
+		}
+	}()
+	for { // whatever broke, come back
+		log.Print(s.follow())
+		time.Sleep(time.Second)
+	}
+}
+
+func (s *state) follow() error {
+	ctx := context.Background()
+	conn, _, err := websocket.Dial(ctx, "ws://"+engine+"/v1/stream", &websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		return err
+	}
+	defer conn.CloseNow()
+	err = wsjson.Write(ctx, conn, map[string]any{"op": "subscribe", "channels": []string{"orders"}, "after": s.Places})
+	for err == nil {
+		var m message
+		err = wsjson.Read(ctx, conn, &m)
+		s.mu.Lock()
+		if err == nil {
+			err = s.take(m)
+		}
+		if err != nil {
+			s.conn = nil
+		} else if m.Type == "subscribed" {
+			s.conn = conn
+			fmt.Println("following")
+		}
+		s.mu.Unlock()
+	}
+	return err
+}
+
+// take works through one message and saves what it made of it together with
+// its place.
+func (s *state) take(m message) error {
+	switch m.Type {
+	case "subscribed":
+		if err := s.catchUp(""); err != nil {
+			return err
+		}
+	case "events":
+		for _, e := range m.Events {
+			switch e.Type {
+			case "fill":
+				s.Orders[e.OrderID] = true
+				e.Told = true
+				s.add(m.Symbol, e.trade)
+			case "order":
+				s.Orders[e.Order.OrderID] = true
+				delete(s.Open, e.Order.OrderID)
+				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
+			}
+		}
+	case "reset":
+		fmt.Printf("%s: reset, %s\n", m.Symbol, m.Reason)
+		if m.Reason == "unknown_symbol" {
+			return nil // all of it holds again when the symbol is back
+		}
+		if err := s.catchUp(m.Symbol); err != nil {
+			return err // the same place gets the same reset
+		}
+		delete(s.Places, m.Symbol)
+	case "error":
+		return errors.New(m.Message)
+	}
+	if m.Place != "" {
+		s.Places[m.Symbol] = m.Place
+	}
+	return s.save()
+}
+
+// catchUp does what has to be done after a break or, with a symbol, after a
+// reset of it.
+func (s *state) catchUp(symbol string) error {
+	for id, o := range s.Sent {
+		if time.Since(o.At) > 23*time.Hour { // the engine may have forgotten its client_id
+			return fmt.Errorf("ask the operator what became of %s, and take it out of state.json", id)
+		}
+		if err := s.send(id, true); err != nil {
+			return err
+		}
+	}
+	if err := s.readOrders(symbol); err != nil {
+		return err
+	}
+	if symbol != "" {
+		return s.readTrades(symbol)
+	}
+	for symbol := range s.Ledger {
+		if t := s.last(symbol); t.TradeID != 0 && !t.Told {
+			if err := s.readTrades(symbol); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// place sends an order that was typed.
+func (s *state) place(body []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var o order
+	err := json.Unmarshal(body, &o)
+	if err == nil && o.ClientID == "" {
+		err = errors.New("an order needs a client_id")
+	}
+	if err == nil && s.conn == nil {
+		err = errors.New("not sent, as the program does not follow")
+	}
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	s.Sent[o.ClientID] = sent{time.Now(), body} // before it is sent, or nobody would know of it after a crash
+	if err = s.save(); err == nil {
+		err = s.send(o.ClientID, false)
+	}
+	if err != nil {
+		log.Print(err)
+		s.conn.CloseNow() // come back, and send it again
+		s.conn = nil
+	}
+}
+
+// send sends an order, again if an earlier copy got no answer.
+func (s *state) send(id string, again bool) error {
+	var a answer
+	if err := call(http.MethodPost, "/v1/orders", s.Sent[id].Body, &a); err != nil {
+		return err
+	}
+	switch code := a.Error.Code; {
+	case a.Order.OrderID != 0:
+		if a.Order.Status == "open" {
+			s.Open[a.Order.OrderID] = a.Order.Symbol
+		}
+	case code == "order_finished", code == "client_id_reused": // the message ends with the ID
+		fmt.Sscan(a.Error.Message[strings.LastIndex(a.Error.Message, " ")+1:], &a.Order.OrderID)
+	case code == "log_failed", code == "halted" && again:
+		return nil // an earlier copy can still be done, so ask again after the next break
+	case again && (code == "busy" || code == "internal" || code == "shutting_down"):
+		return errors.New(a.Error.Message) // it does not say what became of an earlier copy
+	}
+	if delete(s.Sent, id); a.Order.OrderID != 0 {
+		s.Orders[a.Order.OrderID] = true
+	}
+	fmt.Printf("%s: order %d %s\n", id, a.Order.OrderID, cmp.Or(a.Order.Status, a.Error.Code))
+	return s.save()
+}
+
+// readOrders reads the open orders, of symbol or of all.
+func (s *state) readOrders(symbol string) error {
+	open := map[uint64]string{}
+	for next := ""; ; {
+		query := url.Values{"limit": {"1000"}}
+		if symbol != "" {
+			query.Set("symbol", symbol)
+		}
+		if next != "" {
+			query.Set("after", next)
+		}
+		var a answer
+		if err := call(http.MethodGet, "/v1/orders?"+query.Encode(), nil, &a); err != nil {
+			return err
+		}
+		if a.Error.Code != "" {
+			return errors.New(a.Error.Message)
+		}
+		for _, o := range a.Orders {
+			s.Orders[o.OrderID] = true
+			open[o.OrderID] = o.Symbol
+		}
+		if next = a.Next; next == "" {
+			break
+		}
+	}
+	for id, of := range s.Open {
+		if open[id] == "" && (symbol == "" || symbol == of) {
+			fmt.Printf("order %d is not open any more\n", id)
+			delete(s.Open, id)
+		}
+	}
+	maps.Copy(s.Open, open)
+	return nil
+}
+
+// readTrades makes the ledger of symbol agree with the public trades.
+func (s *state) readTrades(symbol string) error {
+	for from := s.last(symbol); ; {
+		var a answer // it has to begin with from
+		if err := call(http.MethodGet, fmt.Sprintf("/v1/trades/%s?after=%d&limit=1000", symbol, max(from.TradeID, 1)-1), nil, &a); err != nil {
+			return err
+		}
+		if code := a.Error.Code; code != "" && code != "unknown_trade" {
+			return fmt.Errorf("%s: %s: %s", symbol, code, a.Error.Message) // trades_dropped: ask the operator
+		}
+		n := len(a.Trades)
+		if from.TradeID != 0 && (n == 0 || !from.same(a.Trades[0].trade)) {
+			if rows := s.Ledger[symbol]; from.same(s.last(symbol)) {
+				s.Ledger[symbol] = rows[:len(rows)-1]
+				fmt.Printf("%s: trade %d was undone, position %d\n", symbol, from.TradeID, s.position(symbol))
+			}
+			from = s.last(symbol)
+			continue
+		}
+		for _, t := range a.Trades {
+			t.OrderID, t.Side = t.Taker, t.TakerSide
+			s.add(symbol, t.trade)
+			t.OrderID, t.Side = t.Maker, map[string]string{"buy": "sell", "sell": "buy"}[t.TakerSide]
+			s.add(symbol, t.trade)
+		}
+		if n == 0 || from.same(a.Trades[n-1].trade) {
+			return nil // there is nothing behind it
+		}
+		from = a.Trades[n-1].trade
+	}
+}
+
+// last returns the last row of a ledger, a zero one if it has none.
+func (s *state) last(symbol string) (t trade) {
+	if rows := s.Ledger[symbol]; len(rows) > 0 {
+		t = rows[len(rows)-1]
+	}
+	return t
+}
+
+// add adds t to the ledger, if it is the account's and not there yet.
+func (s *state) add(symbol string, t trade) {
+	if !s.Orders[t.OrderID] {
+		return
+	}
+	rows := s.Ledger[symbol]
+	for i, r := range rows {
+		if r.OrderID == 0 && t.TradeID <= r.TradeID {
+			return // the operator has counted it
+		}
+		if r.same(t) && r.OrderID == t.OrderID {
+			rows[i].Told = r.Told || t.Told
+			return
+		}
+	}
+	s.Ledger[symbol] = append(rows, t)
+	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
+}
+
+func (s *state) position(symbol string) (qty int64) {
+	for _, t := range s.Ledger[symbol] {
+		if t.Side == "buy" {
+			qty += t.Qty
+		} else {
+			qty -= t.Qty
+		}
+	}
+	return qty
+}
+
+// save writes everything, so that no part of it is newer than another.
 func (s *state) save() error {
 	data, err := json.Marshal(s)
 	if err != nil {
@@ -431,177 +783,19 @@ func (s *state) save() error {
 	return os.Rename("state.tmp", "state.json")
 }
 
-var (
-	engine = os.Getenv("ENGINE")
-	header = http.Header{"Authorization": {"Bearer " + os.Getenv("KEY")}}
-)
-
-func main() {
-	s := &state{Open: map[uint64]order{}}
-	if data, err := os.ReadFile("state.json"); err == nil {
-		if err := json.Unmarshal(data, s); err != nil {
-			log.Fatal(err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		log.Fatal(err)
-	}
-	for { // whatever broke, come back
-		log.Print(follow(s))
-		time.Sleep(time.Second)
-	}
-}
-
-func follow(s *state) error {
-	ctx := context.Background()
-	conn, _, err := websocket.Dial(ctx, "ws://"+engine+"/v1/stream", &websocket.DialOptions{HTTPHeader: header})
+// call does a request and reads its answer, also one that is an error.
+func call(method, path string, body []byte, into *answer) error {
+	req, err := http.NewRequest(method, "http://"+engine+path, bytes.NewReader(body))
 	if err != nil {
 		return err
-	}
-	defer conn.CloseNow()
-	subscribe := map[string]any{"op": "subscribe", "channels": []string{"orders"}}
-	if s.Places != nil {
-		subscribe["after"] = s.Places
-	}
-	data, err := json.Marshal(subscribe)
-	if err != nil {
-		return err
-	}
-	if err := conn.Write(ctx, websocket.MessageText, data); err != nil {
-		return err
-	}
-	places := map[string]string{} // where a first start begins
-	for {
-		_, data, err := conn.Read(ctx)
-		if err != nil {
-			return err
-		}
-		var m message
-		if err := json.Unmarshal(data, &m); err != nil {
-			return err // the connection was cut in the middle of a message
-		}
-		switch m.Type {
-		case "subscribing", "subscribed":
-			maps.Copy(places, m.After)
-			if m.Type == "subscribing" {
-				continue // the rest follows
-			}
-			if s.Places != nil {
-				err = s.readOrders("", true)
-			} else if err = s.readOrders("", false); err == nil {
-				s.Places = places
-				fmt.Println("following")
-			}
-			if err != nil {
-				return err
-			}
-		case "events":
-			for _, e := range m.Events {
-				s.take(m.Symbol, e)
-			}
-		case "reset":
-			fmt.Printf("%s: %s, reading the orders\n", m.Symbol, m.Reason)
-			if err := s.readOrders(m.Symbol, false); err != nil {
-				return err // the same place gets the same reset
-			}
-			delete(s.Places, m.Symbol)
-		case "error":
-			return errors.New(m.Message)
-		}
-		if m.Place != "" {
-			s.Places[m.Symbol] = m.Place
-		}
-		if err := s.save(); err != nil {
-			return err
-		}
-	}
-}
-
-func (s *state) take(symbol string, e event) {
-	switch e.Type {
-	case "fill":
-		o := s.Open[e.OrderID]
-		o.OrderID, o.Symbol = e.OrderID, symbol
-		o.FilledQty = max(o.FilledQty, e.FilledQty)
-		s.Open[e.OrderID] = o
-		fmt.Printf("order %d: %s %d at %d, %d filled\n", e.OrderID, e.Side, e.Qty, e.Price, o.FilledQty)
-	case "order":
-		delete(s.Open, e.Order.OrderID)
-		fmt.Printf("order %d is %s, %d filled\n", e.Order.OrderID, e.Order.Status, e.Order.FilledQty)
-	}
-}
-
-// readOrders reads the open orders of symbol, or of all if it is empty, and
-// looks up those that were open and no longer are. After a break that the
-// stream goes on from, it tells of what happened, and readOrders only finds
-// orders that the engine does not know any more, or of which it lost a fill.
-func (s *state) readOrders(symbol string, goesOn bool) error {
-	open := map[uint64]bool{}
-	for next := ""; ; {
-		var page struct {
-			Orders []order
-			Next   string
-		}
-		query := url.Values{"limit": {"1000"}}
-		if symbol != "" {
-			query.Set("symbol", symbol)
-		}
-		if next != "" {
-			query.Set("after", next)
-		}
-		if _, err := get("/v1/orders?"+query.Encode(), &page); err != nil {
-			return err
-		}
-		for _, o := range page.Orders {
-			open[o.OrderID] = true
-			if !goesOn || o.FilledQty < s.Open[o.OrderID].FilledQty { // lower: a crash undid the rest
-				s.Open[o.OrderID] = o // now, as the next page may not come
-				fmt.Printf("order %d is open, %d filled\n", o.OrderID, o.FilledQty)
-			}
-		}
-		if next = page.Next; next == "" {
-			break
-		}
-	}
-	for id, was := range s.Open {
-		if open[id] || (symbol != "" && was.Symbol != symbol) {
-			continue
-		}
-		var o order
-		found, err := get(fmt.Sprintf("/v1/orders/%d", id), &o)
-		switch {
-		case err != nil:
-			return err
-		case !found:
-			fmt.Printf("order %d is not known any more\n", id)
-		case goesOn:
-			continue
-		default:
-			fmt.Printf("order %d is %s, %d filled\n", id, o.Status, o.FilledQty)
-		}
-		delete(s.Open, id)
-	}
-	return nil
-}
-
-// get reports whether the engine knows what path names.
-func get(path string, into any) (found bool, err error) {
-	req, err := http.NewRequest(http.MethodGet, "http://"+engine+path, nil)
-	if err != nil {
-		return false, err
 	}
 	req.Header = header
-	res, err := http.DefaultClient.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case http.StatusOK:
-		return true, json.NewDecoder(res.Body).Decode(into)
-	case http.StatusNotFound:
-		return false, nil
-	}
-	return false, errors.New(res.Status)
+	return json.NewDecoder(res.Body).Decode(into)
 }
 ```
 

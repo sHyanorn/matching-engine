@@ -27,6 +27,9 @@ type badNetwork struct {
 	ln   net.Listener
 	to   atomic.Pointer[string]
 	cuts atomic.Int64
+
+	mu      sync.Mutex
+	clients map[net.Conn]bool
 }
 
 func newBadNetwork(t *testing.T) *badNetwork {
@@ -36,7 +39,7 @@ func newBadNetwork(t *testing.T) *badNetwork {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	n := &badNetwork{ln: ln}
+	n := &badNetwork{ln: ln, clients: map[net.Conn]bool{}}
 	n.to.Store(new(string))
 	go func() {
 		r := rand.New(rand.NewPCG(4, 2))
@@ -51,8 +54,25 @@ func newBadNetwork(t *testing.T) *badNetwork {
 	return n
 }
 
+// cutAll cuts every connection that is there.
+func (n *badNetwork) cutAll() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for client := range n.clients {
+		_ = client.Close()
+	}
+}
+
 func (n *badNetwork) carry(client net.Conn, bytes int64) {
-	defer func() { _ = client.Close() }()
+	n.mu.Lock()
+	n.clients[client] = true
+	n.mu.Unlock()
+	defer func() {
+		_ = client.Close()
+		n.mu.Lock()
+		delete(n.clients, client)
+		n.mu.Unlock()
+	}()
 	engine, err := net.Dial("tcp", *n.to.Load())
 	if err != nil {
 		return // it is down
