@@ -25,7 +25,7 @@ faults)
 		echo "$name: TestExampleClient $(count '^--- PASS' "$tmp/$name.steps") passed $(count '^--- FAIL' "$tmp/$name.steps") failed," \
 			"histories $(count '    --- PASS' "$tmp/$name.histories") passed $(count '    --- FAIL' "$tmp/$name.histories") failed"
 		grep -h -m1 'client says\|does not say\|position is' "$tmp/$name.steps" "$tmp/$name.histories" | sed 's/^ *[a-z_.0-9]*go:[0-9]*:/ /' || true
-	done | tee "$here/faults.txt"
+	done | tee "$tmp/out"
 	;;
 histories)
 	(cd "$root" && go test -c -o "$tmp/engine.test" ./cmd/engine)
@@ -42,6 +42,10 @@ histories)
 				if ($i ~ /^[0-9]+$/ && $(i + 1) ~ /^(trades|sides|subscriptions|resets|rows)$/) n[$(i + 1)] += $i
 				if ($i ~ /^(backup|killed|cut|restored)$/ && $(i + 1) ~ /^[0-9]+$/) n[($i == "killed" || $i == "cut" ? $(i - 1) " " : "") $i] += $(i + 1) } }
 			END { for (k in n) print k, n[k] }' | sort
-	} | tee "$here/histories.txt"
+	} | tee "$tmp/out"
+	;;
+*)
+	exit 2
 	;;
 esac
+mv "$tmp/out" "$here/$1.txt"
