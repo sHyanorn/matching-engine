@@ -4,8 +4,8 @@
  	switch code := r.Error.Code; {
  	case r.Order.Status == "open", r.Order.Status == "parked":
  		a.open[r.Order.ID] = true
--	case code == "log_failed", again && (code == "halted" || code == "too_many_stops"):
-+	case code == "log_failed", code == "halted" && again:
+-	case code == "log_failed", again && (code == "halted" || code == "unknown_symbol" || code == "too_many_stops"):
++	case code == "log_failed", again && (code == "halted" || code == "unknown_symbol"):
  		log.Printf("%s: %s, asking again after the next break", id, code)
  		return nil // it can still be done
- 	case again && (code == "busy" || code == "internal" || code == "shutting_down"):
+ 	case again && (code == "busy" || code == "internal" || code == "shutting_down" || code == "unauthorized"):
