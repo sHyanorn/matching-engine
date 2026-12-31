@@ -100,7 +100,7 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 			o.open[e.OrderID] = taker
 		case book.EventTriggered:
 			taker = o.open[e.OrderID]
-			taker.State = 0
+			taker.State, taker.Triggered = 0, true
 			delete(o.open, e.OrderID)
 			tell(taker.Account(), e, AccountEvent{Triggered: e.OrderID}, 0)
 		case book.EventAmended:
