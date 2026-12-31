@@ -86,7 +86,7 @@ func (e *InvalidError) Error() string {
 		msg += ": gtc, ioc, fok or post_only, and with a stop price gtc for a limit order and ioc for a market order"
 	}
 	if e.Reason == book.ReasonInvalidStopPrice {
-		msg += fmt.Sprintf(": the stop price is %d to %d ticks, and 0 or left out for an order without one", e.Limits.MinPrice, e.Limits.MaxPrice)
+		msg += fmt.Sprintf(": the stop price is %d to %d ticks, and left out for an order without one", e.Limits.MinPrice, e.Limits.MaxPrice)
 	}
 	if e.Reason == book.ReasonInvalidPrice {
 		msg += fmt.Sprintf(": the price is %d to %d ticks for a limit order and an amend, and 0 or left out for a market order", e.Limits.MinPrice, e.Limits.MaxPrice)

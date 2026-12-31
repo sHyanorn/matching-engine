@@ -1121,3 +1121,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: In TestOrdersChannelSlowReader the client takes nothing while 5,000 of its events come, and the engine holds 500. Then it takes a message every 50 ms. So it has to get a `reset`, however fast the machine is
 - Rationale: Before, the engine had to make events faster than the client read them. On a busy machine of the CI on Windows it did not, twice, and the test waited for a `reset` in vain
 - Checked: It fails if the engine drops events without a `reset`, and if it sends any number of messages ahead, as it then closes a client that reads slowly
+
+## D160 A stop price of 0 or null is refused
+- Date: 2026-12-31
+- Decision: Over REST a `stop_price` of 0 or `null` gets `400 invalid_stop_price`, in an order and in an amend. An order without a stop price leaves the field out. A refused amend does not use its number up
+- Rationale: A market order with a stop price that was computed as 0 was taken for one without, and traded at once instead of waiting. `null` is what JavaScript writes for a NaN
+- Who meets it: a client that sends every field, with its first order. Nothing is applied, and the message says to leave the field out. No published version knows the field, and each refuses it as unknown, so no client that works today breaks
+- `price` stays as it is: 0 and `null` count as left out. A market order has no price, a limit order without one is refused, and clients of 0.4.0 send it
+- Of several mistakes `Validate` reports the stop price before a `tif` that does not go with one, so that an ioc or fok order with a 0 is told of the 0
+- Alternatives: only the 0 (the NaN trades at once as before); a field that says that the order is a stop order (every client would have to send it, and leaving it out has the same effect)
+- Checked: TestStopPriceOfNothing

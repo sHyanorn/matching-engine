@@ -1,6 +1,9 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
@@ -9,22 +12,38 @@ import (
 // number with a fraction, or a string, fails to decode.
 
 type orderRequest struct {
-	Symbol    string `json:"symbol"`
-	Side      string `json:"side"`
-	Type      string `json:"type"`
-	TIF       string `json:"tif"`
-	Price     int64  `json:"price"`
-	StopPrice int64  `json:"stop_price"`
-	Qty       int64  `json:"qty"`
-	ClientID  string `json:"client_id"`
+	Symbol    string    `json:"symbol"`
+	Side      string    `json:"side"`
+	Type      string    `json:"type"`
+	TIF       string    `json:"tif"`
+	Price     int64     `json:"price"`
+	StopPrice stopPrice `json:"stop_price"`
+	Qty       int64     `json:"qty"`
+	ClientID  string    `json:"client_id"`
 }
 
 // amendRequest is an engine.Amend of the order the path names.
 type amendRequest struct {
-	Price     int64  `json:"price"`
-	StopPrice int64  `json:"stop_price"`
-	Qty       int64  `json:"qty"`
-	Amend     uint32 `json:"amend"`
+	Price     int64     `json:"price"`
+	StopPrice stopPrice `json:"stop_price"`
+	Qty       int64     `json:"qty"`
+	Amend     uint32    `json:"amend"`
+}
+
+// stopPrice is the stop price of a request, 0 if it is left out. A 0 or a null
+// that is sent becomes -1, which is refused as any price below 1 is: taken for
+// one left out, it would have an order trade at once that is meant to wait
+// (D160).
+type stopPrice int64
+
+func (p *stopPrice) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, (*int64)(p)); err != nil {
+		return fmt.Errorf("stop_price: %w", err)
+	}
+	if *p == 0 {
+		*p = -1
+	}
+	return nil
 }
 
 type orderJSON struct {
