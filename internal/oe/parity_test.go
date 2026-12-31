@@ -485,3 +485,68 @@ func TestSessionSeesOnlyItsOwnEvents(t *testing.T) {
 	a.send(Ping{ClientSeq: 2}) // anything for A would come before this Pong
 	a.expect(Pong{ClientSeq: 2})
 }
+
+// TestStopOrdersOverOE1: OE1 cannot place a stop order. Of one that REST
+// placed a session of its account can only cancel it: an amend is answered
+// amend_mismatch without events, until the order has been triggered. An order
+// of a session that triggers those of other accounts is answered with its own
+// events alone.
+func TestStopOrdersOverOE1(t *testing.T) {
+	e, err := engine.New(engine.Config{Symbols: testSymbols, DataDir: t.TempDir(), Clock: func() int64 { return 7 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = e.Close() }()
+	_, addr := startServer(t, ServerOptions{Engine: e, Symbols: e.Symbols()})
+	c := dial(t, addr)
+	c.login()
+	place := func(o engine.NewOrder) book.OrderID {
+		t.Helper()
+		o.Symbol, o.TIF = testSymbols[0], book.GTC
+		if o.Type == book.Market {
+			o.TIF = book.IOC
+		}
+		res, err := e.PlaceOrder(t.Context(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.OrderID
+	}
+	first := place(engine.NewOrder{Account: 1, Side: book.Buy, Type: book.Limit, Price: 106, StopPrice: 105, Qty: 5})
+	second := place(engine.NewOrder{Account: 1, Side: book.Buy, Type: book.Limit, Price: 100, StopPrice: 105, Qty: 5})
+	other := place(engine.NewOrder{Account: 2, Side: book.Sell, Type: book.Market, StopPrice: 104, Qty: 1})
+	c.send(Amend{ClientSeq: 1, OrderID: first, Price: 106, Qty: 4, Number: 1})
+	c.expect(Done{ServerSeq: 1, ClientSeq: 1, Status: StatusAmendMismatch, OrderID: first})
+	c.send(Cancel{ClientSeq: 2, OrderID: first})
+	c.expect(
+		Event{ServerSeq: 2, ClientSeq: 2, Event: book.Event{Seq: 8, Timestamp: 7, Kind: book.EventCanceled, Side: book.Buy, Reason: book.ReasonUserCancel, OrderID: first, Price: 106, Qty: 5}},
+		Done{ServerSeq: 3, ClientSeq: 2, Status: StatusOK, Reason: book.ReasonUserCancel, OrderID: first, State: engine.StateCanceled},
+	)
+	c.send(Cancel{ClientSeq: 3, OrderID: other})
+	c.expect(Done{ServerSeq: 4, ClientSeq: 3, Status: StatusUnknownOrder, OrderID: other})
+
+	// The session's order trades at 104, which triggers the sell of account 2.
+	// That one takes what rests of it.
+	place(engine.NewOrder{Account: 2, Side: book.Sell, Type: book.Limit, Price: 104, Qty: 1})
+	c.send(NewOrder{ClientSeq: 4, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 104, Qty: 2})
+	id := other + 2<<16
+	ev := func(server, seq uint64, e book.Event) Event {
+		e.Seq, e.Timestamp, e.Side, e.OrderID, e.Price = seq, 7, book.Buy, id, 104
+		return Event{ServerSeq: server, ClientSeq: 4, Event: e}
+	}
+	c.expect(
+		ev(5, 11, book.Event{Kind: book.EventAccepted, Qty: 2}),
+		ev(6, 12, book.Event{Kind: book.EventTrade, MakerID: other + 1<<16, Qty: 1, LevelSide: book.Sell}),
+		ev(7, 13, book.Event{Kind: book.EventRested, Qty: 1, LevelSide: book.Buy, LevelQty: 1, LevelOrders: 1}),
+		Done{ServerSeq: 8, ClientSeq: 4, Status: StatusOK, OrderID: id, State: engine.StateFilled},
+	)
+
+	// Once triggered, an order takes an amend as any other.
+	place(engine.NewOrder{Account: 2, Side: book.Sell, Type: book.Limit, Price: 105, Qty: 1})
+	place(engine.NewOrder{Account: 3, Side: book.Buy, Type: book.Limit, Price: 105, Qty: 1})
+	c.send(Amend{ClientSeq: 5, OrderID: second, Price: 100, Qty: 4, Number: 1})
+	c.expect(
+		Event{ServerSeq: 9, ClientSeq: 5, Event: book.Event{Seq: 22, Timestamp: 7, Kind: book.EventAmended, Side: book.Buy, OrderID: second, MakerID: 4, Price: 100, Qty: 4, LevelSide: book.Buy, LevelQty: 4, LevelOrders: 1}},
+		Done{ServerSeq: 10, ClientSeq: 5, Status: StatusOK, OrderID: second, State: engine.StateOpen},
+	)
+}

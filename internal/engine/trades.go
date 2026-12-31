@@ -34,11 +34,10 @@ type Trade struct {
 	TakerFilled, MakerFilled book.Qty
 }
 
-// maker is what the statuses of the orders say about one trade.
-type maker struct {
-	account     Account // of the resting order
-	filled      book.Qty
-	takerFilled book.Qty
+// tradeSides is what the statuses of the two orders say about one trade.
+type tradeSides struct {
+	taker, maker             Account
+	takerFilled, makerFilled book.Qty
 }
 
 // ErrUnknownTrade is returned for the trades after an ID that no trade has
@@ -66,10 +65,9 @@ type tradeTape struct {
 	limit int
 }
 
-// record adds the trades among evs, of an order of account taker with makers
-// in turn, and returns the ID of the first, 0 if
-// there is none.
-func (t *tradeTape) record(evs []book.Event, taker Account, makers []maker) (first uint64) {
+// record adds the trades among evs, with their sides in turn, and returns the
+// ID of the first, 0 if there is none.
+func (t *tradeTape) record(evs []book.Event, sides []tradeSides) (first uint64) {
 	for i := range evs {
 		e := &evs[i]
 		if e.Kind != book.EventTrade {
@@ -79,8 +77,8 @@ func (t *tradeTape) record(evs []book.Event, taker Account, makers []maker) (fir
 		if first == 0 {
 			first = t.last
 		}
-		tr := Trade{ID: t.last, Seq: e.Seq, Timestamp: e.Timestamp, Taker: e.OrderID, Maker: e.MakerID, Price: e.Price, Qty: e.Qty, TakerSide: e.Side, TakerAccount: taker, MakerAccount: makers[0].account, TakerFilled: makers[0].takerFilled, MakerFilled: makers[0].filled}
-		makers = makers[1:]
+		tr := Trade{ID: t.last, Seq: e.Seq, Timestamp: e.Timestamp, Taker: e.OrderID, Maker: e.MakerID, Price: e.Price, Qty: e.Qty, TakerSide: e.Side, TakerAccount: sides[0].taker, MakerAccount: sides[0].maker, TakerFilled: sides[0].takerFilled, MakerFilled: sides[0].makerFilled}
+		sides = sides[1:]
 		if len(t.ring) < t.limit {
 			t.ring = append(grown(t.ring, t.limit), tr)
 			continue

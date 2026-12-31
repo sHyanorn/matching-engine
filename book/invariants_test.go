@@ -15,11 +15,14 @@ func TestCheckInvariantsCatchesCorruption(t *testing.T) {
 	//	      101: 4 (2), 5 (6)
 	//	bids   99: 1 (5), 2 (3)
 	//	       98: 3 (4)
+	//	buy stops   110: 21 (5)
+	//	sell stops   90: 22 (5), 23 (5)
 	fresh := func() *Book {
 		b := New()
 		for _, c := range []Command{
 			limit(1, Buy, 99, 5), limit(2, Buy, 99, 3), limit(3, Buy, 98, 4),
 			limit(4, Sell, 101, 2), limit(5, Sell, 101, 6), limit(6, Sell, 103, 1),
+			stopMarket(21, Buy, 110, 5), stopLimit(22, Sell, 90, 89, 5), stopLimit(23, Sell, 90, 89, 5),
 		} {
 			b.Apply(c, nil)
 		}
@@ -30,6 +33,7 @@ func TestCheckInvariantsCatchesCorruption(t *testing.T) {
 	}
 	order := func(b *Book, id OrderID) *orderNode { return b.orders.get(id) }
 	level := func(b *Book, s Side, p Price) *levelNode { return b.side(s).find(p) }
+	parked := func(b *Book, id OrderID) *orderNode { return b.stops.get(id) }
 
 	cases := []struct {
 		want    string
@@ -142,6 +146,26 @@ func TestCheckInvariantsCatchesCorruption(t *testing.T) {
 			l.pushBack(o)
 			b.orders.put(7, o)
 		}},
+		{"buy stop level 110: total quantity", func(b *Book) { parked(b, 21).level.totalQty++ }},
+		{"sell stop levels: size is 2", func(b *Book) { b.stops.sells.size++ }},
+		{"stop price 91 in the level at 90", func(b *Book) { parked(b, 22).StopPrice = 91 }},
+		{"a limit post_only order is parked", func(b *Book) { parked(b, 22).TIF = PostOnly }},
+		{"a market gtc order is parked", func(b *Book) { parked(b, 21).TIF = GTC }},
+		{"1 of a parked order has traded", func(b *Book) {
+			o := parked(b, 22)
+			o.Filled, o.Qty = 1, 6
+		}},
+		{"order 21 is parked, but the last trade at 110 has reached", func(b *Book) { b.last = 110 }},
+		{"order 22 is parked, but the last trade at 90 has reached", func(b *Book) { b.last = 90 }},
+		{"sell stop level 90: order 23: time priority broken", func(b *Book) {
+			o1, o2 := parked(b, 22), parked(b, 23)
+			o1.RestedSeq, o2.RestedSeq = o2.RestedSeq, o1.RestedSeq
+		}},
+		{"the index does not point at the parked order alone", func(b *Book) { b.orders.put(21, parked(b, 21)) }},
+		{"stop index holds 4 orders, the queues 3", func(b *Book) { b.stops.index.put(999, parked(b, 21)) }},
+		{"stop index: counts 4 entries, holds 3", func(b *Book) { b.stops.index.n++ }},
+		{"the next stop prices are 111 and 90, reached false; the trees have 110 and 90", func(b *Book) { b.stops.nextBuy++ }},
+		{"buy stop level free list: node 0 holds level 110", func(b *Book) { b.stops.buys.free = b.stops.buys.best }},
 	}
 	for _, c := range cases {
 		b := fresh()
@@ -158,7 +182,7 @@ func TestCheckInvariantsCatchesCorruption(t *testing.T) {
 // only the raw price-order check can see that the best bid is really the
 // worst, and that the book below is crossed (bid 101 against ask 100).
 func TestCheckInvariantsCatchesSwappedSides(t *testing.T) {
-	b := &Book{bids: newLevelTree(Sell), asks: newLevelTree(Buy), orders: newOrderIndex()}
+	b := &Book{bids: newLevelTree(Sell), asks: newLevelTree(Buy), orders: newOrderIndex(), stops: newStopBook()}
 	for _, c := range []Command{limit(1, Buy, 99, 5), limit(2, Buy, 101, 5), limit(3, Sell, 100, 5)} {
 		b.Apply(c, nil)
 	}

@@ -22,7 +22,9 @@ const (
 	reqAsAsked                     // an amend whose order has the price and quantity it asks for: answer with the order
 	reqHalted                      // a new order or an amend while the symbol is halted: refuse it
 	reqBadPrice                    // one with a price outside the symbol's limits: refuse it
+	reqBadStop                     // the same for its stop price
 	reqBadQty                      // the same for its quantity
+	reqTooMany                     // a stop order of an account that has the most it can have: refuse it
 	reqRead                        // run read
 )
 
@@ -50,6 +52,7 @@ type response struct {
 	// firstTrade is the ID of the first trade among events, 0 if there is
 	// none.
 	firstTrade uint64
+	trades     int // of the command, as in Result
 	status     OrderStatus
 	err        error
 }
@@ -80,9 +83,10 @@ type market struct {
 	names      symbolNames
 	halted     atomic.Bool // takes no new orders (D093); written by the goroutine only
 	limits     Limits
+	maxStops   int
 	counter    uint64       // highest order-ID counter of a new order replayed on startup
 	snaps      *snapshotter // told of every sealed segment
-	openOrders atomic.Int64 // len(orders.open) after the last batch, for other goroutines
+	openOrders atomic.Int64 // how many orders rested after the last batch, for other goroutines
 	followers  *followers   // the engine's
 	feeder     *feeder      // the engine's
 	fed        position     // up to where copies has the trades and finished orders
@@ -104,6 +108,7 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 	return &market{
 		symbol:   symbol,
 		limits:   limits,
+		maxStops: cfg.MaxStops,
 		index:    index,
 		layout:   layout,
 		in:       make(chan request, cfg.QueueSize),
@@ -233,13 +238,17 @@ func (m *market) run(core *spin.Lease) {
 		m.batch = append(m.batch[:0], r)
 		open = m.drain()
 		m.process(m.batch)
-		m.openOrders.Store(int64(len(m.orders.open)))
+		m.countOpen()
 		clear(m.batch) // drop references to finished requests
 		if !open {
 			return
 		}
 	}
 }
+
+// countOpen tells the other goroutines how many orders rest. Everybody can
+// read that number, so it says nothing of the parked ones (D138).
+func (m *market) countOpen() { m.openOrders.Store(int64(len(m.orders.open) - m.orders.parked)) }
 
 // next waits for the next request. It reports open false when the queue is
 // closed and empty. A spinning market polls for one instead of blocking.
@@ -301,6 +310,9 @@ func (m *market) process(batch []request) {
 		r.cmd.Timestamp = m.clock()
 		if r.cmd.Kind == book.CommandNewOrder {
 			r.kind = m.admit(r.cmd, halted)
+			if r.kind == reqCommand && r.cmd.StopPrice != 0 && m.stopsFull(r.account, batch[:i]) {
+				r.kind = reqTooMany
+			}
 			// Also for one refused: a retry must find the order that was
 			// placed before the halt or under other limits.
 			if r.clientID != "" {
@@ -359,7 +371,7 @@ func (m *market) process(batch []request) {
 			if len(m.out) == 0 {
 				break // a cancel or an amend that did not reach the book
 			}
-			resp.firstTrade = m.firstTrade
+			resp.firstTrade, resp.trades = m.firstTrade, len(m.orders.sides)
 			if m.firstTrade != 0 && m.traded != nil {
 				close(m.traded)
 				m.traded = nil
@@ -372,7 +384,8 @@ func (m *market) process(batch []request) {
 				resp.events = slices.Clone(m.out)
 			}
 			m.publish(Update{Symbol: m.symbol, Events: resp.events, FirstTrade: resp.firstTrade})
-		case reqAsAsked, reqHalted, reqBadPrice, reqBadQty:
+			resp.events = resp.events[:m.orders.own]
+		case reqAsAsked, reqHalted, reqBadPrice, reqBadStop, reqBadQty, reqTooMany:
 			resp = m.notLogged(r)
 		case reqRetry, reqReused:
 			resp = m.retry(r)
@@ -384,7 +397,7 @@ func (m *market) process(batch []request) {
 			if resp.id != 0 {
 				id = resp.id
 			}
-			r.sink.Reply(r.tag, Reply{Kind: r.cmd.Kind, OrderID: id, Events: resp.events, Status: resp.status, Err: resp.err})
+			r.sink.Reply(r.tag, Reply{Kind: r.cmd.Kind, OrderID: id, Events: resp.events, Trades: resp.trades, Status: resp.status, Err: resp.err})
 			if n := len(m.touched); n == 0 || m.touched[n-1] != r.sink {
 				m.touched = append(m.touched, r.sink)
 			}
@@ -449,7 +462,7 @@ func (m *market) notLogged(r *request) response {
 		if r.kind == reqAsAsked { // it finished within the batch
 			return response{status: st, err: err}
 		}
-		if errors.Is(err, ErrWouldTrade) {
+		if errors.Is(err, ErrWouldTrade) || errors.Is(err, ErrStopReached) || errors.Is(err, ErrAmendMismatch) {
 			return response{err: cmp.Or(m.log.err(), err)}
 		}
 	}
@@ -474,9 +487,9 @@ func (m *market) depth(n int) Depth {
 // nothing, leaves m.out empty and returns the error from
 // orderTracker.cancelable (D061). So does an amend that is not to be done,
 // with what orderTracker.amendable returns. One that the book refuses returns
-// ErrWouldTrade with its event. Commands are applied here both live and on
-// replay, so replay makes the same decisions from the records and the book
-// alone.
+// the error of its reason with its event. Commands are applied here both live
+// and on replay, so replay makes the same decisions from the records and the
+// book alone.
 func (m *market) apply(rec logRecord, n *name) (OrderStatus, error) {
 	c := rec.cmd
 	m.out, m.firstTrade = m.out[:0], 0
@@ -497,14 +510,14 @@ func (m *market) apply(rec logRecord, n *name) (OrderStatus, error) {
 	}
 	m.out = m.book.Apply(c, m.out)
 	st := m.orders.track(c, rec.account, rec.clientID, n, m.out)
-	m.firstTrade = m.tape.record(m.out, rec.account, m.orders.makers)
+	m.firstTrade = m.tape.record(m.out, m.orders.sides)
 	if len(m.orders.ended) > 0 {
 		m.names.end(m.orders.ended)
 		clear(m.orders.ended)
 		m.orders.ended = m.orders.ended[:0]
 	}
 	if c.Kind == book.CommandAmend && m.out[0].Kind == book.EventRejected {
-		return st, wouldTrade(st)
+		return st, m.orders.refusedAmend(st)
 	}
 	return st, nil
 }

@@ -33,8 +33,8 @@ var (
 	ErrBusy        = errors.New("engine: busy, command queue full")
 	ErrClientIDLen = fmt.Errorf("engine: client_id longer than %d bytes", MaxClientIDLen)
 	// ErrClientIDReused is returned for a new order whose account and
-	// client_id name an order with another symbol, side, type, tif, price
-	// or quantity (D063).
+	// client_id name an order with another symbol, side, type, tif, price,
+	// stop price or quantity (D063).
 	ErrClientIDReused = errors.New("engine: client_id names an order with other parameters")
 	// ErrAmendStale is returned for an amend whose number is not the next of
 	// its order (D126). Nothing was applied.
@@ -42,6 +42,14 @@ var (
 	// ErrWouldTrade is returned for an amend that would make a post_only
 	// order trade, which stays as it was (D127).
 	ErrWouldTrade = errors.New("engine: the amend would make a post_only order trade")
+	// ErrStopReached is returned for an amend of a parked order to a stop
+	// price that the last trade has reached, and ErrAmendMismatch for one that
+	// does not fit its order (D136). The order stays as it was.
+	ErrStopReached   = errors.New("engine: the last trade has reached that stop price")
+	ErrAmendMismatch = errors.New("engine: a parked order takes an amend with a stop price, and with a price only if it is a limit order; any other order takes one with a price and no stop price")
+	// ErrTooManyStops is returned for a new stop order of an account that has
+	// Config.MaxStops parked on the symbol (D143). Nothing was applied.
+	ErrTooManyStops = errors.New("engine: too many stop orders")
 	// ErrHalted is returned for a new order or an amend on a symbol the
 	// operator has halted (D093). Nothing was applied.
 	ErrHalted = errors.New("engine: the symbol is halted and takes no new orders, only cancels")
@@ -74,6 +82,12 @@ type InvalidError struct {
 // Error names the reason, and the range of a price or quantity out of it.
 func (e *InvalidError) Error() string {
 	msg := "engine: invalid command: " + e.Reason.String()
+	if e.Reason == book.ReasonInvalidTIF {
+		msg += ": gtc, ioc, fok or post_only, and with a stop price gtc for a limit order and ioc for a market order"
+	}
+	if e.Reason == book.ReasonInvalidStopPrice {
+		msg += fmt.Sprintf(": the stop price is %d to %d ticks, and 0 or left out for an order without one", e.Limits.MinPrice, e.Limits.MaxPrice)
+	}
 	if e.Reason == book.ReasonInvalidPrice {
 		msg += fmt.Sprintf(": the price is %d to %d ticks for a limit order and an amend, and 0 or left out for a market order", e.Limits.MinPrice, e.Limits.MaxPrice)
 	}
@@ -146,6 +160,11 @@ type Config struct {
 	// 6,400,000 divided among the symbols (D091). The memory for them is
 	// taken as they come.
 	Trades int
+
+	// MaxStops is how many parked stop orders an account can have on each
+	// symbol. A new one above that gets ErrTooManyStops (D143). The default is
+	// DefaultMaxStops.
+	MaxStops int
 
 	// Limits bounds the new orders of the symbols it names. A symbol
 	// without an entry has NoLimits (D094).
@@ -228,6 +247,9 @@ func (t tracer) step(op, path string, err error) error {
 // DefaultSyncInterval is the default of Config.SyncInterval.
 const DefaultSyncInterval = 10 * time.Millisecond
 
+// DefaultMaxStops is the default of Config.MaxStops.
+const DefaultMaxStops = 500
+
 // The defaults of QueueSize and History keep the engine-wide totals of 256
 // symbols when there are more, and that of Trades the total of 64 (D067,
 // D091).
@@ -309,6 +331,12 @@ func (c *Config) normalize() error {
 	}
 	if c.Trades == 0 {
 		c.Trades = defaultTrades(len(c.Symbols))
+	}
+	if c.MaxStops < 0 {
+		return fmt.Errorf("engine: negative MaxStops %d", c.MaxStops)
+	}
+	if c.MaxStops == 0 {
+		c.MaxStops = DefaultMaxStops
 	}
 	if c.ClientIDRetention < 0 {
 		return fmt.Errorf("engine: negative ClientIDRetention %v", c.ClientIDRetention)
@@ -540,7 +568,7 @@ func New(cfg Config) (*Engine, error) {
 		maxCounter = max(maxCounter, m.counter)
 		replayed += m.log.records - covered
 		open += len(m.orders.open)
-		m.openOrders.Store(int64(len(m.orders.open)))
+		m.countOpen()
 		if m.halted.Load() {
 			halted = append(halted, s)
 		}
@@ -661,18 +689,27 @@ type NewOrder struct {
 	Price    book.Price
 	Qty      book.Qty
 	ClientID string
+	// StopPrice, if it is not 0, parks the order until a trade reaches it
+	// (D135).
+	StopPrice book.Price
 }
 
 // Result is the outcome of a command that reached its book: the order ID
-// it concerns, the events the book emitted for it, in order, and that
-// order's status afterwards (the zero OrderStatus if the engine does not
+// it concerns, the events the book emitted for that order, in order, and its
+// status afterwards (the zero OrderStatus if the engine does not
 // know the order). Events is shared with event subscribers and must not
 // be modified. FirstTrade is the ID of the first trade among them, 0 if
 // there is none, and the next ones follow it by one.
+//
+// If the command triggered parked orders, Events ends before the first of
+// them, as they are for their owners to know (D138). What they did to the
+// command's own order is in Status. Trades counts all trades of the command,
+// theirs included.
 type Result struct {
 	OrderID    book.OrderID
 	Events     []book.Event
 	FirstTrade uint64
+	Trades     int
 	Status     OrderStatus
 }
 
@@ -685,11 +722,12 @@ type Result struct {
 // ErrLogFailed for what a log failure means.
 //
 // Within an account, a client_id names one order, across restarts, until
-// Config.ClientIDRetention after the order has ended (D063, D079). An order whose account and client_id already name an order is not placed
-// again: PlaceOrder returns that order's ID and status and no events, or
+// Config.ClientIDRetention after the order has ended (D063, D079). An order
+// whose account and client_id already name an order is not placed again:
+// PlaceOrder returns that order's ID and status and no events, or
 // ErrOrderFinished with its ID if the history no longer holds it. If the
-// two differ in symbol, side, type, tif, price or quantity, it returns
-// ErrClientIDReused with its ID. If the log has failed since the order was
+// two differ in symbol, side, type, tif, price, stop price or quantity, it
+// returns ErrClientIDReused with its ID. If the log has failed since the order was
 // placed, its status comes with ErrLogFailed (D123).
 func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 	m, cmd, err := e.prepareOrder(ctx, o)
@@ -701,7 +739,7 @@ func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 	if resp.id != 0 {
 		id = resp.id
 	}
-	return Result{OrderID: id, Events: resp.events, FirstTrade: resp.firstTrade, Status: resp.status}, err
+	return Result{OrderID: id, Events: resp.events, FirstTrade: resp.firstTrade, Trades: resp.trades, Status: resp.status}, err
 }
 
 // CancelOrder submits a cancel of order id, sent by account, to the symbol
@@ -731,6 +769,8 @@ type Amend struct {
 	Price   book.Price
 	Qty     book.Qty
 	Number  uint32
+	// StopPrice is that of a parked order, and 0 for any other (D136).
+	StopPrice book.Price
 }
 
 // AmendOrder submits an amend and waits until it has been handled, with ctx
@@ -744,16 +784,17 @@ type Amend struct {
 // has. Both are not logged, and are answered also while the symbol is
 // halted. An amend that would make a post_only order trade returns
 // ErrWouldTrade and uses its number up: sent again it is refused again, also
-// when it would no longer trade. Any other number than the next returns
-// ErrAmendStale. After an error the order is as it was, unless the log has
-// failed, and except after ErrWouldTrade the number is still the next one.
+// when it would no longer trade. ErrStopReached and ErrAmendMismatch do the
+// same. Any other number than the next returns ErrAmendStale. After an error the
+// order is as it was, unless the log has failed, and except after those three
+// the number is still the next one.
 func (e *Engine) AmendOrder(ctx context.Context, a Amend) (Result, error) {
 	m, cmd, err := e.prepareAmend(a)
 	if err != nil {
 		return Result{OrderID: a.OrderID}, err
 	}
 	resp, err := e.send(ctx, m, request{kind: reqCommand, cmd: cmd, account: a.Account, amend: a.Number}, orBusy)
-	return Result{OrderID: a.OrderID, Events: resp.events, FirstTrade: resp.firstTrade, Status: resp.status}, err
+	return Result{OrderID: a.OrderID, Events: resp.events, FirstTrade: resp.firstTrade, Trades: resp.trades, Status: resp.status}, err
 }
 
 // Depth is an L2 snapshot of one book: up to the requested number of
@@ -874,8 +915,9 @@ func (e *Engine) QueueLen(symbol string) (int, bool) {
 	return len(m.in), true
 }
 
-// OpenOrderCount returns how many orders rested on symbol after its last
-// batch of requests, without asking the symbol's goroutine.
+// OpenOrderCount returns how many orders rested in symbol's book after its last
+// batch of requests, without asking the symbol's goroutine. The parked orders
+// are not among them (D138).
 func (e *Engine) OpenOrderCount(symbol string) int64 {
 	m, ok := e.bySymbol[symbol]
 	if !ok {

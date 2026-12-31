@@ -44,6 +44,9 @@ func selfTradeAcrossSettings(t *testing.T, dir string, wholeLog bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err := gen.watch(e); err != nil {
+			t.Fatal(err)
+		}
 		results, err := gen.send(e, 1500)
 		if err != nil {
 			t.Fatal(err)

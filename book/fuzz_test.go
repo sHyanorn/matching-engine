@@ -34,7 +34,9 @@ const (
 //	        (down for a buy, up for a sell) unless bit 4 is set; the side of
 //	        an amend serves only for this
 //	byte 3: b >= 0xF0: extreme quantity, MaxQty - b%2; otherwise 1 + b%16
-//	byte 4: b >= 0xF0: an invalid command, b%12 says which field it breaks
+//	byte 4: b >= 0xF0: an invalid command, b%15 says which field it breaks;
+//	        0x80 <= b < 0xF0: a stop price of 92 + b%16, for a new order that
+//	        can have one and for an amend, which from 0xE0 on has price 0
 func decodeCommands(data []byte) []Command {
 	n := min(len(data)/fuzzCommandSize, maxFuzzCommands)
 	cmds := make([]Command, 0, n)
@@ -78,6 +80,12 @@ func decodeCommands(data []byte) []Command {
 		case 3:
 			c = amend(id, price, qty)
 			c.AllowSelfTrade = ctl&0x80 != 0
+			if b[4] >= 0x80 && b[4] < 0xF0 {
+				c.StopPrice = Price(92 + b[4]%16)
+				if b[4] >= 0xE0 {
+					c.Price = 0
+				}
+			}
 		default:
 			switch (ctl >> 2) & 0x07 {
 			case 3:
@@ -94,10 +102,13 @@ func decodeCommands(data []byte) []Command {
 				c = limit(id, side, price, qty)
 			}
 			c.Owner, c.AllowSelfTrade = uint32(b[1]/16%4), ctl&0x80 != 0
+			if (c.Type == Limit && c.TIF == GTC || c.Type == Market && c.TIF == IOC) && b[4] >= 0x80 && b[4] < 0xF0 {
+				c.StopPrice = Price(92 + b[4]%16)
+			}
 		}
 
 		if b[4] >= 0xF0 {
-			switch b[4] % 12 {
+			switch b[4] % 15 {
 			case 0:
 				c.Kind = CommandKind(5 + b[4]/12)
 			case 1:
@@ -124,6 +135,13 @@ func decodeCommands(data []byte) []Command {
 			case 11: // a market order with a price
 				c = market(id, side, qty)
 				c.Price = price
+			case 12: // an IOC with a stop price
+				c = ioc(id, side, price, qty)
+				c.StopPrice = 92
+			case 13:
+				c.StopPrice = -Price(b[4])
+			case 14:
+				c.StopPrice = MaxPrice + 1
 			}
 		}
 		cmds = append(cmds, at(int64(i+1), c))
@@ -180,6 +198,20 @@ func FuzzBook(f *testing.F) {
 		0x03, 3, 0x18, 0, 0, // amend 4 to x1, which has traded: ends it
 		0x03, 1, 0x1a, 9, 0, // amend 2 to 102 x10: takes order 3, and 6 rest
 	})
+	f.Add([]byte{
+		0x20, 0, 0x18, 1, 0, // sell 1 @ 100 x2
+		0x20, 1, 0x19, 1, 0, // sell 2 @ 101 x2
+		0x00, 2, 0x10, 5, 0, // buy 3 @ 92 x6
+		0x00, 3, 0x19, 1, 0x88, // buy 4 @ 101 x2 with stop price 100: parked
+		0x14, 4, 0x10, 4, 0x89, // buy market 5 x5 with stop price 101: parked
+		0x34, 5, 0x10, 2, 0x89, // sell market 6 x3 with stop price 101: parked
+		0x03, 3, 0x19, 0, 0x88, // amend 4 to x1: keeps its place
+		0x03, 3, 0x19, 2, 0x88, // amend 4 to x3: behind the others
+		0x03, 3, 0x19, 2, 0, // amend 4 without a stop price: refused
+		0x03, 4, 0x10, 4, 0xea, // amend 5 to stop price 102
+		0x14, 6, 0x10, 0, 0, // buy market 7 x1 trades at 100: triggers 4, then 6
+		0x00, 7, 0x10, 0, 0x80, // buy 8 with stop price 92: reached already
+	})
 	r := rand.New(rand.NewPCG(7, 7))
 	for range 4 {
 		seed := make([]byte, 600)
@@ -200,11 +232,8 @@ func FuzzBook(f *testing.F) {
 			if want := plain.apply(c); !slices.Equal(evs, want) {
 				t.Fatalf("command %d %+v:%s\nin the plain book:%s", i, c, formatEvents(evs), formatEvents(want))
 			}
-			if err := checkCommandEvents(c, evs, model.orders); err != nil {
+			if err := model.step(c, evs); err != nil {
 				t.Fatalf("command %d %+v: %v\nevents:%s", i, c, err, formatEvents(evs))
-			}
-			if err := model.record(c, evs); err != nil {
-				t.Fatalf("command %d %+v: %v", i, c, err)
 			}
 			if err := model.check(b); err != nil {
 				t.Fatalf("command %d %+v: %v", i, c, err)
@@ -265,7 +294,12 @@ func TestDecodeCommands(t *testing.T) {
 		{"extreme price max", [5]byte{0x00, 0, 0xf1, 0, 0}, limit(1, Buy, MaxPrice, 1)},
 		{"extreme qty max", [5]byte{0x00, 0, 0x10, 0xf0, 0}, limit(1, Buy, 92, MaxQty)},
 		{"extreme qty max-1", [5]byte{0x00, 0, 0x10, 0xf1, 0}, limit(1, Buy, 92, MaxQty-1)},
-		{"valid just below the invalid range", [5]byte{0x00, 0, 0x10, 0, 0xef}, base},
+		{"valid just below the range with a stop price", [5]byte{0x00, 0, 0x10, 0, 0x7f}, base},
+		{"stop-limit", [5]byte{0x00, 0, 0x10, 0, 0x81}, stopLimit(1, Buy, 93, 92, 1)},
+		{"stop-market, sell", [5]byte{0x34, 0, 0x10, 0, 0xef}, stopMarket(1, Sell, 107, 1)},
+		{"a FOK has no stop price", [5]byte{0x10, 0, 0x10, 0, 0x80}, fok(1, Buy, 92, 1)},
+		{"amend of a stop-limit order", [5]byte{0x03, 0, 0x10, 1, 0x80}, amendStop(1, 92, 92, 2)},
+		{"amend of a stop-market order", [5]byte{0x03, 0, 0x10, 1, 0xe1}, amendStop(1, 93, 0, 2)},
 		{"owner", [5]byte{0x00, 0x70, 0x10, 0, 0}, with(func(c *Command) { c.Owner = 3 })},
 		{"allowed to self-trade", [5]byte{0x80, 0, 0x10, 0, 0}, with(func(c *Command) { c.AllowSelfTrade = true })},
 		{"operator's cancel", [5]byte{0x42, 0, 0x10, 0, 0}, Command{Kind: CommandOperatorCancel, OrderID: 1}},
@@ -280,6 +314,9 @@ func TestDecodeCommands(t *testing.T) {
 		{"invalid 8: negative qty", [5]byte{0x00, 0, 0x10, 0, 0xf8}, with(func(c *Command) { c.Qty = -248 })},
 		{"invalid 9: qty above max", [5]byte{0x00, 0, 0x10, 0, 0xf9}, with(func(c *Command) { c.Qty = MaxQty + 250 })},
 		{"invalid 10: cancel with a price", [5]byte{0x00, 0, 0x10, 0, 0xfa}, Command{Kind: CommandCancel, OrderID: 1, Price: 92}},
+		{"invalid 12: IOC with a stop price", [5]byte{0x00, 0, 0x10, 0, 0xfc}, with(func(c *Command) { c.TIF, c.StopPrice = IOC, 92 })},
+		{"invalid 13: negative stop price", [5]byte{0x00, 0, 0x10, 0, 0xfd}, with(func(c *Command) { c.StopPrice = -253 })},
+		{"invalid 14: stop price above max", [5]byte{0x00, 0, 0x10, 0, 0xfe}, with(func(c *Command) { c.StopPrice = MaxPrice + 1 })},
 		{"invalid 11: market with a price", [5]byte{0x00, 0, 0x10, 0, 0xfb}, Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Market, TIF: IOC, Price: 92, Qty: 1}},
 	}
 	for _, tt := range tests {

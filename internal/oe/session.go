@@ -278,9 +278,9 @@ func (s *Server) countRefused(kind book.CommandKind, symbol uint8, id book.Order
 	case kind == book.CommandCancel:
 		n.CountCancel(id, nil, engine.OrderStatus{}, err)
 	case kind == book.CommandAmend:
-		n.CountAmend(id, nil, engine.OrderStatus{}, err)
+		n.CountAmend(id, nil, 0, engine.OrderStatus{}, err)
 	case int(symbol) < len(s.opts.Symbols):
-		n.CountOrder(s.opts.Symbols[symbol], nil, err)
+		n.CountOrder(s.opts.Symbols[symbol], nil, 0, err)
 	}
 }
 
@@ -293,10 +293,10 @@ func (s *Server) countReply(r engine.Reply) {
 	case r.Kind == book.CommandCancel:
 		n.CountCancel(r.OrderID, r.Events, r.Status, r.Err)
 	case r.Kind == book.CommandAmend:
-		n.CountAmend(r.OrderID, r.Events, r.Status, r.Err)
+		n.CountAmend(r.OrderID, r.Events, r.Trades, r.Status, r.Err)
 	default:
 		if symbol, ok := s.opts.Engine.SymbolOf(r.OrderID); ok {
-			n.CountOrder(symbol, r.Events, r.Err)
+			n.CountOrder(symbol, r.Events, r.Trades, r.Err)
 		}
 	}
 }
@@ -379,6 +379,10 @@ func replyDone(r engine.Reply) (Done, bool) {
 		return d, false
 	case errors.Is(r.Err, engine.ErrWouldTrade):
 		d.Status = StatusWouldTrade
+		return d, false
+	case errors.Is(r.Err, engine.ErrAmendMismatch):
+		// OE1 names no stop price, so a parked order takes no amend from it.
+		d.Status = StatusAmendMismatch
 		return d, false
 	case errors.Is(r.Err, engine.ErrOrderFinished):
 		d.Status = StatusOrderFinished

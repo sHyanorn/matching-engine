@@ -190,3 +190,12 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] A restored backup gives out no order ID again (D153)
 - [x] A client takes its position from a ledger of its own trades, and random histories hold the client of docs/API.md to it (D154, D155)
 - [x] The engine tells an account its position, and the ledger is gone (D157)
+
+## Stop orders
+- [x] The rules, and a plain book written from them before the code (D135, D136)
+- [x] Stop-limit and stop-market orders in `book`, over REST and in the stream of an account
+- [x] In the command log and the snapshots, and directories of earlier versions open (D137)
+- [x] What other accounts can learn of a parked order, closed or written down (D138)
+- [x] The kill tests with stop orders that are placed, amended, triggered and canceled
+- [x] A number that an account can have parked on a symbol (D143)
+- [x] What they cost whoever sends none, two lines of which failed, and how long many of them hold up a symbol (D139, `bench-results/stops`)

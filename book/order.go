@@ -185,7 +185,8 @@ func ParseTIF(s string) (TIF, bool) { return parseEnum[TIF](tifNames[:], s) }
 // internals.
 //
 // Resting orders are always Limit, GTC or PostOnly, with RestedSeq > 0 and
-// Remaining > 0.
+// Remaining > 0. Parked ones are Limit and GTC or Market and IOC, and nothing
+// of them has traded.
 // An incoming order that does not rest, and a resting order that is filled
 // or canceled, is forgotten; the engine keeps its history for
 // GET /v1/orders/{id}. A snapshot of the book is its resting Orders, level by
@@ -207,9 +208,15 @@ type Order struct {
 	Remaining Qty    // quantity still open; > 0 while the order rests
 	Timestamp int64  // Command.Timestamp of the order's new-order command
 
-	// RestedSeq is the Seq of the EventRested that gave the order its current
-	// queue position, or 0 if it has not rested. It strictly increases from
-	// head to tail of every level, so CheckInvariants can verify time
-	// priority, and a snapshot restore keeps it.
+	// RestedSeq is the Seq of the EventRested, the EventParked or, for a parked
+	// order, the EventAmended that gave it its current queue position, or 0 if
+	// it has none. It strictly
+	// increases from head to tail of every level, so CheckInvariants can
+	// verify time priority, and a snapshot restore keeps it.
 	RestedSeq uint64
+
+	// StopPrice is Command.StopPrice of the order's new-order command, or of
+	// the last amend of it while it was parked. It stays once the order has
+	// been triggered, and is 0 for an order that never had one.
+	StopPrice Price
 }

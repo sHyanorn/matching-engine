@@ -168,7 +168,7 @@ func TestApplyRandomGTC(t *testing.T) {
 				before[id] = o.Order
 			}
 			evs := apply(t, b, cmd)
-			if err := checkCommandEvents(cmd, evs, before); err != nil {
+			if err := checkCommandEvents(cmd, evs, before, nil, 0); err != nil {
 				t.Fatalf("seed %d, %+v: %v\nevents:%s", seed, cmd, err, formatEvents(evs))
 			}
 			if err := lg.record(evs); err != nil {
@@ -263,6 +263,20 @@ func TestApplyAllocations(t *testing.T) {
 			want:    EventRested,
 		},
 		{
+			name:    "amend of a parked order that keeps its place",
+			resting: func(id OrderID) Command { return stopLimit(id, Buy, 50, 50, 3) },
+			op:      func(i OrderID) Command { return amendStop(i, 50, 50, 2) },
+			events:  1,
+			want:    EventAmended,
+		},
+		{
+			name:    "amend of a parked order to another stop price",
+			resting: func(id OrderID) Command { return stopMarket(id, Sell, 50, 3) },
+			op:      func(i OrderID) Command { return amendStop(i, 60, 0, 3) },
+			events:  1,
+			want:    EventAmended,
+		},
+		{
 			// Prices are a permutation of 1..runs+2 (37 is coprime with
 			// runs+2 = 202), so cancelling in ID order removes inner nodes
 			// of the tree, not just the best.
@@ -278,7 +292,8 @@ func TestApplyAllocations(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			b := New()
 			for id := OrderID(1); id <= runs+2; id++ {
-				if evs := b.Apply(tt.resting(id), nil); evs[len(evs)-1].Kind != EventRested {
+				evs := b.Apply(tt.resting(id), nil)
+				if k := evs[len(evs)-1].Kind; k != EventRested && k != EventParked {
 					t.Fatalf("resting order %d did not rest: %+v", id, evs)
 				}
 			}
