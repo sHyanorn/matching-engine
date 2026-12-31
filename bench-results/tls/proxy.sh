@@ -13,6 +13,9 @@
 #   events  nginx is reloaded, gets a certificate, is restarted, is killed; the
 #           engine is restarted and gets another address
 #   many    2,000 streams at once
+#   cost    what nginx adds to an order, in ten rounds in turns (ways/main.go)
+#   gap     how long nginx refuses requests for longer than an engine that was
+#           stopped for 3 s, 15 times
 set -euo pipefail
 mkdir -p "$1"
 out=$(realpath "$1")/$2.txt
@@ -135,6 +138,31 @@ events)
 	event "nginx killed" killed
 	event "docker compose restart engine" compose restart engine
 	event "a new container of the engine with another address" moved
+	;;
+cost)
+	(cd "$here" && go build -o "$tmp/ways" ./ways)
+	address() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "tls-trial-$1-1"; }
+	inside() { docker top "tls-trial-$1-1" -o pid | tail -n +2 | paste -sd+; }
+	engine=$(address engine) nginx=$(address nginx)
+	echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'), $(nproc) logical CPUs" >> "$out"
+	./ways -symbol ACME 1.key ca.pem 10 \
+		"http,plain,$engine:8080,$(inside engine)" \
+		"http,nginx,tls:$nginx:443,$(inside engine)+$(inside nginx)" \
+		"http,localhost,tls:127.0.0.1:443,$(inside engine)+$(inside nginx)" \
+		"oe,plain,$engine:9000,$(inside engine)" \
+		"oe,nginx,tls:$nginx:9443,$(inside engine)+$(inside nginx)" \
+		"oe,localhost,tls:127.0.0.1:9443,$(inside engine)+$(inside nginx)" | tee -a "$out"
+	;;
+gap)
+	for _ in {1..15}; do
+		compose stop engine
+		sleep 3
+		compose start engine
+		until curl -sf -m 1 "http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' tls-trial-engine-1):8080/healthz" > /dev/null; do sleep 0.02; done
+		begin=$(date +%s%N)
+		until up; do sleep 0.02; done
+		say "$((($(date +%s%N) - begin) / 1000000)) ms"
+	done
 	;;
 many)
 	./hold 1.key ca.pem tls:localhost:443 - 20s 2000 | sort | uniq -c | tee -a "$out"
