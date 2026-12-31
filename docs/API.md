@@ -367,7 +367,7 @@ The stream does not tell of new orders of another program. Read the list from ti
 - `fill`: one of your orders traded. `side` is that of your order, `maker` says that it was resting, and `filled_qty` how much of it is filled now.
 - `triggered`: a trade has reached the stop price of one of your orders: `{ "type": "triggered", "order_id": 65536, "ts": 1730000000000000000 }`. Its fills and its end come after it. What of a limit order rests is not told: it is what the fills leave.
 - `order`: one of your orders has ended, whoever ended it. `order` is its last [status](#order-status), and `ts` the time of the end.
-- `reset`: you fell too far behind, or came back with [an old place](#a-record-of-every-fill), and some events cannot be told. `position` is right all the same. With the `reason` `unknown_symbol` there is none, and your old one can lack the last trades.
+- `reset`: some events cannot be told. You fell too far behind, one command made too many, or you came back with [an old place](#a-record-of-every-fill). `position` is right all the same. With the `reason` `unknown_symbol` there is none, and your old one can lack the last trades.
 - `halted` and `resumed`: the operator has halted a symbol or let it trade again. `halted_symbols` in `subscribed` names those halted then.
 
 If [the engine's machine crashes](REFERENCE.md#after-a-crash) the last fills can be undone, and `positions` is without them. After [a restored backup](REFERENCE.md#backup-and-restore) it is what the engine has then.
@@ -390,7 +390,7 @@ You get what you missed, each event once, and then what is new. The number befor
 
 After a `reset` go on from its `place`, or without one if it has none. The operator has the fills between. The `reason`:
 
-- `dropped`: you were away or behind too long, or one command made more events than the symbol holds, as one that sets off many stop orders can. The symbol no longer holds all events since.
+- `dropped`: the symbol no longer holds all events since your place. You were away or behind too long, or one command made more than it holds, as one that sets off many stop orders can.
 - `unknown_place`: a crash or a restored backup has undone events that you were told of. If you come back late, this is `dropped` too.
 - `unknown_symbol`: the engine does not serve the symbol now. Keep your place until it does.
 
