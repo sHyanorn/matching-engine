@@ -98,6 +98,28 @@ jobs:
           order='{"symbol":"BTC-USD","side":"buy","type":"limit","price":1,"qty":1}'
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/orders -d "$order")" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat client.key)" localhost:8080/v1/orders -d "$order")" = 200
+      # The files of docs/tls with this image: an order through nginx, and the
+      # stream as the page opens it in a browser, which names its origin.
+      - run: |
+          docker tag matching-engine "$(grep -m1 -o 'ghcr.io/.*' compose.yaml)"
+          mkdir certs
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=localhost \
+            -addext subjectAltName=DNS:localhost -keyout certs/key.pem -out certs/cert.pem
+          docker compose run --rm keygen operator /keys/operator.key
+          docker compose run --rm keygen 1 /keys/alice.key
+          docker compose up -d --wait
+          docker compose cp engine:/keys/alice.key alice.key
+          web() { curl -s --retry 10 --retry-all-errors --retry-delay 1 --cacert certs/cert.pem "$@"; }
+          test "$(web -f -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat alice.key)" https://localhost/v1/orders \
+            -d '{"symbol":"ACME","side":"buy","type":"limit","price":1,"qty":1}')" = 200
+          curl -s -i -N -m 5 --http1.1 --cacert certs/cert.pem https://localhost/v1/stream -H 'Origin: https://localhost' -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+            -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' | head -1 | tee handshake
+          grep -q ' 101 ' handshake
+          test "$(web -o /dev/null -w '%{http_code}' https://localhost/metrics)" = 403
+        working-directory: docs/tls
+      - if: failure()
+        run: docker compose logs
+        working-directory: docs/tls
       - if: always()
         run: docker compose logs engine && docker compose down -v
 
