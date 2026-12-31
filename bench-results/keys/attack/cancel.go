@@ -123,11 +123,13 @@ func (c *victim) after(t time.Time) (n int, last time.Duration) {
 //	         has answered
 type cancels struct {
 	venue           *venue
-	broken, stalled *victim       // stalled is nil in most rounds
-	breaks          bool          // this round
-	answer          chan struct{} // closed when the reload of a round with breaks has answered
-	answered        []time.Time   // of the rounds with breaks
-	since           atomic.Int64  // orders of broken that were sent after the answer
+	broken, stalled *victim         // stalled is nil in most rounds
+	unread          int             // messages that nobody reads, for stalled
+	breaks          bool            // this round
+	breaksStalled   bool            // and nobody reads what its stream is sent
+	answer          chan struct{}   // closed when the reload of a round with breaks has answered
+	answered        [2][]time.Time  // of the rounds with breaks, without and with breaksStalled
+	since           [2]atomic.Int64 // orders of broken that were sent after the answer
 	placing         sync.WaitGroup
 	wg              sync.WaitGroup
 
@@ -148,7 +150,8 @@ func newCancels(v *venue) *cancels {
 }
 
 func (c *cancels) begin(round int) {
-	c.broken.stolen, c.breaks, c.stalled = auth.NewKey(), round%2 == 1, nil
+	c.broken.stolen, c.breaks, c.breaksStalled, c.stalled = auth.NewKey(), round%2 == 1, round%4 == 3, nil
+	c.unread = 70 + 90*(round/stalledEvery%2)
 	if round%stalledEvery == 0 {
 		c.stalled = c.venue.newVictim(engine.Account(1000 + round)) // each its own: it goes on for many rounds
 		c.stalled.stolen = auth.NewKey()
@@ -171,6 +174,9 @@ func (c *cancels) open() {
 		if err := c.broken.ask(); err != nil {
 			log.Fatal(err)
 		}
+		if c.breaksStalled {
+			c.broken.stall(70) // or it has broken already, which is as good
+		}
 		c.answer = make(chan struct{})
 		for range 32 {
 			c.placing.Go(func() {
@@ -178,7 +184,7 @@ func (c *cancels) open() {
 					select {
 					case <-c.answer:
 						over++
-						c.since.Add(1)
+						c.since[c.kind()].Add(1)
 					default:
 					}
 					c.broken.place(1)
@@ -186,36 +192,49 @@ func (c *cancels) open() {
 			})
 		}
 	}
-	if c.stalled != nil && !c.stalled.stall() {
-		c.stalled = nil
+	if c.stalled != nil {
+		c.stalled.watch()
+		if c.stalled.dial(context.Background()) != nil || !c.stalled.stall(c.unread) {
+			c.stalled = nil
+		}
 	}
 }
 
 // ask opens a stream of the stolen key that asks for the cancels, and returns
 // once that is in force.
 func (c *victim) ask() error {
-	conn, err := (&round{venue: c.venue, key: c.stolen}).dial()
-	if err != nil {
+	if err := c.dial(context.Background()); err != nil {
 		return err
 	}
-	c.conn = conn
-	conn.SetReadLimit(1 << 20)
-	if err := conn.Write(context.Background(), websocket.MessageText, []byte(ask)); err != nil {
+	c.conn.SetReadLimit(1 << 20)
+	if err := c.conn.Write(context.Background(), websocket.MessageText, []byte(ask)); err != nil {
 		return err
 	}
-	_, _, err = conn.Read(context.Background())
+	_, _, err := c.conn.Read(context.Background())
 	return err
 }
 
-// stall opens a stream of the stolen key and sends it what is answered with
-// more than the network takes. At times the network then takes nothing from
-// the client either: with so small a buffer it drops the acknowledgements that
-// come with the answers. Such a stream cannot attack, and stall returns false.
-func (c *victim) stall() bool {
-	c.watch()
+// stall sends the stream of the stolen key messages whose answers nobody reads,
+// so that the engine cannot write. After 70 of them it goes on as before, and
+// after 160 the engine has begun to close it as one that is too slow. How many
+// it takes depends on the machine, so main prints why the engine closed. At times
+// the network then takes nothing from the client either: with so small a buffer
+// it drops the acknowledgements that come with the answers. Such a stream
+// cannot attack, and stall returns false.
+func (c *victim) stall(unread int) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	var err error
+	for range unread {
+		if c.conn.Write(ctx, websocket.MessageText, []byte(`{"op":"`+strings.Repeat("x", 60_000)+`"}`)) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// dial opens a stream with the stolen key and with little room for what is not
+// read.
+func (c *victim) dial(ctx context.Context) (err error) {
 	c.conn, _, err = websocket.Dial(ctx, "ws://"+c.web+"/v1/stream", &websocket.DialOptions{
 		HTTPClient: &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
@@ -226,16 +245,13 @@ func (c *victim) stall() bool {
 		}}},
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + c.stolen.String()}},
 	})
-	for i := 0; i < 110 && err == nil; i++ {
-		err = c.conn.Write(ctx, websocket.MessageText, []byte(`{"op":"`+strings.Repeat("x", 60_000)+`"}`))
-	}
-	return err == nil
+	return err
 }
 
 // removed goes on after the reload has answered.
 func (c *cancels) removed(answered time.Time) {
 	if c.breaks {
-		c.answered = append(c.answered, answered)
+		c.answered[c.kind()] = append(c.answered[c.kind()], answered)
 		close(c.answer)
 		c.placing.Wait()
 	}
@@ -275,22 +291,31 @@ func (c *cancels) attack(v *victim, answered time.Time) {
 
 func (c *cancels) wait() { c.wg.Wait() }
 
+func (c *cancels) kind() int {
+	if c.breaksStalled {
+		return 1
+	}
+	return 0
+}
+
 func (c *cancels) print() {
-	done, late, taken := 0, time.Duration(0), 0
 	c.broken.mu.Lock()
-	for _, o := range c.broken.canceled {
-		for _, answered := range c.answered {
-			if d := time.Unix(0, o.at).Sub(answered); d > 0 && d < after {
-				done, late = done+1, max(late, d)
-				if o.placed > answered.UnixNano() {
-					taken++
+	for kind, name := range []string{"", ", and that nobody read,"} {
+		done, late, taken := 0, time.Duration(0), 0
+		for _, o := range c.broken.canceled {
+			for _, answered := range c.answered[kind] {
+				if d := time.Unix(0, o.at).Sub(answered); d > 0 && d < after {
+					done, late = done+1, max(late, d)
+					if o.placed > answered.UnixNano() {
+						taken++
+					}
 				}
 			}
 		}
+		fmt.Printf("%d streams that had asked for cancel_on_disconnect%s: %d orders canceled after the answer, the last one %.2f ms, and with them %d of %d that were placed after it\n",
+			len(c.answered[kind]), name, done, ms(late), taken, c.since[kind].Load())
 	}
 	c.broken.mu.Unlock()
-	fmt.Printf("%d streams that had asked for cancel_on_disconnect: %d orders canceled after the answer, the last one %.2f ms, and with them %d of %d that were placed after it\n",
-		len(c.answered), done, ms(late), taken, c.since.Load())
 	fmt.Printf("%d stalled streams that asked %d times after the answer, for up to %.1f s: %d orders canceled, the last one %.2f ms after it\n",
 		c.stalls, c.tries, c.outlived.Seconds(), c.done, ms(c.late))
 }
