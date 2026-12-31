@@ -38,8 +38,10 @@ type OrderStatus struct {
 	Reason book.Reason
 	// AmendRefused says that the book refused amend number Amends.
 	AmendRefused bool
-	Symbol       string
-	ClientID     string
+	// Triggered says that a trade reached the stop price of the order (D161).
+	Triggered bool
+	Symbol    string
+	ClientID  string
 }
 
 // Account returns the account that placed the order, which is its owner in the
@@ -246,7 +248,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			t.filled(taker, &evs[i-1])
 			taker = t.open[e.OrderID]
 			t.leave(taker)
-			taker.State = 0
+			taker.State, taker.Triggered = 0, true
 			l := t.list(taker.Account())
 			l.place = l.place.next(e.Timestamp)
 			t.triggers.add(trigger{e.Seq, e.Timestamp, e.OrderID, taker.Account()})

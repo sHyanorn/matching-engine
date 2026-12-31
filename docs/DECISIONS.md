@@ -1104,3 +1104,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Of several mistakes `Validate` reports the stop price before a `tif` that does not go with one, so that an ioc or fok order with a 0 is told of the 0
 - Alternatives: only the 0 (the NaN trades at once as before); a field that says that the order is a stop order (every client would have to send it, and leaving it out has the same effect)
 - Checked: TestStopPriceOfNothing
+
+## D161 The status of an order says that it was triggered
+- Date: 2026-12-31
+- Decision: An order whose stop price a trade has reached has `"triggered": true` in its status from then on, also after it has ended. Before that, and for any other order, the field is left out
+- Rationale: The stream `orders` tells of a trigger, and a client that only asks for the order could not learn of it. A stop-limit order that was triggered, traded nothing and was then canceled looked like one that never was
+- Where it is kept: A replay comes to it again, as it does to the trigger (D137). In a snapshot a resting order with a stop price was triggered, and a finished one has a bit beside its state. The snapshot stays at version 5, which no release has written. One that an unreleased build wrote opens too, and lacks the bit for the orders that had ended by then
+- A page in a browser cannot open that stream, since its WebSocket sends no `Authorization` header. The key belongs on the server of whoever runs the page: it opens the stream and passes on what it hears
+- Alternatives: the price of the trigger or of the fills in the status (`filled_qty` and the public trades have them); a time of the trigger (8 bytes for each order, and the stream has it); a way to log in with a message on the stream (it would invite people to put a key into a page, where every visitor can read it)
+- Checked: TestSnapshotRoundTrip and TestSnapshotEqualsFullReplay compare it after a restart. The kill tests work out from the trades which orders were triggered, and compare that with each status

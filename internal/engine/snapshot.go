@@ -32,7 +32,8 @@ import (
 //	          the last trade if it had reached that stop price, or 0
 //	parked:   the same of the parked orders (book.Book.Stops)
 //	finished: count u32 | next u32, then the ring of finished orders as it
-//	          lies in memory: order | state u8 | reason u8 | account u32 |
+//	          lies in memory: order | state u8, plus 128 for an order that
+//	          was triggered | reason u8 | account u32 |
 //	          client_id length u8 | client_id | amends u32 | 1 if the last
 //	          amend was refused, u8
 //	names:    count u32, then the client_id names that finished orders
@@ -62,7 +63,8 @@ import (
 //	CRC-32C of everything before it, u32
 //
 // An open order's remaining quantity is its quantity less its fills, and
-// a finished order's is 0. Its owner in the book is its account. history is
+// a finished order's is 0. Its owner in the book is its account. A resting order
+// with a stop price was triggered. history is
 // the limit the ring was kept under.
 //
 // An open order with a client_id holds its name, so no section lists it.
@@ -90,6 +92,7 @@ const (
 	snapVersion = 5
 
 	snapWithStop  = 128 // added to the side of an order with a stop price
+	snapTriggered = 128 // added to the state of a finished order that was triggered
 	snapOrderSize = 3 + 6*8
 	snapNameMin   = 4 + 1 + 1 + 8 + 3 + 8 + 8 // of version 1, with a client_id of one byte
 	snapTradeSize = 6*8 + 1                   // of version 2, without the accounts
@@ -141,7 +144,11 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	dst = le.AppendUint32(dst, uint32(t.next))
 	for _, s := range t.ring {
 		dst = appendSnapOrder(dst, s.Order)
-		dst = append(dst, byte(s.State), byte(s.Reason))
+		state := byte(s.State)
+		if s.Triggered {
+			state |= snapTriggered
+		}
+		dst = append(dst, state, byte(s.Reason))
 		dst = appendClient(dst, s.Account(), s.ClientID)
 		dst = le.AppendUint32(dst, s.Amends)
 		dst = appendBool(dst, s.AmendRefused)
@@ -362,7 +369,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 				return nil, fmt.Errorf("order %d is not one of this symbol's up to counter %d", o.ID, counter)
 			}
 			o.Owner = uint32(a)
-			open[i] = &openOrder{OrderStatus: OrderStatus{Order: o, Symbol: m.symbol, ClientID: id, State: state}}
+			open[i] = &openOrder{OrderStatus: OrderStatus{Order: o, Symbol: m.symbol, ClientID: id, State: state, Triggered: state == StateOpen && o.StopPrice != 0}}
 			if version > 3 {
 				open[i].Amends = r.u32()
 			}
@@ -406,7 +413,8 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	for i := range ring {
 		s := &ring[i]
 		s.Order = r.order()
-		s.State, s.Reason = OrderState(r.u8()), book.Reason(r.u8())
+		state := r.u8()
+		s.State, s.Triggered, s.Reason = OrderState(state&^snapTriggered), state&snapTriggered != 0, book.Reason(r.u8())
 		a, id, err := r.client()
 		if err != nil {
 			return bad("%v", err)

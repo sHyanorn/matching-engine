@@ -659,6 +659,7 @@ func (f *floor) checkOrder(t *testing.T, o *sentOrder, got orderStatus) {
 		if want.StopPrice = s.price; s.market {
 			want.Type, want.TIF = "market", "ioc"
 		}
+		want.Triggered = s.triggered || s.doubt && got.Triggered
 	}
 	switch want.Status {
 	case "rejected":
