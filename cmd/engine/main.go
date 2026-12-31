@@ -257,7 +257,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 			logger.Info("stopped")
 		}
 	}()
-	accounts, err := eng.AccountsWithOrders(ctx)
+	accounts, err := eng.AccountsWithOrders(context.Background()) // a signal during the start ends the engine as one after it does
 	if err != nil {
 		return err
 	}
