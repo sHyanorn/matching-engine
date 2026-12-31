@@ -200,3 +200,4 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] A number that an account can have parked on a symbol (D143)
 - [x] What they cost whoever sends none, two lines of which failed, and how long many of them hold up a symbol (D139, `bench-results/stops`)
 - [x] A stop price of 0 or null is refused and not taken for one left out (D160)
+- [x] The status of an order says that it was triggered (D161)
