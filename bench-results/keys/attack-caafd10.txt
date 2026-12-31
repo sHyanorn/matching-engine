@@ -1,0 +1,20 @@
+commit: caafd1069155720da67aba712701e5acf0abd754, Linux 6.18.44-fc-v5796 x86_64, 4 logical CPUs
+300 keys removed
+way                                              tries   done      late
+orders over HTTP                                 41233      0  18.29 ms
+an order whose body comes after the answer        6000      0   0.00 ms
+an order again with its client_id                41695      0  20.02 ms
+the list of open orders                          41889      0  23.54 ms
+events on an open stream                            63      0   0.00 ms
+a subscription on an open WebSocket                285      0   0.00 ms
+a new WebSocket                                  38673      0   8.57 ms
+orders on an open OE1 session                   179632      2  20.73 ms
+OE1 logins, new and resumed                      58285      0   4.24 ms
+of 2751844 orders placed 16395 after the answer, the last one 4.17 ms, and the cancel missed 0
+75 streams that had asked for cancel_on_disconnect: 17582 orders canceled after the answer, the last one 11.36 ms, and with them 113 of 7200 that were placed after it
+75 streams that had asked for cancel_on_disconnect, and that nobody read,: 11817 orders canceled after the answer, the last one 12.66 ms, and with them 288 of 7200 that were placed after it
+30 stalled streams that asked 25457 times after the answer, for up to 16.0 s: 43375 orders canceled, the last one 14967.85 ms after it
+30 sessions that 300 clients logged in to while the key was removed, 9000 times after the answer: the owner lost 0 of them, and 0 of these logins were let in
+matching_engine_ws_disconnects_total{reason="client"} 4773
+matching_engine_ws_disconnects_total{reason="key_removed"} 865
+matching_engine_ws_disconnects_total{reason="slow_consumer_bytes"} 16

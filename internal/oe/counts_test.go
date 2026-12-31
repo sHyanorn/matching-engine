@@ -165,7 +165,7 @@ func TestEveryAnswerIsCountedOnce(t *testing.T) {
 	expect("an order to a closed engine", StatusShuttingDown, []counted{{symbol: "ETH-USD", err: engine.ErrClosed}}, buyOrder(7))
 
 	// A resume replays the frames from server_seq 1 without counting again.
-	again := &conn{srv: srv, nc: nullConn{}, wake: make(chan struct{}, 1), readerDone: make(chan struct{})}
+	again := &conn{srv: srv, nc: nullConn{}, wake: make(chan struct{}, 1), readerDone: make(chan struct{}), pass: c.pass}
 	c.ss.mu.Lock()
 	reason, _ := again.resumeLocked(c.ss, 1)
 	c.ss.mu.Unlock()
