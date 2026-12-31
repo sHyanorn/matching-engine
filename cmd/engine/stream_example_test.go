@@ -266,13 +266,14 @@ func gate(t *testing.T, base *atomic.Pointer[string], before func(w http.Respons
 
 // TestExampleClient runs the client of docs/API.md through what a random
 // history does not meet: what it prints, an order that trades while nobody
-// gets its answer and one that does not arrive, a reset while it follows, and
-// stop orders, one of which first has no room.
+// gets its answer and one that does not arrive, one sent again to an engine
+// without its key or its symbol, its end as it tells of an answer, a reset
+// while it follows, and stop orders, one of which first has no room.
 func TestExampleClient(t *testing.T) {
 	bin, data, dir := buildEngine(t), t.TempDir(), t.TempDir()
-	program := tellingClient(t)
+	program := tellingClient(t, "r.Order.Status, r.Error.Code)\n", "r.Order.Status, r.Error.Code)\nif id == \"last\" { os.Exit(0) }\n")
 	f, flags := newFloor(t, 0, nil, symbol)
-	own, other := f.accounts[0], f.accounts[1]
+	own, other := f.accounts[1], f.accounts[2] // another floor has other keys for these
 	flags = append(flags, "-trades", "100", "-max-stops", "1")
 	p := startProcess(t, bin, data, flags...)
 	var base atomic.Pointer[string]
@@ -303,7 +304,7 @@ func TestExampleClient(t *testing.T) {
 
 	// The client is gone before it has the answer. It knows again of an order
 	// that arrived, and sends one that did not.
-	lose := func(name string, arrives bool, more ...string) string {
+	lose := func(name string, arrives bool, more ...string) {
 		gone := make(chan struct{})
 		atOnce := func(body string) {
 			if arrives {
@@ -318,19 +319,55 @@ func TestExampleClient(t *testing.T) {
 		<-gone
 		sending.Store(&pass)
 		base.Store(&p.base)
-		c = start()
-		return <-c.lines
 	}
 	buy(5)
-	if line := lose("c2", true); !strings.HasSuffix(line, " filled") {
+	lose("c2", true)
+	c = start()
+	if line := <-c.lines; !strings.HasSuffix(line, " filled") {
 		t.Fatalf("the client says %q, want that c2 is filled", line)
 	}
 	c.says(t, "following: positions map["+symbol+":-15] open orders map[]")
-	line := lose("c3", false)
+	lose("c3", false)
+	c = start()
+	line := <-c.lines
 	if n, _ := fmt.Sscanf(line, "c3: order %d open", &id); n != 1 {
 		t.Fatalf("the client says %q, want that c3 is open", line)
 	}
 	c.says(t, fmt.Sprintf("following: positions map[%s:-15] open orders map[%d:true]", symbol, id))
+
+	// It ends as it tells of an answer, and does not send that order again.
+	c.types(t, "last", "sell", 100, 0)
+	c.says(t, "last: order 0 invalid_qty")
+	c.kill()
+	c = start()
+	c.says(t, fmt.Sprintf("following: positions map[%s:-15] open orders map[%d:true]", symbol, id))
+
+	// It sends an order that is open again to an engine without its key, and
+	// then to one without the symbol. Neither answer speaks of that order.
+	_, others := newFloor(t, 0, nil, symbol)
+	stranger := startProcess(t, bin, t.TempDir(), others...)
+	without := startProcess(t, bin, t.TempDir(), append([]string{"-symbols", "OTHER"}, flags[2:]...)...)
+	lose("c7", true)
+	came := make(chan struct{})
+	moved := func(string) {
+		sending.Store(&pass)
+		base.Store(&stranger.base)
+		close(came)
+	}
+	sending.Store(&moved)
+	c = start()
+	<-came
+	c.state(t) // it has the answer
+	base.Store(&without.base)
+	c.says(t, "following: positions map["+symbol+":-15] open orders map[]")
+	base.Store(&p.base)
+	without.kill(t)
+	var c7 uint64
+	line = <-c.lines
+	if n, _ := fmt.Sscanf(line, "c7: order %d open", &c7); n != 1 {
+		t.Fatalf("the client says %q, want that c7 is open", line)
+	}
+	c.says(t, fmt.Sprintf("following: positions map[%s:-15] open orders map[%d:true %d:true]", symbol, id, c7))
 
 	// While it waits for an answer more happens than the engine holds.
 	far, near := c.orders(t, "c4", "sell", 200, 1, "open"), c.orders(t, "c5", "sell", 100, 5000, "open")
@@ -360,21 +397,23 @@ func TestExampleClient(t *testing.T) {
 	// room for another. The client asks for that one again after each break, as a
 	// copy without an answer can still arrive.
 	const stop = `,"stop_price":50`
-	parked := c.orders(t, "c7", "sell", 1, 1, "parked", stop)
+	parked := c.orders(t, "c8", "sell", 1, 1, "parked", stop)
 	if s := c.state(t); !s.Open[parked] {
 		t.Errorf("the client has the open orders %v, want its parked order %d too", s.Open, parked)
 	}
-	if line := lose("c8", false, stop); !strings.HasPrefix(line, "following") {
+	lose("c9", false, stop)
+	c = start()
+	if line := <-c.lines; !strings.HasPrefix(line, "following") {
 		t.Errorf("the client says %q of an order that has no room", line)
 	}
-	if s := c.state(t); s.Sent["c8"] == nil || !s.Open[parked] {
-		t.Errorf("the client waits for %v and has the open orders %v, want c8 and %d", s.Sent, s.Open, parked)
+	if s := c.state(t); s.Sent["c9"] == nil || !s.Open[parked] {
+		t.Errorf("the client waits for %v and has the open orders %v, want c9 and %d", s.Sent, s.Open, parked)
 	}
 	deleteOrder(own, p.base, parked)
 	c.comesTo(t, fmt.Sprintf("order %d is canceled", parked))
 	c.kill()
 	c = start()
-	if line := <-c.lines; !strings.HasPrefix(line, "c8: ") || !strings.HasSuffix(line, " parked") {
-		t.Errorf("the client says %q, want that c8 is parked", line)
+	if line := <-c.lines; !strings.HasPrefix(line, "c9: ") || !strings.HasSuffix(line, " parked") {
+		t.Errorf("the client says %q, want that c9 is parked", line)
 	}
 }
