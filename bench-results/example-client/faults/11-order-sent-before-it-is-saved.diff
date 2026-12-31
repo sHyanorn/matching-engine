@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -574,7 +574,7 @@
+@@ -572,7 +572,7 @@
  		return
  	}
  	a.sent[o.ClientID] = sent{time.Now(), body}

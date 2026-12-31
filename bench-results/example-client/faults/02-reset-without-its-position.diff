@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -527,7 +527,7 @@
+@@ -524,7 +524,7 @@
  			fmt.Printf("order %d is %s\n", e.Order.ID, e.Order.Status)
  		}
  	}

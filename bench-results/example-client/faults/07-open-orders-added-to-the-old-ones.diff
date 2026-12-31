@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -604,7 +604,7 @@
+@@ -603,7 +603,7 @@
  }
  
  func (a *account) readOrders() error {

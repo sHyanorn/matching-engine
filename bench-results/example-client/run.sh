@@ -52,11 +52,13 @@ histories)
 		(cd "$root/cmd/engine" && TMPDIR=$tmp/$1 "$tmp/engine.test" -test.run TestExampleClientHistories -test.v -test.timeout 1h -client-histories=20 -client-seed="$1") > "$tmp/$1.txt" 2>&1 || cp "$tmp/$1.txt" "$here/failed-$1.txt"
 		awk '
 			function n(what) { return match(line, what ":[0-9]+") ? substr(line, RSTART + length(what) + 1, RLENGTH - length(what) - 1) : 0 }
-			/ compared [0-9]+ times/ { line = $0; sub(/.* compared /, "", line); split(line, w, /[^0-9]+/) }
+			function of(name) { sub(/.*seed_/, "", name); return name }
+			/^=== RUN .*seed_/ { seed = of($3) }
+			/ compared [0-9]+ times/ { sub(/.* compared /, ""); said[seed] = $0 }
 			/^    --- (PASS|FAIL): / {
-				seed = $3; sub(/.*seed_/, "", seed)
-				print seed, ($2 == "PASS:" ? "passed" : "FAILED"), w[1] + 0, w[2] + 0, w[3] + 0, w[4] + 0, w[5] + 0, n("network cut"), n("network dead"), n("client killed"), n("engine killed"), n("logs cut"), n("restored"), n("backup"), n("symbol away")
-				line = ""; split("", w)
+				line = said[of($3)]
+				split(line, w, /[^0-9]+/)
+				print of($3), ($2 == "PASS:" ? "passed" : "FAILED"), w[1] + 0, w[2] + 0, w[3] + 0, w[4] + 0, w[5] + 0, n("network cut"), n("network dead"), n("client killed"), n("engine killed"), n("logs cut"), n("restored"), n("backup"), n("symbol away")
 			}' "$tmp/$1.txt" > "$tmp/$1.rows"
 		cat "$tmp/$1.rows" >> "$out"
 		rm -rf "${tmp:?}/$1" "$tmp/$1.txt" "$tmp/$1.rows"
@@ -69,8 +71,8 @@ histories)
 total)
 	head -1 histories.txt
 	awk '
-		NR == 2 { split($0, name); next }
-		NR > 2 { r[$2]++; for (i = 3; i <= NF; i++) sum[i] += $i }
+		/^# seed/ { split($0, name) }
+		!/^#/ { r[$2]++; for (i = 3; i <= NF; i++) sum[i] += $i }
 		END {
 			print "histories", r["passed"] + r["FAILED"] ", passed", r["passed"] + 0 ", failed", r["FAILED"] + 0
 			for (i = 3; i <= 15; i++) print name[i + 1], sum[i]

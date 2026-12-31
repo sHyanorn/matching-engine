@@ -1,9 +1,9 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -546,8 +546,6 @@
- 			case "": // it is served, and 0
+@@ -544,8 +544,6 @@
  			case "unknown_symbol":
  				listed[symbol] = held
+ 				log.Printf("%s: not served now, position %d can lack the last trades", symbol, held)
 -			default:
 -				return errors.New(r.Error.Message)
  			}

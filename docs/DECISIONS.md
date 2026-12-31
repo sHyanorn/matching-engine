@@ -1001,7 +1001,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - A trade of an account with itself adds nothing on either side. So the position is right also in a message that ends between the two fills
 - What a client can still get wrong, found before the code was written. The page and the example have an answer to each:
   - A crash or a backup can undo all events of an account on a symbol, and the symbol is then missing from `positions`. A client that only changes what it is told keeps the old number
-  - A symbol that the engine does not serve is missing too, and there the old number holds. `GET /v1/books/SYMBOL` tells the two apart, and any other error than `unknown_symbol` tells nothing. A `reset` with the reason `unknown_symbol` has no `position`
+  - A symbol that the engine does not serve is missing too. There the old number is all that the client has, and it can lack the last trades before the break, so the operator is asked. `GET /v1/books/SYMBOL` tells the two apart, and any other error than `unknown_symbol` tells nothing. A `reset` with the reason `unknown_symbol` has no `position`
   - An order can end before the client reads the answer that calls it open. So the messages wait while a request does
   - A crash can undo the end of an order, so the list of open orders replaces all that the client holds
   - A network can go dead without a word, and a client that only reads stays on its old position for ever. So it pings
