@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -599,6 +599,7 @@
+@@ -603,6 +603,7 @@
  // catchUp does what has to be done after a break or, with a symbol, after a
  // reset of it.
  func (s *state) catchUp(symbol string) error {

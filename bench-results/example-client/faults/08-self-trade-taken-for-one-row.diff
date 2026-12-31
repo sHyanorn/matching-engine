@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -782,7 +782,7 @@
+@@ -793,7 +793,7 @@
  		if r.OrderID == 0 && t.TradeID <= r.TradeID {
  			return // the operator has counted it
  		}

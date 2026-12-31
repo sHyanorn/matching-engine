@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -640,7 +640,7 @@
+@@ -644,7 +644,7 @@
  		return
  	}
  	s.Sent[o.ClientID] = sent{time.Now(), o.Symbol, body} // before it is sent, or nobody would know of it after a crash

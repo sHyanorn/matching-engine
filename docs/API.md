@@ -343,9 +343,9 @@ Keep on disk:
 
 - **`fill`:** Note the ID of the order. Add a row, unless there is one with this `trade_id`, `ts` and `order_id`. Then mark that one as told by a `fill`.
 - **`order`:** The order is not open any more.
-- **`reset`:** Do step 2, do step 3 for its symbol, and read the trades of the symbol. Then save the ledger with the `place` of the `reset`, or with none if it has none. If you stop before that, the same `reset` comes again.
+- **`reset`:** If you have neither a `place` of its symbol nor a row from the operator, [ask for one](#when-only-the-operator-knows): the account has traded there by orders that you do not know. Otherwise do step 2, do step 3 for the symbol, and read its trades. Then save the ledger with the `place` of the `reset`, or with none if it has none. If you stop before that, the same `reset` comes again.
 
-**Before you save a `place`,** look at the number before its colon. It counts your events on the symbol, and these are your rows and your ended orders. If it is higher than both together, save nothing and connect again, as the engine can have lost trades while you worked. If it is higher once more, there is an order of the account that you do not know, and [only the operator](#when-only-the-operator-knows) can help. It can be lower, as it does not count orders that were undone. Then it can miss an unknown one.
+**Before you save a `place`,** look at the number before its colon. It counts your events on the symbol, and these are your rows and your ended orders. If it is higher than both together, save nothing and connect again, as the engine can have lost trades while you worked. If it is higher once more, there is an order of the account that you do not know, and [only the operator](#when-only-the-operator-knows) can help. It can also be lower, as it does not count your orders that were undone. An unknown order can hide behind those.
 
 #### Reading the trades of a symbol
 
@@ -361,11 +361,12 @@ Until this is done, no program of the account may send an order on the symbol. A
 [The operator](#the-operator) has stored the trades and can tell your position when the engine cannot:
 
 - An answer is `410 trades_dropped`: the engine no longer has a trade that you need.
+- A `reset` comes for a symbol of which you have no `place`: another program has traded for the account before, or you have lost the ledger, and the stream can no longer tell you of it.
 - The `place` counts more events than you know of, also after you have connected again.
 - A `reset` comes, and an order without an answer cannot be sent again. It has no `client_id`, like every order over OE1, or it is more than 24 hours old and would be [placed twice](#sending-an-order-again).
 - The account traded before the engine had version 0.5.0. The stream does not tell of that time.
 
-Ask for your position on the symbol after a trade that the engine still has. Put one row in place of the whole ledger, with the `trade_id` and `ts` of that trade and the position. It counts all trades up to this one, so add none of those, and compare no `place` with this ledger. Read the trades from there. If this row is undone later, ask again.
+Ask after step 3, so that you know the open orders, and when no other program sends. Ask for your position on the symbol after its newest trade. Put one row in place of the whole ledger, with the `trade_id` and `ts` of that trade, 0 if there is none, and the position. It counts all trades up to this one, so add none of those, and compare no `place` with this ledger. Read the trades from there. If this row is undone later, ask again.
 
 **If an order gets `404`,** it is not open. Either it has ended and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Or a crash or a restored backup has undone it, and a `reset` can still follow. Its rows in the ledger then say how much has traded. If you still want the rest, place a new order with a `client_id` of its own.
 
@@ -403,7 +404,7 @@ This program does all of the above. It sends the orders that you type, prints ea
 - Stopped after it printed the lines of a message and before it saved, it prints them again. If your program does more with a trade, do that in one transaction with the save.
 - It sends an order only while it follows. One that gets no answer is sent again as soon as it is back, whatever the market does by then ([what to do instead](#what-an-answer-says)).
 - Send every order of the account through it. It learns of others from the stream and the list, and after a `reset` it can lack their trades. Then it says that there are events which it does not know.
-- If it goes on saying that, or `trades_dropped`, stop it. In the `Ledger` of `state.json` put [the operator's row](#when-only-the-operator-knows) in place of those of the symbol: `"ACME": [{"trade_id": 118, "ts": 1730000000000000000, "side": "buy", "qty": 40}]`. Until then it follows nothing.
+- If it goes on telling you to ask the operator, stop it. In the `Ledger` of `state.json` put [the operator's row](#when-only-the-operator-knows) in place of those of the symbol: `"ACME": [{"trade_id": 118, "ts": 1730000000000000000, "side": "buy", "qty": 40}]`. Until then it follows nothing.
 - It writes the whole file for each message. If its own machine loses power, the file can lack the last order that it sent. A program for real money keeps this in a database.
 - It works on each message before it reads the next. If yours takes longer, read in one goroutine and work in another.
 
@@ -579,6 +580,9 @@ func (s *state) take(m message) error {
 		if m.Reason == "unknown_symbol" {
 			return nil // all of it holds again when the symbol is back
 		}
+		if s.Places[m.Symbol] == "" && !s.settled(m.Symbol) {
+			return fmt.Errorf("%s: the account has traded here before, by orders that are not known here: ask the operator", m.Symbol)
+		}
 		if err := s.catchUp(m.Symbol); err != nil {
 			return err // the same place gets the same reset
 		}
@@ -717,11 +721,15 @@ func (s *state) note(symbol string, id uint64, open bool) {
 	s.Orders[symbol][id] = open
 }
 
+// settled reports whether the ledger of symbol begins with the operator's row.
+func (s *state) settled(symbol string) bool {
+	return len(s.Ledger[symbol]) > 0 && s.Ledger[symbol][0].OrderID == 0
+}
+
 // unknown returns how many of the events that place counts are neither a row
 // nor the end of an order that s knows.
 func (s *state) unknown(symbol, place string) (n int) {
-	rows := s.Ledger[symbol]
-	if len(rows) > 0 && rows[0].OrderID == 0 {
+	if s.settled(symbol) {
 		return 0 // the operator's row stands for any number
 	}
 	fmt.Sscanf(place, "%d:", &n)
@@ -730,7 +738,7 @@ func (s *state) unknown(symbol, place string) (n int) {
 			n--
 		}
 	}
-	return n - len(rows)
+	return n - len(s.Ledger[symbol])
 }
 
 // readTrades makes the ledger of symbol agree with the public trades.
@@ -741,11 +749,14 @@ func (s *state) readTrades(symbol string) error {
 			return err
 		}
 		if code := a.Error.Code; code != "" && code != "unknown_trade" {
-			return fmt.Errorf("%s: %s: %s", symbol, code, a.Error.Message) // trades_dropped: ask the operator
+			return fmt.Errorf("%s: %s: %s (after trades_dropped, ask the operator)", symbol, code, a.Error.Message)
 		}
 		if from.TradeID != 0 && (len(a.Trades) == 0 || !from.same(a.Trades[0].trade)) {
-			if rows := s.Ledger[symbol]; from.same(s.last(symbol)) {
-				s.Ledger[symbol] = rows[:len(rows)-1]
+			if last := s.last(symbol); from.same(last) {
+				if last.OrderID == 0 {
+					return fmt.Errorf("%s: trade %d of the operator's row was undone: ask the operator again", symbol, from.TradeID)
+				}
+				s.Ledger[symbol] = s.Ledger[symbol][:len(s.Ledger[symbol])-1]
 				fmt.Printf("%s: trade %d was undone, position %d\n", symbol, from.TradeID, s.position(symbol))
 			}
 			from = s.last(symbol)

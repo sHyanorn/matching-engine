@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -435,22 +435,25 @@
+@@ -436,22 +436,25 @@
  
  // trade is a row of the ledger: one side of a trade.
  type trade struct {
@@ -37,7 +37,7 @@
  }
  
  type message struct {
-@@ -493,8 +496,9 @@
+@@ -494,8 +497,9 @@
  	Orders map[string]map[uint64]bool // by symbol, the ID of every order: true while it is open
  	Sent   map[string]sent            // the orders without an answer, by client_id
  
@@ -49,7 +49,7 @@
  }
  
  var (
-@@ -574,6 +578,15 @@
+@@ -575,6 +579,15 @@
  				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
  			}
  		}
@@ -65,7 +65,7 @@
  	case "reset":
  		fmt.Printf("%s: reset, %s\n", m.Symbol, m.Reason)
  		if m.Reason == "unknown_symbol" {
-@@ -693,6 +706,7 @@
+@@ -697,6 +710,7 @@
  		for _, o := range a.Orders {
  			s.note(o.Symbol, o.OrderID, true)
  			open[o.OrderID] = true
@@ -73,7 +73,7 @@
  		}
  		if next = a.Next; next == "" {
  			break
-@@ -791,6 +805,23 @@
+@@ -802,6 +816,23 @@
  	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
  }
  
