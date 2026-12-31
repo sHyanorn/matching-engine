@@ -15,6 +15,14 @@ The run is from 2026-12-27, of 3a7c540 beside 7c320c8. **The line failed.**
 - **Parked orders cost what any open orders cost.** 100,000 limit orders that rest at the same prices cost the engine without stop orders as much or more: 12 to 36% on an empty book, where parked ones cost 10 to 28%. On one CPU, with the garbage collector off, 5 to 11% are left of 19%. With 100,000 other orders open already, parked ones cost 9.3% on four CPUs and resting ones 9.7%, and on one CPU no difference shows for either. So by the rule no code was changed for it. The core has no such control.
 - **What a stream without stop orders loses in the engine comes with the stop orders in `book`, and is explained in part.** A second search found the commit, below.
 
+## Once more, of 0.6.0 as it comes out
+
+All of the run was made again on 2026-12-31, of f9ff53c beside eba7839b, which is v0.5.0 ([`v0.6.0/summary.md`](v0.6.0/summary.md)). **The line failed again, and nowhere that it had held before.**
+
+- **Without stop orders** it held in the core (1.009 and 1.009 times as long), in the load test (0.971) and in two of the engine's three benchmarks (0.991 and 1.019). An order and a cancel with 100,000 others open took 1.029 times as long, with 0.980 to 1.051 as its interval.
+- **With 100,000 stop orders parked** it held in the load test alone (0.993). The core took 1.080 and 1.038 times as long, and the engine's benchmarks 1.042 to 1.207.
+- By the rule set before the run, the search below stands as the cause.
+
 ## The second search: which commit, and why
 
 All runs are of the case that failed most clearly: an order that rests and a cancel, with 100,000 others open, on four CPUs. The rules are in D139, each written before its run. `steps.py` and `wakes.py 0` print the tables of the files in [`steps`](steps).
