@@ -322,10 +322,15 @@ You are told of a fill as soon as an order that trades is answered: once the com
 ### Following without missing or doubling a fill
 
 1. **At the first start** subscribe without `after`, keep the places of `subscribed`, then read [`GET /v1/orders`](#get-v1orderssymbolbtc-usdlimit100), every page. Note the `filled_qty` of each order.
-2. **With each `fill`** set the filled quantity of the order to its `filled_qty`, if that is higher than what you have. Never add `qty`: the list can already hold a fill that reaches you later. **With each `order`** the order has ended, and its `filled_qty` is the last word.
+2. **With each `fill`** set the filled quantity of the order to its `filled_qty`, if that is higher than what you have. Never add `qty`: the list can already hold a fill that reaches you later. **With each `order`** the order has ended, and its `filled_qty` is the last word, unless a crash or a restore undoes it (step 6). Keep each fill with its `trade_id` and `ts`, and what you are told in the order in which it comes.
 3. Keep the `place` of a message together with what you made of all its events.
-4. **After a break** subscribe with all your places in `after`. After `subscribed` read your open orders once, and each order that you hold as open and that is not in the list with [`GET /v1/orders/{id}`](#get-v1ordersid). If it has ended, the stream tells you of it. Go on with step 2.
-5. **After a `reset`** keep its `place`, or none for that symbol if it has none. Read your open orders of that symbol, as in step 1, and take each `filled_qty` as it stands there, also if you had a higher one. Then read each order that you hold as open and that is not in the list by its ID.
+4. **After a break** subscribe with all your places in `after`. After `subscribed` read your open orders once, and each order that you hold as open and that is not in the list with [`GET /v1/orders/{id}`](#get-v1ordersid). If it has ended, the stream tells you of it. After a [restored backup](REFERENCE.md#backup-and-restore) an ID can belong to another order. One in the list or read by its ID is yours only if it has the `client_id` that you gave it or, without one, the same `ts`. If it has not, treat yours as if it got `404`. Go on with step 2.
+5. **After a `reset`** do this step and step 6, and only then keep its `place`, or none for that symbol if it has none. If you stop before that, the same `reset` comes again. Read your open orders of that symbol, as in step 1, and take each `filled_qty` as it stands there, also if you had a higher one. Then read each order that you hold as open and that is not in the list by its ID. Whether an order is still yours, step 4 says.
+6. **Then check your fills on that symbol, whatever the reason,** also those of orders that have ended. A crash of the machine or a restored backup can have undone the last ones.
+   - Go back from your newest fill to the first that `GET /v1/trades/SYMBOL?after=<trade_id - 1>&limit=1` still has, with the same `trade_id` and `ts` and with your order. It and all before it hold. Those after it never happened: take them out. If none holds, take out all.
+   - Read by its ID each order that a message named after that fill, or ever if none holds. Take its status and `filled_qty` as they stand there.
+   - With a `404`, count its fills that hold. If its ID stands in a trade after the one that holds, ask the operator: only [the operator's trades](#the-operator) name the account.
+   - `410 trades_dropped` means that the engine no longer has the trade. Ask the operator then too.
 
 **If an order gets `404`,** the engine does not know it any more. Either it has ended and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Then you get a `reset` for `dropped`, which after a break can come later than the `404`. Or the machine crashed or a backup was restored, and the order is lost.
 
@@ -335,7 +340,7 @@ You are told of a fill as soon as an order that trades is answered: once the com
 | `reason` of a `reset` | What happened |
 |---|---|
 | `dropped` | You were away too long. The symbol no longer holds all [trades](#get-v1tradessymbolafter117) and [ended orders](#get-v1ordersid) since your place |
-| `unknown_place` | You were told of events that the engine does not have: the machine crashed, or a backup was restored |
+| `unknown_place` | You were told of events that the engine does not have: the machine crashed, or a backup was restored. If you come back late, you get `dropped` for that too |
 | `unknown_symbol` | The engine does not serve this symbol. Drop its place |
 
 **If you read slowly** you fall behind, and nobody else does. Your events wait in the engine. If you stay slower than they come, you get a `reset` for `dropped` in the end, as after a long break.
@@ -365,6 +370,7 @@ This program prints each fill and each end of an order, and goes on where it sto
 
 - Stopped after it printed the lines of a message and before it kept the place, it prints them again. If your program must not do that, keep the place in one transaction with what you made of the event.
 - Stopped while it reads the open orders for the first time, it begins again at the next start. An order that it printed as open and that ended in between then has no line for its end.
+- It keeps places and open orders alone, and no fills, so it cannot do step 6. A program that counts positions has to.
 - It works on each message before it reads the next. If yours takes longer, read in one goroutine and work in another.
 
 A test runs it against the engine ([`stream_example_test.go`](../cmd/engine/stream_example_test.go)).
