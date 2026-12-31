@@ -1,0 +1,14 @@
+--- docs/API.md
++++ docs/API.md
+@@ -551,7 +551,10 @@
+ 			}
+ 		}
+ 	}
+-	a.positions = listed
++	if a.positions == nil {
++		a.positions = map[string]int64{}
++	}
++	maps.Copy(a.positions, listed)
+ 	for id, o := range a.sent {
+ 		if time.Since(o.At) > 23*time.Hour {
+ 			log.Printf("%s: no answer in 23 hours, look at the open orders", id)

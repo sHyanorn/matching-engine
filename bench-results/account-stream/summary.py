@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """summary.py DIR: the medians and ratios of the runs of run.sh in DIR (D134).
 
-A ratio is that of a run to the run of f0b6a6c in the same round.
+A ratio is that of a run to the run of f0b6a6c in the same round, or to that
+of BEFORE with as many streams if there is one.
 """
 import json
 import pathlib
@@ -34,10 +35,9 @@ NAMES = {"full": ["Commands/s without HTTP"], "rate": ["Requests/s"], "latency":
 print("| Figure | Streams | Before | Now | Median ratio | Smallest | Largest | Rounds | Line |")
 print("|---|---|---|---|---|---|---|---|---|")
 for part, names in NAMES.items():
-    before = figures(part, "before")
     for i, name in enumerate(names):
         for case, line in LINES.items():
-            now = figures(part, case)
+            before, now = figures(part, f"before-{case}") or figures(part, "before"), figures(part, case)
             rounds = sorted(before.keys() & now.keys())
             if not rounds:
                 continue

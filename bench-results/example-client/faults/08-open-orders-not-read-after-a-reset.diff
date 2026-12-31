@@ -1,0 +1,12 @@
+--- docs/API.md
++++ docs/API.md
+@@ -517,9 +517,6 @@
+ 		}
+ 	case "reset":
+ 		fmt.Printf("%s: reset, %s\n", m.Symbol, m.Reason)
+-		if err := a.readOrders(); err != nil {
+-			return err
+-		}
+ 	}
+ 	for _, e := range m.Events {
+ 		if e.Type == "order" {

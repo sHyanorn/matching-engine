@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -545,7 +545,7 @@
+ 			switch r.Error.Code {
+ 			case "": // it is served, and 0
+ 			case "unknown_symbol":
+-				listed[symbol] = held
++				_ = held // 0
+ 			default:
+ 				return errors.New(r.Error.Message)
+ 			}

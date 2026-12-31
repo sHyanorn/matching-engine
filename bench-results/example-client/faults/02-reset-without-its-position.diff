@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -527,7 +527,7 @@
+ 			fmt.Printf("order %d is %s\n", e.Order.ID, e.Order.Status)
+ 		}
+ 	}
+-	if m.Position != nil {
++	if m.Position != nil && m.Type != "reset" {
+ 		a.positions[m.Symbol] = *m.Position
+ 		fmt.Printf("%s: position %d\n", m.Symbol, *m.Position)
+ 	}
