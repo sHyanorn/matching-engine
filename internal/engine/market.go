@@ -413,7 +413,7 @@ func (m *market) retry(r *request) response {
 		// It came before r in the batch, and the write that failed left it out.
 		return response{err: m.log.err()}
 	case r.kind == reqReused:
-		return response{err: fmt.Errorf("%w: order %d", ErrClientIDReused, id)}
+		return response{id: id, err: fmt.Errorf("%w: order %d", ErrClientIDReused, id)}
 	case !found: // finished, and no longer in the history
 		return response{id: id, err: fmt.Errorf("%w: order %d", ErrOrderFinished, id)}
 	}

@@ -101,7 +101,7 @@ func (s *Server) amendOrder(w http.ResponseWriter, r *http.Request, account engi
 func (s *Server) writeOutcome(w http.ResponseWriter, id book.OrderID, out outcome, res engine.Result, err error) {
 	switch out {
 	case finished:
-		writeError(w, http.StatusConflict, "order_finished", fmt.Sprintf("order %d is %v", id, res.Status.State))
+		writeOrderError(w, http.StatusConflict, "order_finished", fmt.Sprintf("order %d is %v", id, res.Status.State), id)
 	case unknown:
 		// The same answer for any order the account cannot change, so it
 		// shows nothing about other accounts' orders (D061).
@@ -130,6 +130,9 @@ func (s *Server) writeResult(w http.ResponseWriter, res engine.Result, err error
 	switch {
 	case err != nil && (len(res.Events) > 0 || res.Status.ID != 0):
 		s.writeAppliedFailure(w, err, res)
+	case errors.Is(err, engine.ErrOrderFinished), errors.Is(err, engine.ErrClientIDReused):
+		status, code, msg := s.describe(err)
+		writeOrderError(w, status, code, msg, res.OrderID)
 	case err != nil:
 		s.writeEngineError(w, err)
 	default:

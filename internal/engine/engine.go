@@ -689,7 +689,7 @@ type Result struct {
 // again: PlaceOrder returns that order's ID and status and no events, or
 // ErrOrderFinished with its ID if the history no longer holds it. If the
 // two differ in symbol, side, type, tif, price or quantity, it returns
-// ErrClientIDReused instead. If the log has failed since the order was
+// ErrClientIDReused with its ID. If the log has failed since the order was
 // placed, its status comes with ErrLogFailed (D123).
 func (e *Engine) PlaceOrder(ctx context.Context, o NewOrder) (Result, error) {
 	m, cmd, err := e.prepareOrder(ctx, o)
