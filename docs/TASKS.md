@@ -189,3 +189,4 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] A key is looked up by its hash, however many there are (D142)
 - [x] A restored backup gives out no order ID again (D153)
 - [x] A client takes its position from a ledger of its own trades, and random histories hold the client of docs/API.md to it (D154, D155)
+- [ ] The engine tells an account its position, and the ledger is gone (D157)

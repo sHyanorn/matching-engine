@@ -28,19 +28,22 @@ var (
 )
 
 // TestExampleClientHistories holds the client of docs/API.md against random
-// histories on 100 symbols, one for each seed. Its account has traded before.
-// It goes on with another and with itself, by orders that the client sends, amends and
-// cancels. Meanwhile the network breaks, the client is killed, and the engine
-// is killed, loses the last records of some logs, or is replaced by one from a
-// backup, often while the client waits for an answer. After every few of
-// these the client's position on each symbol is what the engine's trades add
-// up to.
+// histories on 150 symbols, one for each seed. Its account has traded before.
+// It goes on with another and with itself, by orders that the client sends and
+// that another program of the account sends, amends and cancels. Meanwhile the
+// network breaks or goes dead without a word, the client is killed, and the
+// engine is killed, loses the last records of some logs, or is replaced by one
+// from a backup, often while the client waits for an answer. After every few
+// of these the client's position on each symbol is what the engine's trades
+// add up to, and its open orders are the engine's: first those of the client
+// as it runs, and then those it has when it has come back once more.
 func TestExampleClientHistories(t *testing.T) {
 	bin := buildEngine(t)
-	client := exampleClient(t,
-		"time.Sleep(time.Second)", "time.Sleep(5 * time.Millisecond)",
-		`"limit": {"1000"}`, `"limit": {"3"}`,
-		"&limit=1000", "&limit=3")
+	client := tellingClient(t,
+		"time.Sleep(5 * time.Second)", "time.Sleep(100 * time.Millisecond)",
+		"WithTimeout(ctx, 10*time.Second)", "WithTimeout(ctx, 500*time.Millisecond)",
+		"{Timeout: 10 * time.Second}", "{Timeout: time.Second}",
+		`"limit": {"1000"}`, `"limit": {"50"}`)
 	n, rounds := *clientHistories, 8
 	switch {
 	case testing.Short():
@@ -60,8 +63,8 @@ func TestExampleClientHistories(t *testing.T) {
 			for _, what := range h.did {
 				met[what]++
 			}
-			t.Logf("compared %d times: %d trades, %d sides the client's; %d subscriptions, %d resets; %v",
-				rounds, h.trades, h.sides, h.joins.Load(), h.resets.Load(), met)
+			t.Logf("compared %d times, %d of them after messages since the last break: %d trades, %d sides the client's; %d subscriptions; %v",
+				2*rounds, h.lived, h.trades, h.sides, h.joins.Load(), met)
 		})
 	}
 }
@@ -82,25 +85,27 @@ type history struct {
 	copies  int
 	headers map[string]int64 // the length of a segment without records
 
-	program  string // the client
-	dir      string // of its state
-	client   atomic.Pointer[clientProcess]
-	network  *badNetwork
-	requests atomic.Uint64      // of the client
-	left     atomic.Int64       // so many requests of the client pass before one waits
-	waiting  chan chan struct{} // it waits until the channel that it sends is closed
+	program string // the client
+	dir     string // of its state
+	client  atomic.Pointer[clientProcess]
+	network *badNetwork
+	left    atomic.Int64       // so many requests of the client pass before one waits
+	waiting chan chan struct{} // it waits until the channel that it sends is closed
 
 	did           []string
-	joins, resets atomic.Int64 // that the client told of
-	trades, sides int          // at the last comparison
+	joins         atomic.Int64     // that the client told of
+	states        chan clientState // that it has told
+	others        sync.Map         // the IDs of the orders of another program of its account
+	trades, sides int              // at the last comparison
+	lived         int              // comparisons with a client that got messages since it came back
 }
 
 func newHistory(t *testing.T, bin, program string, seed uint64) *history {
 	h := &history{
 		t: t, r: rand.New(rand.NewPCG(seed, 0x1ed6e4)), bin: bin, program: program,
-		data: t.TempDir(), dir: t.TempDir(), headers: map[string]int64{}, waiting: make(chan chan struct{}),
+		data: t.TempDir(), dir: t.TempDir(), headers: map[string]int64{}, waiting: make(chan chan struct{}), states: make(chan clientState, 1),
 	}
-	for i := range 100 {
+	for i := range 150 {
 		h.symbols = append(h.symbols, fmt.Sprintf("S%d", i))
 	}
 	h.floor, h.flags = newFloor(t, 0, nil, h.symbols...)
@@ -116,16 +121,7 @@ func newHistory(t *testing.T, bin, program string, seed uint64) *history {
 
 	// The client's requests come through a network that cuts its connections
 	// now and then, and then through a server that can have them wait.
-	addr := gate(t, &h.base, func(req *http.Request) {
-		n := h.requests.Add(1)
-		if r := rand.New(rand.NewPCG(seed, n)); r.IntN(2) == 0 {
-			// The symbol trades while the client is at work on it.
-			if symbol, ok := strings.CutPrefix(req.URL.Path, "/v1/trades/"); ok {
-				for range 1 + r.IntN(3) {
-					h.trade(r, symbol)
-				}
-			}
-		}
+	addr := gate(t, &h.base, func(*http.Request) {
 		if h.left.Add(-1) == 0 {
 			goOn := make(chan struct{})
 			h.waiting <- goOn
@@ -140,6 +136,7 @@ func newHistory(t *testing.T, bin, program string, seed uint64) *history {
 		postTo(h.floor.accounts[h.r.IntN(2)], h.engine.base+"/v1/orders", fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","price":%d,"qty":%d}`,
 			h.symbols[h.r.IntN(len(h.symbols))], []string{"buy", "sell"}[h.r.IntN(2)], 99+h.r.IntN(3), 1+h.r.IntN(9)))
 	}
+	h.come()
 	h.check()
 	return h
 }
@@ -157,8 +154,14 @@ func (h *history) startEngine(data string) {
 	h.base.Store(&h.engine.base)
 }
 
-func (h *history) startClient(addr string) *clientProcess {
-	return startClient(h.t, h.program, h.dir, addr, h.floor.accounts[0].Transport.(asKey).key)
+// come starts the client, unless it runs.
+func (h *history) come() {
+	if c := h.client.Load(); c != nil && c.cmd.ProcessState == nil {
+		return
+	}
+	c := startClient(h.t, h.program, h.dir, h.network.ln.Addr().String(), h.floor.accounts[0].Transport.(asKey).key)
+	h.client.Store(c)
+	go h.listen(c)
 }
 
 // segment returns the last segment of a symbol's log.
@@ -173,12 +176,6 @@ func (h *history) segment(symbol string) string {
 // live has the client run and the two accounts trade while a few things
 // happen, one after the other.
 func (h *history) live() {
-	come := func() {
-		c := h.startClient(h.network.ln.Addr().String())
-		h.client.Store(c)
-		go h.listen(c)
-	}
-	come()
 	stop := make(chan struct{})
 	var traders sync.WaitGroup
 	for range 4 {
@@ -213,23 +210,28 @@ func (h *history) live() {
 		if goOn != nil {
 			close(goOn)
 		}
-		if h.client.Load().cmd.ProcessState != nil {
-			come()
-		}
+		h.come()
+	}
+	if h.r.IntN(4) > 0 { // the client follows for a while, and nothing happens but trades
+		h.network.calm.Store(true)
+		time.Sleep(time.Duration(100+h.r.IntN(400)) * time.Millisecond)
 	}
 	close(stop)
 	traders.Wait()
-	h.client.Load().kill()
 }
 
-// listen counts what the client says it met.
+// listen takes what the client says.
 func (h *history) listen(c *clientProcess) {
 	for line := range c.lines {
-		switch {
-		case line == "following":
+		if strings.HasPrefix(line, "following") {
 			h.joins.Add(1)
-		case strings.Contains(line, ": reset, "):
-			h.resets.Add(1)
+		}
+		if said, ok := strings.CutPrefix(line, "?"); ok {
+			var s clientState
+			if err := json.Unmarshal([]byte(said), &s); err != nil {
+				h.t.Errorf("the client says %s: %v", said, err)
+			}
+			h.states <- s
 		}
 	}
 }
@@ -243,9 +245,14 @@ func (h *history) trade(r *rand.Rand, symbol string) {
 	order := fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","tif":%q,"price":%d,"qty":%d`,
 		symbol, []string{"buy", "sell"}[r.IntN(2)], []string{"gtc", "gtc", "gtc", "ioc"}[r.IntN(4)], 99+r.IntN(3), 1+r.IntN(9))
 	own := h.floor.accounts[0]
-	switch k := r.IntN(10); {
+	switch k := r.IntN(11); {
 	case k < 3:
 		postTo(h.floor.accounts[1], base+"/v1/orders", order+"}")
+	case k == 10: // another program of the account
+		var reply orderReply
+		if res := postTo(own, base+"/v1/orders", order+"}"); res.err == nil && json.Unmarshal(res.body, &reply) == nil {
+			h.others.Store(reply.Order.OrderID, true)
+		}
 	case k < 7:
 		_, _ = fmt.Fprintf(h.client.Load().stdin, "%s,\"client_id\":\"%x\"}\n", order, r.Uint64()) // it may be gone
 	default:
@@ -265,7 +272,7 @@ func (h *history) trade(r *rand.Rand, symbol string) {
 
 // happen does one thing to the client, the network or the engine.
 func (h *history) happen() {
-	what := []string{"network cut", "client killed", "engine killed", "logs cut", "logs cut", "restored", "restored", "backup"}[h.r.IntN(8)]
+	what := []string{"network cut", "network dead", "client killed", "engine killed", "logs cut", "logs cut", "restored", "restored", "backup"}[h.r.IntN(9)]
 	if what == "restored" && h.backup == "" {
 		what = "backup"
 	}
@@ -273,6 +280,8 @@ func (h *history) happen() {
 	switch what {
 	case "network cut":
 		h.network.cutAll()
+	case "network dead":
+		h.network.dieAll()
 	case "client killed":
 		if c := h.client.Load(); c.cmd.ProcessState == nil {
 			c.kill()
@@ -309,14 +318,6 @@ func (h *history) happen() {
 	}
 }
 
-// clientState is what the client keeps in state.json.
-type clientState struct {
-	Ledger map[string][]ownFill
-	Places map[string]string
-	Orders map[string]map[uint64]bool // true while it is open
-	Sent   map[string]json.RawMessage
-}
-
 // places returns the places of the client's account, as a stream that begins
 // now gives them.
 func (h *history) places() map[string]string {
@@ -350,8 +351,8 @@ func (h *history) places() map[string]string {
 	}
 }
 
-// check lets the client come back once more, and compares it with the engine
-// when it has been told of everything.
+// check compares the client with the engine as it runs, and again once it has
+// come back.
 func (h *history) check() {
 	h.t.Helper()
 	defer func() {
@@ -359,36 +360,40 @@ func (h *history) check() {
 			h.t.Logf("what happened: %s", strings.Join(h.did, ", "))
 		}
 	}()
-	c := h.startClient(strings.TrimPrefix(h.engine.base, "http://"))
-	for deadline := time.After(waitFor); ; {
-		var line string
-		select {
-		case line = <-c.lines:
-		case <-deadline:
-			h.t.Fatal("the client does not follow")
-		}
-		if line == "following" {
-			break
-		}
+	h.network.calm.Store(true)
+	defer h.network.calm.Store(false)
+	s := h.compare("as it runs", 1)
+	if s.Messages > 0 {
+		h.lived++
 	}
-	go h.listen(c)
-	want := h.places()
-	var got clientState
-	for deadline := time.Now().Add(waitFor); ; time.Sleep(10 * time.Millisecond) {
-		got = clientState{}
-		data, err := os.ReadFile(filepath.Join(h.dir, "state.json")) // Windows refuses it while the client replaces it
-		if err == nil {
-			err = json.Unmarshal(data, &got)
+	h.network.cutAll()
+	h.compare("when it has come back", s.Joins+1)
+}
+
+// ask returns what the client knows once it follows, for the time joins at
+// least, has an answer to every order and has been told of everything.
+func (h *history) ask(joins int) (s clientState) {
+	h.t.Helper()
+	for deadline := time.Now().Add(waitFor); ; time.Sleep(5 * time.Millisecond) {
+		_, _ = fmt.Fprintln(h.client.Load().stdin, "?")
+		select {
+		case s = <-h.states:
+		case <-time.After(waitFor):
+			h.t.Fatal("the client does not answer")
 		}
-		if err == nil && maps.Equal(got.Places, want) {
-			break
+		want := h.places()
+		if s.Follows && s.Joins >= joins && len(s.Sent) == 0 && maps.Equal(s.Places, want) {
+			return s
 		}
 		if time.Now().After(deadline) {
-			h.t.Fatalf("the client's places are\n%v, %v\nwant\n%v", got.Places, err, want)
+			h.t.Fatalf("the client says %+v\nand the places are %v", s, want)
 		}
 	}
-	c.kill()
+}
 
+func (h *history) compare(when string, joins int) clientState {
+	h.t.Helper()
+	got := h.ask(joins)
 	h.trades, h.sides = 0, 0
 	for i, symbol := range h.symbols {
 		op := h.floor.operator
@@ -398,7 +403,7 @@ func (h *history) check() {
 				h.t.Fatalf("the operator: %v", op.failed.Load())
 			}
 		}
-		var want, have int64
+		want := int64(0)
 		sign := map[string]int64{"buy": 1, "sell": -1}
 		for _, tr := range op.trades[i] {
 			h.trades++
@@ -411,30 +416,22 @@ func (h *history) check() {
 				h.sides++
 			}
 		}
-		for _, row := range got.Ledger[symbol] {
-			have += sign[row.Side] * row.Qty
-		}
-		if have != want {
-			h.t.Errorf("%s: the client's position is %d, and the engine's trades make %d", symbol, have, want)
+		if have := got.Positions[symbol]; have != want {
+			h.t.Errorf("%s, %s: the client's position is %d, and the engine's trades make %d", when, symbol, have, want)
 		}
 	}
-	var wantOpen, open []uint64
+	open := maps.Clone(got.Open)
 	for _, o := range listOrders(h.t, h.floor.accounts[0], h.engine.base) {
-		wantOpen = append(wantOpen, o.OrderID)
-	}
-	for _, orders := range got.Orders {
-		for id, is := range orders {
-			if is {
-				open = append(open, id)
-			}
+		if _, other := h.others.Load(o.OrderID); !open[o.OrderID] && !other {
+			h.t.Errorf("%s: order %d is open, and the client does not know it", when, o.OrderID)
 		}
+		delete(open, o.OrderID)
 	}
-	slices.Sort(wantOpen)
-	slices.Sort(open)
-	if !slices.Equal(open, wantOpen) || len(got.Sent) > 0 {
-		h.t.Errorf("the client has the open orders\n%v\nand no answer to %v, want\n%v", open, got.Sent, wantOpen)
+	if len(open) > 0 {
+		h.t.Errorf("%s: the client has the orders %v as open, and they are not", when, open)
 	}
 	if h.t.Failed() {
 		h.t.FailNow()
 	}
+	return got
 }
