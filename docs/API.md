@@ -534,7 +534,7 @@ func (s *state) take(symbol string, e event) {
 // readOrders reads the open orders of symbol, or of all if it is empty, and
 // looks up those that were open and no longer are. After a break that the
 // stream goes on from, it tells of what happened, and readOrders only finds
-// orders that the engine does not know any more.
+// orders that the engine does not know any more, or of which it lost a fill.
 func (s *state) readOrders(symbol string, goesOn bool) error {
 	open := map[uint64]bool{}
 	for next := ""; ; {
@@ -554,7 +554,7 @@ func (s *state) readOrders(symbol string, goesOn bool) error {
 		}
 		for _, o := range page.Orders {
 			open[o.OrderID] = true
-			if !goesOn {
+			if !goesOn || o.FilledQty < s.Open[o.OrderID].FilledQty { // lower: a crash undid the rest
 				s.Open[o.OrderID] = o // now, as the next page may not come
 				fmt.Printf("order %d is open, %d filled\n", o.OrderID, o.FilledQty)
 			}
