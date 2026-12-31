@@ -400,7 +400,7 @@ This program does all of the above. It sends the orders that you type, prints ea
 - Stopped after it printed the lines of a message and before it saved, it prints them again. If your program does more with a trade, do that in one transaction with the save.
 - It sends an order only while it follows. One that gets no answer is sent again as soon as it is back, whatever the market does by then ([what to do instead](#what-an-answer-says)).
 - Send every order of the account through it. It learns of others from the stream and the list, and after a `reset` it can miss their trades.
-- If it says `trades_dropped`, stop it and put the operator's row into `state.json`: `"Ledger": {"ACME": [{"trade_id": 118, "ts": 1730000000000000000, "side": "buy", "qty": 40}]}`. Until then it follows nothing.
+- If it says `trades_dropped`, stop it. In the `Ledger` of `state.json` put [the operator's row](#when-only-the-operator-knows) in place of those of the symbol: `"ACME": [{"trade_id": 118, "ts": 1730000000000000000, "side": "buy", "qty": 40}]`. Until then it follows nothing.
 - It writes the whole file for each message. If its own machine loses power, the file can lack the last order that it sent. A program for real money keeps this in a database.
 - It works on each message before it reads the next. If yours takes longer, read in one goroutine and work in another.
 

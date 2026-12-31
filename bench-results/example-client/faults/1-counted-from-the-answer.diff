@@ -1,0 +1,27 @@
+--- docs/API.md
++++ docs/API.md
+@@ -465,6 +465,11 @@
+ type answer struct {
+ 	Order  order
+ 	Orders []order
++	Events []struct {
++		trade
++		Type  string
++		Maker uint64 `json:"maker_id"`
++	}
+ 	Next   string
+ 	Trades []struct {
+ 		trade
+@@ -661,6 +666,12 @@
+ 	if delete(s.Sent, id); a.Order.OrderID != 0 {
+ 		s.Orders[a.Order.OrderID] = true
+ 	}
++	for _, e := range a.Events {
++		if e.Type == "trade" {
++			e.Told = true
++			s.add(a.Order.Symbol, e.trade)
++		}
++	}
+ 	fmt.Printf("%s: order %d %s\n", id, a.Order.OrderID, cmp.Or(a.Order.Status, a.Error.Code))
+ 	return s.save()
+ }

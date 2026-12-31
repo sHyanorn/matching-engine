@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -604,7 +604,7 @@
+ 		return s.readTrades(symbol)
+ 	}
+ 	for symbol := range s.Ledger {
+-		if t := s.last(symbol); t.TradeID != 0 && !t.Told {
++		if t := s.last(symbol); t.TradeID != 0 && !t.Told && false {
+ 			if err := s.readTrades(symbol); err != nil {
+ 				return err
+ 			}

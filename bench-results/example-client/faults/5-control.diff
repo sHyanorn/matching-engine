@@ -1,0 +1,197 @@
+--- docs/API.md
++++ docs/API.md
+@@ -424,6 +424,7 @@
+ 	"net/http"
+ 	"net/url"
+ 	"os"
++	"slices"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -434,22 +435,25 @@
+ 
+ // trade is a row of the ledger: one side of a trade.
+ type trade struct {
+-	TradeID uint64 `json:"trade_id"`
+-	TS      int64  `json:"ts"`
+-	OrderID uint64 `json:"order_id"` // 0 in a row from the operator
+-	Side    string `json:"side"`
+-	Price   int64  `json:"price"`
+-	Qty     int64  `json:"qty"`
+-	Told    bool   // by a fill
++	TradeID   uint64 `json:"trade_id"`
++	TS        int64  `json:"ts"`
++	OrderID   uint64 `json:"order_id"` // 0 in a row from the operator
++	Side      string `json:"side"`
++	Price     int64  `json:"price"`
++	Qty       int64  `json:"qty"`
++	Told      bool   // by a fill
++	FilledQty int64  `json:"filled_qty"`
+ }
+ 
+ func (t trade) same(u trade) bool { return t.TradeID == u.TradeID && t.TS == u.TS }
+ 
+ type order struct {
+-	OrderID  uint64 `json:"order_id"`
+-	ClientID string `json:"client_id"`
+-	Symbol   string `json:"symbol"`
+-	Status   string `json:"status"`
++	OrderID   uint64 `json:"order_id"`
++	ClientID  string `json:"client_id"`
++	Symbol    string `json:"symbol"`
++	Status    string `json:"status"`
++	Side      string `json:"side"`
++	FilledQty int64  `json:"filled_qty"`
+ }
+ 
+ type message struct {
+@@ -488,6 +492,9 @@
+ 	Open   map[uint64]string  // of those that are open, with their symbols
+ 	Sent   map[string]sent    // the orders without an answer, by client_id
+ 
++	Of   map[uint64]string // the symbols of all orders
++	Read map[uint64]bool   // those that were read by their ID
++
+ 	mu   sync.Mutex
+ 	conn *websocket.Conn // nil unless the program follows
+ }
+@@ -502,6 +509,7 @@
+ 	s := &state{
+ 		Ledger: map[string][]trade{}, Places: map[string]string{},
+ 		Orders: map[uint64]bool{}, Open: map[uint64]string{}, Sent: map[string]sent{},
++		Of: map[uint64]string{}, Read: map[uint64]bool{},
+ 	}
+ 	data, err := os.ReadFile("state.json")
+ 	if err == nil {
+@@ -560,10 +568,14 @@
+ 			switch e.Type {
+ 			case "fill":
+ 				s.Orders[e.OrderID] = true
++				s.Of[e.OrderID] = m.Symbol
+ 				e.Told = true
++				total := max(e.FilledQty, s.filled(m.Symbol, e.OrderID))
+ 				s.add(m.Symbol, e.trade)
++				s.count(order{OrderID: e.OrderID, Symbol: m.Symbol, Side: e.Side, FilledQty: total})
+ 			case "order":
+ 				s.Orders[e.Order.OrderID] = true
++				s.Of[e.Order.OrderID] = m.Symbol
+ 				delete(s.Open, e.Order.OrderID)
+ 				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
+ 			}
+@@ -597,11 +609,16 @@
+ 			return err
+ 		}
+ 	}
++	if symbol != "" {
++		if err := s.readTrades(symbol); err != nil {
++			return err
++		}
++	}
+ 	if err := s.readOrders(symbol); err != nil {
+ 		return err
+ 	}
+-	if symbol != "" {
+-		return s.readTrades(symbol)
++	if err := s.byID(symbol); err != nil || symbol != "" {
++		return err
+ 	}
+ 	for symbol := range s.Ledger {
+ 		if t := s.last(symbol); t.TradeID != 0 && !t.Told {
+@@ -660,6 +677,9 @@
+ 	}
+ 	if delete(s.Sent, id); a.Order.OrderID != 0 {
+ 		s.Orders[a.Order.OrderID] = true
++		if a.Order.Symbol != "" {
++			s.Of[a.Order.OrderID] = a.Order.Symbol
++		}
+ 	}
+ 	fmt.Printf("%s: order %d %s\n", id, a.Order.OrderID, cmp.Or(a.Order.Status, a.Error.Code))
+ 	return s.save()
+@@ -685,6 +705,10 @@
+ 		}
+ 		for _, o := range a.Orders {
+ 			s.Orders[o.OrderID] = true
++			s.Of[o.OrderID] = o.Symbol
++			if symbol != "" {
++				s.count(o)
++			}
+ 			open[o.OrderID] = o.Symbol
+ 		}
+ 		if next = a.Next; next == "" {
+@@ -722,9 +746,7 @@
+ 		}
+ 		for _, t := range a.Trades {
+ 			t.OrderID, t.Side = t.Taker, t.TakerSide
+-			s.add(symbol, t.trade)
+ 			t.OrderID, t.Side = t.Maker, map[string]string{"buy": "sell", "sell": "buy"}[t.TakerSide]
+-			s.add(symbol, t.trade)
+ 		}
+ 		if n == 0 || from.same(a.Trades[n-1].trade) {
+ 			return nil // there is nothing behind it
+@@ -733,6 +755,38 @@
+ 	}
+ }
+ 
++// byID reads the orders of symbol that are not open by their ID, or after a
++// break those of which it has counted something.
++func (s *state) byID(symbol string) error {
++	for id, of := range s.Of {
++		if symbol != "" && (of != symbol || s.Open[id] != "") {
++			continue
++		}
++		has := slices.ContainsFunc(s.Ledger[of], func(t trade) bool { return counted(t) && t.OrderID == id })
++		if symbol == "" && !has {
++			continue
++		}
++		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://%s/v1/orders/%d", engine, id), nil)
++		if err != nil {
++			return err
++		}
++		req.Header = header
++		res, err := client.Do(req)
++		if err != nil {
++			return err
++		}
++		o := order{OrderID: id, Symbol: of}
++		err = json.NewDecoder(res.Body).Decode(&o)
++		res.Body.Close()
++		if err != nil || res.StatusCode != http.StatusOK && res.StatusCode != http.StatusNotFound {
++			return fmt.Errorf("order %d: %s, %v", id, res.Status, err)
++		}
++		s.count(o)
++		s.Read[id] = true
++	}
++	return nil
++}
++
+ // last returns the last row of a ledger, a zero one if it has none.
+ func (s *state) last(symbol string) (t trade) {
+ 	if rows := s.Ledger[symbol]; len(rows) > 0 {
+@@ -760,6 +814,27 @@
+ 	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
+ }
+ 
++// A row without a trade_id, before all others, is what an order has filled
++// beyond its rows.
++func counted(t trade) bool { return t.TradeID == 0 }
++
++func (s *state) filled(symbol string, id uint64) (qty int64) {
++	for _, t := range s.Ledger[symbol] {
++		if t.OrderID == id {
++			qty += t.Qty
++		}
++	}
++	return qty
++}
++
++// count has o filled by what its status says.
++func (s *state) count(o order) {
++	s.Ledger[o.Symbol] = slices.DeleteFunc(s.Ledger[o.Symbol], func(t trade) bool { return counted(t) && t.OrderID == o.OrderID })
++	if more := o.FilledQty - s.filled(o.Symbol, o.OrderID); more > 0 {
++		s.Ledger[o.Symbol] = append([]trade{{OrderID: o.OrderID, Side: o.Side, Qty: more, Told: true}}, s.Ledger[o.Symbol]...)
++	}
++}
++
+ func (s *state) position(symbol string) (qty int64) {
+ 	for _, t := range s.Ledger[symbol] {
+ 		if t.Side == "buy" {

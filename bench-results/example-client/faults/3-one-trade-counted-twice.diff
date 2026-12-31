@@ -1,0 +1,15 @@
+--- docs/API.md
++++ docs/API.md
+@@ -752,8 +752,10 @@
+ 			return // the operator has counted it
+ 		}
+ 		if r.same(t) && r.OrderID == t.OrderID {
+-			rows[i].Told = r.Told || t.Told
+-			return
++			if t.Told == r.Told {
++				rows[i] = r
++				return
++			}
+ 		}
+ 	}
+ 	s.Ledger[symbol] = append(rows, t)
