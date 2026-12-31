@@ -2,12 +2,12 @@
 
 Three questions: does a stream of orders without a stop price run as fast as before, does it with 100,000 stop orders parked beside it, and how long do stop orders hold up their symbol when one trade reaches many of them?
 
-The run is from 2026-12-27, of 3a7c540 beside 7c320c8. **The line failed.**
+The run is from 2026-12-27, of 0727305 beside 3e9c5d1. **The line failed.**
 
 - **Without stop orders it held in the core and in the load test,** whose line looks at the p50 alone. It failed in the engine's benchmarks, where a program in the same process sends one command after the other: they take 2.1 to 6.9% longer.
 - **With 100,000 stop orders parked it held in the load test alone.** The core takes 3.3 and 7.8% longer, and the engine's benchmarks 13 to 29%.
 - **With 100,000 orders beside the load, parked or resting, the slowest answers over HTTP take about twice as long.** That is the garbage collector ([below](#the-tail-over-http)).
-- **One trade that reaches 10,000 stop orders holds up its symbol for 5 ms, or for 10 ms if each of them trades.** With 100,000 it is 94 and 159 ms, and with 1,000,000 it is 1.3 and 2.1 s. That is with 500 for each account, as D143 allows, on 2ff5b6c ([`many-2ff5b6c.txt`](many-2ff5b6c.txt), which `many.py` reads). With all of one account 3a7c540 took 4 and 9 ms for 10,000, and 85 and 132 ms for 100,000. All of this is inside the engine.
+- **One trade that reaches 10,000 stop orders holds up its symbol for 5 ms, or for 10 ms if each of them trades.** With 100,000 it is 94 and 159 ms, and with 1,000,000 it is 1.3 and 2.1 s. That is with 500 for each account, as D143 allows, on 6011711 ([`many-6011711.txt`](many-6011711.txt), which `many.py` reads). With all of one account 0727305 took 4 and 9 ms for 10,000, and 85 and 132 ms for 100,000. All of this is inside the engine.
 - **Over HTTP on a slower machine 1,000,000 took 1.9 s in one run where they rest, and 3.2 to 3.7 s in six where each trades.** A reader measured it, and [`over-http.txt`](over-http.txt) has the figures and how they were made. The benchmark on that machine takes 1.7 to 2.0 s and 2.6 to 3.6 s. Why HTTP takes longer was not found.
 
 **The cause:**
@@ -17,12 +17,12 @@ The run is from 2026-12-27, of 3a7c540 beside 7c320c8. **The line failed.**
 
 ## Once more, of 0.6.0 as it comes out
 
-All of the run was made again on 2026-12-31, of f9ff53c beside eba7839b, which is v0.5.0 ([`v0.6.0/summary.md`](v0.6.0/summary.md)). **The line failed again, and nowhere that it had held before.**
+All of the run was made again on 2026-12-31, of 7a6cb8e beside eba7839b, which is v0.5.0 ([`v0.6.0/summary.md`](v0.6.0/summary.md)). **The line failed again, and nowhere that it had held before.**
 
 - **Without stop orders** it held in the core (1.009 and 1.009 times as long), in the load test (0.971) and in two of the engine's three benchmarks (0.991 and 1.019). An order and a cancel with 100,000 others open took 1.029 times as long, with 0.980 to 1.051 as its interval.
 - **With 100,000 stop orders parked** it held in the load test alone (0.993). The core took 1.080 and 1.038 times as long, and the engine's benchmarks 1.042 to 1.207.
 - By the rule set before the run, the search below stands as the cause.
-- **The case over the line, with the global variables moved in each round too** ([`steps/v0.6.0.txt`](steps/v0.6.0.txt), 20 rounds of `steps.sh`, 6a7c3a3 beside eba7839b): 1.016 times as long (95%: 0.995 to 1.058), and 1.047 (1.032 to 1.071) without the garbage collector. The build of 2026-12-27 had 1.098 and 1.028. This has no line, and the one above stays failed.
+- **The case over the line, with the global variables moved in each round too** ([`steps/v0.6.0.txt`](steps/v0.6.0.txt), 20 rounds of `steps.sh`, b3d148d beside eba7839b): 1.016 times as long (95%: 0.995 to 1.058), and 1.047 (1.032 to 1.071) without the garbage collector. The build of 2026-12-27 had 1.098 and 1.028. This has no line, and the one above stays failed.
 - **What the line does not look at:** from an order to the push of its trade 100,000 parked orders took 1.26 times (95%: 1.16 to 1.34) as long at p99, in all 20 rounds, and 1.98 times (1.74 to 2.16) at p99.9. The run of 2026-12-27 had 1.04 and 2.21 on a faster machine.
 
 ## The second search: which commit, and why
@@ -31,9 +31,9 @@ All runs are of the case that failed most clearly: an order that rests and a can
 
 | Question | Answer | File |
 |---|---|---|
-| Which commit is the step? | 3a7c540, 1.049 times the one before it, with the same code in what runs. In 20 rounds more 1.056 (95%: 1.031 to 1.059) | `first.txt`, `pair.txt` |
+| Which commit is the step? | 0727305, 1.049 times the one before it, with the same code in what runs. In 20 rounds more 1.056 (95%: 1.031 to 1.059) | `first.txt`, `pair.txt` |
 | Is it the code? | No. A random layout moves the functions and leaves the global variables where they are. With those moved too in each round it is 1.012 (0.978 to 1.030) | `globals.txt` |
-| Which commit is it then? | bace847, stop orders in `book`: 1.085 (1.053 to 1.104). In all, 3a7c540 takes 1.098 times (1.053 to 1.133) as long as 7c320c8, and 1.028 (0.992 to 1.062) without the garbage collector | `globals.txt` |
+| Which commit is it then? | 19cac37, stop orders in `book`: 1.085 (1.053 to 1.104). In all, 0727305 takes 1.098 times (1.053 to 1.133) as long as 3e9c5d1, and 1.028 (0.992 to 1.062) without the garbage collector | `globals.txt` |
 | What is different there? | Threads sleep 1.083 times (1.055 to 1.111) as often. No structure changes its size class, and an operation allocates as much as before | `wakes.txt` |
 | Does small work do that? | Yes. A loop in the old code that takes 0.2 µs on one CPU takes 1.1 µs on four, with 1.165 times as many sleeps | `wakes.txt` |
 | Is that all of it? | No. Stop orders add 0.05 to 0.2 µs on one CPU in three runs, and 0.7 to 1.0 µs on four | `wakes.txt`, `pointer.txt`, `request.txt` |
@@ -44,7 +44,7 @@ All runs are of the case that failed most clearly: an order that rests and a can
 
 ## The tail over HTTP
 
-A reader found in the files of the registered run what its line does not look at: from an order to the push of its trade 100,000 parked orders take 2.21 times (95%: 2.10 to 2.40) as long at p99.9. `tail.sh` runs the load test on 2ff5b6c with nothing beside the load, with 100,000 orders parked, and with 100,000 resting at the same prices, by the rules in D139. [`tail.md`](tail.md) has the tables.
+A reader found in the files of the registered run what its line does not look at: from an order to the push of its trade 100,000 parked orders take 2.21 times (95%: 2.10 to 2.40) as long at p99.9. `tail.sh` runs the load test on 6011711 with nothing beside the load, with 100,000 orders parked, and with 100,000 resting at the same prices, by the rules in D139. [`tail.md`](tail.md) has the tables.
 
 | At p99.9 | None | Parked | Resting | Parked to none | Parked to resting |
 |---|---|---|---|---|---|
@@ -57,7 +57,7 @@ A reader found in the files of the registered run what its line does not look at
 
 ## Code kept for speed
 
-c679be4 checks a command by pointer, looks at two stop prices after a match in place of two trees, and has the few lines that follow a match twice, so that a new order does without a call. The core takes 4.6% less time with it at sd=5 (95%: 4.1 to 5.1%) and 3.8% less at sd=50 (3.2 to 4.3%). [`c679be4.txt`](c679be4.txt) is from `core.sh bace847 c679be4 20 c679be4.txt`, where before is the commit before it, also with stop orders.
+a05bad3 checks a command by pointer, looks at two stop prices after a match in place of two trees, and has the few lines that follow a match twice, so that a new order does without a call. The core takes 4.6% less time with it at sd=5 (95%: 4.1 to 5.1%) and 3.8% less at sd=50 (3.2 to 4.3%). [`a05bad3.txt`](a05bad3.txt) is from `core.sh 19cac37 a05bad3 20 a05bad3.txt`, where before is the commit before it, also with stop orders.
 
 [`summary.md`](summary.md) has the tables, and [`out`](out) the files that they are made of.
 
@@ -65,7 +65,7 @@ c679be4 checks a command by pointer, looks at two stop prices after a match in p
 
 The rule and the line of 1.02 are those of [D139](../../docs/DECISIONS.md), which was pushed before any run. This is how the scripts measure it.
 
-- Four cases: before is 7c320c8, the last commit without stop orders. Same is before once more, linked with another layout, and shows how far two runs of one program lie apart. After is the commit with stop orders. Parked is after with 100,000 stop orders, half of them buys 1,000 to 1,999 ticks above the middle of the load and half sells as far below, where no price of the load comes.
+- Four cases: before is 3e9c5d1, the last commit without stop orders. Same is before once more, linked with another layout, and shows how far two runs of one program lie apart. After is the commit with stop orders. Parked is after with 100,000 stop orders, half of them buys 1,000 to 1,999 ticks above the middle of the load and half sells as far below, where no price of the load comes.
 - **The core:** `core.sh BEFORE AFTER 20 OUT/core.txt`. The books of all four in one program, linked 20 times.
 - **The engine and the load test:** `run.sh BEFORE AFTER 20 OUT`. In each of 20 rounds the benchmarks run three times for each case, by turns, and the median counts. The load test runs once for each, at 10,000 requests/s, 2 s of warm-up and 10 s measured. A run that loadgen calls invalid takes its round out of the load test, and with more than 5 such rounds it has no figure.
 - **The engine on one CPU** has no line. On four CPUs a client and the symbol wake each other's threads with each command, and that can hide or make a loss ([`../amend`](../amend/README.md)). On one CPU what is left is the work of the code.

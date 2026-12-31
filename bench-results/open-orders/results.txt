@@ -12,7 +12,7 @@ open 1000000 client_id yes heap_per_order 495 heap_MB 495 rest_MB 848 peak_MB 19
 open 4000000 client_id no heap_per_order 315 heap_MB 1258 rest_MB 2127 peak_MB 5256 peak/heap 4.18 peak/rest 2.47 snapshot_MB 252
 open 4000000 client_id yes heap_per_order 494 heap_MB 1977 rest_MB 3099 peak_MB 8371 peak/heap 4.23 peak/rest 2.70 snapshot_MB 316
 
-# engine of 76a98e7, go1.27.5, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs, 16 GB, 2026-12-31, nothing beside it but short commands
+# engine of 782aaf1, go1.27.5, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 CPUs, 16 GB, 2026-12-31, nothing beside it but short commands
 open 1000000 client_id no heap_per_order 315 heap_MB 315 rest_MB 442 peak_MB 1300 peak/heap 4.13 peak/rest 2.94 snapshot_MB 69
 parked 1000000 client_id no heap_per_order 315 heap_MB 315 rest_MB 642 peak_MB 1288 peak/heap 4.09 peak/rest 2.01 snapshot_MB 77
 open 1000000 client_id yes heap_per_order 495 heap_MB 495 rest_MB 869 peak_MB 2018 peak/heap 4.08 peak/rest 2.32 snapshot_MB 80
@@ -39,5 +39,5 @@ open 4000000 client_id yes heap_per_order 494 heap_MB 1977 rest_MB 6973 peak_MB 
 # the last line in a run of its own, as the program was stopped after 30 minutes
 parked 4000000 client_id yes heap_per_order 494 heap_MB 1977 rest_MB 4070 peak_MB 8343 peak/heap 4.22 peak/rest 2.05 snapshot_MB 348
 
-# engine of 370e05d, before a snapshot had room for the parked orders from the start (D176), the same machine
+# engine of b14ae86, before a snapshot had room for the parked orders from the start (D176), the same machine
 parked 1000000 client_id no heap_per_order 315 heap_MB 315 rest_MB 449 peak_MB 1740 peak/heap 5.52 peak/rest 3.87 snapshot_MB 77

@@ -1,4 +1,4 @@
-# commit c886dfc, 4 CPUs, 5 processes
+# commit dd3c698, 4 CPUs, 5 processes
 # seed result comparisons after_messages trades sides subscriptions network_cut network_dead client_killed engine_killed logs_cut restored backup symbol_away triggers parked snapshots
 41 passed 16 6 2252 2237 37 2 3 4 1 14 8 13 0 174 2386 150
 42 passed 16 4 2543 1618 44 1 4 9 4 6 2 9 4 84 2059 150

@@ -2,7 +2,7 @@
 
 `run.py` starts the engine with its defaults and one symbol, sends orders of one account over HTTP that rest on 2,000 prices, and then orders that trade nothing until the next snapshot is written. Three rounds. All figures are in [`results.txt`](results.txt).
 
-## With stop orders, of 76a98e7
+## With stop orders, of 782aaf1
 
 Parked orders wait at 2,000 stop prices, in turns with resting ones:
 
@@ -19,7 +19,7 @@ Parked orders wait at 2,000 stop prices, in turns with resting ones:
 
 - **A parked order takes what a resting one does,** and a snapshot with 4 million takes the process no higher.
 - **At the most the process takes 3.9 to 4.8 times what is in use.** v0.5.0 had 4.0 to 4.4 on another machine, below.
-- **Before 76a98e7 a snapshot with 1,000,000 parked orders took 5.5 times,** as their list grew order by order ([D176](../../docs/DECISIONS.md)). `results.txt` has that run too.
+- **Before 782aaf1 a snapshot with 1,000,000 parked orders took 5.5 times,** as their list grew order by order ([D176](../../docs/DECISIONS.md)). `results.txt` has that run too.
 - The process at rest differs most, as Go gives memory back to the system when it sees fit.
 
 ## v0.5.0

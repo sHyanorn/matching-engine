@@ -1,4 +1,4 @@
-# commit 63b831d, 4 CPUs, 5 processes
+# commit 53e6538, 4 CPUs, 5 processes
 # seed result comparisons after_messages trades sides subscriptions network_cut network_dead client_killed engine_killed logs_cut restored backup symbol_away triggers parked snapshots
 2061 passed 16 5 1309 1417 26 3 2 4 1 5 4 5 2 126 2348 149
 2062 passed 16 4 1801 1545 43 3 8 3 3 9 7 10 6 101 3219 150
