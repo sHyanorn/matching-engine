@@ -85,7 +85,7 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 
 ##### What an answer says
 
-**An answer speaks only for the request that it answers.** If you sent a request twice and had no answer to the first one, that one can still be on its way when the second gets `409 halted` or `503 busy`. It can arrive later, and is then done. So:
+**An answer speaks only for the request that it answers.** If you sent a request twice and had no answer to the first one, that one can still be on its way when the second gets `409 halted` or `503 busy`. It can arrive later, and is then done. When the second gets `401 unauthorized` or `404 unknown_symbol`, the first can be done already. Send it again once the engine has your key or serves the symbol. So:
 
 - **A new order:** if you still want one, send it with the same `client_id`, also if its price or quantity is another now. Then only one is placed. A copy that comes later gets the status of that order if it asks for the same, and otherwise `409 client_id_reused`. If you want none, place one with the same `client_id` that cannot trade, `post_only` and far from the market, and cancel it.
 - **An amend:** send the one that you want now with the same number, or cancel the order. A copy that comes later gets `409 amend_stale` or `409 order_finished`.
@@ -100,7 +100,7 @@ An account does not trade with itself ([D095](DECISIONS.md)). A new order trades
               { "type": "canceled", "qty": 3, "reason": "self_trade", ... } ] }
 ```
 
-The resting order stays as it is. A FOK order that would reach one of its own account before it is filled is `rejected` with the same reason and trades nothing. An order that does not reach one rests as always, so an account can have orders on both sides. A `post_only` order that would reach one is rejected with `would_trade`. To move a price across your own order, amend or cancel that one first.
+The resting order stays as it is. A FOK order that would reach one of its own account before it is filled is `rejected` with the same reason and trades nothing. If all the orders that its price reaches do not add up to its quantity, those of its own account counted, the reason is `fok_unfillable`. An order that does not reach one rests as always, so an account can have orders on both sides. A `post_only` order that would reach one is rejected with `would_trade`. To move a price across your own order, amend or cancel that one first.
 
 An engine started with `-allow-self-trade` lets such orders trade, for a load test or to try the engine with one key. `make run` and `docker compose up` start it so.
 
@@ -591,15 +591,16 @@ func (a *account) send(id string, again bool) error {
 	switch code := r.Error.Code; {
 	case r.Order.Status == "open":
 		a.open[r.Order.ID] = true
-	case code == "log_failed", code == "halted" && again:
+	case code == "log_failed", again && (code == "halted" || code == "unknown_symbol"):
 		log.Printf("%s: %s, asking again after the next break", id, code)
 		return nil // it can still be done
-	case again && (code == "busy" || code == "internal" || code == "shutting_down"):
+	case again && (code == "busy" || code == "internal" || code == "shutting_down" || code == "unauthorized"):
 		return errors.New(r.Error.Message) // this says nothing of the earlier copy
 	}
 	delete(a.sent, id)
+	err = a.save() // before it is told, or a restart sends it again
 	fmt.Printf("%s: order %d %s%s\n", id, r.Order.ID, r.Order.Status, r.Error.Code)
-	return a.save()
+	return err
 }
 
 func (a *account) readOrders() error {
