@@ -584,6 +584,33 @@ func TestFollowWhileItTrades(t *testing.T) {
 	}
 }
 
+// TestFollowAfterNobodyDid: the only follower ends, an event comes, and another
+// follower begins, all before the feeder takes what was copied for the first.
+// The second is told of the event after that.
+func TestFollowAfterNobodyDid(t *testing.T) {
+	e := newTestEngine(t, Config{Symbols: []string{"A"}})
+	place1(t, e, 1, "A", book.Sell, 100, 10)
+	buy := func() { place1(t, e, 2, "A", book.Buy, 100, 1) }
+	first := follow(t, e, 1, nil, false)
+	first.mu.Lock() // holds the feeder up as it brings the first event
+	buy()
+	m := e.markets[0]
+	waitFor(t, "the feeder to take the first event", func() bool {
+		m.copies.Lock()
+		defer m.copies.Unlock()
+		return len(m.copies.order) == 0
+	})
+	buy()
+	first.Broke()
+	buy()
+	second := follow(t, e, 1, nil, false)
+	buy()
+	first.mu.Unlock()
+	if n := next(t, second); len(n.Events) != 1 || n.Events[0].Place.N != 4 || n.Events[0].Place.Position != -4 {
+		t.Errorf("told %+v, want the fourth fill", n)
+	}
+}
+
 // place1 places a limit order of account a on symbol and returns the result.
 func place1(t *testing.T, e *Engine, a Account, symbol string, side book.Side, price book.Price, qty book.Qty) Result {
 	t.Helper()
