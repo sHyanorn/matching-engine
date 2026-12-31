@@ -127,16 +127,25 @@ with 1,000 streams. Their files are in the history of this repository, at
 
 ## With the position of each account
 
-c736cd5 counts the position beside the place and says it in each message
-(D157). Without HTTP, against f0b6a6c and the lines of D134:
+The engine counts the position beside the place and says it in each message
+(D157). Without HTTP, against f0b6a6c and the lines of D134, 205c060, which has
+D158 and D159 too and ran with nothing beside it:
+
+| Figure | Streams | Before | Now | Median ratio | Smallest | Largest | Rounds | Line |
+|---|---|---|---|---|---|---|---|---|
+| Commands/s without HTTP | 0 | 1,046,097 | 1,039,876 | 1.006 | 0.928 | 1.114 | 20 | 0.98: held |
+| Commands/s without HTTP | 1,000 | 1,046,097 | 998,845 | 0.966 | 0.927 | 0.984 | 20 | 0.90: held |
+
+This run decides, as was settled before it. The first run, of c736cd5, had
+short commands beside it:
 
 | Figure | Streams | Before | Now | Median ratio | Smallest | Largest | Rounds | Line |
 |---|---|---|---|---|---|---|---|---|
 | Commands/s without HTTP | 0 | 999,368 | 977,863 | 0.981 | 0.861 | 1.023 | 20 | 0.98: held |
 | Commands/s without HTTP | 1,000 | 999,368 | 954,988 | 0.949 | 0.878 | 1.015 | 20 | 0.90: held |
 
-What the position alone changes, against ca98012, the last commit without it,
-with as many streams on both. This has no line:
+What the position alone changes, c736cd5 against ca98012, the last commit
+without it, with as many streams on both. This has no line:
 
 | Figure | Streams | Before | Now | Median ratio | Smallest | Largest | Rounds |
 |---|---|---|---|---|---|---|---|
@@ -150,8 +159,9 @@ with as many streams on both. This has no line:
 - This machine answers all of 60,000 requests/s without a stream, so that row
   can show no loss. The runs with 80,000 were added for that.
 - The tenth round without HTTP ran again, as a build had run beside it.
-- The files are in [`c736cd5`](c736cd5), [`c736cd5-ca98012`](c736cd5-ca98012)
-  and [`c736cd5-ca98012-80000`](c736cd5-ca98012-80000). Again:
+- The files are in [`205c060`](205c060), [`c736cd5`](c736cd5),
+  [`c736cd5-ca98012`](c736cd5-ca98012) and
+  [`c736cd5-ca98012-80000`](c736cd5-ca98012-80000). Again:
   `bench-results/account-stream/run.sh OUT full`, and with
   `BEFORE=ca98012 CASES='before none before-1000 1000'` in front, `ROUNDS=10`
   and `full`, `ROUNDS=5` and `rate`, and `RATE=80000 ROUNDS=5` and `rate`.
