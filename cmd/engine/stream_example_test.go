@@ -229,9 +229,9 @@ func (c *clientProcess) types(t *testing.T, name, side string, price, qty int) {
 }
 
 // gate passes the requests of a client on to the engine at base, each one
-// once before has returned, and returns its address. While base is empty
-// there is no engine.
-func gate(t *testing.T, base *atomic.Pointer[string], before func(r *http.Request)) (addr string) {
+// once before has returned, unless that has answered it, and returns its
+// address. While base is empty there is no engine.
+func gate(t *testing.T, base *atomic.Pointer[string], before func(w http.ResponseWriter, r *http.Request) (answered bool)) (addr string) {
 	forward := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			engine, err := url.Parse(*base.Load())
@@ -243,7 +243,9 @@ func gate(t *testing.T, base *atomic.Pointer[string], before func(r *http.Reques
 		ErrorLog: log.New(io.Discard, "", 0),
 	}
 	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		before(r)
+		if before(w, r) {
+			return
+		}
 		if *base.Load() == "" {
 			http.Error(w, "the engine is gone", http.StatusBadGateway)
 			return
@@ -258,12 +260,11 @@ func gate(t *testing.T, base *atomic.Pointer[string], before func(r *http.Reques
 
 // TestExampleClient runs the client of docs/API.md through what a random
 // history does not meet: what it prints, an order that trades while nobody
-// gets its answer and one that does not arrive, a reset while it follows, and
-// a symbol that the engine does not serve for a while.
+// gets its answer and one that does not arrive, and a reset while it follows.
 func TestExampleClient(t *testing.T) {
 	bin, data, dir := buildEngine(t), t.TempDir(), t.TempDir()
 	program := tellingClient(t)
-	f, flags := newFloor(t, 0, nil, symbol, "ZETA")
+	f, flags := newFloor(t, 0, nil, symbol)
 	own, other := f.accounts[0], f.accounts[1]
 	flags = append(flags, "-trades", "100")
 	p := startProcess(t, bin, data, flags...)
@@ -272,24 +273,25 @@ func TestExampleClient(t *testing.T) {
 	var sending atomic.Pointer[func(body string)] // called with each order of the client before it is passed on
 	pass := func(string) {}
 	sending.Store(&pass)
-	addr := gate(t, &base, func(r *http.Request) {
+	addr := gate(t, &base, func(_ http.ResponseWriter, r *http.Request) bool {
 		if r.Method == http.MethodPost {
 			body, _ := io.ReadAll(r.Body) // it is short, and the client may be gone
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			(*sending.Load())(string(body))
 		}
+		return false
 	})
 	start := func() *clientProcess { return startClient(t, program, dir, addr, own.Transport.(asKey).key) }
-	order := func(c *http.Client, symbol, side string, price, qty int) uint64 {
-		return place(t, c, p.base, fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","price":%d,"qty":%d}`, symbol, side, price, qty)).Order.OrderID
+	buy := func(qty int) {
+		place(t, other, p.base, fmt.Sprintf(`{"symbol":%q,"side":"buy","type":"limit","price":100,"qty":%d}`, symbol, qty))
 	}
 
 	c := start()
 	c.says(t, "following: positions map[] open orders map[]")
 	id := c.orders(t, "c1", "sell", 100, 10, "open")
-	order(other, symbol, "buy", 100, 3)
+	buy(3)
 	c.says(t, symbol+": position -3")
-	order(other, symbol, "buy", 100, 7)
+	buy(7)
 	c.says(t, fmt.Sprintf("order %d is filled", id), symbol+": position -10")
 
 	// The client is gone before it has the answer. It knows again of an order
@@ -312,7 +314,7 @@ func TestExampleClient(t *testing.T) {
 		c = start()
 		return <-c.lines
 	}
-	order(other, symbol, "buy", 100, 5)
+	buy(5)
 	if line := lose("c2", true); !strings.HasSuffix(line, " filled") {
 		t.Fatalf("the client says %q, want that c2 is filled", line)
 	}
@@ -342,49 +344,8 @@ func TestExampleClient(t *testing.T) {
 	c.comesTo(t, symbol+": reset, dropped")
 	c.says(t, symbol+": position -3015")
 	sending.Store(&pass)
-	last := c.state(t)
-	if delete(last.Open, near); len(last.Open) != 1 || last.Open[far] || last.Open[id] {
-		t.Errorf("after the reset the open orders are %v and %d, want c6 and that one", last.Open, near)
+	open := c.state(t).Open
+	if delete(open, near); len(open) != 1 || open[far] || open[id] {
+		t.Errorf("after the reset the open orders are %v and %d, want c6 and that one", open, near)
 	}
-
-	// The engine does not serve ZETA for a while. The position there holds.
-	order(other, "ZETA", "sell", 100, 1)
-	bought := order(own, "ZETA", "buy", 100, 1)
-	c.says(t, fmt.Sprintf("order %d is filled", bought), "ZETA: position 1")
-	away := t.TempDir()
-	for _, serves := range []bool{false, true} {
-		base.Store(new(string))
-		p.kill(t)
-		from, to, now := data, away, append([]string{"-symbols", symbol}, flags[2:]...)
-		if serves {
-			from, to, now = away, data, flags
-		}
-		files, err := filepath.Glob(filepath.Join(from, "ZETA.*"))
-		if err != nil || len(files) == 0 {
-			t.Fatalf("the files of ZETA: %v, %v", files, err)
-		}
-		for _, file := range files {
-			if err := os.Rename(file, filepath.Join(to, filepath.Base(file))); err != nil {
-				t.Fatal(err)
-			}
-		}
-		p = startProcess(t, bin, data, now...)
-		base.Store(&p.base)
-		for deadline := time.Now().Add(waitFor); ; {
-			s := c.state(t)
-			if s.Follows && s.Joins > last.Joins {
-				last = s
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the client does not come back: %+v", s)
-			}
-		}
-		if last.Positions["ZETA"] != 1 || last.Positions[symbol] != -3015 {
-			t.Errorf("served %v: positions %v, want 1 of ZETA and -3015 of %s", serves, last.Positions, symbol)
-		}
-	}
-	order(other, "ZETA", "buy", 100, 3)
-	order(own, "ZETA", "sell", 100, 3)
-	c.comesTo(t, "ZETA: position -2")
 }

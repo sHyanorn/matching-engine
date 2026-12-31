@@ -984,7 +984,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - For the test it waits 5 ms in place of 1 s before it comes back, and reads pages of 3 in place of 1,000
 - What a random history meets rarely has a test of its own, step by step. TestExampleClient holds the lines that the client prints, an order that trades while nobody gets its answer, trades that are no longer held, and one that is undone without a `reset`. TestExampleClientReadsTrades holds the end of the reading while a symbol goes on trading, trades lost between two pages, one side of a trade with itself, a `fill` that comes after a later trade was read, an order of another program, and an account whose old orders are forgotten while their trades are held. The last needs 25,600 ended orders on one symbol, too many for a random history
 - The tests of a cut between two pages and of many symbols are gone, as the histories have both
-- Update 2026-12-31: The client is that of D157 now, on 150 symbols, so that its positions come in more than one message. Another program sends orders for the account while it runs, and the network can also go dead without a word. The client is compared as it runs, once it has been told up to the engine's last place, and again when it has come back. TestExampleClientReadsTrades went with the steps that it held, and TestExampleClient has a `reset` while the client follows and a symbol that is not served for a while
+- Update 2026-12-31: The client is that of D157 now, on 150 symbols, so that its positions come in more than one message. Another program sends orders for the account while it runs, and the network can also go dead without a word. The client is compared as it runs, once it has been told up to the engine's last place, and again when it has come back. Now and then the engine does not serve a symbol for a while, and is busy when the client asks for it. TestExampleClientReadsTrades went with the steps that it held, and TestExampleClient has a `reset` while the client follows
 
 ## D156 An error that is about an order has its ID in a field
 - Date: 2026-12-31
@@ -1001,7 +1001,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - A trade of an account with itself adds nothing on either side. So the position is right also in a message that ends between the two fills
 - What a client can still get wrong, found before the code was written. The page and the example have an answer to each:
   - A crash or a backup can undo all events of an account on a symbol, and the symbol is then missing from `positions`. A client that only changes what it is told keeps the old number
-  - A symbol that the engine does not serve is missing too, and there the old number holds. `GET /v1/books/SYMBOL` tells the two apart. A `reset` with the reason `unknown_symbol` has no `position`
+  - A symbol that the engine does not serve is missing too, and there the old number holds. `GET /v1/books/SYMBOL` tells the two apart, and any other error than `unknown_symbol` tells nothing. A `reset` with the reason `unknown_symbol` has no `position`
   - An order can end before the client reads the answer that calls it open. So the messages wait while a request does
   - A crash can undo the end of an order, so the list of open orders replaces all that the client holds
   - A network can go dead without a word, and a client that only reads stays on its old position for ever. So it pings

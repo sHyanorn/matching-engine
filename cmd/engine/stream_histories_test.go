@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"math/rand/v2"
 	"net/http"
@@ -36,7 +37,9 @@ var (
 // from a backup, often while the client waits for an answer. After every few
 // of these the client's position on each symbol is what the engine's trades
 // add up to, and its open orders are the engine's: first those of the client
-// as it runs, and then those it has when it has come back once more.
+// as it runs, and then those it has when it has come back once more. Now and
+// then the engine then does not serve the last symbol for a while, and the
+// position there holds.
 func TestExampleClientHistories(t *testing.T) {
 	bin := buildEngine(t)
 	client := tellingClient(t,
@@ -90,6 +93,7 @@ type history struct {
 	client  atomic.Pointer[clientProcess]
 	network *badNetwork
 	left    atomic.Int64       // so many requests of the client pass before one waits
+	busy    atomic.Bool        // the next question for a book is refused
 	waiting chan chan struct{} // it waits until the channel that it sends is closed
 
 	did           []string
@@ -121,12 +125,18 @@ func newHistory(t *testing.T, bin, program string, seed uint64) *history {
 
 	// The client's requests come through a network that cuts its connections
 	// now and then, and then through a server that can have them wait.
-	addr := gate(t, &h.base, func(*http.Request) {
+	addr := gate(t, &h.base, func(w http.ResponseWriter, r *http.Request) bool {
+		if strings.HasPrefix(r.URL.Path, "/v1/books/") && h.busy.CompareAndSwap(true, false) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"code":"busy","message":"the engine is busy"}}`)
+			return true
+		}
 		if h.left.Add(-1) == 0 {
 			goOn := make(chan struct{})
 			h.waiting <- goOn
 			<-goOn
 		}
+		return false
 	})
 	h.network = newBadNetwork(t)
 	h.network.to.Store(&addr)
@@ -367,7 +377,45 @@ func (h *history) check() {
 		h.lived++
 	}
 	h.network.cutAll()
-	h.compare("when it has come back", s.Joins+1)
+	s = h.compare("when it has come back", s.Joins+1)
+	if h.r.IntN(4) == 0 {
+		h.did = append(h.did, "symbol away")
+		h.withdraw(s)
+	}
+}
+
+// withdraw has the engine not serve the last symbol, on which the client has
+// the position it says in s, and then serve it again. The client asks for
+// the symbol, and is first told that the engine is busy.
+func (h *history) withdraw(s clientState) {
+	h.t.Helper()
+	served, last := h.symbols, h.symbols[len(h.symbols)-1]
+	away, flags := h.t.TempDir(), h.flags
+	move := func(from, to string) {
+		files, err := filepath.Glob(filepath.Join(from, last+".*"))
+		if err != nil || len(files) == 0 {
+			h.t.Fatalf("the files of %s: %v, %v", last, files, err)
+		}
+		for _, file := range files {
+			if err := os.Rename(file, filepath.Join(to, filepath.Base(file))); err != nil {
+				h.t.Fatal(err)
+			}
+		}
+	}
+	h.killEngine()
+	move(h.data, away)
+	h.symbols, h.flags = served[:len(served)-1], append([]string{"-symbols", strings.TrimSuffix(flags[1], ","+last)}, flags[2:]...)
+	h.busy.Store(true)
+	h.startEngine(h.data)
+	got := h.compare("without "+last, s.Joins+1)
+	if got.Positions[last] != s.Positions[last] {
+		h.t.Fatalf("%s is not served, and the client's position there went from %d to %d", last, s.Positions[last], got.Positions[last])
+	}
+	h.killEngine()
+	move(away, h.data)
+	h.symbols, h.flags = served, flags
+	h.startEngine(h.data)
+	h.compare("with "+last+" again", got.Joins+1)
 }
 
 // ask returns what the client knows once it follows, for the time joins at
