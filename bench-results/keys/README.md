@@ -14,6 +14,47 @@ after the lookup of [D142](../../docs/DECISIONS.md), in ten rounds in turns
 after 0.086, 0.091 and 0.091 µs. It ran on 2026-12-27 on a cloud container
 with 4 CPUs (Intel Xeon @ 2.30GHz).
 
+## What an order costs once keys can be read again (D147)
+
+`orders-60/orders.txt`: 60 rounds in turns of `orders.sh` on 2026-12-31, on a
+cloud VM with 4 vCPUs. The median over the rounds of the ratio to the engine
+before (04e989d), with its range. `same` is a second copy of that engine, and
+says how much of a ratio is noise.
+
+| | p50 on one connection | CPU time with 16 |
+|---|---|---|
+| HTTP, now | 0.994 (0.907 to 1.194) | 0.999 (0.773 to 1.085) |
+| HTTP, same | 1.001 (0.935 to 1.075) | 0.992 (0.840 to 1.079) |
+| OE1, now | 1.006 (0.917 to 1.218) | 0.996 (0.909 to 1.349) |
+| OE1, same | 1.003 (0.920 to 1.166) | 1.000 (0.923 to 1.355) |
+
+All four are within the line of 1.02. An order took 129 µs over HTTP and 56 µs
+over OE1.
+
+`orders-30` is the first run. Its four ratios were 1.006, 1.011, 1.014 and
+1.020, and that of the second copy for the CPU time over OE1 was 1.019. So the
+last one lay on the line and could not be told from noise, and the run of 60
+rounds that the rule has for such a case followed. During the first one 16
+minutes of quiet connections were measured on the same machine.
+
+## What a removed key can still do (D145)
+
+`attack.txt`: 300 keys, each used in nine ways at once while the operator
+removes it (`attack.sh`, `attack/main.go`). After the answer to the reload no
+way did anything. Of 4,088,982 orders placed, the engine did 18,183 after the
+answer, the last one 2.24 ms after it: they came over OE1 and were in the queue
+by then. The operator's cancel of the account's orders, sent right after the
+answer, missed none of them.
+
+The same attack was run on engines with one fault planted in each:
+
+| Fault | What the attack found |
+|---|---|
+| A request asks for the pass only before its body is read | All 400 orders whose body came after the answer were done |
+| A stream does not end with its key | Its events went on, and it could subscribe |
+| A session of OE1 does not end with its key | It went on reading answers |
+| OE1 does not ask for the pass at each command | The cancel missed 833 orders in 50 rounds |
+
 ## Deliberate breaks
 
 Each diff in `checks/` applies to commit b6e218f and breaks one property

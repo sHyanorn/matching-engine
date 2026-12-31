@@ -1085,3 +1085,4 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-31
 - Decision: `bench-results/keys/orders.sh` times limit orders with ioc over HTTP and OE1 on three engines in turns, 30 rounds in one run: commit 04e989d (`before`), the same once more (`same`), and this version (`now`). For HTTP and for OE1, the median over the rounds of now/before may be at most 1.02, both for the p50 from order to answer on one connection and for the CPU time of the engine for an order with 16 connections
 - The run judges nothing if a median of same/before is outside 0.98 to 1.02. Then it is done again with 60 rounds
+- Result: held. The first run had 1.020 for the CPU time over OE1, on the line, and 1.019 for the second copy of the old engine. So the 60 rounds were run too: 0.994 and 1.006 for the p50 over HTTP and OE1, 0.999 and 0.996 for the CPU time ([`bench-results/keys`](../bench-results/keys/README.md))

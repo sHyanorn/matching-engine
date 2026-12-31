@@ -371,7 +371,8 @@ func (m *model) resume() {
 		m.ss.mu.Unlock()
 		k = []uint64{0, next + 1 + uint64(m.src.intn(3))}[m.src.intn(2)]
 	}
-	c := &conn{srv: m.srv, nc: nullConn{}, wake: make(chan struct{}, 1), readerDone: make(chan struct{})}
+	pass, _ := testKeys.Account(testKey)
+	c := &conn{srv: m.srv, nc: nullConn{}, wake: make(chan struct{}, 1), readerDone: make(chan struct{}), pass: pass}
 	m.ss.mu.Lock()
 	first, next := m.ss.heldFirstLocked(), m.ss.nextServerSeq
 	reason, _ := c.resumeLocked(m.ss, k)

@@ -62,6 +62,7 @@ idle)
 	cat "$out"
 	;;
 cut)
+	nginx=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' tls-trial-nginx-1)
 	for round in 1 2 3 4 5; do
 		for way in "1 engine:8080 engine:9000" "2 tls:nginx:443 tls:nginx:9443"; do
 			set -- $way
@@ -76,7 +77,7 @@ cut)
 		done
 		sleep 27
 		log > engine.log
-		say "round $round $(python3 "$here/cut.py" "$cut" < engine.log)"
+		say "round $round: $(python3 "$here/cut.py" "$cut" "$nginx" < engine.log)"
 		docker rm -f tls-trial-x-1 tls-trial-x-2 > /dev/null
 	done
 	;;
