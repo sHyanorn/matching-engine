@@ -1,18 +1,19 @@
-01-old-positions-kept: TestExampleClient passed, histories 0 passed 6 failed
-  as it runs, S118: the client's position is -3, and the engine's trades make 0
-02-reset-without-its-position: TestExampleClient failed, histories 6 passed 0 failed
+01-old-positions-kept: TestExampleClient passed, histories 2 passed 4 failed
+  as it runs, S122: the client's position is 3, and the engine's trades make 0
+02-reset-without-its-position: TestExampleClient failed, histories 3 passed 3 failed
   the client does not say "BTC-USD: position -3015"
+  the client says {Follows:true Places:map[S0:30:17068215979747772838 S1:21:879704706941859631 S10:29:15269492514209588187 S100:26:9873322079621580878 S101:29:1
 03-first-part-of-the-positions-lost: TestExampleClient passed, histories 0 passed 6 failed
-  when it has come back, S0: the client's position is 0, and the engine's trades make 1
+  as it runs, S3: the client's position is 0, and the engine's trades make 12
 04-dead-network-not-noticed: TestExampleClient passed, histories 4 passed 2 failed
-  the client says {Follows:true Places:map[S0:11:1339181702921301702 S1:2:3597441050512511290 S10:4:7194882090077538921 S100:7:12591043663073848920 S101:6:10792
+  the client says {Follows:true Places:map[S0:20:17527726320413250103 S1:15:8534108687833823164 S10:17:12131555784005272907 S100:23:4477152840045596447 S101:16:
 05-symbol-not-served-taken-for-0: TestExampleClient passed, histories 0 passed 6 failed
-  S149 is not served, and the client's position there went from 6 to 0
+  S149 is not served, and the client's position there went from 9 to 0
 06-open-orders-not-read-after-a-break: TestExampleClient passed, histories 0 passed 6 failed
-  as it runs: the client has the orders map[65597:true 131121:true 393351:true 655409:true 1245262:true 1638546:true 2228307:true 2752601:true 2949173:true 3539
+  as it runs: order 9175177 is open, and the client does not know it
 07-open-orders-added-to-the-old-ones: TestExampleClient failed, histories 0 passed 6 failed
   after the reset the open orders are map[524288:true 197263360:true] and 589824, want c6 and that one
-  as it runs: the client has the orders map[65597:true 131121:true 393351:true 655409:true 1245262:true 1638546:true 1835114:true 2228307:true 2752601:true 2949
+  as it runs: the client has the orders map[6029338:true 7274514:true 17236031:true 19398693:true 19988497:true 20054160:true 20643922:true 22020167:true 226755
 08-open-orders-not-read-after-a-reset: TestExampleClient failed, histories 6 passed 0 failed
   after the reset the open orders are map[524288:true 197263360:true] and 589824, want c6 and that one
 09-only-the-first-page: TestExampleClient passed, histories 0 passed 6 failed
@@ -20,9 +21,21 @@
 10-messages-overtake-an-answer: TestExampleClient failed, histories 0 passed 6 failed
   the client does not say "BTC-USD: reset, dropped"
   the client does not answer
-11-order-sent-before-it-is-saved: TestExampleClient failed, histories 6 passed 0 failed
+11-order-sent-before-it-is-saved: TestExampleClient failed, histories 5 passed 1 failed
   the client says "following: positions map[BTC-USD:-15] open orders map[]", want that c2 is filled
+  the client says {Follows:true Places:map[S0:37:11212541325708974442 S1:31:420199583993429157 S10:50:16149204151228435803 S100:32:2218923222897577579 S101:33:4
 12-order-without-an-answer-forgotten: TestExampleClient failed, histories 6 passed 0 failed
   the client says "following: positions map[BTC-USD:-15] open orders map[]", want that c2 is filled
 13-any-error-taken-for-0: TestExampleClient passed, histories 0 passed 6 failed
-  S149 is not served, and the client's position there went from -3 to 0
+  S149 is not served, and the client's position there went from -9 to 0
+14-parked-order-not-open: TestExampleClient failed, histories 0 passed 6 failed
+  the client has the open orders map[589824:true 197263360:true], want its parked order 197328896 too
+  as it runs: order 30101864448 is open, and the client does not know it
+15-no-room-taken-for-an-end: TestExampleClient failed, histories 6 passed 0 failed
+  the client says "c8: order 0 too_many_stops" of an order that has no room
+16-trigger-taken-for-an-end: TestExampleClient passed, histories 0 passed 6 failed
+  as it runs: order 42956685450 is open, and the client does not know it
+17-trade-counted-for-who-set-it-off: TestExampleClient passed, histories 0 passed 6 failed
+  as it runs, S13: the client's position is 1, and the engine's trades make 2
+18-positions-not-in-the-snapshot: TestExampleClient passed, histories 0 passed 6 failed
+  as it runs, S0: the client's position is 0, and the engine's trades make -1
