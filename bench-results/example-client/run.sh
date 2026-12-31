@@ -59,7 +59,7 @@ histories)
 				line = ""; split("", w)
 			}' "$tmp/$1.txt" > "$tmp/$1.rows"
 		cat "$tmp/$1.rows" >> "$out"
-		rm -rf "${tmp:?}/$1"*
+		rm -rf "${tmp:?}/$1" "$tmp/$1.txt" "$tmp/$1.rows"
 	}
 	export -f twenty
 	export tmp root out here
