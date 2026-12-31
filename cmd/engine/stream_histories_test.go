@@ -60,8 +60,8 @@ func TestExampleClientHistories(t *testing.T) {
 			for _, what := range h.did {
 				met[what]++
 			}
-			t.Logf("compared %d times: %d trades, %d sides the client's; %d subscriptions, %d resets, %d rows undone; %v",
-				rounds, h.trades, h.sides, h.joins.Load(), h.resets.Load(), h.undone.Load(), met)
+			t.Logf("compared %d times: %d trades, %d sides the client's; %d subscriptions, %d resets; %v",
+				rounds, h.trades, h.sides, h.joins.Load(), h.resets.Load(), met)
 		})
 	}
 }
@@ -90,9 +90,9 @@ type history struct {
 	left     atomic.Int64       // so many requests of the client pass before one waits
 	waiting  chan chan struct{} // it waits until the channel that it sends is closed
 
-	did                   []string
-	joins, resets, undone atomic.Int64 // that the client told of
-	trades, sides         int          // at the last comparison
+	did           []string
+	joins, resets atomic.Int64 // that the client told of
+	trades, sides int          // at the last comparison
 }
 
 func newHistory(t *testing.T, bin, program string, seed uint64) *history {
@@ -230,8 +230,6 @@ func (h *history) listen(c *clientProcess) {
 			h.joins.Add(1)
 		case strings.Contains(line, ": reset, "):
 			h.resets.Add(1)
-		case strings.Contains(line, " was undone, "):
-			h.undone.Add(1)
 		}
 	}
 }

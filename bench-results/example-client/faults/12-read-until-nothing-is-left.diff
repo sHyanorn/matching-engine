@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -769,7 +769,7 @@
+ 			t.OrderID, t.Side = t.Maker, map[string]string{"buy": "sell", "sell": "buy"}[t.TakerSide]
+ 			s.add(symbol, t.trade)
+ 		}
+-		if n == 0 || a.Trades[n-1].TradeID == a.LastTradeID { // the stream tells of those that come now
++		if n == 0 { // the stream tells of those that come now
+ 			fmt.Printf("%s: read the trades, position %d\n", symbol, s.position(symbol))
+ 			return nil
+ 		}

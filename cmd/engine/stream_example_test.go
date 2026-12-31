@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/sHyanorn/matching-engine/internal/auth"
 )
 
@@ -216,6 +218,51 @@ func (d *desk) client(before func(r *http.Request)) *clientProcess {
 	return startClient(d.T, d.program, d.dir, addr, d.f.accounts[0].Transport.(asKey).key)
 }
 
+// relay returns an address of the engine from which the client gets only the
+// first messages of the stream. It calls before once, when the client asks for
+// its open orders.
+func (d *desk) relay(messages int, before func()) (addr string) {
+	d.Helper()
+	engine, err := url.Parse(d.p.base)
+	if err != nil {
+		d.Fatal(err)
+	}
+	var once sync.Once
+	forward := httputil.NewSingleHostReverseProxy(engine)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/stream" {
+			if r.URL.Path == "/v1/orders" {
+				once.Do(before)
+			}
+			forward.ServeHTTP(w, r)
+			return
+		}
+		ctx := r.Context()
+		from, _, err := websocket.Dial(ctx, "ws://"+engine.Host+"/v1/stream", &websocket.DialOptions{HTTPClient: d.f.accounts[0]})
+		if err != nil {
+			return
+		}
+		defer func() { _ = from.CloseNow() }()
+		to, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = to.CloseNow() }()
+		_, data, err := to.Read(ctx) // the subscription
+		if err == nil {
+			err = from.Write(ctx, websocket.MessageText, data)
+		}
+		for i := 0; i < messages && err == nil; i++ {
+			if _, data, err = from.Read(ctx); err == nil {
+				err = to.Write(ctx, websocket.MessageText, data)
+			}
+		}
+		_, _, _ = to.Read(ctx) // until the client is gone
+	}))
+	d.Cleanup(s.CloseClientConnections)
+	return s.Listener.Addr().String()
+}
+
 // order places an order of account, and not through the client.
 func (d *desk) order(account int, side string, price, qty int) {
 	d.Helper()
@@ -324,7 +371,7 @@ func TestExampleClient(t *testing.T) {
 	if n, _ := fmt.Sscanf(line, "c2: order %d filled", &id); n != 1 {
 		t.Fatalf("the client says %q, want that c2 is filled", line)
 	}
-	c.says(t, "following", symbol+": reset, unknown_place", row(id, "buy", 5, -5))
+	c.says(t, "following", symbol+": reset, unknown_place", symbol+": read the trades, position -5")
 
 	// An order trades while the client is away, and the engine drops the trade.
 	id = c.orders(t, "c3", "sell", 2, "open")
@@ -345,7 +392,8 @@ func TestExampleClient(t *testing.T) {
 	}
 	d.operatorsRow("sell", 7)
 	c = d.client(nil)
-	c.says(t, "following", symbol+": reset, dropped")
+	read := symbol + ": read the trades, position -7"
+	c.says(t, read, "following", symbol+": reset, dropped", read)
 	id = c.orders(t, "c4", "sell", 2, "open")
 	d.order(2, "buy", 100, 2)
 	c.says(t, row(id, "sell", 2, -9), fmt.Sprintf("order %d is filled", id))
@@ -357,14 +405,14 @@ func TestExampleClient(t *testing.T) {
 		return strings.Replace(old, "]", fmt.Sprintf(`,{"trade_id":99,"ts":1,"order_id":%d,"side":"sell","qty":1}]`, id), 1)
 	})
 	c = d.client(nil)
-	c.says(t, symbol+": trade 99 was undone, position -9", "following")
+	c.says(t, symbol+": read the trades, position -9", "following")
 }
 
 // TestExampleClientReadsTrades has the client of docs/API.md read the public
 // trades after a reset, and holds one rule of the reading in each part.
 func TestExampleClientReadsTrades(t *testing.T) {
 	bin := buildEngine(t)
-	program, pages := exampleClient(t), exampleClient(t, "&limit=1000", "&limit=3")
+	program := exampleClient(t)
 
 	// It is done with the last trade that there was when it asked, so that it
 	// gets back to the stream before the engine closes the connection.
@@ -401,9 +449,10 @@ func TestExampleClientReadsTrades(t *testing.T) {
 		<-stopped
 	})
 
-	// Each page begins with the last trade of the one before.
+	// What the client has only read goes when it reads again, so a page from
+	// before a crash does no harm.
 	t.Run("of an engine that loses some between two pages", func(t *testing.T) {
-		d := newDesk(t, bin, pages)
+		d := newDesk(t, bin, exampleClient(t, "&limit=1000", "&limit=3"))
 		c := d.client(nil)
 		c.says(t, "following")
 		id := c.orders(t, "c1", "sell", 20, "open")
@@ -436,10 +485,7 @@ func TestExampleClientReadsTrades(t *testing.T) {
 			d.order(2, "buy", 100, 3)
 		}
 		close(crashed)
-		c.comesTo(t, fmt.Sprintf("%s: order %d sell 3 at 100, position -13", symbol, id))
-		c.comesTo(t, "following")
-		d.order(2, "buy", 100, 1)
-		c.comesTo(t, fmt.Sprintf("%s: order %d sell 1 at 100, position -14", symbol, id))
+		c.comesTo(t, symbol+": read the trades, position -13")
 	})
 
 	// The first trade of the answer counts: a message of the stream can end
@@ -456,7 +502,60 @@ func TestExampleClientReadsTrades(t *testing.T) {
 		d.edit("Ledger", func(old string) string { return old[:strings.LastIndex(old, ",{")] + "]}" })
 		d.losePlace()
 		c = d.client(nil)
-		c.comesTo(t, fmt.Sprintf("%s: order %d sell 5 at 100, position 0", symbol, id))
+		c.comesTo(t, symbol+": read the trades, position 0")
+	})
+
+	// The rows stand in the order of the trades. An order of another program
+	// can come to light only with its fill, after a later trade was read.
+	t.Run("before a fill of an earlier one", func(t *testing.T) {
+		d := newDesk(t, bin, program)
+		c := d.client(nil)
+		c.says(t, "following")
+		id := c.orders(t, "c1", "sell", 10, "open")
+		d.order(2, "buy", 100, 1)
+		c.says(t, fmt.Sprintf("%s: order %d sell 1 at 100, position -1", symbol, id))
+		d.saved(`"Told":true}`)
+		c.kill()
+		d.order(2, "buy", 100, 1)
+		d.losePlace()
+		c = d.client(nil)
+		c.comesTo(t, symbol+": read the trades, position -2")
+		d.saved(`"Told":false}`)
+		c.kill()
+
+		// Another program sells 1 while the client is about to read, and then
+		// c1 trades. The client gets no message after the first fill.
+		d.order(2, "buy", 99, 1)
+		seg := filepath.Join(d.data, symbol+".0000000000000001.seg")
+		var third os.FileInfo
+		var other orderReply
+		traded := make(chan error, 1)
+		c = startClient(t, program, d.dir, d.relay(2, func() {
+			res := postTo(d.f.accounts[0], d.p.base+"/v1/orders", fmt.Sprintf(`{"symbol":%q,"side":"sell","type":"limit","price":99,"qty":1}`, symbol))
+			err := json.Unmarshal(res.body, &other)
+			if err == nil {
+				third, err = os.Stat(seg)
+			}
+			postTo(d.f.accounts[1], d.p.base+"/v1/orders", fmt.Sprintf(`{"symbol":%q,"side":"buy","type":"limit","price":100,"qty":1}`, symbol))
+			traded <- err
+		}), d.f.accounts[0].Transport.(asKey).key)
+		c.comesTo(t, "following")
+		if err := <-traded; err != nil {
+			t.Fatal(err)
+		}
+		c.comesTo(t, fmt.Sprintf("%s: order %d sell 1 at 99, position -4", symbol, other.Order.OrderID))
+		d.saved(`"price":99,"qty":1,"Told":true}`)
+		c.kill()
+
+		d.p.kill(t)
+		if err := os.Truncate(seg, third.Size()); err != nil {
+			t.Fatal(err)
+		}
+		d.startEngine()
+		c = d.client(nil)
+		c.comesTo(t, "following")
+		d.order(2, "buy", 100, 2)
+		c.comesTo(t, fmt.Sprintf("%s: order %d sell 2 at 100, position -5", symbol, id))
 	})
 
 	// The engine has forgotten the old orders of the account and still has
@@ -487,7 +586,8 @@ func TestExampleClientReadsTrades(t *testing.T) {
 		}
 		d.operatorsRow("buy", 3)
 		c = d.client(nil)
-		c.says(t, "following", symbol+": reset, dropped")
+		read := symbol + ": read the trades, position 3"
+		c.says(t, read, "following", symbol+": reset, dropped", read)
 		id := c.orders(t, "c1", "sell", 1, "open")
 		d.order(2, "buy", 100, 1)
 		c.says(t, fmt.Sprintf("%s: order %d sell 1 at 100, position 2", symbol, id), fmt.Sprintf("order %d is filled", id))
@@ -504,7 +604,8 @@ func TestExampleClientReadsTrades(t *testing.T) {
 		d.order(1, "buy", 99, 1)
 		d.losePlace()
 		c = d.client(nil)
-		c.says(t, "following", symbol+": reset, unknown_place", "following", symbol+": reset, unknown_place")
+		read := symbol + ": read the trades, position 0"
+		c.says(t, "following", symbol+": reset, unknown_place", read, "following", symbol+": reset, unknown_place", read)
 		c.kill()
 		if log := c.stderr.String(); !strings.Contains(log, symbol+": 2 events of the account are not known here") {
 			t.Errorf("the client logged %q", log)

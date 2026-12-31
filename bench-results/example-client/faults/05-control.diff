@@ -1,14 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -427,6 +427,7 @@
- 	"net/http"
- 	"net/url"
- 	"os"
-+	"slices"
- 	"sync"
- 	"time"
- 
-@@ -436,22 +437,25 @@
+@@ -439,22 +439,25 @@
  
  // trade is a row of the ledger: one side of a trade.
  type trade struct {
@@ -18,14 +10,14 @@
 -	Side    string `json:"side"`
 -	Price   int64  `json:"price"`
 -	Qty     int64  `json:"qty"`
--	Told    bool   // by a fill
+-	Told    bool   // by a fill, and not only read
 +	TradeID   uint64 `json:"trade_id"`
 +	TS        int64  `json:"ts"`
 +	OrderID   uint64 `json:"order_id"` // 0 in a row from the operator
 +	Side      string `json:"side"`
 +	Price     int64  `json:"price"`
 +	Qty       int64  `json:"qty"`
-+	Told      bool   // by a fill
++	Told      bool   // by a fill, and not only read
 +	FilledQty int64  `json:"filled_qty"`
  }
  
@@ -45,7 +37,7 @@
  }
  
  type message struct {
-@@ -494,6 +498,8 @@
+@@ -497,6 +500,8 @@
  	Orders map[string]map[uint64]bool // by symbol, the ID of every order: true while it is open
  	Sent   map[string]sent            // the orders without an answer, by client_id
  
@@ -54,16 +46,7 @@
  	mu   sync.Mutex
  	conn *websocket.Conn // nil unless the program follows
  }
-@@ -507,7 +513,7 @@
- func main() {
- 	s := &state{
- 		Ledger: map[string][]trade{}, Places: map[string]string{},
--		Orders: map[string]map[uint64]bool{}, Sent: map[string]sent{},
-+		Orders: map[string]map[uint64]bool{}, Sent: map[string]sent{}, Read: map[uint64]bool{},
- 	}
- 	data, err := os.ReadFile("state.json")
- 	if err == nil {
-@@ -569,7 +575,9 @@
+@@ -568,7 +573,9 @@
  					s.note(m.Symbol, e.OrderID, true)
  				}
  				e.Told = true
@@ -73,7 +56,7 @@
  			case "order":
  				s.note(m.Symbol, e.Order.OrderID, false)
  				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
-@@ -589,7 +597,7 @@
+@@ -588,7 +595,7 @@
  	case "error":
  		return errors.New(m.Message)
  	}
@@ -82,7 +65,7 @@
  		return fmt.Errorf("%s: %d events of the account are not known here. If this comes again, ask the operator", m.Symbol, n)
  	}
  	if m.Place != "" {
-@@ -611,11 +619,23 @@
+@@ -610,11 +617,23 @@
  			return err
  		}
  	}
@@ -107,7 +90,7 @@
  	}
  	for symbol := range s.Ledger {
  		if t := s.last(symbol); t.TradeID != 0 && !t.Told {
-@@ -697,6 +717,9 @@
+@@ -696,6 +715,9 @@
  		for _, o := range a.Orders {
  			s.note(o.Symbol, o.OrderID, true)
  			open[o.OrderID] = true
@@ -117,18 +100,18 @@
  		}
  		if next = a.Next; next == "" {
  			break
-@@ -765,9 +788,7 @@
+@@ -765,9 +787,7 @@
+ 		from = trade{} // it holds
  		for _, t := range a.Trades {
- 			from = t.trade
  			t.OrderID, t.Side = t.Taker, t.TakerSide
 -			s.add(symbol, t.trade)
  			t.OrderID, t.Side = t.Maker, map[string]string{"buy": "sell", "sell": "buy"}[t.TakerSide]
 -			s.add(symbol, t.trade)
  		}
- 		if from.TradeID == a.LastTradeID {
- 			return nil // the stream tells of those that come now
-@@ -775,6 +796,35 @@
- 	}
+ 		if n == 0 || a.Trades[n-1].TradeID == a.LastTradeID { // the stream tells of those that come now
+ 			fmt.Printf("%s: read the trades, position %d\n", symbol, s.position(symbol))
+@@ -786,6 +806,35 @@
+ 	return s.last(symbol)
  }
  
 +// byID reads the ended orders of symbol by their ID, or after a break only
@@ -163,8 +146,8 @@
  // last returns the last row of a ledger, a zero one if it has none.
  func (s *state) last(symbol string) (t trade) {
  	if rows := s.Ledger[symbol]; len(rows) > 0 {
-@@ -802,6 +852,27 @@
- 	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
+@@ -819,6 +868,27 @@
+ 	}
  }
  
 +// A row without a trade_id, before all others, is what an order has filled
@@ -191,3 +174,11 @@
  func (s *state) position(symbol string) (qty int64) {
  	for _, t := range s.Ledger[symbol] {
  		if t.Side == "buy" {
+@@ -833,6 +903,7 @@
+ // load goes back to what was saved, whatever a message that failed has done.
+ func (s *state) load() error {
+ 	s.Ledger, s.Places = map[string][]trade{}, map[string]string{}
++	s.Read = map[uint64]bool{}
+ 	s.Orders, s.Sent = map[string]map[uint64]bool{}, map[string]sent{}
+ 	data, err := os.ReadFile("state.json")
+ 	if errors.Is(err, os.ErrNotExist) {

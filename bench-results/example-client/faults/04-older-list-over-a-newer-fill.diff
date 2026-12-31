@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -436,22 +436,25 @@
+@@ -439,22 +439,25 @@
  
  // trade is a row of the ledger: one side of a trade.
  type trade struct {
@@ -10,14 +10,14 @@
 -	Side    string `json:"side"`
 -	Price   int64  `json:"price"`
 -	Qty     int64  `json:"qty"`
--	Told    bool   // by a fill
+-	Told    bool   // by a fill, and not only read
 +	TradeID   uint64 `json:"trade_id"`
 +	TS        int64  `json:"ts"`
 +	OrderID   uint64 `json:"order_id"` // 0 in a row from the operator
 +	Side      string `json:"side"`
 +	Price     int64  `json:"price"`
 +	Qty       int64  `json:"qty"`
-+	Told      bool   // by a fill
++	Told      bool   // by a fill, and not only read
 +	FilledQty int64  `json:"filled_qty"`
  }
  
@@ -37,7 +37,7 @@
  }
  
  type message struct {
-@@ -494,8 +497,9 @@
+@@ -497,8 +500,9 @@
  	Orders map[string]map[uint64]bool // by symbol, the ID of every order: true while it is open
  	Sent   map[string]sent            // the orders without an answer, by client_id
  
@@ -49,7 +49,7 @@
  }
  
  var (
-@@ -575,6 +579,15 @@
+@@ -574,6 +578,15 @@
  				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
  			}
  		}
@@ -65,7 +65,7 @@
  	case "reset":
  		fmt.Printf("%s: reset, %s\n", m.Symbol, m.Reason)
  		if m.Reason == "unknown_symbol" {
-@@ -697,6 +710,7 @@
+@@ -696,6 +709,7 @@
  		for _, o := range a.Orders {
  			s.note(o.Symbol, o.OrderID, true)
  			open[o.OrderID] = true
@@ -73,8 +73,8 @@
  		}
  		if next = a.Next; next == "" {
  			break
-@@ -802,6 +816,23 @@
- 	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
+@@ -819,6 +833,23 @@
+ 	}
  }
  
 +// filled is what the rows of an order add up to.

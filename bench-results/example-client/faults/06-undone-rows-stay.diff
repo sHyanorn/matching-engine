@@ -1,12 +1,13 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -752,6 +752,9 @@
- 			return fmt.Errorf("%s: %s: %s (after trades_dropped, ask the operator)", symbol, code, a.Error.Message)
- 		}
- 		if from.TradeID != 0 && (len(a.Trades) == 0 || !from.same(a.Trades[0].trade)) {
+@@ -757,7 +757,9 @@
+ 			if from.OrderID == 0 {
+ 				return fmt.Errorf("%s: trade %d of the operator's row was undone: ask the operator again", symbol, from.TradeID)
+ 			}
+-			s.Ledger[symbol] = s.Ledger[symbol][:len(s.Ledger[symbol])-1]
 +			if from.TradeID != 0 {
 +				return nil
 +			}
- 			if last := s.last(symbol); from.same(last) {
- 				if last.OrderID == 0 {
- 					return fmt.Errorf("%s: trade %d of the operator's row was undone: ask the operator again", symbol, from.TradeID)
+ 			from = s.lastTold(symbol)
+ 			after = max(from.TradeID, 1) - 1
+ 			continue
