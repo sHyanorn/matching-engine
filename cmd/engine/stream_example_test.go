@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -13,8 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -113,17 +114,151 @@ func (c *clientProcess) says(t *testing.T, want ...string) {
 	}
 }
 
+// comesTo waits until the client says want, whatever it says before.
+func (c *clientProcess) comesTo(t *testing.T, want string) {
+	t.Helper()
+	for timeout := time.After(waitFor); ; {
+		select {
+		case got, more := <-c.lines:
+			if got == want {
+				return
+			}
+			if !more {
+				t.Fatalf("the client ended before it said %q", want)
+			}
+		case <-timeout:
+			t.Fatalf("the client does not say %q", want)
+		}
+	}
+}
+
 // orders has the client send an order at 100, and returns its ID.
 func (c *clientProcess) orders(t *testing.T, name, side string, qty int, status string) (id uint64) {
 	t.Helper()
-	if _, err := fmt.Fprintf(c.stdin, `{"symbol":%q,"side":%q,"type":"limit","price":100,"qty":%d,"client_id":%q}`+"\n", symbol, side, qty, name); err != nil {
-		t.Fatal(err)
-	}
+	c.types(t, name, side, qty)
 	line := <-c.lines
 	if n, _ := fmt.Sscanf(line, name+": order %d "+status, &id); n != 1 {
 		t.Fatalf("the client says %q of its order %s, want it %s", line, name, status)
 	}
 	return id
+}
+
+func (c *clientProcess) types(t *testing.T, name, side string, qty int) {
+	t.Helper()
+	if _, err := fmt.Fprintf(c.stdin, `{"symbol":%q,"side":%q,"type":"limit","price":100,"qty":%d,"client_id":%q}`+"\n", symbol, side, qty, name); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gate passes the requests of a client on to the engine at base, each one
+// once before has returned, and returns its address. While base is empty
+// there is no engine.
+func gate(t *testing.T, base *atomic.Pointer[string], before func(r *http.Request)) (addr string) {
+	forward := &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			engine, err := url.Parse(*base.Load())
+			if err != nil {
+				t.Error(err)
+			}
+			r.SetURL(engine)
+		},
+		ErrorLog: log.New(io.Discard, "", 0),
+	}
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		before(r)
+		if *base.Load() == "" {
+			http.Error(w, "the engine is gone", http.StatusBadGateway)
+			return
+		}
+		forward.ServeHTTP(w, r)
+	}))
+	s.Config.ErrorLog = forward.ErrorLog
+	s.Start()
+	t.Cleanup(s.CloseClientConnections)
+	return s.Listener.Addr().String()
+}
+
+// desk is an engine with one symbol, and a client of its account 1.
+type desk struct {
+	*testing.T
+	f       *floor
+	bin     string
+	flags   []string
+	data    string // the engine's directory
+	p       *process
+	base    atomic.Pointer[string]
+	program string
+	dir     string // the client's
+}
+
+func newDesk(t *testing.T, bin, program string, flags ...string) *desk {
+	d := &desk{T: t, bin: bin, data: t.TempDir(), program: program, dir: t.TempDir()}
+	d.f, d.flags = newFloor(t, 0, nil, symbol)
+	d.flags = append(d.flags, flags...)
+	d.startEngine()
+	return d
+}
+
+func (d *desk) startEngine() {
+	d.Helper()
+	d.p = startProcess(d.T, d.bin, d.data, d.flags...)
+	d.base.Store(&d.p.base)
+}
+
+// client starts the client. Its requests go through before, if there is one.
+func (d *desk) client(before func(r *http.Request)) *clientProcess {
+	d.Helper()
+	addr := strings.TrimPrefix(d.p.base, "http://")
+	if before != nil {
+		addr = gate(d.T, &d.base, before)
+	}
+	return startClient(d.T, d.program, d.dir, addr, d.f.accounts[0].Transport.(asKey).key)
+}
+
+// order places an order of account, and not through the client.
+func (d *desk) order(account int, side string, price, qty int) {
+	d.Helper()
+	place(d.T, d.f.accounts[account-1], d.p.base, fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","price":%d,"qty":%d}`, symbol, side, price, qty))
+}
+
+// saved waits until the client's state has what in it: it prints first.
+func (d *desk) saved(what string) {
+	d.Helper()
+	for deadline := time.Now().Add(waitFor); ; time.Sleep(time.Millisecond) {
+		data, err := os.ReadFile(filepath.Join(d.dir, "state.json"))
+		if strings.Contains(string(data), what) {
+			return
+		}
+		if time.Now().After(deadline) {
+			d.Fatalf("the client's state is %s, %v; want %s in it", data, err, what)
+		}
+	}
+}
+
+// edit changes a field of the state while the client is not running.
+func (d *desk) edit(field string, change func(old string) string) {
+	d.Helper()
+	path, state := filepath.Join(d.dir, "state.json"), map[string]json.RawMessage{}
+	data, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(data, &state)
+	}
+	if err == nil {
+		state[field] = json.RawMessage(change(string(state[field])))
+		data, err = json.Marshal(state)
+	}
+	if err == nil {
+		err = os.WriteFile(path, data, 0o600)
+	}
+	if err != nil {
+		d.Fatal(err)
+	}
+}
+
+// losePlace gives the client a place of a history that was undone.
+func (d *desk) losePlace() {
+	d.Helper()
+	d.edit("Places", func(string) string { return fmt.Sprintf(`{%q:"1:1"}`, symbol) })
 }
 
 // trade is what makes a trade the same one wherever it is read.
@@ -138,59 +273,23 @@ type trade struct {
 // has, after which the operator gives the position, and a trade that is
 // undone without a reset.
 func TestExampleClient(t *testing.T) {
-	client, bin, dir := exampleClient(t), buildEngine(t), t.TempDir()
-	f, flags := newFloor(t, 0, nil, symbol)
-	p := startProcess(t, bin, t.TempDir(), append(flags, "-trades", "4")...)
-	addr, key := strings.TrimPrefix(p.base, "http://"), f.accounts[0].Transport.(asKey).key
-	other := func(account int, side string, qty int) {
-		t.Helper()
-		place(t, f.accounts[account-1], p.base, fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","price":100,"qty":%d}`, symbol, side, qty))
+	d := newDesk(t, buildEngine(t), exampleClient(t), "-trades", "4")
+	row := func(id uint64, side string, qty, position int) string {
+		return fmt.Sprintf("%s: order %d %s %d at 100, position %d", symbol, id, side, qty, position)
 	}
-	path := filepath.Join(dir, "state.json")
-	saved := func(what string) { // it prints first
-		t.Helper()
-		for deadline := time.Now().Add(waitFor); ; time.Sleep(time.Millisecond) {
-			data, err := os.ReadFile(path)
-			if strings.Contains(string(data), what) {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the client's state is %s, %v; want %s in it", data, err, what)
-			}
-		}
-	}
-	edit := func(field, value string) { // the client is not running
-		t.Helper()
-		state := map[string]json.RawMessage{}
-		data, err := os.ReadFile(path)
-		if err == nil {
-			err = json.Unmarshal(data, &state)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		state[field] = json.RawMessage(value)
-		if data, err = json.Marshal(state); err == nil {
-			err = os.WriteFile(path, data, 0o600)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	c := startClient(t, client, dir, addr, key)
+	c := d.client(nil)
 	c.says(t, "following")
 	id := c.orders(t, "c1", "sell", 10, "open")
-	other(2, "buy", 3)
-	c.says(t, fmt.Sprintf("%s: order %d sell 3 at 100, position -3", symbol, id))
-	other(2, "buy", 7)
-	c.says(t, fmt.Sprintf("%s: order %d sell 7 at 100, position -10", symbol, id), fmt.Sprintf("order %d is filled", id))
-	saved(fmt.Sprintf(`{%q:"3:`, symbol))
+	d.order(2, "buy", 100, 3)
+	c.says(t, row(id, "sell", 3, -3))
+	d.order(2, "buy", 100, 7)
+	c.says(t, row(id, "sell", 7, -10), fmt.Sprintf("order %d is filled", id))
+	d.saved(fmt.Sprintf(`{%q:"3:`, symbol))
 	c.kill()
 
 	// The next order fills at once, and the client is gone before the answer.
-	other(2, "sell", 5)
-	engine, err := url.Parse(p.base)
+	d.order(2, "sell", 100, 5)
+	engine, err := url.Parse(d.p.base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,58 +303,170 @@ func TestExampleClient(t *testing.T) {
 		forward.ServeHTTP(w, r)
 	}))
 	t.Cleanup(network.Close)
-	c = startClient(t, client, dir, strings.TrimPrefix(network.URL, "http://"), key)
+	c = startClient(t, d.program, d.dir, strings.TrimPrefix(network.URL, "http://"), d.f.accounts[0].Transport.(asKey).key)
 	c.says(t, "following")
-	if _, err := fmt.Fprintf(c.stdin, `{"symbol":%q,"side":"buy","type":"limit","price":100,"qty":5,"client_id":"c2"}`+"\n", symbol); err != nil {
-		t.Fatal(err)
-	}
+	c.types(t, "c2", "buy", 5)
 	<-gone
-	edit("Places", fmt.Sprintf(`{%q:"3:3"}`, symbol)) // a place of a history that was undone
-	c = startClient(t, client, dir, addr, key)
-	if line := <-c.lines; !strings.HasPrefix(line, "c2: order ") || !strings.HasSuffix(line, " filled") {
+	d.losePlace()
+	c = d.client(nil)
+	line := <-c.lines
+	if n, _ := fmt.Sscanf(line, "c2: order %d filled", &id); n != 1 {
 		t.Fatalf("the client says %q, want that c2 is filled", line)
-	} else {
-		id, _ = strconv.ParseUint(strings.Fields(line)[2], 10, 64)
 	}
-	c.says(t, "following", symbol+": reset, unknown_place", fmt.Sprintf("%s: order %d buy 5 at 100, position -5", symbol, id))
+	c.says(t, "following", symbol+": reset, unknown_place", row(id, "buy", 5, -5))
 
 	// An order trades while the client is away, and the engine drops the trade.
 	id = c.orders(t, "c3", "sell", 2, "open")
-	other(2, "buy", 1)
-	c.says(t, fmt.Sprintf("%s: order %d sell 1 at 100, position -6", symbol, id))
-	saved(`"qty":1,"Told":true}`)
+	d.order(2, "buy", 100, 1)
+	c.says(t, row(id, "sell", 1, -6))
+	d.saved(`"qty":1,"Told":true}`)
 	c.kill()
 	for range 5 {
-		other(3, "buy", 1)
-		other(2, "sell", 1)
+		d.order(3, "buy", 100, 1)
+		d.order(2, "sell", 100, 1)
 	}
-	other(3, "buy", 1)
-	c = startClient(t, client, dir, addr, key)
+	d.order(3, "buy", 100, 1)
+	c = d.client(nil)
 	c.says(t, fmt.Sprintf("order %d is not open any more", id), "following", symbol+": reset, dropped", "following", symbol+": reset, dropped")
 	c.kill()
 	if log := c.stderr.String(); !strings.Contains(log, symbol+": trades_dropped: ") {
 		t.Errorf("the client logged %q", log)
 	}
 	var newest struct{ Trades []trade }
-	decode(t, get(t, f.accounts[0], p.base+"/v1/trades/"+symbol+"?limit=1"), &newest)
-	edit("Ledger", fmt.Sprintf(`{%q:[{"trade_id":%d,"ts":%d,"side":"sell","qty":7}]}`, symbol, newest.Trades[0].ID, newest.Trades[0].TS))
-	c = startClient(t, client, dir, addr, key)
+	decode(t, get(t, d.f.accounts[0], d.p.base+"/v1/trades/"+symbol+"?limit=1"), &newest)
+	d.edit("Ledger", func(string) string {
+		return fmt.Sprintf(`{%q:[{"trade_id":%d,"ts":%d,"side":"sell","qty":7}]}`, symbol, newest.Trades[0].ID, newest.Trades[0].TS)
+	})
+	c = d.client(nil)
 	c.says(t, "following", symbol+": reset, dropped")
 	id = c.orders(t, "c4", "sell", 2, "open")
-	other(2, "buy", 2)
-	c.says(t, fmt.Sprintf("%s: order %d sell 2 at 100, position -9", symbol, id), fmt.Sprintf("order %d is filled", id))
+	d.order(2, "buy", 100, 2)
+	c.says(t, row(id, "sell", 2, -9), fmt.Sprintf("order %d is filled", id))
 
 	// A crash undid a trade that no fill had told of, and there is no reset.
-	saved(`"qty":2,"Told":true}`)
+	d.saved(`"qty":2,"Told":true}`)
 	c.kill()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	undone := fmt.Sprintf(`"qty":2,"Told":true},{"trade_id":99,"ts":1,"order_id":%d,"side":"sell","qty":1}`, id)
-	if err := os.WriteFile(path, []byte(strings.Replace(string(data), `"qty":2,"Told":true}`, undone, 1)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c = startClient(t, client, dir, addr, key)
+	d.edit("Ledger", func(old string) string {
+		return strings.Replace(old, "]", fmt.Sprintf(`,{"trade_id":99,"ts":1,"order_id":%d,"side":"sell","qty":1}]`, id), 1)
+	})
+	c = d.client(nil)
 	c.says(t, symbol+": trade 99 was undone, position -9", "following")
+}
+
+// TestExampleClientReadsTrades has the client of docs/API.md read the public
+// trades after a reset, and holds one rule of the reading in each part.
+func TestExampleClientReadsTrades(t *testing.T) {
+	bin := buildEngine(t)
+	program, pages := exampleClient(t), exampleClient(t, "&limit=1000", "&limit=3")
+
+	// It is done with the last trade that there was when it asked, so that it
+	// gets back to the stream before the engine closes the connection.
+	t.Run("of a symbol that goes on trading", func(t *testing.T) {
+		d := newDesk(t, bin, program)
+		c := d.client(nil)
+		c.says(t, "following")
+		id := c.orders(t, "c1", "sell", 5, "open")
+		d.saved(fmt.Sprintf(`"%d":true`, id))
+		c.kill()
+		d.order(2, "buy", 100, 1)
+		d.losePlace()
+		stop, stopped := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+					postTo(d.f.accounts[1+i%2], d.p.base+"/v1/orders", fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","price":99,"qty":1}`, symbol, []string{"buy", "sell"}[i%2]))
+				}
+			}
+		}()
+		c = d.client(func(r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/v1/trades/") {
+				time.Sleep(100 * time.Millisecond) // it is far away
+			}
+		})
+		c.comesTo(t, symbol+": reset, unknown_place")
+		d.order(3, "buy", 100, 4)
+		c.comesTo(t, fmt.Sprintf("order %d is filled", id)) // only the stream says so
+		close(stop)
+		<-stopped
+	})
+
+	// Each page begins with the last trade of the one before.
+	t.Run("of an engine that loses some between two pages", func(t *testing.T) {
+		d := newDesk(t, bin, pages)
+		c := d.client(nil)
+		c.says(t, "following")
+		id := c.orders(t, "c1", "sell", 20, "open")
+		d.saved(fmt.Sprintf(`"%d":true`, id))
+		c.kill()
+		seg := filepath.Join(d.data, symbol+".0000000000000001.seg")
+		d.order(2, "buy", 100, 1)
+		first, err := os.Stat(seg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 4 {
+			d.order(2, "buy", 100, 1)
+		}
+		d.losePlace()
+		asked, crashed, n := make(chan struct{}), make(chan struct{}), atomic.Int64{}
+		c = d.client(func(r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/v1/trades/") && n.Add(1) == 2 {
+				close(asked)
+				<-crashed
+			}
+		})
+		<-asked
+		d.p.kill(t)
+		if err := os.Truncate(seg, first.Size()); err != nil {
+			t.Fatal(err)
+		}
+		d.startEngine()
+		for range 4 {
+			d.order(2, "buy", 100, 3)
+		}
+		close(crashed)
+		c.comesTo(t, fmt.Sprintf("%s: order %d sell 3 at 100, position -13", symbol, id))
+		c.comesTo(t, "following")
+		d.order(2, "buy", 100, 1)
+		c.comesTo(t, fmt.Sprintf("%s: order %d sell 1 at 100, position -14", symbol, id))
+	})
+
+	// The first trade of the answer counts: a message of the stream can end
+	// between the two fills of a trade of the account with itself.
+	t.Run("after one side of a trade with itself", func(t *testing.T) {
+		d := newDesk(t, bin, program, "-allow-self-trade")
+		c := d.client(nil)
+		c.says(t, "following")
+		id := c.orders(t, "c1", "sell", 5, "open")
+		c.orders(t, "c2", "buy", 5, "filled")
+		c.comesTo(t, fmt.Sprintf("%s: order %d sell 5 at 100, position 0", symbol, id))
+		d.saved(fmt.Sprintf(`{%q:"4:`, symbol))
+		c.kill()
+		d.edit("Ledger", func(old string) string { return old[:strings.LastIndex(old, ",{")] + "]}" })
+		d.losePlace()
+		c = d.client(nil)
+		c.comesTo(t, fmt.Sprintf("%s: order %d sell 5 at 100, position 0", symbol, id))
+	})
+
+	// The place counts an event that no order known to the client explains.
+	t.Run("with an order that another program of the account sent", func(t *testing.T) {
+		d := newDesk(t, bin, program)
+		c := d.client(nil)
+		c.says(t, "following")
+		d.saved(fmt.Sprintf(`"%d":true`, c.orders(t, "c1", "sell", 5, "open")))
+		c.kill()
+		d.order(2, "sell", 99, 1)
+		d.order(1, "buy", 99, 1)
+		d.losePlace()
+		c = d.client(nil)
+		c.says(t, "following", symbol+": reset, unknown_place", "following", symbol+": reset, unknown_place")
+		c.kill()
+		if log := c.stderr.String(); !strings.Contains(log, symbol+": 2 events of the account are not known here") {
+			t.Errorf("the client logged %q", log)
+		}
+	})
 }

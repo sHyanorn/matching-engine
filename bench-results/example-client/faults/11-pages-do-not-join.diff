@@ -1,0 +1,32 @@
+--- docs/API.md
++++ docs/API.md
+@@ -735,15 +735,19 @@
+ 
+ // readTrades makes the ledger of symbol agree with the public trades.
+ func (s *state) readTrades(symbol string) error {
++	next := uint64(0)
+ 	for from := s.last(symbol); ; {
+ 		var a answer // it has to begin with from
+-		if err := call(http.MethodGet, fmt.Sprintf("/v1/trades/%s?after=%d&limit=1000", symbol, max(from.TradeID, 1)-1), nil, &a); err != nil {
++		if err := call(http.MethodGet, fmt.Sprintf("/v1/trades/%s?after=%d&limit=1000", symbol, max(from.TradeID, 1)-1+next), nil, &a); err != nil {
+ 			return err
+ 		}
+ 		if code := a.Error.Code; code != "" && code != "unknown_trade" {
+ 			return fmt.Errorf("%s: %s: %s", symbol, code, a.Error.Message) // trades_dropped: ask the operator
+ 		}
+-		if from.TradeID != 0 && (len(a.Trades) == 0 || !from.same(a.Trades[0].trade)) {
++		if next == 1 && len(a.Trades) == 0 {
++			return nil
++		}
++		if next == 0 && from.TradeID != 0 && (len(a.Trades) == 0 || !from.same(a.Trades[0].trade)) {
+ 			if rows := s.Ledger[symbol]; from.same(s.last(symbol)) {
+ 				s.Ledger[symbol] = rows[:len(rows)-1]
+ 				fmt.Printf("%s: trade %d was undone, position %d\n", symbol, from.TradeID, s.position(symbol))
+@@ -761,6 +765,7 @@
+ 		if from.TradeID == a.LastTradeID {
+ 			return nil // the stream tells of those that come now
+ 		}
++		next = 1
+ 	}
+ }
+ 

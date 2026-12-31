@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -465,6 +465,11 @@
+@@ -466,6 +466,11 @@
  type answer struct {
  	Order  order
  	Orders []order
@@ -12,10 +12,10 @@
  	Next   string
  	Trades []struct {
  		trade
-@@ -661,6 +666,12 @@
- 	if delete(s.Sent, id); a.Order.OrderID != 0 {
- 		s.Orders[a.Order.OrderID] = true
+@@ -668,6 +673,12 @@
+ 		return errors.New(a.Error.Message) // it does not say what became of an earlier copy
  	}
+ 	delete(s.Sent, id)
 +	for _, e := range a.Events {
 +		if e.Type == "trade" {
 +			e.Told = true

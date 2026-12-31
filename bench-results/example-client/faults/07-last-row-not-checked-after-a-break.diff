@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -604,7 +604,7 @@
+@@ -614,7 +614,7 @@
  		return s.readTrades(symbol)
  	}
  	for symbol := range s.Ledger {

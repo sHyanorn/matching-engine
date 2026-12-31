@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -585,7 +585,7 @@
+ 	case "error":
+ 		return errors.New(m.Message)
+ 	}
+-	if n := s.unknown(m.Symbol, m.Place); n > 0 {
++	if n := s.unknown(m.Symbol, m.Place); n > 0 && false {
+ 		return fmt.Errorf("%s: %d events of the account are not known here. If this comes again, ask the operator", m.Symbol, n)
+ 	}
+ 	if m.Place != "" {

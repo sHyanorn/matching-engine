@@ -1,9 +1,9 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -713,6 +713,9 @@
+@@ -744,6 +744,9 @@
+ 			return fmt.Errorf("%s: %s: %s", symbol, code, a.Error.Message) // trades_dropped: ask the operator
  		}
- 		n := len(a.Trades)
- 		if from.TradeID != 0 && (n == 0 || !from.same(a.Trades[0].trade)) {
+ 		if from.TradeID != 0 && (len(a.Trades) == 0 || !from.same(a.Trades[0].trade)) {
 +			if from.TradeID != 0 {
 +				return nil
 +			}

@@ -5,17 +5,13 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
-	"log"
 	"maps"
 	"math/rand/v2"
 	"net/http"
-	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -45,15 +41,18 @@ func TestExampleClientHistories(t *testing.T) {
 		"time.Sleep(time.Second)", "time.Sleep(5 * time.Millisecond)",
 		`"limit": {"1000"}`, `"limit": {"3"}`,
 		"&limit=1000", "&limit=3")
-	n := *clientHistories
-	if testing.Short() {
+	n, rounds := *clientHistories, 8
+	switch {
+	case testing.Short():
 		n = 1
+	case runtime.GOOS == "windows": // to start a process takes much longer there
+		n, rounds = 1, 4
 	}
 	for i := range n {
 		seed := *clientSeed + uint64(i)
 		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
 			h := newHistory(t, bin, client, seed)
-			for range 8 {
+			for range rounds {
 				h.live()
 				h.check()
 			}
@@ -61,8 +60,8 @@ func TestExampleClientHistories(t *testing.T) {
 			for _, what := range h.did {
 				met[what]++
 			}
-			t.Logf("compared 8 times: %d trades, %d sides the client's; %d subscriptions, %d resets, %d rows undone; %v",
-				h.trades, h.sides, h.joins.Load(), h.resets.Load(), h.undone.Load(), met)
+			t.Logf("compared %d times: %d trades, %d sides the client's; %d subscriptions, %d resets, %d rows undone; %v",
+				rounds, h.trades, h.sides, h.joins.Load(), h.resets.Load(), h.undone.Load(), met)
 		})
 	}
 }
@@ -117,17 +116,7 @@ func newHistory(t *testing.T, bin, program string, seed uint64) *history {
 
 	// The client's requests come through a network that cuts its connections
 	// now and then, and then through a server that can have them wait.
-	forward := &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			engine, err := url.Parse(*h.base.Load())
-			if err != nil {
-				t.Error(err)
-			}
-			r.SetURL(engine)
-		},
-		ErrorLog: log.New(io.Discard, "", 0),
-	}
-	gate := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	addr := gate(t, &h.base, func(req *http.Request) {
 		n := h.requests.Add(1)
 		if r := rand.New(rand.NewPCG(seed, n)); r.IntN(2) == 0 {
 			// The symbol trades while the client is at work on it.
@@ -142,15 +131,17 @@ func newHistory(t *testing.T, bin, program string, seed uint64) *history {
 			h.waiting <- goOn
 			<-goOn
 		}
-		forward.ServeHTTP(w, req)
-	}))
-	gate.Config.ErrorLog = forward.ErrorLog
-	gate.Start()
-	t.Cleanup(gate.CloseClientConnections)
+	})
 	h.network = newBadNetwork(t)
-	addr := gate.Listener.Addr().String()
 	h.network.to.Store(&addr)
 	return h
+}
+
+// killEngine kills the engine. Nobody asks for it until the next one runs: on
+// Windows it takes seconds to be refused.
+func (h *history) killEngine() {
+	h.base.Store(new(string))
+	h.engine.kill(h.t)
 }
 
 func (h *history) startEngine(data string) {
@@ -241,6 +232,9 @@ func (h *history) listen(c *clientProcess) {
 // trade does one thing on symbol, if there is an engine.
 func (h *history) trade(r *rand.Rand, symbol string) {
 	base := *h.base.Load()
+	if base == "" {
+		return
+	}
 	order := fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","tif":%q,"price":%d,"qty":%d`,
 		symbol, []string{"buy", "sell"}[r.IntN(2)], []string{"gtc", "gtc", "gtc", "ioc"}[r.IntN(4)], 99+r.IntN(3), 1+r.IntN(9))
 	own := h.floor.accounts[0]
@@ -279,10 +273,10 @@ func (h *history) happen() {
 			c.kill()
 		}
 	case "engine killed":
-		h.engine.kill(h.t)
+		h.killEngine()
 		h.startEngine(h.data)
 	case "logs cut":
-		h.engine.kill(h.t)
+		h.killEngine()
 		for _, s := range h.symbols {
 			seg := h.segment(s)
 			info, err := os.Stat(seg)
@@ -298,7 +292,7 @@ func (h *history) happen() {
 		h.backup = "" // it can hold what was cut off
 		h.startEngine(h.data)
 	case "restored":
-		h.engine.kill(h.t)
+		h.killEngine()
 		h.startEngine(h.backup)
 		h.backup = ""
 	case "backup":
@@ -314,19 +308,8 @@ func (h *history) happen() {
 type clientState struct {
 	Ledger map[string][]ownFill
 	Places map[string]string
-	Open   map[uint64]string
+	Orders map[string]map[uint64]bool // true while it is open
 	Sent   map[string]json.RawMessage
-}
-
-func (h *history) state() (s clientState) {
-	data, err := os.ReadFile(filepath.Join(h.dir, "state.json"))
-	if err == nil {
-		err = json.Unmarshal(data, &s)
-	}
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return s
 }
 
 // places returns the places of the client's account, as a stream that begins
@@ -385,12 +368,19 @@ func (h *history) check() {
 	}
 	go h.listen(c)
 	want := h.places()
-	got := h.state()
-	for deadline := time.Now().Add(waitFor); !maps.Equal(got.Places, want); got = h.state() {
-		if time.Now().After(deadline) {
-			h.t.Fatalf("the client's places are\n%v\nwant\n%v", got.Places, want)
+	var got clientState
+	for deadline := time.Now().Add(waitFor); ; time.Sleep(10 * time.Millisecond) {
+		got = clientState{}
+		data, err := os.ReadFile(filepath.Join(h.dir, "state.json")) // Windows refuses it while the client replaces it
+		if err == nil {
+			err = json.Unmarshal(data, &got)
 		}
-		time.Sleep(10 * time.Millisecond)
+		if err == nil && maps.Equal(got.Places, want) {
+			break
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("the client's places are\n%v, %v\nwant\n%v", got.Places, err, want)
+		}
 	}
 	c.kill()
 
@@ -423,12 +413,21 @@ func (h *history) check() {
 			h.t.Errorf("%s: the client's position is %d, and the engine's trades make %d", symbol, have, want)
 		}
 	}
-	open := map[uint64]string{}
+	var wantOpen, open []uint64
 	for _, o := range listOrders(h.t, h.floor.accounts[0], h.engine.base) {
-		open[o.OrderID] = o.Symbol
+		wantOpen = append(wantOpen, o.OrderID)
 	}
-	if !maps.Equal(got.Open, open) || len(got.Sent) > 0 {
-		h.t.Errorf("the client has the open orders\n%v\nand none of %v answered, want\n%v", got.Open, got.Sent, open)
+	for _, orders := range got.Orders {
+		for id, is := range orders {
+			if is {
+				open = append(open, id)
+			}
+		}
+	}
+	slices.Sort(wantOpen)
+	slices.Sort(open)
+	if !slices.Equal(open, wantOpen) || len(got.Sent) > 0 {
+		h.t.Errorf("the client has the open orders\n%v\nand no answer to %v, want\n%v", open, got.Sent, wantOpen)
 	}
 	if h.t.Failed() {
 		h.t.FailNow()
