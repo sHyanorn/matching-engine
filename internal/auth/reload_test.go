@@ -41,9 +41,10 @@ func TestReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	passes := map[string]*Pass{"op": held(t, keys, op), "stays": held(t, keys, stays), "leaked": held(t, keys, leaked), "moved": held(t, keys, moved)}
+	by := held(t, keys, op)
+	passes := map[string]*Pass{"op": by, "stays": held(t, keys, stays), "leaked": held(t, keys, leaked), "moved": held(t, keys, moved)}
 	write(t, path, Line(Operator, op), Line(1, stays), Line(3, moved), Line(4, added))
-	c, err := keys.Reload()
+	c, err := keys.Reload(by)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +72,7 @@ func TestReload(t *testing.T) {
 			t.Errorf("%s: held by %d, %v; want %d, %v", name, a, ok, want.account, want.ok)
 		}
 	}
-	if c, err := keys.Reload(); err != nil || c.Added+c.Removed+len(c.Keyless) != 0 {
+	if c, err := keys.Reload(by); err != nil || c.Added+c.Removed+len(c.Keyless) != 0 {
 		t.Errorf("the same file again: %+v, %v; want no change", c, err)
 	}
 }
@@ -86,7 +87,7 @@ func TestReloadRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pass, line := held(t, keys, old), Line(2, next)
+	by, pass, line := held(t, keys, op), held(t, keys, old), Line(2, next)
 	for _, tc := range []struct{ name, file, want string }{
 		{"cut in a hash", Line(Operator, op) + "\n" + line[:40], "line 2: the hash is 38 hex digits, want 64"},
 		{"cut after an account", Line(Operator, op) + "\n2 ", "line 2: want 2 fields"},
@@ -94,14 +95,14 @@ func TestReloadRefuses(t *testing.T) {
 		{"no operator", line, ErrNoOperator.Error()},
 	} {
 		write(t, path, tc.file)
-		if c, err := keys.Reload(); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), line[2:10]) || c.Keys != 0 {
+		if c, err := keys.Reload(by); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), line[2:10]) || c.Keys != 0 {
 			t.Errorf("%s: Reload = %+v, %v; want an error with %q and without the hash", tc.name, c, err, tc.want)
 		}
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := keys.Reload(); !errors.Is(err, os.ErrNotExist) {
+	if _, err := keys.Reload(by); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("without the file: %v", err)
 	}
 	if held(t, keys, old) != pass || pass.Context().Err() != nil {
@@ -123,14 +124,14 @@ func TestReloadWaitsForUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pass := held(t, keys, leaked)
+	by, pass := held(t, keys, op), held(t, keys, leaked)
 	if !pass.Use() {
 		t.Fatal("a configured key cannot be used")
 	}
 	write(t, path, Line(Operator, op))
 	returned := make(chan error, 1)
 	go func() {
-		_, err := keys.Reload()
+		_, err := keys.Reload(by)
 		returned <- err
 	}()
 	ended, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -166,5 +167,29 @@ func TestReloadWaitsForUse(t *testing.T) {
 	}
 	if pass.Use() {
 		t.Error("a removed key can be used")
+	}
+}
+
+// TestReloadByARemovedKey: a Reload that an operator's key has asked for, and
+// that comes to its turn after another one has removed the key, reads nothing.
+func TestReloadByARemovedKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys")
+	old, next, added := NewKey(), NewKey(), NewKey()
+	write(t, path, Line(Operator, old), Line(Operator, next))
+	keys, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := held(t, keys, old)
+	write(t, path, Line(Operator, next))
+	if _, err := keys.Reload(held(t, keys, next)); err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, Line(Operator, next), Line(1, added))
+	if c, err := keys.Reload(by); !errors.Is(err, ErrRemoved) {
+		t.Errorf("Reload = %+v, %v; want %v", c, err, ErrRemoved)
+	}
+	if _, ok := keys.Holder(added); ok {
+		t.Error("a removed key had the file read")
 	}
 }

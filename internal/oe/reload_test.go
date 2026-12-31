@@ -4,7 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
+	"time"
+	"weak"
 
 	"github.com/sHyanorn/matching-engine/internal/auth"
 )
@@ -60,7 +64,8 @@ func TestRemovedKeyEndsItsConnections(t *testing.T) {
 func removableKey(t *testing.T, key auth.Key) (keys *auth.Keys, remove func()) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "keys")
-	stay := auth.Line(auth.Operator, auth.NewKey()) + "\n" + auth.Line(1, testKey) + "\n"
+	operator := auth.NewKey()
+	stay := auth.Line(auth.Operator, operator) + "\n" + auth.Line(1, testKey) + "\n"
 	write := func(file string) {
 		if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
 			t.Fatal(err)
@@ -71,18 +76,20 @@ func removableKey(t *testing.T, key auth.Key) (keys *auth.Keys, remove func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	by, _ := keys.Operator(operator)
 	return keys, func() {
 		t.Helper()
 		write(stay)
-		if _, err := keys.Reload(); err != nil {
+		if _, err := keys.Reload(by); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
 // TestRemovedKeyLeavesTheSession: a frame that the connection of a removed key
-// has read already, and takes up after the reload, changes nothing. A Logout
-// would end the session for the owner too, who can resume it with another key.
+// has read already, and takes up after the reload, changes nothing, whichever
+// of all types it has. A Logout would end the session for the owner too, who
+// can resume it with another key.
 func TestRemovedKeyLeavesTheSession(t *testing.T) {
 	leaked := auth.NewKey()
 	keys, remove := removableKey(t, leaked)
@@ -90,11 +97,23 @@ func TestRemovedKeyLeavesTheSession(t *testing.T) {
 	c := attached(t, NewServer(ServerOptions{Engine: fe, Keys: keys, Symbols: testSymbols}))
 	c.pass, _ = keys.Account(leaked) // and nothing ends c: it is slow to learn of the reload
 	remove()
-	for _, f := range []frame{buyOrder(1), Ping{ClientSeq: 1}, Logout{}} {
-		b := f.Append(nil)
-		if err := c.handle(Type(b[2]), b[HeaderSize:]); !errors.Is(err, errKeyRemoved) {
-			t.Errorf("%T: %v, want %v", f, err, errKeyRemoved)
+	types := 0
+	for b := range 256 {
+		size, known := bodySize(Type(b))
+		if !known {
+			continue
 		}
+		types++
+		body := make([]byte, size)
+		if size > 0 {
+			body[0] = 1 // the client_seq that is next, where there is one
+		}
+		if err := c.handle(Type(b), body); !errors.Is(err, errKeyRemoved) {
+			t.Errorf("type %q: %v, want %v", rune(b), err, errKeyRemoved)
+		}
+	}
+	if types < 10 {
+		t.Errorf("only %d types of frames were tried", types)
 	}
 	if ss := c.ss; fe.taken() != 0 || ss.lastClientSeq != 0 || ss.drain != drainNone {
 		t.Errorf("the engine took %d commands, and the session has client_seq %d and drain %d; want none of it", fe.taken(), ss.lastClientSeq, ss.drain)
@@ -127,4 +146,71 @@ func TestRemovedKeySendsNothing(t *testing.T) {
 			t.Fatalf("the engine took %d commands of the removed key after the reload", n-then)
 		}
 	}
+}
+
+// TestRemovedKeyTakesNoSession: clients that log in with a key again and again
+// while it is removed do not take the session from the owner, who resumes it
+// after the reload with another key.
+func TestRemovedKeyTakesNoSession(t *testing.T) {
+	for range 20 {
+		leaked := auth.NewKey()
+		keys, remove := removableKey(t, leaked)
+		srv := NewServer(ServerOptions{Engine: &fakeEngine{}, Keys: keys, Symbols: testSymbols})
+		c := attached(t, srv)
+		ss := c.ss
+		close(c.readerDone) // it has no reader that a Login would wait for
+		dial := func(key auth.Key) (*conn, error) {
+			c := &conn{srv: srv, nc: sinkConn{}, wake: make(chan struct{}, 1), readerDone: make(chan struct{})}
+			close(c.readerDone)
+			return c, c.login(Login{Version: Version, Key: key, Session: ss.id, NextServerSeq: 1})
+		}
+		var thieves sync.WaitGroup
+		for range 50 {
+			thieves.Go(func() {
+				for err := error(nil); err == nil; { // each takes the session from the one before
+					_, err = dial(leaked)
+				}
+			})
+		}
+		remove()
+		owner, err := dial(testKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		thieves.Wait()
+		ss.mu.Lock()
+		if ss.cur != owner {
+			t.Error("a Login with the removed key took the session after the reload")
+		}
+		owner.abortLocked(errEnd) // ends its writer
+		ss.mu.Unlock()
+		if t.Failed() {
+			return
+		}
+	}
+}
+
+// sinkConn is a connection whose client takes everything.
+type sinkConn struct{ nullConn }
+
+func (sinkConn) Write(b []byte) (int, error)      { return len(b), nil }
+func (sinkConn) SetWriteDeadline(time.Time) error { return nil }
+
+// TestEndedConnectionIsForgotten: a key that stays does not hold the
+// connections that it had.
+func TestEndedConnectionIsForgotten(t *testing.T) {
+	srv, addr := startServer(t, ServerOptions{Engine: &fakeEngine{}, ResumeWindow: time.Millisecond})
+	a := dial(t, addr)
+	a.login()
+	var held weak.Pointer[conn]
+	srv.mu.Lock()
+	for c := range srv.conns {
+		held = weak.Make(c)
+	}
+	srv.mu.Unlock()
+	_ = a.c.Close()
+	waitFor(t, "the end of the connection, and nothing that holds it", func() bool {
+		runtime.GC()
+		return held.Value() == nil
+	})
 }

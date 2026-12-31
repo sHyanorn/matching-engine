@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -22,12 +23,20 @@ const maxWait = 60
 // serves none of its routes.
 func (s *Server) OperatorHandler() http.Handler {
 	mux := http.NewServeMux()
-	s.handle(mux, "GET /v1/operator/trades/{symbol}", s.operator(s.settledTrades))
-	s.handle(mux, "POST /v1/operator/cancel", s.operator(s.cancelOpen))
-	s.handle(mux, "POST /v1/operator/halt", s.operator(s.halt(true)))
-	s.handle(mux, "POST /v1/operator/resume", s.operator(s.halt(false)))
-	s.handle(mux, "POST /v1/operator/reload-keys", s.operator(s.reloadKeys))
+	for _, r := range s.operatorRoutes() {
+		s.handle(mux, r.pattern, s.operator(r.h))
+	}
 	return withJSONErrors(mux)
+}
+
+func (s *Server) operatorRoutes() []keyedRoute {
+	return []keyedRoute{
+		{"GET /v1/operator/trades/{symbol}", s.settledTrades},
+		{"POST /v1/operator/cancel", s.cancelOpen},
+		{"POST /v1/operator/halt", s.halt(true)},
+		{"POST /v1/operator/resume", s.halt(false)},
+		{"POST /v1/operator/reload-keys", s.reloadKeys},
+	}
 }
 
 // operator lets a request through to h only if it presents a key of the
@@ -51,9 +60,13 @@ func (s *Server) operator(h func(http.ResponseWriter, *http.Request, *auth.Pass)
 // reloadKeys reads the keys file again (D144). Once it has answered, a key
 // that is no longer in the file does nothing. That can be the key of this
 // very request, so its pass is not in use here: the reload would wait for it.
-func (s *Server) reloadKeys(w http.ResponseWriter, r *http.Request, _ *auth.Pass) {
-	c, err := s.opts.Keys.Reload()
+func (s *Server) reloadKeys(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
+	c, err := s.opts.Keys.Reload(pass)
 	extendWriteDeadline(w, r)
+	if errors.Is(err, auth.ErrRemoved) {
+		unauthorized(w)
+		return
+	}
 	if err != nil {
 		s.opts.Logger.Error("the keys file is refused and the keys stay as they were; the engine does not start with this file", "err", err)
 		writeError(w, http.StatusConflict, "keys_refused", fmt.Sprintf("%v; the keys stay as they were, but the engine does not start with this file", err))
@@ -91,10 +104,6 @@ func (s *Server) settledTrades(w http.ResponseWriter, r *http.Request, pass *aut
 			return
 		}
 	}
-	if !use(w, pass) {
-		return
-	}
-	defer pass.Done()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	defer context.AfterFunc(s.stop, cancel)() // see BeginShutdown
@@ -103,7 +112,7 @@ func (s *Server) settledTrades(w http.ResponseWriter, r *http.Request, pass *aut
 	page, err := s.eng.SettledTrades(ctx, symbol, after, limit, time.Duration(wait)*time.Second)
 	extendWriteDeadline(w, r)
 	switch {
-	case pass.Context().Err() != nil:
+	case pass.Context().Err() != nil: // so what it has read is from before
 		unauthorized(w)
 		return
 	case err != nil:

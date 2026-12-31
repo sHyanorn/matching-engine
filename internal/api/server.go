@@ -80,11 +80,9 @@ func New(eng *engine.Engine, opts Options) *Server {
 		streams: make(map[*stream]struct{}),
 	}
 	s.stop, s.endStop = context.WithCancel(context.Background())
-	s.handle(s.mux, "POST /v1/orders", s.authorized(s.placeOrder))
-	s.handle(s.mux, "GET /v1/orders", s.authorized(s.listOrders))
-	s.handle(s.mux, "PATCH /v1/orders/{id}", s.authorized(s.amendOrder))
-	s.handle(s.mux, "DELETE /v1/orders/{id}", s.authorized(s.cancelOrder))
-	s.handle(s.mux, "GET /v1/orders/{id}", s.authorized(s.getOrder))
+	for _, r := range s.accountRoutes() {
+		s.handle(s.mux, r.pattern, s.authorized(r.h))
+	}
 	s.handle(s.mux, "GET /v1/books/{symbol}", s.getBook)
 	s.handle(s.mux, "GET /v1/trades/{symbol}", s.getTrades)
 	s.handle(s.mux, "GET /healthz", s.health)
@@ -92,6 +90,27 @@ func New(eng *engine.Engine, opts Options) *Server {
 	s.mux.HandleFunc("GET /v1/stream", s.stream) // long-lived: not timed
 	s.mux.HandleFunc("GET /{$}", page(eng.Symbols()[0]))
 	return s
+}
+
+// keyedRoute is a route that needs a key. h gets the key's pass, and has to
+// refuse the request if the key is removed while h reads it or waits. What
+// changes something does so with use. TestRoutesRefuseARemovedKey tries each
+// route.
+type keyedRoute struct {
+	pattern string
+	h       func(http.ResponseWriter, *http.Request, *auth.Pass)
+}
+
+// accountRoutes are the routes that need a key of an account. The stream does
+// not need one, and takes it in its handshake (streamPass).
+func (s *Server) accountRoutes() []keyedRoute {
+	return []keyedRoute{
+		{"POST /v1/orders", s.placeOrder},
+		{"GET /v1/orders", s.listOrders},
+		{"PATCH /v1/orders/{id}", s.amendOrder},
+		{"DELETE /v1/orders/{id}", s.cancelOrder},
+		{"GET /v1/orders/{id}", s.getOrder},
+	}
 }
 
 // Handler returns the handler for every route but the operator's.
