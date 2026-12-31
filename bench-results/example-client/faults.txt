@@ -1,20 +1,20 @@
 01-old-positions-kept: TestExampleClient passed, histories 6 passed 14 failed
-  as it runs, S6: the client's position is -5, and the engine's trades make 0
+  as it runs, S50: the client's position is 2, and the engine's trades make 0
 02-reset-without-its-position: TestExampleClient failed, histories 20 passed 0 failed
   the client does not say "BTC-USD: position -3015"
 03-first-part-of-the-positions-lost: TestExampleClient passed, histories 0 passed 20 failed
-  as it runs, S1: the client's position is 0, and the engine's trades make 20
-04-dead-network-not-noticed: TestExampleClient passed, histories 17 passed 3 failed
-  the client says {Follows:true Places:map[S0:12:3138169785824602211 S10:5:8993714107240740641 S100:2:3597485644076403834 S101:1:1798742820840977559 S102:5:8993
-05-symbol-not-served-taken-for-0: TestExampleClient failed, histories 5 passed 15 failed
+  when it has come back, S0: the client's position is 0, and the engine's trades make -1
+04-dead-network-not-noticed: TestExampleClient passed, histories 15 passed 5 failed
+  the client says {Follows:true Places:map[S0:21:880435553628099579 S1:24:6276710381342540869 S10:16:10333388267106736122 S100:13:4937113456069549310 S101:19:15
+05-symbol-not-served-taken-for-0: TestExampleClient failed, histories 3 passed 17 failed
   the client says "following: positions map[] open orders map[]", want "following: positions map[BTC-USD:-15] open orders map[]"
-  S149 is not served, and the client's position there went from 12 to 0
+  S149 is not served, and the client's position there went from 9 to 0
 06-open-orders-not-read-after-a-break: TestExampleClient failed, histories 0 passed 20 failed
   the client says "following: positions map[BTC-USD:-15] open orders map[589824:true]", want "following: positions map[BTC-USD:-15] open orders map[458752:true 
-  as it runs: the client has the orders map[393351:true 1048577:true 1572889:true 1638546:true 1835114:true 2097181:true 2228307:true 2293831:true 2752601:true 
+  as it runs: order 33357824 is open, and the client does not know it
 07-open-orders-added-to-the-old-ones: TestExampleClient failed, histories 0 passed 20 failed
   after the reset the open orders are map[720896:true 197459968:true] and 786432, want c6 and that one
-  as it runs: the client has the orders map[65597:true 393351:true 458759:true 655409:true 1048577:true 1245262:true 1572889:true 1638546:true 1835114:true 2097
+  as it runs: the client has the orders map[393351:true 1048577:true 1572889:true 1638546:true 2097181:true 2883703:true 3473458:true 4194314:true 4522078:true 
 08-open-orders-not-read-after-a-reset: TestExampleClient failed, histories 20 passed 0 failed
   after the reset the open orders are map[720896:true 197459968:true] and 786432, want c6 and that one
 09-only-the-first-page: TestExampleClient passed, histories 0 passed 20 failed
@@ -26,16 +26,18 @@
   the client says "following: positions map[BTC-USD:-15] open orders map[]", want that c2 is filled
 12-order-without-an-answer-forgotten: TestExampleClient failed, histories 20 passed 0 failed
   the client says "following: positions map[BTC-USD:-15] open orders map[]", want that c2 is filled
-13-any-error-taken-for-0: TestExampleClient passed, histories 1 passed 19 failed
-  S149 is not served, and the client's position there went from 2 to 0
+13-any-error-taken-for-0: TestExampleClient passed, histories 2 passed 18 failed
+  S149 is not served, and the client's position there went from -8 to 0
 14-parked-order-not-open: TestExampleClient failed, histories 0 passed 20 failed
   the client has the open orders map[786432:true 197459968:true], want its parked order 197525504 too
-  as it runs: order 281530819346432 is open, and the client does not know it
+  as it runs: order 844459346690048 is open, and the client does not know it
 15-no-room-taken-for-an-end: TestExampleClient failed, histories 20 passed 0 failed
   the client says "c9: order 0 too_many_stops" of an order that has no room
 16-trigger-taken-for-an-end: TestExampleClient passed, histories 3 passed 17 failed
-  as it runs: order 281522229084174 is open, and the client does not know it
+  as it runs: order 4329898074 is open, and the client does not know it
 17-trade-counted-for-who-set-it-off: TestExampleClient passed, histories 0 passed 20 failed
-  as it runs, S11: the client's position is 5, and the engine's trades make 9
+  as it runs, S105: the client's position is 1, and the engine's trades make -5
 18-positions-not-in-the-snapshot: TestExampleClient passed, histories 0 passed 20 failed
-  as it runs, S0: the client's position is -1, and the engine's trades make -2
+  as it runs, S23: the client's position is 0, and the engine's trades make 7
+19-refused-key-taken-for-an-end: TestExampleClient failed, histories 20 passed 0 failed
+  the client says "following: positions map[BTC-USD:-15] open orders map[458752:true 589824:true]", want that c7 is open
