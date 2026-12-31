@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -794,8 +794,10 @@
+@@ -805,8 +805,10 @@
  			return // the operator has counted it
  		}
  		if r.same(t) && r.OrderID == t.OrderID {
@@ -12,4 +12,4 @@
 +			}
  		}
  	}
- 	s.Ledger[symbol] = append(rows, t)
+ 	i := len(rows)

@@ -1,0 +1,20 @@
+--- docs/API.md
++++ docs/API.md
+@@ -762,8 +762,7 @@
+ 			after = max(from.TradeID, 1) - 1
+ 			continue
+ 		}
+-		from = trade{} // it holds
+-		for _, t := range a.Trades {
++		for _, t := range a.Trades[min(1, from.TradeID):] {
+ 			t.OrderID, t.Side = t.Taker, t.TakerSide
+ 			s.add(symbol, t.trade)
+ 			t.OrderID, t.Side = t.Maker, map[string]string{"buy": "sell", "sell": "buy"}[t.TakerSide]
+@@ -773,6 +772,7 @@
+ 			fmt.Printf("%s: read the trades, position %d\n", symbol, s.position(symbol))
+ 			return nil
+ 		}
++		from = trade{}
+ 		after = a.Trades[n-1].TradeID
+ 	}
+ }

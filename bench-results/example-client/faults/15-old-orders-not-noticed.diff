@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -580,7 +580,7 @@
+@@ -579,7 +579,7 @@
  		if m.Reason == "unknown_symbol" {
  			return nil // all of it holds again when the symbol is back
  		}
@@ -9,3 +9,12 @@
  			return fmt.Errorf("%s: the account has traded here before, by orders that are not known here: ask the operator", m.Symbol)
  		}
  		if err := s.catchUp(m.Symbol); err != nil {
+@@ -588,7 +588,7 @@
+ 	case "error":
+ 		return errors.New(m.Message)
+ 	}
+-	if n := s.unknown(m.Symbol, m.Place); n > 0 {
++	if n := s.unknown(m.Symbol, m.Place); n > 0 && false {
+ 		return fmt.Errorf("%s: %d events of the account are not known here. If this comes again, ask the operator", m.Symbol, n)
+ 	}
+ 	if m.Place != "" {

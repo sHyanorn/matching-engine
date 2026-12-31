@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -589,7 +589,7 @@
+@@ -588,7 +588,7 @@
  	case "error":
  		return errors.New(m.Message)
  	}

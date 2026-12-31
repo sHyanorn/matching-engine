@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -467,6 +467,11 @@
+@@ -470,6 +470,11 @@
  type answer struct {
  	Order  order
  	Orders []order
@@ -12,7 +12,7 @@
  	Next   string
  	Trades []struct {
  		trade
-@@ -672,6 +677,12 @@
+@@ -671,6 +676,12 @@
  		return errors.New(a.Error.Message) // it does not say what became of an earlier copy
  	}
  	delete(s.Sent, id)

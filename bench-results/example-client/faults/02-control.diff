@@ -1,14 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -427,6 +427,7 @@
- 	"net/http"
- 	"net/url"
- 	"os"
-+	"slices"
- 	"sync"
- 	"time"
- 
-@@ -436,22 +437,25 @@
+@@ -439,22 +439,25 @@
  
  // trade is a row of the ledger: one side of a trade.
  type trade struct {
@@ -18,14 +10,14 @@
 -	Side    string `json:"side"`
 -	Price   int64  `json:"price"`
 -	Qty     int64  `json:"qty"`
--	Told    bool   // by a fill
+-	Told    bool   // by a fill, and not only read
 +	TradeID   uint64 `json:"trade_id"`
 +	TS        int64  `json:"ts"`
 +	OrderID   uint64 `json:"order_id"` // 0 in a row from the operator
 +	Side      string `json:"side"`
 +	Price     int64  `json:"price"`
 +	Qty       int64  `json:"qty"`
-+	Told      bool   // by a fill
++	Told      bool   // by a fill, and not only read
 +	FilledQty int64  `json:"filled_qty"`
  }
  
@@ -45,7 +37,7 @@
  }
  
  type message struct {
-@@ -494,8 +498,9 @@
+@@ -497,8 +500,9 @@
  	Orders map[string]map[uint64]bool // by symbol, the ID of every order: true while it is open
  	Sent   map[string]sent            // the orders without an answer, by client_id
  
@@ -57,7 +49,7 @@
  }
  
  var (
-@@ -569,7 +574,9 @@
+@@ -568,7 +572,9 @@
  					s.note(m.Symbol, e.OrderID, true)
  				}
  				e.Told = true
@@ -67,7 +59,7 @@
  			case "order":
  				s.note(m.Symbol, e.Order.OrderID, false)
  				fmt.Printf("order %d is %s\n", e.Order.OrderID, e.Order.Status)
-@@ -589,7 +596,7 @@
+@@ -588,7 +594,7 @@
  	case "error":
  		return errors.New(m.Message)
  	}
@@ -76,7 +68,7 @@
  		return fmt.Errorf("%s: %d events of the account are not known here. If this comes again, ask the operator", m.Symbol, n)
  	}
  	if m.Place != "" {
-@@ -624,6 +631,14 @@
+@@ -623,6 +629,14 @@
  			}
  		}
  	}
@@ -91,7 +83,7 @@
  	return nil
  }
  
-@@ -679,6 +694,7 @@
+@@ -678,6 +692,7 @@
  // readOrders reads the open orders, of symbol or of all.
  func (s *state) readOrders(symbol string) error {
  	open := map[uint64]bool{}
@@ -99,7 +91,7 @@
  	for next := ""; ; {
  		query := url.Values{"limit": {"1000"}}
  		if symbol != "" {
-@@ -697,6 +713,7 @@
+@@ -696,6 +711,7 @@
  		for _, o := range a.Orders {
  			s.note(o.Symbol, o.OrderID, true)
  			open[o.OrderID] = true
@@ -107,16 +99,16 @@
  		}
  		if next = a.Next; next == "" {
  			break
-@@ -743,6 +760,7 @@
- 
- // readTrades makes the ledger of symbol agree with the public trades.
+@@ -743,6 +759,7 @@
+ // readTrades reads the trades of symbol behind the last one that a fill has
+ // told of and that holds.
  func (s *state) readTrades(symbol string) error {
 +	s.Ledger[symbol] = slices.DeleteFunc(s.Ledger[symbol], counted)
- 	for from := s.last(symbol); ; {
- 		var a answer // it has to begin with from
- 		if err := call(http.MethodGet, fmt.Sprintf("/v1/trades/%s?after=%d&limit=1000", symbol, max(from.TradeID, 1)-1), nil, &a); err != nil {
-@@ -802,6 +820,27 @@
- 	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
+ 	from := s.lastTold(symbol)
+ 	for after := max(from.TradeID, 1) - 1; ; {
+ 		var a answer
+@@ -819,6 +836,27 @@
+ 	}
  }
  
 +// A row without a trade_id, before all others, is what an order has filled

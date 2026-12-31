@@ -285,6 +285,8 @@ Open the WebSocket `/v1/stream` with your key in the handshake, as `Authorizatio
 { "op": "subscribe", "channels": ["orders"] }
 ```
 
+A browser cannot send this header with a WebSocket. Keep the key on your own server, which opens the stream and passes on to the page what it hears.
+
 A key the engine does not have gets `401`, and without a key the subscription gets an `error` with the code `unauthorized`. The [other channels](#websocket-v1stream) work on the same connection. OE1 has no such stream, so open this one beside your session.
 
 ### Messages
@@ -327,10 +329,12 @@ Keep on disk:
 
 | | |
 |---|---|
-| **The ledger** of each symbol | A row for each side of a trade that is yours: `trade_id`, `ts`, `order_id`, side, `price`, `qty`, and whether a `fill` told you of it. New rows go to the end |
+| **The ledger** of each symbol | A row for each side of a trade that is yours: `trade_id`, `ts`, `order_id`, side, `price`, `qty`, and whether a `fill` told you of it or you only read it. The rows stand in the order of the `trade_id` |
 | **The `place`** of each symbol | That of the last message you have worked through, saved in one step with the rows that the message added or removed |
 | **Your orders** | The ID of every order of the account, whichever program sent it, for ever. Beside them, which are open |
 | **Orders without an answer** | The whole request, saved before you send it, until an answer [says what became of it](#what-an-answer-says) |
+
+If a step fails or the connection breaks, go on from what is on the disk.
 
 **After every connect, the first one too:**
 
@@ -343,18 +347,16 @@ Keep on disk:
 
 - **`fill`:** Note the ID of the order. Add a row, unless there is one with this `trade_id`, `ts` and `order_id`. Then mark that one as told by a `fill`.
 - **`order`:** The order is not open any more.
-- **`reset`:** If you have neither a `place` of its symbol nor a row from the operator, [ask for one](#when-only-the-operator-knows): the account has traded there by orders that you do not know. Otherwise do step 2, do step 3 for the symbol, and read its trades. Then save the ledger with the `place` of the `reset`, or with none if it has none. If you stop before that, the same `reset` comes again.
+- **`reset`:** If you have neither a `place` of its symbol nor a row from the operator, [ask for one](#when-only-the-operator-knows): the account has traded there by orders that you do not know. Otherwise do step 2, also for orders whose answer is still on its way, do step 3 for the symbol, and read its trades. Then save the ledger with the `place` of the `reset`, or with none if it has none. If you stop before that, the same `reset` comes again.
 
 **Before you save a `place`,** look at the number before its colon. It counts your events on the symbol, and these are your rows and your ended orders. If it is higher than both together, save nothing and connect again, as the engine can have lost trades while you worked. If it is higher once more, there is an order of the account that you do not know, and [only the operator](#when-only-the-operator-knows) can help. It can also be lower, as it does not count your orders that were undone. An unknown order can hide behind those.
 
 #### Reading the trades of a symbol
 
-Until this is done, no program of the account may send an order on the symbol. A trade of an order whose ID you do not have looks like somebody else's.
-
-1. Take the last row, the one you added last. Ask `GET /v1/trades/SYMBOL?after=<its trade_id - 1>&limit=1000`. Without a row ask with `after=0`, and go on with step 3.
-2. If the answer begins with the trade of that row, the same `trade_id` and `ts`, this row and all before it hold. If it begins with another, is empty or is `404 unknown_trade`, the trade was undone: remove the row and go back to step 1.
+1. Remove the rows at the end that you have only read. You may have read them before you knew all your orders, or a crash has undone them.
+2. Take the last row that is left, and ask `GET /v1/trades/SYMBOL?after=<its trade_id - 1>&limit=1000`. If the answer begins with the trade of that row, the same `trade_id` and `ts`, this row and all before it hold. If it begins with another, is empty or is `404 unknown_trade`, the trade was undone: remove the row and go back to step 1. Without a row ask with `after=0`.
 3. Go through the answer, its first trade included. Add a row where `taker_order_id` is one of your orders, with the side `taker_side`, and one where `maker_order_id` is, with the other side. Leave out what is there already.
-4. Is the last trade of the answer its `last_trade_id`? Then you are done, and the stream tells of what comes now. If not, ask again from that trade, `after=<its trade_id - 1>`, and do step 3. If an answer begins with another trade, the engine has lost some meanwhile: go back to step 1.
+4. Is the last trade of the answer its `last_trade_id`? Then you are done, and the stream tells of what comes now. If not, ask for the next ones with `after=<its trade_id>`, and do step 3 with them.
 
 #### When only the operator knows
 
@@ -366,7 +368,7 @@ Until this is done, no program of the account may send an order on the symbol. A
 - A `reset` comes, and an order without an answer cannot be sent again. It has no `client_id`, like every order over OE1, or it is more than 24 hours old and would be [placed twice](#sending-an-order-again).
 - The account traded before the engine had version 0.5.0. The stream does not tell of that time.
 
-Ask after step 3, so that you know the open orders, and when no other program sends. Ask for your position on the symbol after its newest trade. Put one row in place of the whole ledger, with the `trade_id` and `ts` of that trade, 0 if there is none, and the position. It counts all trades up to this one, so add none of those, and compare no `place` with this ledger. Read the trades from there. If this row is undone later, ask again.
+Ask after step 3, so that you know the open orders, and when no other program sends. Ask for your position on the symbol after its newest trade. Put one row in place of the whole ledger, with the `trade_id` and `ts` of that trade, 0 if there is none, and the position. It counts all trades up to this one, so add none of those, and compare no `place` with this ledger. Read the trades from there, and keep this row in step 1. If this row is undone later, ask again.
 
 **If an order gets `404`,** it is not open. Either it has ended and the symbol has forgotten it: at 700 orders a second that end, after 2.4 minutes. Or a crash or a restored backup has undone it, and a `reset` can still follow. Its rows in the ledger then say how much has traded. If you still want the rest, place a new order with a `client_id` of its own.
 
@@ -427,6 +429,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -442,7 +445,7 @@ type trade struct {
 	Side    string `json:"side"`
 	Price   int64  `json:"price"`
 	Qty     int64  `json:"qty"`
-	Told    bool   // by a fill
+	Told    bool   // by a fill, and not only read
 }
 
 func (t trade) same(u trade) bool { return t.TradeID == u.TradeID && t.TS == u.TS }
@@ -489,7 +492,7 @@ type sent struct {
 
 // state is all that the program has to remember.
 type state struct {
-	Ledger map[string][]trade         // by symbol
+	Ledger map[string][]trade         // by symbol, in the order of the trade_id
 	Places map[string]string          // by symbol
 	Orders map[string]map[uint64]bool // by symbol, the ID of every order: true while it is open
 	Sent   map[string]sent            // the orders without an answer, by client_id
@@ -505,17 +508,7 @@ var (
 )
 
 func main() {
-	s := &state{
-		Ledger: map[string][]trade{}, Places: map[string]string{},
-		Orders: map[string]map[uint64]bool{}, Sent: map[string]sent{},
-	}
-	data, err := os.ReadFile("state.json")
-	if err == nil {
-		err = json.Unmarshal(data, s)
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Fatal(err)
-	}
+	s := &state{}
 	go func() {
 		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
 			s.place(bytes.Clone(in.Bytes()))
@@ -528,6 +521,12 @@ func main() {
 }
 
 func (s *state) follow() error {
+	s.mu.Lock()
+	err := s.load()
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	ctx := context.Background()
 	conn, _, err := websocket.Dial(ctx, "ws://"+engine+"/v1/stream", &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
@@ -741,38 +740,50 @@ func (s *state) unknown(symbol, place string) (n int) {
 	return n - len(s.Ledger[symbol])
 }
 
-// readTrades makes the ledger of symbol agree with the public trades.
+// readTrades reads the trades of symbol behind the last one that a fill has
+// told of and that holds.
 func (s *state) readTrades(symbol string) error {
-	for from := s.last(symbol); ; {
-		var a answer // it has to begin with from
-		if err := call(http.MethodGet, fmt.Sprintf("/v1/trades/%s?after=%d&limit=1000", symbol, max(from.TradeID, 1)-1), nil, &a); err != nil {
+	from := s.lastTold(symbol)
+	for after := max(from.TradeID, 1) - 1; ; {
+		var a answer
+		if err := call(http.MethodGet, fmt.Sprintf("/v1/trades/%s?after=%d&limit=1000", symbol, after), nil, &a); err != nil {
 			return err
 		}
 		if code := a.Error.Code; code != "" && code != "unknown_trade" {
 			return fmt.Errorf("%s: %s: %s (after trades_dropped, ask the operator)", symbol, code, a.Error.Message)
 		}
-		if from.TradeID != 0 && (len(a.Trades) == 0 || !from.same(a.Trades[0].trade)) {
-			if last := s.last(symbol); from.same(last) {
-				if last.OrderID == 0 {
-					return fmt.Errorf("%s: trade %d of the operator's row was undone: ask the operator again", symbol, from.TradeID)
-				}
-				s.Ledger[symbol] = s.Ledger[symbol][:len(s.Ledger[symbol])-1]
-				fmt.Printf("%s: trade %d was undone, position %d\n", symbol, from.TradeID, s.position(symbol))
+		n := len(a.Trades)
+		if from.TradeID != 0 && (n == 0 || !from.same(a.Trades[0].trade)) {
+			if from.OrderID == 0 {
+				return fmt.Errorf("%s: trade %d of the operator's row was undone: ask the operator again", symbol, from.TradeID)
 			}
-			from = s.last(symbol)
+			s.Ledger[symbol] = s.Ledger[symbol][:len(s.Ledger[symbol])-1]
+			from = s.lastTold(symbol)
+			after = max(from.TradeID, 1) - 1
 			continue
 		}
+		from = trade{} // it holds
 		for _, t := range a.Trades {
-			from = t.trade
 			t.OrderID, t.Side = t.Taker, t.TakerSide
 			s.add(symbol, t.trade)
 			t.OrderID, t.Side = t.Maker, map[string]string{"buy": "sell", "sell": "buy"}[t.TakerSide]
 			s.add(symbol, t.trade)
 		}
-		if from.TradeID == a.LastTradeID {
-			return nil // the stream tells of those that come now
+		if n == 0 || a.Trades[n-1].TradeID == a.LastTradeID { // the stream tells of those that come now
+			fmt.Printf("%s: read the trades, position %d\n", symbol, s.position(symbol))
+			return nil
 		}
+		after = a.Trades[n-1].TradeID
 	}
+}
+
+// lastTold removes the rows at the end that s has only read, and returns the
+// last one.
+func (s *state) lastTold(symbol string) trade {
+	for t := s.last(symbol); t.OrderID != 0 && !t.Told; t = s.last(symbol) {
+		s.Ledger[symbol] = s.Ledger[symbol][:len(s.Ledger[symbol])-1]
+	}
+	return s.last(symbol)
 }
 
 // last returns the last row of a ledger, a zero one if it has none.
@@ -798,8 +809,14 @@ func (s *state) add(symbol string, t trade) {
 			return
 		}
 	}
-	s.Ledger[symbol] = append(rows, t)
-	fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
+	i := len(rows)
+	for i > 0 && rows[i-1].TradeID > t.TradeID {
+		i--
+	}
+	s.Ledger[symbol] = slices.Insert(rows, i, t)
+	if t.Told {
+		fmt.Printf("%s: order %d %s %d at %d, position %d\n", symbol, t.OrderID, t.Side, t.Qty, t.Price, s.position(symbol))
+	}
 }
 
 func (s *state) position(symbol string) (qty int64) {
@@ -811,6 +828,20 @@ func (s *state) position(symbol string) (qty int64) {
 		}
 	}
 	return qty
+}
+
+// load goes back to what was saved, whatever a message that failed has done.
+func (s *state) load() error {
+	s.Ledger, s.Places = map[string][]trade{}, map[string]string{}
+	s.Orders, s.Sent = map[string]map[uint64]bool{}, map[string]sent{}
+	data, err := os.ReadFile("state.json")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, s)
 }
 
 // save writes everything, so that no part of it is newer than another.
