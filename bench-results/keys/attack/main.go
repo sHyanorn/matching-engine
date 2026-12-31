@@ -159,6 +159,7 @@ func main() {
 		}
 	}
 	cancels.wait()
+	_, metrics := send(owner, http.MethodGet, "http://"+v.web+"/metrics", "")
 	stop()
 	fmt.Printf("%d keys removed\n%-45s %8s %6s %9s\n", rounds, "way", "tries", "done", "late")
 	for i := range ways {
@@ -168,6 +169,11 @@ func main() {
 	cancels.print()
 	fmt.Printf("%d sessions that 300 clients logged in to while the key was removed, %d times after the answer: the owner lost %d of them, and %d of these logins were let in\n",
 		takeovers.rounds, takeovers.tries, takeovers.lost, takeovers.done)
+	for line := range strings.Lines(string(metrics)) {
+		if strings.HasPrefix(line, "matching_engine_ws_disconnects_total") && !strings.HasSuffix(line, " 0\n") {
+			fmt.Print(line)
+		}
+	}
 }
 
 // start starts an engine and returns how to end it.

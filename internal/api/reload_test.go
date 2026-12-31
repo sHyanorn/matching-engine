@@ -161,6 +161,18 @@ func (e *testEnv) getAs(t *testing.T, key auth.Key, id uint64) (st orderStatus) 
 // What it sends in that time does nothing. A second reader of this version
 // had it cancel the orders that the account placed with its new key.
 func TestRemovedKeyOnAStalledStream(t *testing.T) {
+	for _, c := range []struct {
+		unread int    // messages of 60 KB
+		reason string // of the end of the connection
+	}{
+		{8, "key_removed"},
+		{30, "slow_consumer_bytes"}, // it was closing already when the key was removed
+	} {
+		t.Run(c.reason, func(t *testing.T) { removedKeyOnAStalledStream(t, c.unread, c.reason) })
+	}
+}
+
+func removedKeyOnAStalledStream(t *testing.T, unread int, reason string) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -181,10 +193,15 @@ func TestRemovedKeyOnAStalledStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.CloseNow() }()
-	for range 8 { // the answer to each repeats it, and nobody reads
+	for range unread { // the answer to each repeats it, and nobody reads
 		writeMsg(t, conn, `{"op":"`+strings.Repeat("x", 60_000)+`"}`)
 	}
 	time.Sleep(100 * time.Millisecond)
+	for deadline := time.Now().Add(waitFor); reason != "key_removed" && env.metrics(t).value("matching_engine_ws_disconnects_total", "reason", reason) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the connection is not closing for %s", reason)
+		}
+	}
 	if res := env.reload(t, auth.Line(auth.Operator, env.opsKey), auth.Line(1, next)); res.status != http.StatusOK {
 		t.Fatalf("reload: %d %s", res.status, res.body)
 	}
@@ -205,6 +222,7 @@ func TestRemovedKeyOnAStalledStream(t *testing.T) {
 			t.Fatalf("%d orders open, want the 5 that the new key has placed", n)
 		}
 	}
+	expectDisconnects(t, env, reason, 1)
 }
 
 // shortBuffers has each connection take little that the client does not.
