@@ -75,7 +75,7 @@ If no answer arrives, send the same request with the same `client_id`. You get t
 ### Learn of a fill
 
 - **The buyer** above reads it in the answer.
-- **The seller**, whose order was waiting, has [a stream of its own fills](docs/API.md#your-own-orders-and-fills) on the WebSocket `/v1/stream`. After a break it goes on where it stopped, and on request it cancels your open orders if it breaks.
+- **The seller**, whose order was waiting, has [a stream of its position and its fills](docs/API.md#your-own-orders-and-fills) on the WebSocket `/v1/stream`. After a break it goes on where it stopped, and on request it cancels your open orders if it breaks.
 - **At any time**, `GET /v1/orders` lists your open orders with what is filled.
 
 ## When something goes wrong
