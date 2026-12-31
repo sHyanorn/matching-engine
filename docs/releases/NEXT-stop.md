@@ -10,7 +10,7 @@ An order with a `stop_price` waits, `parked`, until a trade of the symbol is mad
 
 - **A `limit` order with `gtc`** then trades up to its price, and what is left rests. **A `market` order** trades at whatever prices rest, and what is left is canceled.
 - **If the last trade has reached the stop price already,** the order is `rejected` with the reason `stop_reached`, and the event has the price of that trade.
-- **You are told** when it is triggered, on the channel `orders` of `/v1/stream`.
+- **You are told** when it is triggered, on the channel `orders` of `/v1/stream`. From then on the status of the order has `"triggered": true`.
 - **You can amend and cancel it** as any order. The amend names the stop price too, and can change it.
 - **A `stop_price` of 0 or `null` is refused** with `400 invalid_stop_price`, in an order and in an amend. Leave the field out of an order that has none.
 - **An account can have 500 of them** parked on each symbol. `-max-stops` sets another number.
@@ -20,9 +20,11 @@ A restart keeps every stop order, and also after a kill none is lost and none is
 
 ## What clients can meet
 
+**If you come from v0.4.0, read [the notes of v0.5.0](https://github.com/sHyanorn/matching-engine/releases/tag/v0.5.0) too.** What they say of clients and of upgrading holds for you. Every order status has the field `amends` since then.
+
 A client that sends no stop orders meets none of this in the answers to its requests. If another program with a key of the same account sends some, it can meet all of it. One that stops on a field, a type or a number it does not know must be changed before you upgrade.
 
-- The `status` `parked`, and the field `stop_price` in the status of an order that has one.
+- The `status` `parked`, and the fields `stop_price` and `triggered` in the status of an order that has a stop price.
 - The event `parked`, and `stop_price` in `amended`. `last_price` in `rejected`.
 - The event `triggered` on the channel `orders`.
 - The reason `stop_reached`, and `400 invalid_stop_price`.
@@ -43,3 +45,5 @@ The package `book` has `Command.StopPrice`, `EventParked`, `EventTriggered`, `Ev
 ## Upgrading
 
 **Copy the data directory first.** This version opens that of any earlier release as it is. Once it has started there, no earlier release can, whatever was sent since. v0.5.0 then ends with `command log version 7, this engine reads 2 to 6`, or with `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot. It applies nothing and changes nothing. To go back, start it on the copy.
+
+No earlier version has stop orders, so every order that was triggered has the field `triggered`.
