@@ -1,4 +1,4 @@
-# engine of 3395652, go1.27.5, Intel(R) Xeon(R) Processor @ 2.30GHz, 4 CPUs, 16 GB, 2026-12-31, nothing beside it but short commands
+# engine of 3b68382, go1.27.5, Intel(R) Xeon(R) Processor @ 2.30GHz, 4 CPUs, 16 GB, 2026-12-31, nothing beside it but short commands
 open 1000000 client_id no heap_per_order 315 heap_MB 315 rest_MB 498 peak_MB 1279 peak/heap 4.06 peak/rest 2.57 snapshot_MB 69
 open 1000000 client_id yes heap_per_order 495 heap_MB 495 rest_MB 670 peak_MB 1980 peak/heap 4.00 peak/rest 2.96 snapshot_MB 80
 open 4000000 client_id no heap_per_order 315 heap_MB 1258 rest_MB 2496 peak_MB 5271 peak/heap 4.19 peak/rest 2.11 snapshot_MB 252
