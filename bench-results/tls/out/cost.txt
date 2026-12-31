@@ -1,0 +1,70 @@
+commit: 043b0fe5c2a8af1f6acdd5b1b7c250a9a7807a29
+nginx version: nginx/1.30.9
+Linux 6.18.44-fc-v5796 x86_64
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical CPUs
+round 1 http plain p50 177.3 p99 382.6 cpu 73.2
+round 1 oe localhost p50 190.9 p99 350.7 cpu 65.5
+round 1 oe nginx p50 129.2 p99 254.9 cpu 49.9
+round 1 oe plain p50 64.4 p99 146.0 cpu 16.5
+round 1 http localhost p50 339.0 p99 691.2 cpu 110.2
+round 1 http nginx p50 248.5 p99 494.8 cpu 97.8
+round 2 http localhost p50 328.3 p99 647.9 cpu 112.2
+round 2 oe plain p50 57.7 p99 120.8 cpu 16.7
+round 2 oe nginx p50 117.7 p99 190.5 cpu 48.6
+round 2 oe localhost p50 177.4 p99 251.1 cpu 53.0
+round 2 http plain p50 138.8 p99 269.8 cpu 37.9
+round 2 http nginx p50 263.2 p99 627.4 cpu 94.4
+round 3 http localhost p50 323.3 p99 535.4 cpu 103.7
+round 3 http nginx p50 237.7 p99 655.2 cpu 99.7
+round 3 http plain p50 149.2 p99 294.6 cpu 39.6
+round 3 oe localhost p50 201.3 p99 368.0 cpu 55.1
+round 3 oe nginx p50 122.5 p99 226.1 cpu 47.8
+round 3 oe plain p50 55.7 p99 114.3 cpu 16.1
+round 4 oe nginx p50 122.0 p99 192.0 cpu 44.1
+round 4 oe localhost p50 186.7 p99 314.2 cpu 51.8
+round 4 http plain p50 145.0 p99 293.5 cpu 40.8
+round 4 http nginx p50 297.8 p99 576.8 cpu 97.2
+round 4 http localhost p50 329.1 p99 577.3 cpu 105.7
+round 4 oe plain p50 58.8 p99 121.7 cpu 16.6
+round 5 oe nginx p50 134.4 p99 247.9 cpu 52.9
+round 5 oe plain p50 63.4 p99 152.4 cpu 19.4
+round 5 http localhost p50 373.4 p99 679.9 cpu 101.8
+round 5 http nginx p50 265.4 p99 591.5 cpu 94.5
+round 5 http plain p50 158.7 p99 298.5 cpu 40.7
+round 5 oe localhost p50 214.7 p99 328.3 cpu 57.1
+round 6 http plain p50 160.8 p99 314.3 cpu 41.9
+round 6 http nginx p50 234.9 p99 416.0 cpu 94.8
+round 6 http localhost p50 324.6 p99 715.8 cpu 102.5
+round 6 oe plain p50 60.5 p99 147.9 cpu 17.1
+round 6 oe nginx p50 133.4 p99 270.3 cpu 51.9
+round 6 oe localhost p50 184.2 p99 285.1 cpu 54.6
+round 7 http plain p50 158.9 p99 461.1 cpu 38.7
+round 7 oe localhost p50 205.9 p99 391.8 cpu 51.5
+round 7 oe nginx p50 123.5 p99 415.3 cpu 49.0
+round 7 oe plain p50 63.0 p99 142.1 cpu 16.6
+round 7 http localhost p50 363.1 p99 609.1 cpu 105.9
+round 7 http nginx p50 260.1 p99 562.1 cpu 91.7
+round 8 http localhost p50 326.8 p99 529.5 cpu 104.1
+round 8 oe plain p50 59.8 p99 120.5 cpu 15.1
+round 8 oe nginx p50 121.4 p99 201.9 cpu 47.7
+round 8 oe localhost p50 179.8 p99 274.8 cpu 52.8
+round 8 http plain p50 150.8 p99 364.2 cpu 40.8
+round 8 http nginx p50 269.2 p99 555.1 cpu 99.0
+round 9 http localhost p50 319.6 p99 630.9 cpu 100.6
+round 9 http nginx p50 269.0 p99 462.8 cpu 90.9
+round 9 http plain p50 138.8 p99 250.6 cpu 39.7
+round 9 oe localhost p50 183.8 p99 295.1 cpu 54.0
+round 9 oe nginx p50 130.5 p99 222.8 cpu 55.0
+round 9 oe plain p50 60.9 p99 126.0 cpu 16.0
+round 10 oe nginx p50 137.0 p99 231.1 cpu 50.5
+round 10 oe localhost p50 195.9 p99 325.9 cpu 49.0
+round 10 http plain p50 147.7 p99 271.5 cpu 37.7
+round 10 http nginx p50 249.0 p99 466.5 cpu 91.4
+round 10 http localhost p50 323.3 p99 622.4 cpu 101.3
+round 10 oe plain p50 61.2 p99 122.5 cpu 17.2
+http plain: p50 150.0 µs, ratio 1.0000 (1.000 to 1.000), p99 296.5 µs, ratio 1.0000 (1.000 to 1.000), cpu 40.2 µs, ratio 1.0000 (1.000 to 1.000)
+http nginx: p50 261.7 µs, ratio 1.6792 (1.402 to 2.054), p99 558.6 µs, ratio 1.7826 (1.219 to 2.325), cpu 94.7 µs, ratio 2.3744 (1.336 to 2.521)
+http localhost: p50 327.6 µs, ratio 2.2291 (1.912 to 2.365), p99 626.7 µs, ratio 2.1223 (1.321 to 2.518), cpu 103.9 µs, ratio 2.5712 (1.505 to 2.964)
+oe plain: p50 60.7 µs, ratio 1.0000 (1.000 to 1.000), p99 124.3 µs, ratio 1.0000 (1.000 to 1.000), cpu 16.6 µs, ratio 1.0000 (1.000 to 1.000)
+oe nginx: p50 126.3 µs, ratio 2.0967 (1.959 to 2.237), p99 228.6 µs, ratio 1.7568 (1.577 to 2.922), cpu 49.5 µs, ratio 2.9599 (2.658 to 3.436)
+oe localhost: p50 188.8 µs, ratio 3.1241 (2.965 to 3.611), p99 320.1 µs, ratio 2.3712 (1.928 to 3.219), cpu 53.5 µs, ratio 3.1819 (2.858 to 3.973)

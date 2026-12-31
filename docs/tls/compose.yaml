@@ -1,5 +1,6 @@
 # The engine behind nginx, which does the TLS (docs/REFERENCE.md#tls). Put
 # nginx.conf beside this file, and cert.pem and key.pem in the directory certs.
+name: venue # so the volumes are venue_keys and venue_data
 services:
   engine:
     image: ghcr.io/shyanorn/matching-engine:0.4.0

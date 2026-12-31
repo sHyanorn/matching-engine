@@ -4,12 +4,13 @@
 // clear and through TLS, or several engines. run.sh uses it, and
 // ../keys/orders.sh.
 //
-//	ways [-one N] [-each N] KEYFILE CA.pem ROUNDS WAY...
+//	ways [-one N] [-each N] [-symbol S] KEYFILE CA.pem ROUNDS WAY...
 //
 // A WAY is PROTOCOL,NAME,ADDRESS,PROCESSES: http or oe, a name, an address with
 // tls: before it for TLS, and the IDs of the processes that serve it, joined
 // by +. Each round takes every way once, from another one on, and every second
-// round backwards. An order is a limit order with ioc that trades with nothing.
+// round backwards. An order is a limit order with ioc that trades with nothing,
+// on the first symbol of the engine, which is -symbol.
 //
 // It prints a line for each round and way, and at the end how each way
 // compares with the first of its protocol in the same round:
@@ -44,10 +45,7 @@ import (
 	"github.com/sHyanorn/matching-engine/internal/oe"
 )
 
-const (
-	connections = 16
-	order       = `{"symbol":"A","side":"buy","type":"limit","tif":"ioc","price":100,"qty":1}`
-)
+const connections = 16
 
 type way struct {
 	proto, name, addr string
@@ -60,6 +58,7 @@ var (
 	roots = x509.NewCertPool()
 	one   = flag.Int("one", 1000, "orders on one connection")
 	each  = flag.Int("each", 400, "orders on each of 16 connections")
+	on    = flag.String("symbol", "A", "the first symbol of the engine")
 )
 
 func main() {
@@ -193,7 +192,7 @@ func (w *way) connect() (send func() error, end func(), err error) {
 }
 
 func post(c *http.Client) error {
-	req, err := http.NewRequest(http.MethodPost, "http://localhost/v1/orders", strings.NewReader(order)) // dial adds the TLS
+	req, err := http.NewRequest(http.MethodPost, "http://localhost/v1/orders", strings.NewReader(`{"symbol":"`+*on+`","side":"buy","type":"limit","tif":"ioc","price":100,"qty":1}`)) // dial adds the TLS
 	if err != nil {
 		return err
 	}
