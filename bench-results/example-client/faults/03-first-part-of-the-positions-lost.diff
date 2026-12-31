@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -482,7 +482,7 @@
+@@ -479,7 +479,7 @@
  		err = wsjson.Read(ctx, conn, &m)
  		a.mu.Lock()
  		if err == nil {

@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -586,7 +586,15 @@
+@@ -584,7 +584,15 @@
  
  // send sends an order, again if an earlier copy got no answer.
  func (a *account) send(id string, again bool) error {

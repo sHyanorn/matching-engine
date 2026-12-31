@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -616,7 +616,7 @@
+@@ -615,7 +615,7 @@
  		for _, o := range r.Orders {
  			open[o.ID] = true
  		}

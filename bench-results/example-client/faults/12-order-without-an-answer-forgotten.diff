@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -556,8 +556,8 @@
+@@ -554,8 +554,8 @@
  		if time.Since(o.At) > 23*time.Hour {
  			log.Printf("%s: no answer in 23 hours, look at the open orders", id)
  			delete(a.sent, id)

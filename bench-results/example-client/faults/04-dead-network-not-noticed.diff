@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -474,7 +474,7 @@
+@@ -471,7 +471,7 @@
  		return err
  	}
  	defer conn.CloseNow()

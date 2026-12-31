@@ -178,7 +178,7 @@ The `recovered` line comes once the start is done, and must show the three numbe
 
 To try a backup beside the running engine, leave out `docker stop` and `docker rm`, and give this one another name, port and volume.
 
-What was answered after the backup is gone. Its trade numbers can be given out again, and its `client_id`s are free. Its order IDs are not given out again: a start from the copy leaves out the next 4,294,967,296 of them ([D153](DECISIONS.md)), and they stay exact in JavaScript for 31 restores one after the other. Tell your clients of the restore. Before they send, they read their open orders again.
+What was answered after the backup is gone. Its trade numbers can be given out again, and its `client_id`s are free. Its order IDs are not given out again: a start from the copy leaves out the next 4,294,967,296 of them ([D153](DECISIONS.md)), and they stay exact in JavaScript for 31 restores one after the other. Tell your clients of the restore. Their streams break, and they do [what every break asks for](API.md#follow-your-position) before they send new orders. A client without a stream reads its open orders again first.
 
 **The [position](API.md#follow-your-position) that the engine tells an account is that of the history it has now.** If you have settled trades that are gone from it, tell each account whether they count. An account that adds [a difference from before v0.5.0](API.md#your-own-orders-and-fills) finds it anew if the backup was made before the upgrade.
 

@@ -285,7 +285,7 @@ Keep the last trade you handled, all of it. A crash of the server's machine can 
 2. Subscribe as below and note the symbol's position, 0 if it is not listed.
 3. Ask the operator for your position with all trades up to the symbol's newest. The difference is theirs less yours.
 
-If the operator restores a backup from before the upgrade, find it anew.
+The operator says if they [restore a backup](REFERENCE.md#backup-and-restore) from before the upgrade. Then find it anew.
 
 ### Follow your position
 
@@ -295,7 +295,7 @@ Open the WebSocket `/v1/stream` with your key in the handshake, as `Authorizatio
 { "op": "subscribe", "channels": ["orders"] }
 ```
 
-You are told where you stand, and then each change:
+You are told where you stand and each change:
 
 ```json
 { "type": "subscribed", "channel": "orders", "after": { "ACME": "17:13091606656000000000" }, "positions": { "ACME": -3 } }
@@ -305,8 +305,8 @@ You are told where you stand, and then each change:
 ```
 
 - **The last `position` of a symbol is yours.** Put it in place of the one you hold. Add nothing to it, no fill and no answer.
-- **After a break subscribe again.** Until then all you hold is old. Then `positions` replaces it, except for symbols that the engine does not serve now. So ask `GET /v1/books/SYMBOL` for each symbol that is not listed and where you do not hold 0. If the book comes, you have 0. If `unknown_symbol` comes, your position holds until the symbol is back. Keep it on disk for that, or ask the operator after a restart.
-- **A network can go dead without a word.** Send a WebSocket ping every 5 s, and take it for a break if no answer comes within 10 s. Until you notice, your position can be 15 s old.
+- **After a break subscribe again.** Until then all you hold is old. Then `positions` replaces it. A symbol that is not listed has 0, unless the engine does not serve it. So ask `GET /v1/books/SYMBOL` for each of these where you held a position or an open order. The book means 0 at `subscribed`, and a `position` that came since counts. `unknown_symbol` means that your old position can lack its last trades: mark it as old, and ask the operator, also after a restart if you keep no positions on disk.
+- **A network can go dead without a word.** Send a WebSocket ping every 5 s, and take it for a break if no answer comes within 10 s. Until you notice, your position can be 15 s old, or 25 s if you wait for a request meanwhile.
 
 **Your open orders** need three things more:
 
@@ -319,10 +319,10 @@ The stream does not tell of new orders of another program. Read the list from ti
 ### Messages
 
 - `subscribing`: comes before `subscribed` if there are over 128 symbols to name, with some of them. Put all together.
-- `events`: up to 64 events on one symbol, in their order. `position` is the one after the last.
+- `events`: up to 64 events on one symbol, in order. `position` is the one after the last.
 - `fill`: one of your orders traded. `side` is that of your order, `maker` says that it was resting, and `filled_qty` how much of it is filled now.
 - `order`: one of your orders has ended, whoever ended it. `order` is its last [status](#order-status), and `ts` the time of the end.
-- `reset`: you fell too far behind, or came back with [an old place](#a-record-of-every-fill), and some events cannot be told. `position` is right all the same. With the `reason` `unknown_symbol` there is none, and your old one holds.
+- `reset`: you fell too far behind, or came back with [an old place](#a-record-of-every-fill), and some events cannot be told. `position` is right all the same. With the `reason` `unknown_symbol` there is none, and your old one can lack the last trades.
 - `halted` and `resumed`: the operator has halted a symbol or let it trade again. `halted_symbols` in `subscribed` names those halted then.
 
 If [the engine's machine crashes](REFERENCE.md#after-a-crash) the last fills can be undone, and `positions` is without them. After [a restored backup](REFERENCE.md#backup-and-restore) it is what the engine has then.
@@ -347,11 +347,11 @@ After a `reset` go on from its `place`, or without one if it has none. The opera
 
 - `dropped`: you were away or behind too long, and the symbol no longer holds all events since.
 - `unknown_place`: a crash or a restored backup has undone events that you were told of. If you come back late, this is `dropped` too.
-- `unknown_symbol`: your position and your place hold until the engine serves the symbol again.
+- `unknown_symbol`: the engine does not serve the symbol now. Keep your place until it does.
 
 ### If you read slowly
 
-Only you fall behind. Then your position is as old as the `ts` of the events.
+Your position is then as old as the `ts` of the events.
 
 - **The engine sends 16 messages ahead at most,** and closes the connection if you do not get through them in 10 s. If a message takes you over half a second, work on it elsewhere and read on. The engine finds out by pings, which WebSocket libraries answer while you read.
 - **Follow the [other channels](#websocket-v1stream) on another connection.** One that falls behind there is closed.
@@ -368,7 +368,7 @@ With `"cancel_on_disconnect": true` in the `subscribe`, all open orders of your 
 
 ### An example client
 
-It follows your positions and open orders as above, and sends the orders that you type. It adds no difference from before version 0.5.0, and keeps its positions in memory only. Put it into a new directory as `client.go` and run there:
+It follows your positions and open orders, and sends the orders that you type. It adds no difference from before version 0.5.0, keeps positions in memory only, and does not ask for a symbol where it holds 0 and had an open order. Put it into a new directory as `client.go` and run there:
 
 ```bash
 go mod init client
@@ -377,8 +377,6 @@ ENGINE=127.0.0.1:8080 KEY=your-key go run client.go
 ```
 
 It sends an order without an answer again once it follows, [whatever the market does by then](#what-an-answer-says). After 23 hours it drops it, as the `client_id` [can be free again](#sending-an-order-again). If its machine loses power, `sent.json` can lack the last order, so real money needs a database.
-
-[Tests](../cmd/engine/stream_histories_test.go) run it through random histories.
 
 ```go
 // It reads orders from its input, the body of POST /v1/orders on one line each.
@@ -545,6 +543,7 @@ func (a *account) begin(listed map[string]int64) error {
 			case "": // it is served, and 0
 			case "unknown_symbol":
 				listed[symbol] = held
+				log.Printf("%s: not served now, position %d can lack the last trades", symbol, held)
 			default:
 				return errors.New(r.Error.Message)
 			}
@@ -593,7 +592,8 @@ func (a *account) send(id string, again bool) error {
 	case r.Order.Status == "open":
 		a.open[r.Order.ID] = true
 	case code == "log_failed", code == "halted" && again:
-		return nil // it can still be done: ask again after the next break
+		log.Printf("%s: %s, asking again after the next break", id, code)
+		return nil // it can still be done
 	case again && (code == "busy" || code == "internal" || code == "shutting_down"):
 		return errors.New(r.Error.Message) // this says nothing of the earlier copy
 	}

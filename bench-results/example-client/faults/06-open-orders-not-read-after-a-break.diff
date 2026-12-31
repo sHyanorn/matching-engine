@@ -1,6 +1,6 @@
 --- docs/API.md
 +++ docs/API.md
-@@ -560,7 +560,10 @@
+@@ -558,7 +558,10 @@
  			return err
  		}
  	}
