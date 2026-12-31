@@ -281,11 +281,16 @@ func expectError(t *testing.T, res httpResult, status int, codes ...string) {
 	requireJSON(t, res)
 	top := fields(t, res.body)
 	requireFields(t, "error reply", top, "error")
-	requireFields(t, "error object", fields(t, top["error"]), "code", "message")
+	want := []string{"code", "message"}
+	if codes[0] == "order_finished" || codes[0] == "client_id_reused" {
+		want = append(want, "order_id")
+	}
+	requireFields(t, "error object", fields(t, top["error"]), want...)
 	var e struct {
 		Error struct {
 			Code    string `json:"code"`
 			Message string `json:"message"`
+			OrderID uint64 `json:"order_id"`
 		} `json:"error"`
 	}
 	decodeStrict(t, res.body, &e)
@@ -1320,6 +1325,32 @@ func TestRequestErrors(t *testing.T) {
 	}
 	if got := env.getOrder(t, r.Order.OrderID); got.ClientID != id64 {
 		t.Errorf("GET client_id %q, want %q", got.ClientID, id64)
+	}
+}
+
+// TestErrorsNameTheOrder: order_finished and client_id_reused have the ID of
+// the order that they are about, on every route.
+func TestErrorsNameTheOrder(t *testing.T) {
+	env := newEnv(t, envConfig{history: 1})
+	o := limitOrder("sell", 100, 5)
+	forgotten := env.place(t, o.with("client_id", "c-1")).Order.OrderID
+	env.cancel(t, forgotten)
+	ended := env.place(t, o.with("client_id", "c-2")).Order.OrderID
+	env.cancel(t, ended) // the history has room for this one alone
+	for _, tt := range []struct {
+		method, path, body, code string
+		id                       uint64
+	}{
+		{http.MethodPost, "/v1/orders", o.with("client_id", "c-1").body(), "order_finished", forgotten},
+		{http.MethodPost, "/v1/orders", o.with("client_id", "c-2").with("qty", 6).body(), "client_id_reused", ended},
+		{http.MethodDelete, orderPath(ended), "", "order_finished", ended},
+		{http.MethodPatch, orderPath(ended), `{"price":100,"qty":4,"amend":1}`, "order_finished", ended},
+	} {
+		res := env.do(t, tt.method, tt.path, tt.body)
+		expectError(t, res, http.StatusConflict, tt.code)
+		if want := fmt.Sprintf(`"order_id":%d`, tt.id); !strings.Contains(string(res.body), want) {
+			t.Errorf("%s %s %s: %s, want %s in it", tt.method, tt.path, tt.body, res.body, want)
+		}
 	}
 }
 

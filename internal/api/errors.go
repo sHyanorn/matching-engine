@@ -12,8 +12,9 @@ import (
 
 type errorBody struct {
 	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
+		Code    string       `json:"code"`
+		Message string       `json:"message"`
+		OrderID book.OrderID `json:"order_id,omitempty"` // of order_finished and client_id_reused
 	} `json:"error"`
 }
 
@@ -25,8 +26,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // writeError writes the error shape of docs/API.md.
 func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeOrderError(w, status, code, message, 0)
+}
+
+// writeOrderError is writeError for an error that is about order id.
+func writeOrderError(w http.ResponseWriter, status int, code, message string, id book.OrderID) {
 	var b errorBody
-	b.Error.Code, b.Error.Message = code, message
+	b.Error.Code, b.Error.Message, b.Error.OrderID = code, message, id
 	if status == http.StatusServiceUnavailable && code == "busy" {
 		w.Header().Set("Retry-After", "1")
 	}
