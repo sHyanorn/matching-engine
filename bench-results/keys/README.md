@@ -72,13 +72,8 @@ what is done with it (`delays.py`).
   have the reasons, `key_removed` and `slow_consumer_bytes`.
 
 The last five rows are what the second reader looked for in caafd10 and found.
-Their programs are not in this repository. They also counted what held in
-caafd10: a removed key got nothing after the answer in 840 rounds with about
-3.07 million answers, nor in 500 rounds and 180,000 aimed requests on an engine
-with pauses. None of 85,210 reloads made a request with a good key fail. After
-10,000 reloads and 15,000 connections the engine was back at 16 goroutines.
-nginx was restarted 12 times and killed 68 times under about 286,000 requests:
-no order was done twice, and none that was answered with 200 was lost.
+[`second-reader.md`](second-reader.md) has what they measured themselves, there
+and after the corrections.
 
 `reloads.txt`: how long a reload takes that has to cancel, five times each. The
 new keys are in effect before, and only the answer waits.

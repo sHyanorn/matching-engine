@@ -725,17 +725,22 @@ Has the engine read the file of `-keys` again, without a restart ([D144](DECISIO
 - `keys`: how many the engine has now. `added` and `removed`: how many it did not have before, and how many are gone. If `keys` is lower than you expect, the file was cut short: mend it and ask again.
 - `accounts_without_key`: the accounts that have just lost their last key. Their open and stop orders stay, since a new key gives the account all of them back. If they should go, [cancel them](#post-v1operatorcancel).
 
-**A removed key does nothing any more once the answer is there** ([D145](DECISIONS.md)):
+**Once the answer is there, nothing more is taken from a removed key** ([D145](DECISIONS.md)):
 
 - A request with it gets `401`, also one that was sent before and whose body came later.
-- An order, amend or cancel that the engine had taken before the answer is done, and before anything that you send after it. So a [cancel](#post-v1operatorcancel) of the account's orders leaves none of that key's.
-- A WebSocket whose handshake presented it is closed with code 1008 and the reason `key removed`, and what it still sends does nothing.
-- If such a stream had asked for [cancel on disconnect](#cancel-on-disconnect), this is a break. The orders that go with it are gone when the answer is there, unless the log of their symbol has failed, and those placed after it stay. The answer waits for that: 0.2 s with 100,000 open orders. While the disk stands still no answer comes, also not to a second reload, but the removed key gets `401` already.
-- An OE1 connection that logged in with it is closed. The session can be [resumed](#disconnects) with another key of the account.
+- A WebSocket whose handshake presented it is closed with code 1008 and the reason `key removed`. An OE1 connection that logged in with it is closed too, and the session can be [resumed](#disconnects) with another key of the account.
+- If such a stream had asked for [cancel on disconnect](#cancel-on-disconnect), this is a break. The orders that go with it are gone when the answer is there, unless the log of their symbol has failed, and those placed after it stay.
+
+**What you can still see after the answer:**
+
+- **An OE1 command that was in its symbol's queue** is done, some milliseconds later and before anything that you send after the answer. So orders of that key can be open, also after such a break. A [cancel](#post-v1operatorcancel) of the account's orders takes them all.
+- **A connection that is not quite gone.** An OE1 client can read for about 0.1 s more what was sent to it before. A WebSocket whose client reads nothing stays open for up to 15 s. Nothing that either sends is done.
+
+**The answer takes** some milliseconds, 0.2 s if 100,000 orders have to be canceled, and up to 5 s if a client with the removed key does not read the answer to a request of its own. While the disk stands still it may not come at all, nor to a second reload. The new keys work and the removed one gets `401` before the answer, and requests with other keys go on.
 
 Keys that stay in the file notice nothing, and neither do their connections. So to change a key without a break, add the new one, reload, move the clients, take the old one out and reload again.
 
-**`409 keys_refused`** says which line of the file is wrong, and the engine keeps the keys it has. So does a file without a key of the operator's, as nobody could reload after that. Mend the file soon: the engine does not start with it either.
+**`409 keys_refused`** says what is wrong, with the number of the line if it is in one, and the engine keeps the keys it has. A file that is missing, cannot be read, is empty or has a line of over 64 KB has no such number. The same answer comes to a file without a key of the operator's, as nobody could reload after that. Mend the file soon: the engine does not start with it either.
 
 An operator's key that is no longer in the file can ask for the reload that ends it.
 
