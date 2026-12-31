@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
 )
@@ -408,5 +409,54 @@ func TestBackupChecksSpace(t *testing.T) {
 	free, ok := freeSpace(dir)
 	if known := slices.Contains([]string{"darwin", "linux", "windows"}, runtime.GOOS); ok != known || known && free == 0 {
 		t.Errorf("freeSpace = %d, %t on %s", free, ok, runtime.GOOS)
+	}
+}
+
+// TestFileOnItsWayOut: the engine removes a file while a backup looks for it.
+// To the backup it is there or it does not exist, on every system.
+func TestFileOnItsWayOut(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	says, longest := map[string]int{}, time.Duration(0)
+	for i := range 3000 {
+		name := fmt.Sprint(i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		removed := make(chan error, 1)
+		go func() { removed <- os.Remove(filepath.Join(dir, name)) }()
+		var refused time.Time
+		for begun := time.Now(); time.Since(begun) < time.Second; {
+			var err error
+			if i%2 == 0 {
+				_, err = root.Stat(name)
+			} else if f, oerr := root.Open(name); oerr != nil {
+				err = oerr
+			} else {
+				_ = f.Close()
+			}
+			if errors.Is(err, fs.ErrNotExist) {
+				if !refused.IsZero() {
+					longest = max(longest, time.Since(refused))
+				}
+				break
+			}
+			if err != nil {
+				says[fmt.Sprintf("%T %v, permission %v", errors.Unwrap(err), errors.Unwrap(err), errors.Is(err, fs.ErrPermission))]++
+				if refused.IsZero() {
+					refused = time.Now()
+				}
+			}
+		}
+		if err := <-removed; err != nil {
+			says["the engine: "+errors.Unwrap(err).Error()]++
+		}
+	}
+	if len(says) > 0 {
+		t.Errorf("a file that is being removed: %v, for %v at most", says, longest)
 	}
 }
