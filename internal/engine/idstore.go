@@ -64,21 +64,28 @@ func (s idStore) store(high uint64) error {
 	return replaceFile(s.path, data)
 }
 
-// replaceFile durably gives the file at path the contents data. Windows
-// refuses that while somebody has the file open, as a backup has for a moment.
-// So there it tries again for about 100 ms.
+// replaceFile durably gives the file at path the contents data.
 func replaceFile(path string, data []byte) error {
 	tmp := path + ".tmp"
 	if err := writeFileSync(tmp, data); err != nil {
 		return err
 	}
-	err := os.Rename(tmp, path)
-	for wait := time.Millisecond; err != nil && runtime.GOOS == "windows" && wait < 100*time.Millisecond; wait *= 2 {
-		time.Sleep(wait)
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
+	if err := patiently(100*time.Millisecond, func() error { return os.Rename(tmp, path) }); err != nil {
 		return err
 	}
 	return syncDir(filepath.Dir(path))
+}
+
+// patiently calls do. Windows refuses to replace a file that somebody has
+// open, and to open one that is being removed, where other systems say that it
+// does not exist. Between an engine and a backup of its directory both last a
+// moment, so there patiently calls do again, for about as long as patience
+// (D158).
+func patiently(patience time.Duration, do func() error) error {
+	err := do()
+	for wait := time.Millisecond; err != nil && !errors.Is(err, fs.ErrNotExist) && runtime.GOOS == "windows" && wait < patience; wait *= 2 {
+		time.Sleep(wait)
+		err = do()
+	}
+	return err
 }

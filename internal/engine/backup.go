@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 // BackupInfo is what a backup holds. A start from it logs the same numbers
@@ -85,7 +86,8 @@ func backup(dir, to string, free func(path string) (uint64, bool)) (info BackupI
 	}
 	// Before the logs, so that the copy cancels the open orders of every
 	// account that had asked for it when the backup began (D132).
-	list, err := root.ReadFile(guardFile)
+	var list, ids []byte
+	err = patiently(time.Second, func() (err error) { list, err = root.ReadFile(guardFile); return err })
 	if err == nil {
 		err = writeFileSync(filepath.Join(part, guardFile), list)
 	}
@@ -109,7 +111,7 @@ func backup(dir, to string, free func(path string) (uint64, bool)) (info BackupI
 	}
 	// After the logs: every order ID in them was reserved before.
 	var reserved uint64
-	ids, err := root.ReadFile("ids")
+	err = patiently(time.Second, func() (err error) { ids, err = root.ReadFile("ids"); return err })
 	if err == nil {
 		reserved, err = idStore{path: filepath.Join(dir, "ids")}.parse(ids)
 	}
@@ -175,7 +177,8 @@ func checkSpace(root *os.Root, symbols []string, files []symbolFiles, to, part s
 	var size uint64
 	for i, symbol := range symbols {
 		for _, name := range startFiles(symbol, files[i]) {
-			info, err := root.Stat(name)
+			var info fs.FileInfo
+			err := patiently(time.Second, func() (err error) { info, err = root.Stat(name); return err })
 			if errors.Is(err, fs.ErrNotExist) {
 				continue // no next segment, or renamed or removed since the list
 			}
@@ -277,7 +280,8 @@ func startFiles(symbol string, files symbolFiles) []string {
 // only commands taken since Backup began.
 func openSymbol(root *os.Root, symbol string, files symbolFiles) (open []openFile, err error) {
 	for i, name := range startFiles(symbol, files) {
-		f, err := root.Open(name)
+		var f *os.File
+		err := patiently(time.Second, func() (err error) { f, err = root.Open(name); return err })
 		if i == 1 && errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

@@ -413,7 +413,8 @@ func TestBackupChecksSpace(t *testing.T) {
 }
 
 // TestFileOnItsWayOut: the engine removes a file while a backup looks for it.
-// To the backup it is there or it does not exist, on every system.
+// To the backup it is there, or it does not exist, on every system. Without
+// the second try Windows also said "Access is denied" (D158).
 func TestFileOnItsWayOut(t *testing.T) {
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)
@@ -421,7 +422,6 @@ func TestFileOnItsWayOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	says, longest := map[string]int{}, time.Duration(0)
 	for i := range 3000 {
 		name := fmt.Sprint(i)
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
@@ -429,34 +429,21 @@ func TestFileOnItsWayOut(t *testing.T) {
 		}
 		removed := make(chan error, 1)
 		go func() { removed <- os.Remove(filepath.Join(dir, name)) }()
-		var refused time.Time
-		for begun := time.Now(); time.Since(begun) < time.Second; {
-			var err error
-			if i%2 == 0 {
-				_, err = root.Stat(name)
-			} else if f, oerr := root.Open(name); oerr != nil {
-				err = oerr
-			} else {
-				_ = f.Close()
-			}
-			if errors.Is(err, fs.ErrNotExist) {
-				if !refused.IsZero() {
-					longest = max(longest, time.Since(refused))
+		for err = nil; err == nil; {
+			err = patiently(time.Second, func() error {
+				if i%2 == 0 {
+					_, err := root.Stat(name)
+					return err
 				}
-				break
-			}
-			if err != nil {
-				says[fmt.Sprintf("%T %v, permission %v", errors.Unwrap(err), errors.Unwrap(err), errors.Is(err, fs.ErrPermission))]++
-				if refused.IsZero() {
-					refused = time.Now()
+				f, err := root.Open(name)
+				if err == nil {
+					err = f.Close()
 				}
-			}
+				return err
+			})
 		}
-		if err := <-removed; err != nil {
-			says["the engine: "+errors.Unwrap(err).Error()]++
+		if rerr := <-removed; rerr != nil || !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("file %d: a backup is told %v, and the engine %v", i, err, rerr)
 		}
-	}
-	if len(says) > 0 {
-		t.Errorf("a file that is being removed: %v, for %v at most", says, longest)
 	}
 }
