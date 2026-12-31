@@ -88,7 +88,7 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 
 ##### What an answer says
 
-**An answer speaks only for the request that it answers.** If you sent a request twice and had no answer to the first one, that one can still be on its way when the second gets `409 halted`, `409 too_many_stops` or `503 busy`. It can arrive later, and is then done. When the second gets `401 unauthorized` or `404 unknown_symbol`, the first can be done already. Send it again once the engine has your key or serves the symbol. So:
+**An answer speaks only for the request that it answers.** If you sent a request twice and had no answer to the first one, that one can still be on its way when the second gets `409 halted`, `409 too_many_stops` or `503 busy`. It can arrive later, and is then done. When the second gets `401 unauthorized` or `404 unknown_symbol`, the first can be done already. Send it again once the engine has your key or serves the symbol, with the new key if [yours was changed](#post-v1operatorreload-keys). So:
 
 - **A new order:** if you still want one, send it with the same `client_id`, also if its price or quantity is another now. Then only one is placed. A copy that comes later gets the status of that order if it asks for the same, and otherwise `409 client_id_reused`. If you want none, place one with the same `client_id` that cannot trade, `post_only` and far from the market, and cancel it.
 - **An amend:** send the one that you want now with the same number, or cancel the order. A copy that comes later gets `409 amend_stale` or `409 order_finished`.
@@ -422,6 +422,8 @@ go mod init client
 go get github.com/coder/websocket
 ENGINE=127.0.0.1:8080 KEY=your-key go run client.go
 ```
+
+If [nginx](REFERENCE.md#tls) stands before the engine, write `wss://` and `https://` in it for `ws://` and `http://`. Once your key was changed, start it with the new one.
 
 It sends an order without an answer again once it follows, [whatever the market does by then](#what-an-answer-says). After 23 hours it drops it, as the `client_id` [can be free again](#sending-an-order-again). If its machine loses power, `sent.json` can lack the last order, so real money needs a database.
 
@@ -793,7 +795,7 @@ Has the engine read the file of `-keys` again, without a restart ([D144](DECISIO
 
 **The answer takes** some milliseconds, 0.2 s if 100,000 orders have to be canceled, and up to 5 s if a client with the removed key does not read the answer to a request of its own. While the disk stands still it may not come at all, nor to a second reload. The new keys work and the removed one gets `401` before the answer, and requests with other keys go on.
 
-Keys that stay in the file notice nothing, and neither do their connections. So to change a key without a break, add the new one, reload, move the clients, take the old one out and reload again.
+Keys that stay in the file notice nothing, and neither do their connections. So to change a key without a break, add the new one, reload, move the clients, take the old one out and reload again. A client whose stream asked for [cancel on disconnect](#cancel-on-disconnect) keeps its orders if it opens such a stream with the new key before the old one ends.
 
 **`409 keys_refused`** says what is wrong, with the number of the line if it is in one, and the engine keeps the keys it has. A file that is missing, cannot be read, is empty or has a line of over 64 KB has no such number. The same answer comes to a file without a key of the operator's, as nobody could reload after that. Mend the file soon: the engine does not start with it either.
 

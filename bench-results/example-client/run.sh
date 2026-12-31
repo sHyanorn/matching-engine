@@ -2,7 +2,7 @@
 # Repeats the results of this directory (D155). histories.txt is of v0.5.0, and
 # stops.txt of the same histories with stop orders (D175). Both are of the client
 # before it kept an order that it cannot ask about, and mended.txt is of the one
-# that does.
+# that does. keys.txt is of that one with keys that change.
 #   run.sh faults SEEDS           each diff of faults/ against both tests, on
 #                                 the seeds 1 to SEEDS, to faults.txt
 #   run.sh histories FROM TO N FILE
@@ -48,7 +48,7 @@ histories)
 	out=$here/$5
 	[ -e "$out" ] || {
 		echo "# commit $(git rev-parse --short HEAD), $(nproc) CPUs, $4 processes"
-		echo "# seed result comparisons after_messages trades sides subscriptions network_cut network_dead client_killed engine_killed logs_cut restored backup symbol_away triggers parked snapshots"
+		echo "# seed result comparisons after_messages trades sides subscriptions network_cut network_dead client_killed engine_killed logs_cut restored backup symbol_away triggers parked snapshots key_changed"
 	} > "$out"
 	twenty() { # FIRST SEED
 		! grep -q "^$1 " "$out" || return 0
@@ -62,7 +62,7 @@ histories)
 			/^    --- (PASS|FAIL): / {
 				line = said[of($3)]
 				split(line, w, /[^0-9]+/)
-				print of($3), ($2 == "PASS:" ? "passed" : "FAILED"), w[1] + 0, w[2] + 0, w[3] + 0, w[4] + 0, w[5] + 0, n("network cut"), n("network dead"), n("client killed"), n("engine killed"), n("logs cut"), n("restored"), n("backup"), n("symbol away"), w[6] + 0, w[7] + 0, w[8] + 0
+				print of($3), ($2 == "PASS:" ? "passed" : "FAILED"), w[1] + 0, w[2] + 0, w[3] + 0, w[4] + 0, w[5] + 0, n("network cut"), n("network dead"), n("client killed"), n("engine killed"), n("logs cut"), n("restored"), n("backup"), n("symbol away"), w[6] + 0, w[7] + 0, w[8] + 0, n("key changed")
 			}' "$tmp/$1.txt" > "$tmp/$1.rows"
 		cat "$tmp/$1.rows" >> "$out"
 		rm -rf "${tmp:?}/$1" "$tmp/$1.txt" "$tmp/$1.rows"

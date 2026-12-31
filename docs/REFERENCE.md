@@ -449,6 +449,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /keys/keys
 ```
 
+- **From v0.6.0.** The directory opens as it is, and v0.6.0 opens it again afterwards. So to go back, start the old image on the same volume, without the copy.
 - **From v0.5.0.**
   - **The directory** opens as it is, with its orders, books, trades and positions. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know stop orders. v0.5.0 ends with `command log version 7, this engine reads 2 to 6`, or `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot, and changes nothing. So the only way back is the copy made before, which has no stop orders. A first start that fails leaves the directory as it was ([D137](DECISIONS.md)).
   - **Clients** need no change if they skip fields and events they do not know. [The release notes](releases/NEXT-stop.md#what-clients-can-meet) list all that is new to them.

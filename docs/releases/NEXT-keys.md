@@ -39,4 +39,6 @@ The engine takes 2.4% more CPU time for an order over HTTP than before the keys 
 
 ## Upgrading
 
-The data directory stays as it is: nothing new is written to it.
+The data directory stays as it is: nothing new is written to it, and v0.6.0 opens it again afterwards.
+
+**If you come from an earlier version,** read [the notes of v0.6.0](https://github.com/sHyanorn/matching-engine/releases/tag/v0.6.0) and those between too. Their first start is one that no earlier version can follow, so copy the data directory first.
