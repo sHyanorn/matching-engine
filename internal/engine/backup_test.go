@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sHyanorn/matching-engine/book"
 )
@@ -408,5 +409,41 @@ func TestBackupChecksSpace(t *testing.T) {
 	free, ok := freeSpace(dir)
 	if known := slices.Contains([]string{"darwin", "linux", "windows"}, runtime.GOOS); ok != known || known && free == 0 {
 		t.Errorf("freeSpace = %d, %t on %s", free, ok, runtime.GOOS)
+	}
+}
+
+// TestFileOnItsWayOut: the engine removes a file while a backup looks for it.
+// To the backup it is there, or it does not exist, on every system. Without
+// the second try Windows also said "Access is denied" (D158).
+func TestFileOnItsWayOut(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	for i := range 3000 {
+		name := fmt.Sprint(i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		removed := make(chan error, 1)
+		go func() { removed <- os.Remove(filepath.Join(dir, name)) }()
+		for err = nil; err == nil; {
+			err = patiently(time.Second, func() error {
+				if i%2 == 0 {
+					_, err := root.Stat(name)
+					return err
+				}
+				f, err := root.Open(name)
+				if err == nil {
+					err = f.Close()
+				}
+				return err
+			})
+		}
+		if rerr := <-removed; rerr != nil || !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("file %d: a backup is told %v, and the engine %v", i, err, rerr)
+		}
 	}
 }

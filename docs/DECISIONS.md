@@ -1011,3 +1011,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: the position inside the `place` (a client would have to take it apart); places and positions in `subscribed` for a client that brings `after` too (it would save them as its own and miss what lies between); a message that says it has caught up (a second stream without `after` says where that is)
 - Limits: The positions of two symbols are not from one moment. A client that has just started cannot know that a symbol is not served. In a restored backup the position lacks trades that were settled, and docs/REFERENCE.md has the operator say whether they count
 - Checked: TestPositions adds up the trades of random histories beside the engine, with restarts, snapshots, restored copies and forgotten trades. TestPositionAfterUpgrade finds the difference in a directory of v0.4.0 as docs/API.md says. TestPositionAfterResets and TestKillUnderLoad compare the position of each message with the fills, and TestExampleClientHistories that of the client with the operator's trades
+
+## D158 A backup on Windows waits for a file that is being removed
+- Date: 2026-12-31
+- Decision: On Windows `engine backup` tries again for about a second if it is refused a file of the data directory. Then the file is there, or it does not exist, as on other systems, and the backup goes on as before: it lists the directory again and starts that symbol anew (D082). The engine still tries for about 100 ms to replace a file that a backup has open, as orders can wait for that
+- Rationale: The engine removes the segments that a snapshot covers, also while a backup reads. On Linux such a file does not exist from then on. Windows says "Access is denied" first, and the backup gave up. In CI on Windows, TestFileOnItsWayOut asked for 3,000 files while each was removed. It was refused 1,972 and 2,726 times in its two runs, for 43 ms at most, and after that each file did not exist
+- What it did not do: The backup failed with an error and left nothing behind. No copy lacked anything
+- The other way round: A backup opens the files so that the engine can rename and remove them, and none of the 6,000 removals of that test failed. TestBackupUnderLoad makes 60 backups while segments are sealed and removed, and fails if the engine refuses a command. If the engine cannot remove a file, it says so and tries again with the next snapshot. If it cannot replace `ids`, new orders get `500 internal` until it can. Only a sealed segment that cannot get its name stops the symbol, and nothing a backup does was seen to cause that
+- Checked: TestFileOnItsWayOut, and TestRestoredBackupRepeatsNoID, whose backup had failed
+
+## D159 The test of a slow reader does not race the engine
+- Date: 2026-12-31
+- Decision: In TestOrdersChannelSlowReader the client takes nothing while 5,000 of its events come, and the engine holds 500. Then it takes a message every 50 ms. So it has to get a `reset`, however fast the machine is
+- Rationale: Before, the engine had to make events faster than the client read them. On a busy machine of the CI on Windows it did not, twice, and the test waited for a `reset` in vain
+- Checked: It fails if the engine drops events without a `reset`, and if it sends any number of messages ahead, as it then closes a client that reads slowly
