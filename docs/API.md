@@ -86,7 +86,7 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 
 ##### What an answer says
 
-**An answer speaks only for the request that it answers.** If you sent a request twice and had no answer to the first one, that one can still be on its way when the second gets `409 halted` or `503 busy`. It can arrive later, and is then done. So:
+**An answer speaks only for the request that it answers.** If you sent a request twice and had no answer to the first one, that one can still be on its way when the second gets `409 halted`, `409 too_many_stops` or `503 busy`. It can arrive later, and is then done. So:
 
 - **A new order:** if you still want one, send it with the same `client_id`, also if its price or quantity is another now. Then only one is placed. A copy that comes later gets the status of that order if it asks for the same, and otherwise `409 client_id_reused`. If you want none, place one with the same `client_id` that cannot trade, `post_only` and far from the market, and cancel it.
 - **An amend:** send the one that you want now with the same number, or cancel the order. A copy that comes later gets `409 amend_stale` or `409 order_finished`.
@@ -352,11 +352,11 @@ You are told where you stand and each change:
 - **After a break subscribe again.** Until then all you hold is old. Then `positions` replaces it. A symbol that is not listed has 0, unless the engine does not serve it. So ask `GET /v1/books/SYMBOL` for each of these where you held a position or an open order. The book means 0 at `subscribed`, and a `position` that came since counts. `unknown_symbol` means that your old position can lack its last trades: mark it as old, and ask the operator, also after a restart if you keep no positions on disk.
 - **A network can go dead without a word.** Send a WebSocket ping every 5 s, and take it for a break if no answer comes within 10 s. Until you notice, your position can be 15 s old, or 25 s if you wait for a request meanwhile.
 
-**Your open orders** need three things more:
+**Your open orders,** the [parked](#stop-orders) ones among them, need three things more:
 
 1. **Save each order before you send it,** with a `client_id` that no program of your account has used. After a break, once `subscribed` is there, send those without an answer [again](#sending-an-order-again). If a request gets no answer within 10 s, close the stream: that is a break too.
 2. **Then read your open orders,** every page of [`GET /v1/orders`](#get-v1orderssymbolbtc-usdlimit100), and after a `reset` too. They replace all you hold, as a crash can also undo the end of an order.
-3. **An `order` in `events` has ended.** While you wait for an answer leave the messages waiting: the end of an order can come before the answer that calls it open.
+3. **An `order` in `events` has ended.** One that was `triggered` has not: it stays open until its `order` comes. While you wait for an answer leave the messages waiting: the end of an order can come before the answer that calls it open.
 
 The stream does not tell of new orders of another program. Read the list from time to time to see them.
 
@@ -413,7 +413,7 @@ With `"cancel_on_disconnect": true` in the `subscribe`, all open and parked orde
 
 ### An example client
 
-It follows your positions and open orders, and sends the orders that you type. It adds no difference from before version 0.5.0, keeps positions in memory only, and does not ask for a symbol where it holds 0 and had an open order. Put it into a new directory as `client.go` and run there:
+It follows your positions and open orders, and sends the orders that you type, [stop orders](#stop-orders) too. A parked order is among the open ones from its answer until it ends, and the client does not say when it is triggered. It adds no difference from before version 0.5.0, keeps positions in memory only, and does not ask for a symbol where it holds 0 and had an open order. Put it into a new directory as `client.go` and run there:
 
 ```bash
 go mod init client
@@ -634,9 +634,9 @@ func (a *account) send(id string, again bool) error {
 		return err
 	}
 	switch code := r.Error.Code; {
-	case r.Order.Status == "open":
+	case r.Order.Status == "open", r.Order.Status == "parked":
 		a.open[r.Order.ID] = true
-	case code == "log_failed", code == "halted" && again:
+	case code == "log_failed", again && (code == "halted" || code == "too_many_stops"):
 		log.Printf("%s: %s, asking again after the next break", id, code)
 		return nil // it can still be done
 	case again && (code == "busy" || code == "internal" || code == "shutting_down"):
