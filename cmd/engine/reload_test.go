@@ -18,6 +18,7 @@ import (
 
 	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/auth"
+	"github.com/sHyanorn/matching-engine/internal/engine"
 	"github.com/sHyanorn/matching-engine/internal/oe"
 )
 
@@ -313,5 +314,45 @@ func TestKillDuringReload(t *testing.T) {
 		if o := as(keys.operator, http.MethodPost, p.ops+"/v1/operator/cancel", `{"account":2}`); string(o.body) != `{"canceled":3}`+"\n" {
 			t.Errorf("canceling the orders of an account without a key: %d %s, %v; want all 3 canceled", o.status, o.body, o.err)
 		}
+	}
+}
+
+// TestStartNamesAccountsWithoutAKey: a start warns of the accounts that have
+// orders and no key, with their number and the first ten of them, and says
+// nothing if there are none.
+func TestStartNamesAccountsWithoutAKey(t *testing.T) {
+	bin, dir := buildEngine(t), t.TempDir()
+	file := filepath.Join(t.TempDir(), "keys")
+	own := auth.Line(1, testKey) + "\n"
+	lines, keys := own, []auth.Key{testKey}
+	for a := range 12 {
+		key := auth.NewKey()
+		keys = append(keys, key)
+		lines += auth.Line(engine.Account(20+a), key) + "\n"
+	}
+	start := func(lines string) *process {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return startProcess(t, bin, dir, "-keys", file)
+	}
+	p := start(lines)
+	for i, key := range keys {
+		body := fmt.Sprintf(`{"symbol":%q,"side":"buy","type":"limit","price":%d,"qty":1}`, symbol, 1+i)
+		if o := as(key, http.MethodPost, p.base+"/v1/orders", body); o.err != nil || o.status != http.StatusOK {
+			t.Fatalf("order: %d %s, %v", o.status, o.body, o.err)
+		}
+	}
+	p.kill(t)
+	p = start(lines)
+	p.kill(t)
+	if log := p.stderr.String(); strings.Contains(log, "account") {
+		t.Errorf("each account has a key, and the start says %s", log)
+	}
+	p = start(own)
+	p.kill(t)
+	if log := p.stderr.String(); !strings.Contains(log, `"account_count":12,"first_accounts":[20,21,22,23,24,25,26,27,28,29]}`) {
+		t.Errorf("12 accounts have no key, and the start says %s", log)
 	}
 }

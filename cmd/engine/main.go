@@ -257,6 +257,14 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 			logger.Info("stopped")
 		}
 	}()
+	accounts, err := eng.AccountsWithOrders(ctx)
+	if err != nil {
+		return err
+	}
+	if keyless := keys.Keyless(accounts); len(keyless) > 0 {
+		logger.Warn("these accounts have open or parked orders and no key, and their orders can still trade: give them a key, or cancel the orders on the operator's port",
+			"account_count", len(keyless), "first_accounts", keyless[:min(len(keyless), 10)])
+	}
 	var conns *connLimit // nil where the platform has no limit on open files
 	if n := eng.MaxConns(); n > 0 {
 		conns = &connLimit{max: int64(n), logger: logger}

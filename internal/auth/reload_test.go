@@ -32,7 +32,7 @@ func held(t *testing.T, k *Keys, key Key) *Pass {
 
 // TestReload: a key that is gone from the file, or that it gives to somebody
 // else, ends; one that stays keeps its pass, on which connections wait; and
-// the accounts without a key are named.
+// of the accounts that are asked for those without a key are named.
 func TestReload(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys")
 	op, stays, leaked, moved, last, added := NewKey(), NewKey(), NewKey(), NewKey(), NewKey(), NewKey()
@@ -48,8 +48,12 @@ func TestReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Keys != 4 || c.Added != 2 || c.Removed != 3 || !slices.Equal(c.Keyless, []engine.Account{2, 9}) {
-		t.Errorf("Reload = %+v, want 4 keys, 2 added, 3 removed, and none left for 2 and 9", c)
+	if c.Keys != 4 || c.Added != 2 || c.Removed != 3 {
+		t.Errorf("Reload = %+v, want 4 keys, 2 added and 3 removed", c)
+	}
+	asked := map[engine.Account]bool{9: true, 1: true, 2: true, 3: true, 7: true}
+	if got := keys.Keyless(asked); !slices.Equal(got, []engine.Account{2, 7, 9}) || len(asked) != 5 {
+		t.Errorf("no key have %v of %v, want 2, 7 and 9", got, asked)
 	}
 	for name, gone := range map[string]bool{"op": false, "stays": false, "leaked": true, "moved": true} {
 		p := passes[name]
@@ -72,7 +76,7 @@ func TestReload(t *testing.T) {
 			t.Errorf("%s: held by %d, %v; want %d, %v", name, a, ok, want.account, want.ok)
 		}
 	}
-	if c, err := keys.Reload(by); err != nil || c.Added+c.Removed+len(c.Keyless) != 0 {
+	if c, err := keys.Reload(by); err != nil || c.Added+c.Removed != 0 {
 		t.Errorf("the same file again: %+v, %v; want no change", c, err)
 	}
 }

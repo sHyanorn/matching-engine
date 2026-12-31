@@ -380,9 +380,11 @@ No connection ends. Do not restart nginx for it. What each step does to those wh
 |---|---|---|---|
 | `nginx -s reload`, also with a new certificate | Stay open | Stay | Go on |
 | `docker compose restart nginx` | End | Are canceled | Fail for 11 s: nginx waits 10 s for the streams to end by themselves |
-| nginx is killed or crashes | End | Are canceled | Fail for 1.5 s, until Docker has started it again |
+| nginx crashes, or its process is killed | End | Are canceled | Fail for 1.5 s, until Docker has started it again |
 | `docker compose restart engine` | End | Are canceled, as [without nginx](API.md#cancel-on-disconnect) | Fail until the engine has loaded its books |
 | A new container of the engine, also with another address | End | Are canceled | Fail until then too. nginx finds the new address |
+
+After `docker compose kill nginx` Docker does not start it again. `docker compose up -d nginx` does.
 
 When the engine has been stopped for some seconds, nginx refuses requests for 0.1 to 1.6 s longer than the engine: it asks for its address each second.
 
