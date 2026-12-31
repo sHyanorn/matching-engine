@@ -200,6 +200,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 ## Accounts and keys, and TLS
 - [x] TLS in the engine or before it: both tried and timed in turns (`bench-results/tls`)
 - [x] The operator has the keys file read again, and a file with a mistake changes nothing (D144)
-- [x] A removed key does nothing once the reload has answered: 1,000 reloads under load, a kill during one, and nine ways of attack (D145, `bench-results/keys`)
+- [x] A removed key does nothing once the reload has answered: 1,000 reloads under load, a kill during one, and eleven ways of attack (D145, `bench-results/keys`)
+- [x] The streams of a removed key cancel nothing after that either, which a second reader found
 - [x] What it costs an order, by a rule fixed before the run (D147)
 - [x] nginx before the engine, with a compose file, and what it does to quiet, lost and restarted connections (D146)
