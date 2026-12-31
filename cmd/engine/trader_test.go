@@ -194,7 +194,11 @@ func (o *sentOrder) canceledNow(body []byte) {
 
 func sendAmend(c *http.Client, base string, o *sentOrder) outcome {
 	a := o.lost
-	return change(c, http.MethodPatch, orderURL(base, o.id), fmt.Sprintf(`{"price":%d,"stop_price":%d,"qty":%d,"amend":%d}`, a.price, a.stop, a.qty, a.number))
+	stop := ""
+	if a.stop != 0 {
+		stop = fmt.Sprintf(`"stop_price":%d,`, a.stop)
+	}
+	return change(c, http.MethodPatch, orderURL(base, o.id), fmt.Sprintf(`{"price":%d,%s"qty":%d,"amend":%d}`, a.price, stop, a.qty, a.number))
 }
 
 // amend amends o, half the time at its price, and reports whether the trader
