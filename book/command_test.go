@@ -152,8 +152,10 @@ func TestCommandValidatePrecedence(t *testing.T) {
 		{"tif before price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, Price: -1, Qty: -1}, ReasonInvalidTIF},
 		{"market gtc before price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Market, TIF: GTC, Price: 5, Qty: -1}, ReasonMarketGTC},
 		{"price before qty", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: GTC, Qty: -1}, ReasonInvalidPrice},
-		{"tif of a stop order before price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: IOC, StopPrice: -1}, ReasonInvalidTIF},
-		{"qty before stop price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: GTC, Price: 5, StopPrice: -1}, ReasonInvalidQty},
+		{"market gtc before stop price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Market, TIF: GTC, StopPrice: -1}, ReasonMarketGTC},
+		{"stop price before tif of a stop order", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: IOC, StopPrice: -1}, ReasonInvalidStopPrice},
+		{"tif of a stop order before price", Command{Kind: CommandNewOrder, OrderID: 1, Side: Buy, Type: Limit, TIF: IOC, StopPrice: 1}, ReasonInvalidTIF},
+		{"amend qty before stop price", Command{Kind: CommandAmend, OrderID: 1, Price: 5, StopPrice: -1}, ReasonInvalidQty},
 		{"cancel id before stray field", Command{Kind: CommandCancel, Qty: 1}, ReasonInvalidOrderID},
 	}
 	for _, tt := range tests {

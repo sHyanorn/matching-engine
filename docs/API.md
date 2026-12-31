@@ -62,7 +62,7 @@ Without `order` it has not taken effect. Linux can fail a write and keep it all 
 - `side`: `buy` or `sell`. `type`: `limit` or `market`.
 - `tif`: `gtc`, `ioc`, `fok` or `post_only`; optional, defaulting to `gtc` for limit orders and `ioc` for market orders. A `post_only` order is a `gtc` order that never trades on arrival ([D127](DECISIONS.md)): it rests, or it is rejected. A market order takes `ioc` or `fok`.
 - `price`: 1 to 1,000,000,000 for limit orders, omitted or 0 for market orders.
-- `stop_price`: 1 to 1,000,000,000 for a [stop order](#stop-orders), omitted or 0 for any other.
+- `stop_price`: 1 to 1,000,000,000 for a [stop order](#stop-orders), omitted for any other. A 0 or `null` gets `400 invalid_stop_price`, so a price that your program failed to compute does not trade at once ([D160](DECISIONS.md)).
 - `qty`: 1 to 1,000,000,000.
 - `client_id`: optional, at most 64 bytes, echoed back in order status. It makes a retry safe (see below).
 - The body is one JSON object. Field names are case-sensitive; unknown and repeated fields are rejected.
@@ -161,7 +161,7 @@ Gives an open order another price, another quantity or both, in one step ([D125]
 | No more than has traded | Ends, whatever the price: `canceled` with the reason `amended` |
 | The price and quantity it has | Stays as it is, and `events` is empty |
 
-**An amend of a [parked order](#stop-orders)** names its stop price too, and can change it ([D136](DECISIONS.md)): `{ "price": 6390000, "stop_price": 6395000, "qty": 150, "amend": 1 }`. For a stop-market order leave out `price`. With less quantity and nothing else changed the order keeps its place among those with its stop price.
+**An amend of a [parked order](#stop-orders)** names its stop price too, and can change it ([D136](DECISIONS.md)): `{ "price": 6390000, "stop_price": 6395000, "qty": 150, "amend": 1 }`. For a stop-market order leave out `price`, and for an order that is not parked `stop_price`. A `stop_price` of 0 or `null` gets `400 invalid_stop_price` here too. With less quantity and nothing else changed the order keeps its place among those with its stop price.
 
 A refused amend changes nothing. Three get their number used up. The same amend sent again gets the same answer, whatever the prices are by then, and the message says which number is the next:
 
