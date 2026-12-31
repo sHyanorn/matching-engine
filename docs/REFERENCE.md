@@ -147,7 +147,7 @@ docker run --rm --volumes-from matching-engine:ro -v me-backup:/backup --entrypo
 backup in /backup/monday: symbol_count 2, open_orders 14, commands_replayed 5120
 ```
 
-- **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. Each symbol is saved at a moment of its own, and one that is [halted](API.md#post-v1operatorhalt-and-post-v1operatorresume) stays halted after a restore.
+- **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. `open_orders` counts the parked [stop orders](API.md#stop-orders) too, which `matching_engine_open_orders` leaves out. Each symbol is saved at a moment of its own, and one that is [halted](API.md#post-v1operatorhalt-and-post-v1operatorresume) stays halted after a restore.
 - **Whose orders a start from it cancels.** Those of the accounts whose streams had [asked for it](API.md#cancel-on-disconnect) when the command began, as those streams are not connected to the restored engine.
 - **What is not in it.** The keys file, which is in another volume, and the file of `-limits-file` if you use one. Keep a copy of both: `docker cp matching-engine:/keys/keys keys/keys`. An account whose key is lost gets a new one from `keygen` under its old number and has its orders again.
 - **It is checked.** The command reads every record of the copy and builds the books from it, as a start does. Until that is done the directory is named `monday.partial`. If the command was killed, delete that directory.

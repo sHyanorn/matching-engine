@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""run.py ENGINE: what open orders take in the memory of the program.
+"""run.py ENGINE STATE...: what open orders take in the memory of the program.
 
-Starts ENGINE with its defaults and one symbol, rests orders on 2,000 prices,
-and then sends IOC orders that trade nothing until the next snapshot is
-written. For each number of open orders it prints
+Starts ENGINE with its defaults and one symbol, sends orders on 2,000 prices
+that rest, or with the STATE parked as many stop orders on 2,000 stop prices,
+and then IOC orders that trade nothing until the next snapshot is written. STATE
+is open or parked, one after the other in each round. For each number of orders
+it prints
   heap  the bytes in use after a collection, less those of an empty engine
   rest  the resident memory once the engine has given back what it can
   peak  the most that it was from then to the end of the snapshot
@@ -57,20 +59,23 @@ def send(key, orders, state):
         raise SystemExit("not every order was answered")
 
 
-def rest(first, n, named):
+def rest(first, n, named, parked):
     for i in range(first, first + n):
         side, price = (b"buy", 10_000 - i // 2 % 1000) if i % 2 else (b"sell", 10_001 + i // 2 % 1000)
         name = b',"client_id":"order-%010d"' % i if named else b""
+        if parked:  # a buy waits above, and a sell below
+            name += b',"stop_price":%d' % (20_000 - price)
         yield b'{"symbol":"ACME","side":"%b","type":"limit","price":%d,"qty":10%b}' % (side, price, name)
 
 
-def measure(engine, count, named):
+def measure(engine, state, count, named):
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
         subprocess.run([engine, "keygen", f"-keys={d}/keys", "1", f"{d}/key"], check=True, stdout=subprocess.DEVNULL)
         key = (d / "key").read_bytes().strip()
         with open(d / "log", "wb") as log:
-            p = subprocess.Popen([engine, f"-data={d}/data", f"-keys={d}/keys", "-symbols=ACME", f"-addr={ADDR[0]}:{ADDR[1]}", f"-pprof=127.0.0.1:{PPROF}"], stdout=log, stderr=log)
+            p = subprocess.Popen([engine, f"-data={d}/data", f"-keys={d}/keys", "-symbols=ACME", f"-addr={ADDR[0]}:{ADDR[1]}", f"-pprof=127.0.0.1:{PPROF}",
+                                  *(["-max-stops=10000000"] if state == "parked" else [])], stdout=log, stderr=log)
         try:
             while True:
                 try:
@@ -81,7 +86,7 @@ def measure(engine, count, named):
             snaps = lambda: {f.name for f in (d / "data").glob("*.snap")}
             empty = heap()
             for first in range(0, count, 200_000):
-                send(key, list(rest(first, min(200_000, count - first), named)), b"open")
+                send(key, list(rest(first, min(200_000, count - first), named, state == "parked")), state.encode())
             while len(list((d / "data").glob("*.seg"))) > 1:  # until the snapshots of the full ones are there
                 time.sleep(0.1)
             held, old = heap() - empty, snaps()
@@ -95,7 +100,7 @@ def measure(engine, count, named):
                 send(key, ioc, b"canceled")
             peak = memory(p.pid, "VmHWM")
             size = max(f.stat().st_size for f in (d / "data").glob("*.snap"))
-            print(f"open {count} client_id {'yes' if named else 'no'} heap_per_order {held / count:.0f} heap_MB {held / 1e6:.0f} "
+            print(f"{state} {count} client_id {'yes' if named else 'no'} heap_per_order {held / count:.0f} heap_MB {held / 1e6:.0f} "
                   f"rest_MB {at_rest / 1e6:.0f} peak_MB {peak / 1e6:.0f} peak/heap {peak / held:.2f} peak/rest {peak / at_rest:.2f} snapshot_MB {size / 1e6:.0f}", flush=True)
         finally:
             p.send_signal(signal.SIGTERM)
@@ -105,4 +110,5 @@ def measure(engine, count, named):
 for _ in range(3):
     for count in (1_000_000, 4_000_000):
         for named in (False, True):
-            measure(sys.argv[1], count, named)
+            for state in sys.argv[2:]:
+                measure(sys.argv[1], state, count, named)

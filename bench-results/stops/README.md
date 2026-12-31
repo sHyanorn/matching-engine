@@ -59,7 +59,7 @@ The rule and the line of 1.02 are those of [D139](../../docs/DECISIONS.md), whic
 - **The core:** `core.sh BEFORE AFTER 20 OUT/core.txt`. The books of all four in one program, linked 20 times.
 - **The engine and the load test:** `run.sh BEFORE AFTER 20 OUT`. In each of 20 rounds the benchmarks run three times for each case, by turns, and the median counts. The load test runs once for each, at 10,000 requests/s, 2 s of warm-up and 10 s measured. A run that loadgen calls invalid takes its round out of the load test, and with more than 5 such rounds it has no figure.
 - **The engine on one CPU** has no line. On four CPUs a client and the symbol wake each other's threads with each command, and that can hide or make a loss ([`../amend`](../amend/README.md)). On one CPU what is left is the work of the code.
-- `run.sh` and `cause.sh` park 100,000 orders for one account, which no commit after D143 allows without its flag. `tail.sh` sets it.
+- `cause.sh` parks 100,000 orders for one account, which no commit after D143 allows without its flag. `run.sh` and `tail.sh` set it.
 - **Many at once:** `go test -run '^$' -bench '^BenchmarkTriggers$' -benchtime 1x -count 20 ./internal/engine > OUT/many.txt`. The time from the order that makes the trade to the answer to an order that another client sends after it.
 - `summary.py OUT` prints the tables, and `many.py FILE` that of many at once.
 - Nothing else runs on the machine. If a line fails, the result is published as failed and the cause is looked for once.

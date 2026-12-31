@@ -32,6 +32,8 @@ A client that sends no stop orders meets none of this in the answers to its requ
 - `GET /v1/orders` can list an order twice if it is triggered between two pages. The later one counts.
 - An answer can take longer if the order sets off stop orders of others.
 
+**Did you build on the example client of v0.5.0?** If you send stop orders with it, change two lines as [the example](https://github.com/sHyanorn/matching-engine/blob/main/docs/API.md#an-example-client) has them now. An order that is answered with `parked` is open. And `409 too_many_stops` for an order that you send again says nothing of the first copy, which can still arrive, as with `halted`.
+
 `matching_engine_open_orders` counts the orders in the book and leaves the parked ones out.
 
 The package `book` has `Command.StopPrice`, `EventParked`, `EventTriggered`, `Event.StopPrice`, `Book.Stops` and `Book.LastPrice`. `Restore` takes the parked orders and the last price too.
@@ -46,4 +48,4 @@ The package `book` has `Command.StopPrice`, `EventParked`, `EventTriggered`, `Ev
 
 **Copy the data directory first.** This version opens that of any earlier release as it is. Once it has started there, no earlier release can, whatever was sent since. v0.5.0 then ends with `command log version 7, this engine reads 2 to 6`, or with `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot. It applies nothing and changes nothing. To go back, start it on the copy.
 
-No earlier version has stop orders, so every order that was triggered has the field `triggered`.
+The position that v0.5.0 tells an account goes on as it is.
