@@ -1,3 +1,5 @@
+//go:build linux
+
 // Command ways times orders that reach an engine in several ways, such as in
 // clear and through TLS, or several engines. run.sh uses it, and
 // ../keys/orders.sh.
@@ -29,12 +31,13 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/auth"
@@ -234,22 +237,19 @@ func (f *frames) until(t oe.Type) error {
 	}
 }
 
-// cpu returns the CPU time that the threads of the processes have used, in µs.
+// cpu returns the CPU time that the processes have used, in µs, that of
+// threads that have ended too.
 func cpu(pids []string) (total float64) {
 	for _, pid := range pids {
-		threads, err := filepath.Glob("/proc/" + pid + "/task/*/schedstat")
-		if err != nil || len(threads) == 0 {
-			log.Fatal("no process ", pid)
+		n, err := strconv.Atoi(pid)
+		if err != nil {
+			log.Fatal(err)
 		}
-		for _, thread := range threads {
-			stat, err := os.ReadFile(thread)
-			if err != nil {
-				continue // it has ended
-			}
-			ns, _, _ := strings.Cut(string(stat), " ")
-			n, _ := strconv.ParseFloat(ns, 64)
-			total += n / 1e3
+		var t unix.Timespec
+		if err := unix.ClockGettime(int32(^n<<3|2), &t); err != nil { // the clock of process n, as clock_getcpuclockid makes it
+			log.Fatal("no process ", pid, ": ", err)
 		}
+		total += float64(t.Nano()) / 1e3
 	}
 	return total
 }

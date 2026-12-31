@@ -1,0 +1,34 @@
+commit: a4a4a968cc1dc12ebd713f1e31123f5586ae515b
+nginx version: nginx/1.30.9
+Linux 6.18.44-fc-v5796 x86_64
+nginx -s reload: answers again after 302 ms
+  orders of the account that are still open: 1 of 1
+  after 20s 3 are open
+new certificate, nginx -s reload: answers again after 314 ms
+  orders of the account that are still open: 1 of 1
+  after 20s 3 are open
+  the certificate is the new one: 1
+docker compose restart nginx: answers again after 10678 ms
+  orders of the account that are still open: 0 of 1
+  00:10:39.267 after 11.2 s: oe: the end after 132 bytes, <nil>
+  00:10:39.267 after 11.2 s: quiet: failed to get reader: failed to read frame header: EOF
+  00:10:39.275 after 11.2 s: own: failed to get reader: failed to read frame header: EOF
+  after 20s 0 are open
+nginx killed: answers again after 1477 ms
+  orders of the account that are still open: 0 of 1
+  00:10:49.242 after 1.2 s: own: failed to get reader: failed to read frame header: EOF
+  00:10:49.242 after 1.2 s: oe: the end after 102 bytes, <nil>
+  00:10:49.267 after 1.2 s: quiet: failed to get reader: failed to read frame header: EOF
+  after 20s 0 are open
+docker compose restart engine: answers again after 621 ms
+  orders of the account that are still open: 0 of 1
+  00:11:09.301 after 1.2 s: oe: the end after 105 bytes, <nil>
+  00:11:09.301 after 1.2 s: quiet: failed to get reader: received close frame: status = StatusGoingAway and reason = "shutting down"
+  00:11:09.302 after 1.2 s: own: failed to get reader: received close frame: status = StatusGoingAway and reason = "shutting down"
+  after 20s 0 are open
+a new container of the engine with another address: answers again after 2670 ms
+  orders of the account that are still open: 0 of 1
+  00:11:29.348 after 1.2 s: oe: the end after 105 bytes, <nil>
+  00:11:29.348 after 1.2 s: own: failed to get reader: received close frame: status = StatusGoingAway and reason = "shutting down"
+  00:11:29.349 after 1.2 s: quiet: failed to get reader: received close frame: status = StatusGoingAway and reason = "shutting down"
+  after 20s 0 are open
