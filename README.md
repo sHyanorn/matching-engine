@@ -8,7 +8,7 @@ A limit order book matching engine in Go, for a small exchange, a simulator or a
 
 **It takes 25,000 requests a second** for one symbol, with engine and clients on one machine with 8 vCPUs, and 99% of the trades are on the stream within 5 ms of their order ([results](#results)).
 
-**Take another** for matching as a C++ library or for stop orders: [CppTrader](https://github.com/chronoxor/CppTrader) or [Liquibook](https://github.com/enewhuis/liquibook). For balances and risk checks on the JVM, take [exchange-core](https://github.com/exchange-core/exchange-core).
+**Take another** for matching as a C++ library: [CppTrader](https://github.com/chronoxor/CppTrader) or [Liquibook](https://github.com/enewhuis/liquibook). For balances and risk checks on the JVM, take [exchange-core](https://github.com/exchange-core/exchange-core).
 
 ## Run it
 
