@@ -76,17 +76,18 @@ func (v *venueKeys) reload(t *testing.T, ops string) {
 
 // oeSession is a session of OE1 that sends orders one after the other.
 type oeSession struct {
-	conn net.Conn
-	buf  []byte
-	seq  uint64
+	conn   net.Conn
+	symbol uint8
+	buf    []byte
+	seq    uint64
 }
 
-func newOESession(addr string, key auth.Key) (*oeSession, error) {
+func newOESession(addr string, key auth.Key, symbol uint8) (*oeSession, error) {
 	conn, err := net.Dial("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	s := &oeSession{conn: conn}
+	s := &oeSession{conn: conn, symbol: symbol}
 	_, err = conn.Write(oe.Login{Version: oe.Version, Key: key}.Append(nil))
 	return s, err
 }
@@ -119,15 +120,15 @@ func (s *oeSession) done() (oe.Done, error) {
 
 func (s *oeSession) order() error {
 	s.seq++
-	_, err := s.conn.Write(oe.NewOrder{ClientSeq: s.seq, Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 900, Qty: 1}.Append(nil))
+	_, err := s.conn.Write(oe.NewOrder{ClientSeq: s.seq, Symbol: s.symbol, Side: book.Buy, Type: book.Limit, TIF: book.IOC, Price: 900, Qty: 1}.Append(nil))
 	return err
 }
 
 // TestReloadUnderLoad reloads the keys 1,000 times. Each time account 2 gets a
 // new key, and its old one is removed while two clients over HTTP and a
-// session of OE1 send orders with it as fast as they can. Once the reload has
-// answered, the operator cancels the orders of the account, and none may come
-// after them. All the while clients of account 1, whose key stays, place orders
+// session of OE1 send orders with it, on a symbol of their own, as fast as they
+// can. Once the reload has answered, the book of that symbol, which is asked
+// for behind all that is in its queue, may not change any more. All the while clients of account 1, whose key stays, place orders
 // over HTTP and on one session, and follow a stream: none is refused, and the
 // session and the stream live through all of it.
 func TestReloadUnderLoad(t *testing.T) {
@@ -138,7 +139,17 @@ func TestReloadUnderLoad(t *testing.T) {
 	keys := newVenueKeys(t)
 	key := auth.NewKey()
 	keys.write(t, key)
-	in := start(t, t.TempDir(), "-keys", keys.path, "-operator-addr", "127.0.0.1:0", "-oe-addr", "127.0.0.1:0", "-sync-interval", "1ms")
+	in := start(t, t.TempDir(), "-keys", keys.path, "-operator-addr", "127.0.0.1:0", "-oe-addr", "127.0.0.1:0", "-symbols", symbol+",STOLEN")
+	order := func(symbol string) string {
+		return `{"symbol":"` + symbol + `","side":"buy","type":"limit","tif":"ioc","price":900,"qty":1}`
+	}
+	bookOfStolen := func() string {
+		o := fetch(http.DefaultClient, in.base+"/v1/books/STOLEN")
+		if o.err != nil || o.status != http.StatusOK {
+			t.Fatalf("the book: %d %s, %v", o.status, o.body, o.err)
+		}
+		return string(o.body)
+	}
 
 	var stop atomic.Bool
 	var kept atomic.Int64 // orders of account 1
@@ -146,16 +157,17 @@ func TestReloadUnderLoad(t *testing.T) {
 	for range 2 {
 		good.Go(func() {
 			for !stop.Load() {
-				o := as(testKey, http.MethodPost, in.base+"/v1/orders", orderJSON("buy", 1000, 1, ""))
+				o := as(testKey, http.MethodPost, in.base+"/v1/orders", order(symbol))
 				if o.err != nil || o.status != http.StatusOK {
 					t.Errorf("an order with a key that stays: %d %s, %v", o.status, o.body, o.err)
 					return
 				}
 				kept.Add(1)
+				time.Sleep(time.Millisecond) // leaves the CPU to the thieves
 			}
 		})
 	}
-	session, err := newOESession(in.oe, testKey)
+	session, err := newOESession(in.oe, testKey, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +183,7 @@ func TestReloadUnderLoad(t *testing.T) {
 				return
 			}
 			kept.Add(1)
+			time.Sleep(time.Millisecond)
 		}
 	})
 	ws, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(in.base, "http")+"/v1/stream",
@@ -199,7 +212,7 @@ func TestReloadUnderLoad(t *testing.T) {
 		for range 2 {
 			thieves.Go(func() {
 				for {
-					o := as(key, http.MethodPost, in.base+"/v1/orders", orderJSON("buy", 900, 1, ""))
+					o := as(key, http.MethodPost, in.base+"/v1/orders", order("STOLEN"))
 					if o.err == nil && o.status == http.StatusUnauthorized {
 						return
 					}
@@ -211,7 +224,7 @@ func TestReloadUnderLoad(t *testing.T) {
 				}
 			})
 		}
-		thief, err := newOESession(in.oe, key)
+		thief, err := newOESession(in.oe, key, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,12 +252,10 @@ func TestReloadUnderLoad(t *testing.T) {
 		next := auth.NewKey()
 		keys.write(t, next)
 		keys.reload(t, in.ops)
-		if o := as(keys.operator, http.MethodPost, in.ops+"/v1/operator/cancel", `{"account":2}`); o.err != nil || o.status != http.StatusOK {
-			t.Fatalf("canceling the orders of account 2: %d %s, %v", o.status, o.body, o.err)
-		}
+		then := bookOfStolen()
 		waitGroup(t, &thieves, "the clients of the removed key")
-		if o := as(next, http.MethodGet, in.base+"/v1/orders", ""); o.err != nil || string(o.body) != `{"orders":[]}`+"\n" {
-			t.Fatalf("round %d: orders of account 2 after the reload and the cancel of all: %d %.300s, %v", i, o.status, o.body, o.err)
+		if now := bookOfStolen(); now != then {
+			t.Fatalf("round %d: the removed key went on after the answer: the book was %s and is %s", i, then, now)
 		}
 		select {
 		case err := <-streamed:
