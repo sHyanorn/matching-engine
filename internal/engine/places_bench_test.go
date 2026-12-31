@@ -15,7 +15,7 @@ func BenchmarkAccountHeld(b *testing.B) {
 		runtime.GC()
 		runtime.ReadMemStats(&before)
 		for a := range Account(accounts) {
-			t.list(a).place = Place{1, 1}
+			t.list(a).place = Place{1, 1, 1}
 		}
 		runtime.GC()
 		runtime.ReadMemStats(&after)

@@ -44,10 +44,11 @@ import (
 //	own:      what the accounts' own events need (D131): Seq of the newest
 //	          trade or end that is no longer held u64 | count u32, then each
 //	          account that has had one: account u32 | how many u64 | the sum
-//	          of their timestamps u64; then for each of the finished orders,
-//	          oldest first, the Seq u64 and timestamp i64 of its end, and
-//	          for each of the trades how much of the taker's order u64 and
-//	          of the maker's u64 was filled with it
+//	          of their timestamps u64 | the account's position i64; then for
+//	          each of the finished orders, oldest first, the Seq u64 and
+//	          timestamp i64 of its end, and for each of the trades how much
+//	          of the taker's order u64 and of the maker's u64 was filled
+//	          with it
 //	order:    side u8 | type u8 | tif u8 | order ID u64 | price i64 |
 //	          qty i64 | filled i64 | timestamp i64 | rested Seq u64
 //	CRC-32C of everything before it, u32
