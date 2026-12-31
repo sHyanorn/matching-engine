@@ -208,6 +208,7 @@ func appendStatus(b []byte, s OrderStatus) []byte {
 	b = binary.LittleEndian.AppendUint32(b, s.Owner)
 	b = binary.LittleEndian.AppendUint32(b, s.Amends)
 	b = appendBool(b, s.AmendRefused)
+	b = appendBool(b, s.Triggered)
 	b = append(b, byte(len(s.Symbol)))
 	b = append(b, s.Symbol...)
 	b = append(b, byte(len(s.ClientID)))

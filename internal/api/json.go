@@ -55,6 +55,7 @@ type orderJSON struct {
 	TIF          string       `json:"tif"`
 	Price        int64        `json:"price"`
 	StopPrice    int64        `json:"stop_price,omitempty"`
+	Triggered    bool         `json:"triggered,omitempty"`
 	Qty          int64        `json:"qty"`
 	FilledQty    int64        `json:"filled_qty"`
 	RemainingQty int64        `json:"remaining_qty"`
@@ -183,7 +184,7 @@ func toOrderJSON(s engine.OrderStatus) orderJSON {
 	return orderJSON{
 		OrderID: s.ID, Symbol: s.Symbol, ClientID: s.ClientID,
 		Side: s.Side.String(), Type: s.Type.String(), TIF: s.TIF.String(),
-		Price: int64(s.Price), StopPrice: int64(s.StopPrice), Qty: int64(s.Qty),
+		Price: int64(s.Price), StopPrice: int64(s.StopPrice), Triggered: s.Triggered, Qty: int64(s.Qty),
 		FilledQty: int64(s.Filled), RemainingQty: int64(s.Remaining), Amends: s.Amends,
 		Status: s.State.String(), Reason: reasonName(s.Reason), TS: s.Timestamp,
 	}
