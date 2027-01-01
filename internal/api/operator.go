@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
@@ -21,29 +23,78 @@ const maxWait = 60
 // serves none of its routes.
 func (s *Server) OperatorHandler() http.Handler {
 	mux := http.NewServeMux()
-	s.handle(mux, "GET /v1/operator/trades/{symbol}", s.operator(s.settledTrades))
-	s.handle(mux, "POST /v1/operator/cancel", s.operator(s.cancelOpen))
-	s.handle(mux, "POST /v1/operator/halt", s.operator(s.halt(true)))
-	s.handle(mux, "POST /v1/operator/resume", s.operator(s.halt(false)))
+	for _, r := range s.operatorRoutes() {
+		s.handle(mux, r.pattern, s.operator(r.h))
+	}
 	return withJSONErrors(mux)
+}
+
+func (s *Server) operatorRoutes() []keyedRoute {
+	return []keyedRoute{
+		{"GET /v1/operator/trades/{symbol}", s.settledTrades},
+		{"POST /v1/operator/cancel", s.cancelOpen},
+		{"POST /v1/operator/halt", s.halt(true)},
+		{"POST /v1/operator/resume", s.halt(false)},
+		{"POST /v1/operator/reload-keys", s.reloadKeys},
+	}
 }
 
 // operator lets a request through to h only if it presents a key of the
 // operator's. Any other gets the answer of a trading route without a key.
-func (s *Server) operator(h http.HandlerFunc) http.HandlerFunc {
+func (s *Server) operator(h func(http.ResponseWriter, *http.Request, *auth.Pass)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if key, ok := bearerKey(r); !ok || s.opts.Keys == nil || !s.opts.Keys.IsOperator(key) {
+		key, ok := bearerKey(r)
+		if !ok || s.opts.Keys == nil {
 			unauthorized(w)
 			return
 		}
-		h(w, r)
+		pass, ok := s.opts.Keys.Operator(key)
+		if !ok {
+			unauthorized(w)
+			return
+		}
+		h(w, r, pass)
 	}
+}
+
+// reloadKeys reads the keys file again (D144), and then names the accounts that
+// have orders and no key (D162). Once it has answered, a key that is no longer
+// in the file does nothing. That can be the key of this very request, so its
+// pass is not in use here: the reload would wait for it.
+func (s *Server) reloadKeys(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
+	c, err := s.opts.Keys.Reload(pass)
+	extendWriteDeadline(w, r)
+	if errors.Is(err, auth.ErrRemoved) {
+		unauthorized(w)
+		return
+	}
+	if err != nil {
+		s.opts.Logger.Error("the keys file is refused and the keys stay as they were; the engine does not start with this file", "err", err)
+		writeError(w, http.StatusConflict, "keys_refused", fmt.Sprintf("%v; the keys stay as they were, but the engine does not start with this file", err))
+		return
+	}
+	accounts, err := s.eng.AccountsWithOrders(r.Context())
+	extendWriteDeadline(w, r)
+	keyless := s.opts.Keys.Keyless(accounts)
+	s.opts.Logger.Info("read the keys file again", "keys", c.Keys, "added", c.Added, "removed", c.Removed, "accounts_without_key", keyless, "err", err)
+	if err != nil {
+		s.writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, reloadResponse{Keys: c.Keys, Added: c.Added, Removed: c.Removed, Keyless: keyless})
+}
+
+type reloadResponse struct {
+	Keys    int              `json:"keys"`
+	Added   int              `json:"added"`
+	Removed int              `json:"removed"`
+	Keyless []engine.Account `json:"accounts_without_key"`
 }
 
 // settledTrades answers the trades after the one its after parameter names,
 // each with both accounts, once they are on disk (D091). With none yet it
 // waits for one for the seconds of its wait parameter.
-func (s *Server) settledTrades(w http.ResponseWriter, r *http.Request) {
+func (s *Server) settledTrades(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 	q, ok := query(w, r, "after", "limit", "wait")
 	if !ok {
 		return
@@ -67,10 +118,15 @@ func (s *Server) settledTrades(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	defer context.AfterFunc(s.stop, cancel)() // see BeginShutdown
+	defer context.AfterFunc(pass.Context(), cancel)()
 	symbol := r.PathValue("symbol")
 	page, err := s.eng.SettledTrades(ctx, symbol, after, limit, time.Duration(wait)*time.Second)
 	extendWriteDeadline(w, r)
-	if err != nil {
+	switch {
+	case pass.Context().Err() != nil: // so what it has read is from before
+		unauthorized(w)
+		return
+	case err != nil:
 		s.writeTradesError(w, err)
 		return
 	}
@@ -93,11 +149,12 @@ var cancelFields = jsonNames(cancelRequest{})
 
 // cancelOpen cancels every order that is open on arrival, of an account, on
 // a symbol, or of an account on a symbol (D092).
-func (s *Server) cancelOpen(w http.ResponseWriter, r *http.Request) {
+func (s *Server) cancelOpen(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 	var req cancelRequest
-	if !decodeBody(w, r, &req, cancelFields) {
+	if !decodeBody(w, r, &req, cancelFields) || !use(w, pass) {
 		return
 	}
+	defer pass.Done()
 	var account engine.Account
 	if req.Account != nil && (json.Unmarshal(req.Account, &account) != nil || account == 0) {
 		writeError(w, http.StatusBadRequest, "invalid_account", "account must be a number from 1 to 4294967295, or left out for every account on symbol")
@@ -150,12 +207,13 @@ type haltResponse struct {
 }
 
 // halt stops new orders on a symbol, or lets them through again (D093).
-func (s *Server) halt(halt bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) halt(halt bool) func(http.ResponseWriter, *http.Request, *auth.Pass) {
+	return func(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 		var req haltRequest
-		if !decodeBody(w, r, &req, haltFields) {
+		if !decodeBody(w, r, &req, haltFields) || !use(w, pass) {
 			return
 		}
+		defer pass.Done()
 		err := engine.ErrClosed
 		if !s.stopping.Load() { // see BeginShutdown
 			err = s.eng.Halt(r.Context(), req.Symbol, halt)

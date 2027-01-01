@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sHyanorn/matching-engine/book"
+	"github.com/sHyanorn/matching-engine/internal/auth"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
 
@@ -33,7 +34,7 @@ var (
 	amendFields = jsonNames(amendRequest{})
 )
 
-func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
+func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 	var req orderRequest
 	if !decodeBody(w, r, &req, orderFields) {
 		return
@@ -42,6 +43,10 @@ func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, account engi
 		writeError(w, http.StatusBadRequest, "invalid_client_id", "client_id must be UTF-8 text without U+FFFD")
 		return
 	}
+	if !use(w, pass) {
+		return
+	}
+	defer pass.Done()
 	// Unknown names stay zero, and validation reports them (D008).
 	side, _ := book.ParseSide(req.Side)
 	typ, _ := book.ParseOrderType(req.Type)
@@ -58,7 +63,7 @@ func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, account engi
 	err := engine.ErrClosed
 	if !s.stopping.Load() { // see BeginShutdown
 		res, err = s.eng.PlaceOrder(r.Context(), engine.NewOrder{
-			Account: account, Symbol: req.Symbol, Side: side, Type: typ, TIF: tif,
+			Account: pass.Account, Symbol: req.Symbol, Side: side, Type: typ, TIF: tif,
 			Price: book.Price(req.Price), StopPrice: book.Price(req.StopPrice), Qty: book.Qty(req.Qty), ClientID: req.ClientID,
 		})
 		extendWriteDeadline(w, r)
@@ -67,15 +72,16 @@ func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, account engi
 	s.writeResult(w, res, err)
 }
 
-func (s *Server) cancelOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
+func (s *Server) cancelOrder(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 	id, ok := pathOrderID(w, r)
-	if !ok {
+	if !ok || !use(w, pass) {
 		return
 	}
+	defer pass.Done()
 	var res engine.Result
 	err := engine.ErrClosed
 	if !s.stopping.Load() { // see BeginShutdown
-		res, err = s.eng.CancelOrder(r.Context(), account, id)
+		res, err = s.eng.CancelOrder(r.Context(), pass.Account, id)
 		extendWriteDeadline(w, r)
 	}
 	out := cancelOutcome(res, err)
@@ -83,20 +89,21 @@ func (s *Server) cancelOrder(w http.ResponseWriter, r *http.Request, account eng
 	s.writeOutcome(w, id, out, res, err)
 }
 
-func (s *Server) amendOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
+func (s *Server) amendOrder(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 	id, ok := pathOrderID(w, r)
 	if !ok {
 		return
 	}
 	var req amendRequest
-	if !decodeBody(w, r, &req, amendFields) {
+	if !decodeBody(w, r, &req, amendFields) || !use(w, pass) {
 		return
 	}
+	defer pass.Done()
 	var res engine.Result
 	err := engine.ErrClosed
 	if !s.stopping.Load() { // see BeginShutdown
 		res, err = s.eng.AmendOrder(r.Context(), engine.Amend{
-			Account: account, OrderID: id, Price: book.Price(req.Price), StopPrice: book.Price(req.StopPrice), Qty: book.Qty(req.Qty), Number: req.Amend,
+			Account: pass.Account, OrderID: id, Price: book.Price(req.Price), StopPrice: book.Price(req.StopPrice), Qty: book.Qty(req.Qty), Number: req.Amend,
 		})
 		extendWriteDeadline(w, r)
 	}
@@ -281,19 +288,20 @@ func (s *Server) countCancel(id book.OrderID, out outcome) {
 	}
 }
 
-func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
+func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 	if _, ok := query(w, r); !ok {
 		return
 	}
 	id, ok := pathOrderID(w, r)
-	if !ok {
+	if !ok || !use(w, pass) {
 		return
 	}
+	defer pass.Done()
 	st, found, err := s.eng.Order(r.Context(), id)
 	switch {
 	case err != nil:
 		s.writeEngineError(w, err)
-	case !found || st.Account() != account:
+	case !found || st.Account() != pass.Account:
 		// Another account's order is answered as one that does not exist
 		// (D061).
 		writeError(w, http.StatusNotFound, "unknown_order", fmt.Sprintf("order %d is unknown", id))
@@ -305,15 +313,16 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, account engine
 // listOrders answers one page of the account's open orders. next names the
 // last order of the page by its symbol and the Seq of the event that rested
 // it: a place that outlives the order and a restart (D077).
-func (s *Server) listOrders(w http.ResponseWriter, r *http.Request, account engine.Account) {
+func (s *Server) listOrders(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 	q, ok := query(w, r, "symbol", "limit", "after")
 	if !ok {
 		return
 	}
 	limit, ok := pageLimit(w, q)
-	if !ok {
+	if !ok || !use(w, pass) {
 		return
 	}
+	defer pass.Done()
 	symbol, after := q.Get("symbol"), q.Get("after")
 	var afterSymbol string
 	var afterSeq uint64
@@ -326,7 +335,7 @@ func (s *Server) listOrders(w http.ResponseWriter, r *http.Request, account engi
 		}
 		afterSymbol, afterSeq = name, n
 	}
-	orders, more, err := s.eng.OpenOrders(r.Context(), account, symbol, afterSymbol, afterSeq, limit)
+	orders, more, err := s.eng.OpenOrders(r.Context(), pass.Account, symbol, afterSymbol, afterSeq, limit)
 	if err != nil {
 		s.writeEngineError(w, err)
 		return

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sHyanorn/matching-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/matching-engine/actions/workflows/ci.yml?query=branch%3Amain)
 
-A limit order book matching engine in Go, for a small exchange, a simulator or a course. It is a service with accounts and keys: orders come in over REST and match by price and then time, and the book and the trades go out over WebSocket. The matching core is also [a Go package](#use-the-matching-core). The engine has no TLS, and a browser cannot open [an account's own stream](docs/API.md#messages), so a public exchange needs its own gateway.
+A limit order book matching engine in Go, for a small exchange, a simulator or a course. It is a service with accounts and keys: orders come in over REST and match by price and then time, and the book and the trades go out over WebSocket. The matching core is also [a Go package](#use-the-matching-core). The engine leaves TLS to nginx, and a browser cannot open [an account's own stream](docs/API.md#messages), so a public exchange needs its own gateway.
 
 **If the engine crashes, no order, cancel or trade that it answered is lost.** It writes every command to a log before it answers, and starts again with the same books. A power cut can cost the orders of [the last 10 ms or more](#when-something-goes-wrong), unless you set every answer to wait for the disk.
 
@@ -16,11 +16,11 @@ With Docker, this makes keys for accounts 1 and 2 and serves two symbols of your
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 1 /keys/alice.key
+  ghcr.io/shyanorn/matching-engine:0.7.0 keygen -keys=/keys/keys 1 /keys/alice.key
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.7.0 keygen -keys=/keys/keys 2 /keys/bob.key
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA
+  ghcr.io/shyanorn/matching-engine:0.7.0 -keys=/keys/keys -symbols=ACME,ZETA
 until curl -sf localhost:8080/healthz > /dev/null; do sleep 1; done
 mkdir -p keys
 docker cp matching-engine:/keys/alice.key keys/alice.key
@@ -166,7 +166,7 @@ ask 101: 3 in 1 order(s)
 - **Orders:** limit and market with GTC, IOC, FOK and post-only, and [stop orders](docs/API.md#stop-orders).
 - **No balances or settlement.** The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle.
 - **One process on one machine**, with no replica and at most 65,536 symbols.
-- **No TLS:** keys cross the network in clear, so keep the port on the machine or a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.
+- **No TLS of its own:** without [nginx before it](docs/REFERENCE.md#tls) keys cross the network in clear. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart unless [the operator's port](docs/REFERENCE.md#in-a-container) is open.
 - **Open to read.** Without a key one can read the book, the trades with both order IDs, and `/metrics`, which [can tell of stop orders](docs/API.md#stop-orders).
 - **[Memory](docs/REFERENCE.md#memory-and-open-files):** the `client_id`s of a day of 100 orders a second take 1.3 to 1.5 GB. `-client-id-retention` shortens the 24 hours.
 

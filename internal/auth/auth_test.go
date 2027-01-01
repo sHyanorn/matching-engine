@@ -36,8 +36,8 @@ func TestParseAndAccount(t *testing.T) {
 		{"unknown key", NewKey(), 0, false},
 		{"zero key", Key{}, 0, false},
 	} {
-		if got, ok := keys.Account(tc.key); got != tc.want || ok != tc.ok {
-			t.Errorf("%s: Account = %d, %v; want %d, %v", tc.name, got, ok, tc.want, tc.ok)
+		if got, ok := keys.Holder(tc.key); got != tc.want || ok != tc.ok {
+			t.Errorf("%s: Holder = %d, %v; want %d, %v", tc.name, got, ok, tc.want, tc.ok)
 		}
 	}
 	// A hash of a key is not a key.
@@ -67,10 +67,14 @@ func TestParseRefuses(t *testing.T) {
 		{"extra field", line + " extra", "want 2 fields, ACCOUNT SHA256, got 3"},
 		{"hash twice", line + "\n" + Line(2, k), "line 2: the hash of line 1 again"},
 		{"bad line after good", line + "\n\n1 x", "line 3"},
+		{"fields exchanged", hash + " 1", "the first field is no account"},
 	} {
 		_, err := Parse(strings.NewReader(tc.file))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want it to mention %q", tc.name, err, tc.want)
+		}
+		if err != nil && strings.Contains(err.Error(), hash[:16]) {
+			t.Errorf("%s: err = %v, which gives the hash away", tc.name, err)
 		}
 	}
 }
@@ -111,8 +115,8 @@ func TestFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, ok := keys.Account(k); !ok || a != 3 {
-		t.Fatalf("Account = %d, %v", a, ok)
+	if p, ok := keys.Account(k); !ok || p.Account != 3 {
+		t.Fatalf("Account = %+v, %v", p, ok)
 	}
 	if _, err := Load(filepath.Join(dir, "missing")); err == nil {
 		t.Error("Load of a missing file worked")

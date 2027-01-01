@@ -7,15 +7,20 @@ package auth
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
@@ -83,13 +88,70 @@ func Line(a engine.Account, k Key) string {
 	return fmt.Sprintf("%s %x", HolderName(a), sha256.Sum256(k[:]))
 }
 
-// ErrNoKeys reports a keys file that lists no key.
-var ErrNoKeys = errors.New("auth: keys: no key")
+var (
+	// ErrNoKeys reports a keys file that lists no key.
+	ErrNoKeys = errors.New("auth: keys: no key")
+	// ErrNoOperator reports a keys file that Reload refuses, as nobody could
+	// ask for the next one.
+	ErrNoOperator = errors.New("auth: keys: no key of the operator's")
+	// ErrRemoved reports a Reload that was asked for with a key that another
+	// one has removed.
+	ErrRemoved = errors.New("auth: the key was removed")
+)
 
-// Keys maps the hashes of configured keys to who holds them. It is not
-// changed after it is made, so it is safe for concurrent use.
+// Keys maps the hashes of configured keys to who holds them. Reload replaces
+// them while they are in use, and all methods are safe for concurrent use.
 type Keys struct {
-	holders map[[sha256.Size]byte]engine.Account
+	path      string // of the keys file, for Reload
+	passes    atomic.Pointer[passes]
+	reloading sync.Mutex
+}
+
+type passes map[[sha256.Size]byte]*Pass
+
+// Pass is one configured key and who holds it, for as long as it is
+// configured (D145).
+type Pass struct {
+	Account engine.Account // or Operator
+
+	ctx    context.Context // ends when a Reload has removed the key
+	remove context.CancelFunc
+	using  sync.RWMutex // read-locked from Use to Done
+}
+
+func newPass(a engine.Account) *Pass {
+	p := &Pass{Account: a}
+	p.ctx, p.remove = context.WithCancel(context.Background())
+	return p
+}
+
+// Context ends when the key is removed. What a connection does with the key
+// for longer than one request has to end with it.
+func (p *Pass) Context() context.Context { return p.ctx }
+
+// Use reports whether the key is still configured. If it is, a Reload that
+// removes it does not return before the caller has called Done. So whatever is
+// done between the two is over once the operator is told that the key is gone.
+// Use never waits, so who uses the key may wait for another who does.
+func (p *Pass) Use() bool {
+	if !p.using.TryRLock() {
+		return false // only wait locks it, once the key is removed
+	}
+	if p.ctx.Err() != nil {
+		p.using.RUnlock()
+		return false
+	}
+	return true
+}
+
+// Done ends a Use that returned true.
+func (p *Pass) Done() { p.using.RUnlock() }
+
+// wait returns once every Use so far is done. If the context has ended before,
+// no later one succeeds.
+func (p *Pass) wait() {
+	p.using.Lock()
+	defer p.using.Unlock()
 }
 
 type entry struct {
@@ -104,7 +166,7 @@ type entry struct {
 // one is removed. A malformed line, a hash listed twice and a file with no
 // key are errors.
 func Parse(r io.Reader) (*Keys, error) {
-	k := &Keys{holders: make(map[[sha256.Size]byte]engine.Account)}
+	all := passes{}
 	seen := make(map[[sha256.Size]byte]int)
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
@@ -120,14 +182,16 @@ func Parse(r io.Reader) (*Keys, error) {
 			return nil, fmt.Errorf("auth: keys line %d: the hash of line %d again", n, first)
 		}
 		seen[e.sum] = n
-		k.holders[e.sum] = e.account
+		all[e.sum] = newPass(e.account)
 	}
 	if err := sc.Err(); err != nil {
 		return nil, fmt.Errorf("auth: keys: %w", err)
 	}
-	if len(k.holders) == 0 {
+	if len(all) == 0 {
 		return nil, ErrNoKeys
 	}
+	k := &Keys{}
+	k.passes.Store(&all)
 	return k, nil
 }
 
@@ -139,7 +203,9 @@ func parseLine(line string) (entry, error) {
 	}
 	a, err := ParseHolder(fields[0])
 	if err != nil {
-		return e, err
+		// Not err, which quotes the field: in a line written the wrong way
+		// round it is the hash, or somebody's key.
+		return e, errors.New("the first field is no account: want a number from 1 to 4294967295, or operator")
 	}
 	if len(fields[1]) != 2*sha256.Size {
 		return e, fmt.Errorf("the hash is %d hex digits, want %d", len(fields[1]), 2*sha256.Size)
@@ -175,26 +241,83 @@ func Load(path string) (*Keys, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	k.path = path
 	return k, nil
 }
 
-// Account returns the account of key, and false if key is not configured or
-// is the operator's, which may not trade.
-func (k *Keys) Account(key Key) (engine.Account, bool) {
-	a, ok := k.Holder(key)
-	return a, ok && a != Operator
+// Change is what a Reload has changed.
+type Change struct{ Keys, Added, Removed int }
+
+// Reload reads the keys file that k was loaded from again (D144). A file that
+// Load would refuse, or that has no key of the operator's, changes nothing. A
+// key that is no longer in it, or is there for somebody else, is removed: when
+// Reload returns, no Use of it is under way and none succeeds any more. A key
+// that stays keeps its Pass.
+//
+// The operator with the pass by asks for it. by may not be in use, as Reload
+// can remove its key. If one before has removed it, it gets ErrRemoved.
+func (k *Keys) Reload(by *Pass) (Change, error) {
+	k.reloading.Lock()
+	defer k.reloading.Unlock()
+	if by.ctx.Err() != nil { // the Reload before this one removed it
+		return Change{}, ErrRemoved
+	}
+	read, err := Load(k.path)
+	if err != nil {
+		return Change{}, err
+	}
+	if !read.HasOperator() {
+		return Change{}, fmt.Errorf("%s: %w", k.path, ErrNoOperator)
+	}
+	old, now := *k.passes.Load(), *read.passes.Load()
+	c := Change{Keys: len(now), Added: len(now)}
+	var removed []*Pass
+	for sum, p := range old {
+		if q := now[sum]; q != nil && q.Account == p.Account {
+			now[sum] = p
+			c.Added--
+		} else {
+			removed = append(removed, p)
+		}
+	}
+	c.Removed = len(removed)
+	k.passes.Store(&now)
+	for _, p := range removed {
+		p.remove()
+	}
+	for _, p := range removed {
+		p.wait()
+	}
+	return c, nil
 }
 
-// IsOperator reports whether key is configured as one of the operator's.
-func (k *Keys) IsOperator(key Key) bool {
-	a, ok := k.Holder(key)
-	return ok && a == Operator
+// Keyless returns those of accounts that hold no key, in ascending order.
+func (k *Keys) Keyless(accounts map[engine.Account]bool) []engine.Account {
+	lost := maps.Clone(accounts)
+	for _, p := range *k.passes.Load() {
+		delete(lost, p.Account)
+	}
+	return append([]engine.Account{}, slices.Sorted(maps.Keys(lost))...) // never nil, which JSON would write as null
+}
+
+// Account returns the pass of key, and false if key is not configured or is
+// the operator's, which may not trade.
+func (k *Keys) Account(key Key) (*Pass, bool) {
+	p, ok := k.pass(key)
+	return p, ok && p.Account != Operator
+}
+
+// Operator returns the pass of key, and false if key is not configured as one
+// of the operator's.
+func (k *Keys) Operator(key Key) (*Pass, bool) {
+	p, ok := k.pass(key)
+	return p, ok && p.Account == Operator
 }
 
 // HasOperator reports whether a key of the operator's is configured.
 func (k *Keys) HasOperator() bool {
-	for _, a := range k.holders {
-		if a == Operator {
+	for _, p := range *k.passes.Load() {
+		if p.Account == Operator {
 			return true
 		}
 	}
@@ -202,9 +325,18 @@ func (k *Keys) HasOperator() bool {
 }
 
 // Holder returns who holds key, an account or Operator, and false if key is
-// not configured. How long it takes can tell something of the configured
-// hashes at most, and nobody finds a key that NewKey made from its hash (D142).
+// not configured.
 func (k *Keys) Holder(key Key) (engine.Account, bool) {
-	a, ok := k.holders[sha256.Sum256(key[:])]
-	return a, ok
+	if p, ok := k.pass(key); ok {
+		return p.Account, true
+	}
+	return 0, false
+}
+
+// pass looks key up by its hash. How long it takes can tell something of the
+// configured hashes at most, and nobody finds a key that NewKey made from its
+// hash (D142).
+func (k *Keys) pass(key Key) (*Pass, bool) {
+	p, ok := (*k.passes.Load())[sha256.Sum256(key[:])]
+	return p, ok
 }

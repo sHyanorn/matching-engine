@@ -53,7 +53,7 @@ flowchart LR
 | Flag of `engine` | Default | Meaning |
 |---|---|---|
 | `-addr` | `:8080` | Address of REST, WebSocket and the page |
-| `-keys` | none, required | The keys file. It is read at the start only, so a changed key takes a restart, which ends OE1 sessions |
+| `-keys` | none, required | The keys file. It is read at the start and when [the operator asks for it](API.md#post-v1operatorreload-keys) |
 | `-data` | `data` | The data directory |
 | `-symbols` | `BTC-USD,ETH-USD` | The symbols, separated by commas. Their order must not change between runs; add new ones at the end. Leaving out one that the data directory holds [stops the start](#leaving-out-a-symbol) |
 | `-symbols-file` | none | A file with one symbol on each line, in place of `-symbols` |
@@ -138,7 +138,7 @@ ZETA qty=1:100
 
 ```bash
 docker run --rm --volumes-from matching-engine:ro -v me-backup:/backup --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 backup -data=/data /backup/monday
+  ghcr.io/shyanorn/matching-engine:0.7.0 backup -data=/data /backup/monday
 ```
 
 `--volumes-from` takes the data of the running engine, whatever its volume is called. The command prints what the copy holds:
@@ -164,7 +164,7 @@ docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine \
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data-2:/data \
-    ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.7.0 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
@@ -294,35 +294,37 @@ In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD an
 - **A directory of the host** mounted at `/data`, `/keys` or `/backup` must belong to user 65532, as whom the image runs: `sudo chown 65532:65532 data`. A named volume does from the start.
 - **Health.** The image checks `/healthz` every 10 seconds, and a start that is still replaying shows as `starting` for up to 5 minutes. `--health-cmd` runs a shell, which the image does not have. Leave the engine on port 8080 inside the container, which the check asks.
 - **`--restart unless-stopped`** brings the engine back after a crash and after the machine starts. It also repeats a start that is refused: `docker logs matching-engine` says why.
-- **Another account** needs a key and a restart, as the engine reads the keys file only when it starts. With the names of the [README](../README.md#run-it):
+- **Another account** needs a key, and the engine has to read the keys file again. With the names of the [README](../README.md#run-it), and the operator's port open as below:
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 3 /keys/carol.key
-docker restart -t 35 matching-engine
+  ghcr.io/shyanorn/matching-engine:0.7.0 keygen -keys=/keys/keys 3 /keys/carol.key
+curl -s -X POST localhost:8081/v1/operator/reload-keys -H "Authorization: Bearer $(cat keys/operator.key)"
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
 
+  The answer has `"added":1`. Without the operator's port `docker restart -t 35 matching-engine` does it in place of `curl`.
+
 - **New flags need a new container,** started with all the old flags too. The commands below rename the old one to `engine-before` and take over its volumes with `--volumes-from`, whatever they are called. If docker cannot start the new one, `docker rm -f matching-engine`, `docker rename engine-before matching-engine` and `docker start matching-engine` go on with the old one. If the engine itself refuses a flag, its log says so, and the same commands with the right flags put it straight.
-- **Another symbol** goes at the end of `-symbols`. The log warns once that the symbol has no files yet.
+- **Another symbol** goes at the end of `-symbols`. The log warns once that the symbol has no files yet. If the operator's port is open, the command also needs `-p 127.0.0.1:8081:8081` and `-operator-addr=:8081` as below. Without them the port is closed again.
 
 ```bash
 docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   --volumes-from engine-before \
-  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW &&
+  ghcr.io/shyanorn/matching-engine:0.7.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW &&
 docker rm engine-before
 ```
 
-- **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only:
+- **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only. Open it before you need it: without it the end of [a leaked key](#a-leaked-key) takes a restart.
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys operator /keys/operator.key
+  ghcr.io/shyanorn/matching-engine:0.7.0 keygen -keys=/keys/keys operator /keys/operator.key
 docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -p 127.0.0.1:8081:8081 --volumes-from engine-before \
-  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081 &&
+  ghcr.io/shyanorn/matching-engine:0.7.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081 &&
 docker rm engine-before
 docker cp matching-engine:/keys/operator.key keys/operator.key
 ```
@@ -331,23 +333,129 @@ docker cp matching-engine:/keys/operator.key keys/operator.key
 
 ### A leaked key
 
-The old key works until the engine is restarted. For account 2:
+Three commands end it while the engine runs, if [the operator's port](#in-a-container) is open. For account 2:
 
 ```bash
 docker run --rm --user 65532 -v me-keys:/keys alpine sh -c "sed -i '/^2 /d' /keys/keys && rm /keys/bob.key"
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 2 /keys/bob.key
-docker restart -t 35 matching-engine
-docker cp matching-engine:/keys/bob.key keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.7.0 keygen -keys=/keys/keys 2 /keys/bob.key
+curl -s -X POST localhost:8081/v1/operator/reload-keys -H "Authorization: Bearer $(cat keys/operator.key)"
 ```
 
-1. The first command takes every key of account 2 out of the keys file and deletes the old key file. If the account has other keys that are safe, take out only the line that `engine keygen 2 KEYFILE` prints for the leaked one.
-2. The second makes a new key, and the restart puts both into effect. A request with the old key now gets `401`. The restart breaks the connections of all accounts, and cancels the open orders of those that asked for [cancel on disconnect](API.md#cancel-on-disconnect).
-3. Orders placed with the old key are still open. List them with the new key, `GET /v1/orders`, and cancel those the account does not know.
+1. The first takes every key of account 2 out of the keys file and deletes the old key file. If the account has other keys that are safe, take out only the line that `engine keygen 2 KEYFILE` prints for the leaked one.
+2. The second makes a new key.
+3. The third puts both into effect. The answer is `{"keys":3,"added":1,"removed":1,"accounts_without_key":[]}`, where `keys` counts those of all accounts and of the operator. From then on nothing more is taken from the old key ([what you can still see of it](API.md#post-v1operatorreload-keys)).
 
-For a key of the operator's write `operator` in place of the 2, and the name of its key file in place of `bob.key`.
+**Without the operator's port** the old key works until `docker restart -t 35 matching-engine`, in place of the third command. That breaks the connections of all accounts, and cancels the open orders of those that asked for [cancel on disconnect](API.md#cancel-on-disconnect). Open the port before you need it.
+
+Orders placed with the old key are still open. If its user had a stream that asked for [cancel on disconnect](API.md#cancel-on-disconnect), and no other stream of the account had, all orders of the account have been canceled instead. Take the new key out, list what is open and cancel what the account does not know:
+
+```bash
+docker cp matching-engine:/keys/bob.key keys/bob.key
+curl -s localhost:8080/v1/orders -H "Authorization: Bearer $(cat keys/bob.key)"
+```
+
+For a key of the operator's write `operator` in place of the 2, and the name of its key file in place of `bob.key`. The third command then takes the old key, which it ends.
+
+- **If the answer says `"added":0,"removed":0`,** the engine has not seen the change. Its container has the keys file itself mounted, and `sed -i` and `mv` put a new file in the place of the old one, which stays mounted. Mount the directory that holds it, as the commands here do.
+- **Change the file in one step,** with `sed -i`, or write a new one beside it and `mv` it into place. If the engine is restarted or asked while a file is half written, it can miss keys.
 
 A key file left behind cannot bring the key back: from version 0.3.0 `keygen` refuses one whose key the keys file does not list ([D083](DECISIONS.md)).
+
+## TLS
+
+The engine has no TLS of its own. nginx does it in front of the engine, for HTTP and the streams on port 443 and for OE1 on port 9443 ([D146](DECISIONS.md)). [`compose.yaml`](tls/compose.yaml) and [`nginx.conf`](tls/nginx.conf) are ready to use. They begin with an empty market. [An engine that runs already](#with-the-orders-that-you-have) keeps its orders and keys with two lines changed. From an empty directory:
+
+```bash
+for f in compose.yaml nginx.conf; do
+  curl -fsSLO "https://raw.githubusercontent.com/sHyanorn/matching-engine/v0.7.0/docs/tls/$f"
+done
+mkdir certs
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 90 -subj /CN=localhost \
+  -addext subjectAltName=DNS:localhost -keyout certs/key.pem -out certs/cert.pem
+docker compose run --rm keygen operator /keys/operator.key
+docker compose run --rm keygen 1 /keys/alice.key
+docker compose up -d --wait
+docker compose cp engine:/keys/operator.key operator.key
+docker compose cp engine:/keys/alice.key alice.key
+curl -s --cacert certs/cert.pem https://localhost/v1/orders -H "Authorization: Bearer $(cat alice.key)" \
+  -d '{"symbol":"ACME","side":"sell","type":"limit","price":10000,"qty":5,"client_id":"a-1"}'
+```
+
+- **The certificate** that `openssl` makes here is for a try on this machine. For a name of your own, [certbot](https://certbot.eff.org/) gets one that every client trusts: its `fullchain.pem` becomes `certs/cert.pem`, and its `privkey.pem` `certs/key.pem`.
+- **What is open to the network:** 443 and 9443. The engine's own ports are not, and the operator's port 8081 only to this machine. nginx answers `/metrics` with 403, so have Prometheus ask the engine from within the network of the compose file.
+- **What it costs:** an order over HTTP takes about 112 µs longer than without nginx, and one over OE1 66 µs, on one connection from the same machine ([measured](../bench-results/tls/README.md#what-the-files-of-docstls-add) with these files on a cloud VM with 4 vCPUs, Intel Xeon at 2.1 GHz). Through `localhost` it is 178 and 128 µs, as Docker passes that on by a program of its own.
+- **A client without TLS** gets `400 Bad Request` over HTTP, with `The plain HTTP request was sent to HTTPS port`. On port 9443 its connection is closed without an answer.
+- **Behind nginx all clients have one address.** The engine limits nothing by address. It writes the address to its log when an OE1 connection ends.
+- **To end a leaked key,** the [three commands](#a-leaked-key) work here too, with two other names. The volume is `venue_keys` in place of `me-keys`, unless you kept your own, and the operator's key is in `operator.key`.
+
+### With the orders that you have
+
+Your engine has run in a container of its own, by the commands of the [README](../README.md#run-it). Do this in an empty directory:
+
+1. Take the two files and a certificate as above, and leave out the two lines with `keygen`, as your keys go along.
+2. Ask the engine for its volumes:
+
+   ```bash
+   docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}' matching-engine
+   ```
+
+3. Write their names at the end of `compose.yaml`, in place of `data:` and `keys:`. With these lines `docker compose down -v` does not delete them either:
+
+   ```yaml
+   volumes:
+     data: {external: true, name: me-data}
+     keys: {external: true, name: me-keys}
+   ```
+
+   The engine needs a key of the operator's now. `docker compose run --rm keygen operator /keys/operator.key` makes one, and changes nothing if that file is there.
+
+4. In the line `command` give the engine the flags that it had, the same `-symbols` above all. If a symbol is missing, it does not start and says which.
+5. Exchange the containers:
+
+   ```bash
+   docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
+   docker compose up -d --wait
+   ```
+
+6. Look at the `recovered` line of `docker compose logs engine`, which counts your open orders. If it is right, `docker rm engine-before` ends the move. If not, `docker compose down`, `docker rename engine-before matching-engine` and `docker start matching-engine` go back.
+
+**All clients change their address at that moment,** to `https://` and `wss://`, as port 8080 is no longer open. Programs on this machine can change one by one: add `"127.0.0.1:8080:8080"` to the engine's `ports` and take it out when the last one has changed.
+
+From then on the engine's container is called `venue-engine-1`. Write that in place of `matching-engine` in the commands that look, copy or restart, such as `docker logs`, `docker cp` and [the one for a backup](#backup-and-restore). **Do not use those that start a new container.** `compose.yaml` does that here:
+
+- **New flags or a newer version:** change `command` or `image` and run `docker compose up -d --wait`. Where the version [needs a copy of the data](#upgrading) first, run `docker stop -t 35 venue-engine-1` and the `docker run` with `cp` before you change the file.
+- **To restore a backup or go back to a copy:** run only the `docker run` with `cp` of [a restore](#backup-and-restore), and nothing if you have the copy already. Then write the volume that has the data in `compose.yaml`, such as `data: {external: true, name: me-data-2}`, and for an older version its image, and run `docker compose up -d --wait`. If the old name stays there, the engine starts on the old orders again, without a warning.
+
+### While it runs
+
+**A new certificate** goes in the place of the old one, and then nginx reads it again:
+
+```bash
+docker compose exec nginx nginx -s reload
+```
+
+No connection ends. Do not restart nginx for it. What each step does to those who are connected ([tried](../bench-results/tls/README.md#what-nginx-does-to-connections)):
+
+| What happens | Streams and OE1 connections | Orders of an account that asked for cancel on disconnect | New requests |
+|---|---|---|---|
+| `nginx -s reload`, also with a new certificate | Stay open | Stay | Go on |
+| `docker compose restart nginx` | End | Are canceled | Fail for 11 s: nginx waits 10 s for the streams to end by themselves |
+| nginx crashes, or its process is killed | End | Are canceled | Fail for 1.5 s, until Docker has started it again |
+| `docker compose restart engine` | End | Are canceled, as [without nginx](API.md#cancel-on-disconnect) | Fail until the engine has loaded its books |
+| A new container of the engine, also with another address | End | Are canceled | Fail until then too. nginx finds the new address |
+
+After `docker compose kill nginx` Docker does not start it again. `docker compose up -d nginx` does.
+
+When the engine has been stopped for some seconds, nginx refuses requests for 0.1 to 1.6 s longer than the engine: it asks for its address each second.
+
+A session of OE1 can be [resumed](API.md#disconnects) after all of these but a restart of the engine.
+
+**Quiet connections stay open.** The `nginx.conf` lets a stream be quiet for a day. A stream of the channel `orders` is never quiet for longer than 5 s, as the engine pings it, and neither is a session of OE1, whose heartbeats come every second. In a file of your own set `proxy_read_timeout` too: without it nginx ends a stream after 60 s without a trade.
+
+**If you write a file of your own,** keep the lines with `Host` and its `map`. Without it the engine takes a page that it has served itself for a foreign one, and refuses its stream with 403.
+
+**A client that loses its power** is found as soon as without nginx. Its open orders were canceled after 11 to 15 s either way, if it had asked for that.
 
 ## Upgrading
 
@@ -360,7 +468,7 @@ docker run --rm --volumes-from matching-engine:ro -v me-data-0.5.0:/to alpine \
 docker rename matching-engine engine-before &&
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   --volumes-from engine-before \
-  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA &&
+  ghcr.io/shyanorn/matching-engine:0.7.0 -keys=/keys/keys -symbols=ACME,ZETA &&
 docker rm engine-before
 ```
 
@@ -371,7 +479,17 @@ If the block says `not copied`, the new version was not started, and `docker sta
 
 If docker cannot start the new one, [the old container comes back](#in-a-container) as after any change of flags. If the engine itself refuses a flag, its log says so. Then run the block again with the right flags and a new name for the copy.
 
-To go back, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore):
+**To go back to v0.6.0,** start its image on the volumes that the engine has. No order and no trade is lost, but as with every restart the orders of accounts that asked for [cancel on disconnect](API.md#cancel-on-disconnect) are canceled:
+
+```bash
+docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
+docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
+  --volumes-from engine-before \
+  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA &&
+docker rm engine-before
+```
+
+To go back to an older version, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore):
 
 ```bash
 docker stop -t 35 matching-engine
@@ -391,6 +509,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /keys/keys
 ```
 
+- **From v0.6.0.** The directory opens as it is, and v0.6.0 opens it again afterwards. Clients need no change.
 - **From v0.5.0.**
   - **The directory** opens as it is, with its orders, books, trades and positions. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know stop orders. v0.5.0 ends with `command log version 7, this engine reads 2 to 6`, or `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot, and changes nothing. So the only way back is the copy made before, which has no stop orders. A first start that fails leaves the directory as it was ([D137](DECISIONS.md)).
   - **Clients** need no change if they skip fields and events they do not know. [The release notes](releases/v0.6.0.md#what-clients-can-meet) list all that is new to them.

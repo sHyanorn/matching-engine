@@ -1,0 +1,121 @@
+round 1 http engine p50 147.7 p99 272.1 cpu 42.2
+round 1 http caddy p50 405.1 p99 746.6 cpu 204.7
+round 1 http nginx p50 212.3 p99 360.8 cpu 67.2
+round 1 http haproxy p50 211.4 p99 321.4 cpu 89.1
+round 1 http stunnel p50 195.2 p99 317.9 cpu 100.0
+round 1 oe plain p50 56.4 p99 116.5 cpu 15.6
+round 1 oe engine p50 64.1 p99 124.7 cpu 18.8
+round 1 oe nginx p50 121.3 p99 222.4 cpu 40.6
+round 1 oe haproxy p50 114.6 p99 183.0 cpu 45.3
+round 1 oe stunnel p50 115.5 p99 204.3 cpu 89.1
+round 1 http plain p50 141.3 p99 260.6 cpu 35.9
+round 2 http caddy p50 413.2 p99 719.4 cpu 207.8
+round 2 http nginx p50 206.6 p99 348.4 cpu 68.8
+round 2 http haproxy p50 222.8 p99 393.2 cpu 92.2
+round 2 http stunnel p50 203.6 p99 525.7 cpu 121.9
+round 2 oe plain p50 59.6 p99 124.5 cpu 18.8
+round 2 oe engine p50 59.1 p99 125.2 cpu 18.8
+round 2 oe nginx p50 116.4 p99 281.2 cpu 42.2
+round 2 oe haproxy p50 119.5 p99 215.4 cpu 46.9
+round 2 oe stunnel p50 112.2 p99 187.9 cpu 85.9
+round 2 http plain p50 142.4 p99 308.7 cpu 42.2
+round 2 http engine p50 137.6 p99 321.9 cpu 42.2
+round 3 http nginx p50 214.7 p99 468.2 cpu 70.3
+round 3 http haproxy p50 226.6 p99 498.3 cpu 98.4
+round 3 http stunnel p50 199.2 p99 364.5 cpu 112.5
+round 3 oe plain p50 58.1 p99 190.8 cpu 20.3
+round 3 oe engine p50 64.5 p99 274.3 cpu 18.8
+round 3 oe nginx p50 115.5 p99 186.4 cpu 39.1
+round 3 oe haproxy p50 120.2 p99 223.4 cpu 46.9
+round 3 oe stunnel p50 114.7 p99 202.3 cpu 70.3
+round 3 http plain p50 141.4 p99 362.6 cpu 35.9
+round 3 http engine p50 155.9 p99 325.3 cpu 42.2
+round 3 http caddy p50 413.7 p99 776.2 cpu 214.1
+round 4 http haproxy p50 223.2 p99 414.2 cpu 98.4
+round 4 http stunnel p50 195.3 p99 318.0 cpu 110.9
+round 4 oe plain p50 58.5 p99 108.8 cpu 14.1
+round 4 oe engine p50 62.6 p99 127.6 cpu 18.8
+round 4 oe nginx p50 117.0 p99 222.0 cpu 42.2
+round 4 oe haproxy p50 117.1 p99 185.6 cpu 45.3
+round 4 oe stunnel p50 111.3 p99 198.2 cpu 70.3
+round 4 http plain p50 139.0 p99 272.3 cpu 35.9
+round 4 http engine p50 149.0 p99 274.8 cpu 43.8
+round 4 http caddy p50 408.6 p99 614.3 cpu 212.5
+round 4 http nginx p50 212.0 p99 338.2 cpu 70.3
+round 5 http stunnel p50 197.4 p99 305.7 cpu 117.2
+round 5 oe plain p50 57.2 p99 118.9 cpu 14.1
+round 5 oe engine p50 61.5 p99 126.3 cpu 20.3
+round 5 oe nginx p50 113.4 p99 187.4 cpu 39.1
+round 5 oe haproxy p50 117.1 p99 186.6 cpu 48.4
+round 5 oe stunnel p50 119.4 p99 289.2 cpu 57.8
+round 5 http plain p50 128.9 p99 248.0 cpu 34.4
+round 5 http engine p50 137.5 p99 260.6 cpu 42.2
+round 5 http caddy p50 411.0 p99 741.6 cpu 200.0
+round 5 http nginx p50 212.2 p99 343.1 cpu 64.1
+round 5 http haproxy p50 211.5 p99 363.9 cpu 92.2
+round 6 oe plain p50 55.6 p99 115.8 cpu 15.6
+round 6 oe engine p50 61.7 p99 124.6 cpu 17.2
+round 6 oe nginx p50 113.0 p99 184.9 cpu 42.2
+round 6 oe haproxy p50 115.9 p99 192.1 cpu 46.9
+round 6 oe stunnel p50 111.2 p99 179.0 cpu 84.4
+round 6 http plain p50 134.3 p99 243.8 cpu 37.5
+round 6 http engine p50 140.7 p99 258.5 cpu 42.2
+round 6 http caddy p50 402.5 p99 680.7 cpu 198.4
+round 6 http nginx p50 225.7 p99 360.4 cpu 67.2
+round 6 http haproxy p50 219.3 p99 395.2 cpu 98.4
+round 6 http stunnel p50 205.0 p99 428.0 cpu 90.6
+round 7 oe engine p50 63.0 p99 132.0 cpu 18.8
+round 7 oe nginx p50 113.4 p99 190.1 cpu 40.6
+round 7 oe haproxy p50 116.1 p99 188.1 cpu 45.3
+round 7 oe stunnel p50 113.9 p99 184.8 cpu 65.6
+round 7 http plain p50 137.0 p99 235.8 cpu 35.9
+round 7 http engine p50 139.5 p99 253.4 cpu 42.2
+round 7 http caddy p50 409.4 p99 766.7 cpu 209.4
+round 7 http nginx p50 215.8 p99 365.8 cpu 65.6
+round 7 http haproxy p50 212.1 p99 324.9 cpu 93.8
+round 7 http stunnel p50 196.4 p99 289.6 cpu 101.6
+round 7 oe plain p50 59.6 p99 118.3 cpu 15.6
+round 8 oe nginx p50 114.5 p99 190.4 cpu 40.6
+round 8 oe haproxy p50 116.5 p99 185.0 cpu 45.3
+round 8 oe stunnel p50 111.9 p99 188.4 cpu 90.6
+round 8 http plain p50 136.3 p99 248.8 cpu 34.4
+round 8 http engine p50 135.4 p99 272.3 cpu 42.2
+round 8 http caddy p50 408.6 p99 657.9 cpu 207.8
+round 8 http nginx p50 225.3 p99 410.2 cpu 70.3
+round 8 http haproxy p50 220.9 p99 334.8 cpu 90.6
+round 8 http stunnel p50 204.1 p99 382.9 cpu 109.4
+round 8 oe plain p50 55.2 p99 111.2 cpu 15.6
+round 8 oe engine p50 61.7 p99 124.5 cpu 15.6
+round 9 oe haproxy p50 118.5 p99 197.6 cpu 46.9
+round 9 oe stunnel p50 111.7 p99 186.5 cpu 64.1
+round 9 http plain p50 136.0 p99 237.7 cpu 37.5
+round 9 http engine p50 139.9 p99 249.4 cpu 42.2
+round 9 http caddy p50 404.5 p99 735.8 cpu 200.0
+round 9 http nginx p50 217.9 p99 353.4 cpu 64.1
+round 9 http haproxy p50 212.6 p99 339.2 cpu 89.1
+round 9 http stunnel p50 194.8 p99 290.8 cpu 117.2
+round 9 oe plain p50 61.0 p99 129.0 cpu 18.8
+round 9 oe engine p50 62.7 p99 116.5 cpu 18.8
+round 9 oe nginx p50 112.0 p99 182.8 cpu 39.1
+round 10 oe stunnel p50 117.3 p99 208.2 cpu 78.1
+round 10 http plain p50 131.3 p99 240.0 cpu 34.4
+round 10 http engine p50 142.2 p99 261.7 cpu 39.1
+round 10 http caddy p50 423.8 p99 740.7 cpu 203.1
+round 10 http nginx p50 216.8 p99 353.2 cpu 70.3
+round 10 http haproxy p50 228.9 p99 561.2 cpu 85.9
+round 10 http stunnel p50 196.1 p99 353.4 cpu 100.0
+round 10 oe plain p50 56.2 p99 110.6 cpu 15.6
+round 10 oe engine p50 61.4 p99 125.4 cpu 17.2
+round 10 oe nginx p50 115.8 p99 183.7 cpu 40.6
+round 10 oe haproxy p50 118.6 p99 185.6 cpu 42.2
+http plain: p50 137 µs, ratio 1.00 (1.00 to 1.00), p99 248 µs, ratio 1.00 (1.00 to 1.00), cpu 36 µs, ratio 1.00 (1.00 to 1.00)
+http engine: p50 140 µs, ratio 1.05 (0.97 to 1.10), p99 267 µs, ratio 1.05 (0.90 to 1.09), cpu 42 µs, ratio 1.17 (1.00 to 1.23)
+http caddy: p50 409 µs, ratio 2.98 (2.87 to 3.23), p99 738 µs, ratio 2.83 (2.14 to 3.25), cpu 206 µs, ratio 5.82 (4.93 to 6.05)
+http nginx: p50 215 µs, ratio 1.59 (1.45 to 1.68), p99 357 µs, ratio 1.43 (1.13 to 1.65), cpu 68 µs, ratio 1.87 (1.63 to 2.05)
+http haproxy: p50 220 µs, ratio 1.60 (1.50 to 1.74), p99 379 µs, ratio 1.40 (1.23 to 2.34), cpu 92 µs, ratio 2.62 (2.19 to 2.74)
+http stunnel: p50 197 µs, ratio 1.43 (1.38 to 1.53), p99 336 µs, ratio 1.23 (1.01 to 1.76), cpu 110 µs, ratio 3.00 (2.42 to 3.41)
+oe plain: p50 58 µs, ratio 1.00 (1.00 to 1.00), p99 117 µs, ratio 1.00 (1.00 to 1.00), cpu 16 µs, ratio 1.00 (1.00 to 1.00)
+oe engine: p50 62 µs, ratio 1.08 (0.99 to 1.14), p99 125 µs, ratio 1.10 (0.90 to 1.44), cpu 19 µs, ratio 1.10 (0.92 to 1.44)
+oe nginx: p50 115 µs, ratio 1.99 (1.84 to 2.15), p99 189 µs, ratio 1.63 (0.98 to 2.26), cpu 41 µs, ratio 2.60 (1.92 to 3.00)
+oe haproxy: p50 117 µs, ratio 2.04 (1.94 to 2.11), p99 187 µs, ratio 1.62 (1.17 to 1.73), cpu 46 µs, ratio 2.90 (2.31 to 3.44)
+oe stunnel: p50 113 µs, ratio 1.99 (1.83 to 2.09), p99 193 µs, ratio 1.63 (1.06 to 2.43), cpu 74 µs, ratio 4.79 (3.42 to 5.80)

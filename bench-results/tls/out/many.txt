@@ -1,0 +1,6 @@
+commit: c555513c32351b8f042e1dab11e22e24849e3594
+nginx version: nginx/1.30.9
+Linux 6.18.44-fc-v5796 x86_64
+      1 after 20s 2000 are open
+      1 open
+connections that the engine refused: 0

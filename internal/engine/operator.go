@@ -80,6 +80,30 @@ func (e *Engine) SettledTrades(ctx context.Context, symbol string, after uint64,
 	}
 }
 
+// AccountsWithOrders returns the accounts that have an open or a parked order.
+// It reads each symbol between two of its commands, after those that are in its
+// queue by then, and one symbol after the other.
+func (e *Engine) AccountsWithOrders(ctx context.Context) (map[Account]bool, error) {
+	all := map[Account]bool{}
+	for _, m := range e.markets {
+		accounts, err := read(ctx, e, m, func() (accounts []Account) {
+			for a, l := range m.orders.accounts {
+				if l.any() {
+					accounts = append(accounts, a)
+				}
+			}
+			return accounts
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range accounts {
+			all[a] = true
+		}
+	}
+	return all, nil
+}
+
 // cancelPage is how many cancels CancelOpen has on their way at once.
 const cancelPage = 256
 

@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -643,7 +643,7 @@
+ 	case code == "log_failed", again && (code == "halted" || code == "unknown_symbol" || code == "too_many_stops"):
+ 		log.Printf("%s: %s, asking again after the next break", id, code)
+ 		return nil // it can still be done
+-	case again && (code == "busy" || code == "internal" || code == "shutting_down" || code == "unauthorized"):
++	case again && (code == "busy" || code == "internal" || code == "shutting_down"):
+ 		return errors.New(r.Error.Message) // this says nothing of the earlier copy
+ 	}
+ 	delete(a.sent, id)
