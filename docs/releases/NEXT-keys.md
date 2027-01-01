@@ -35,7 +35,7 @@ An account without a key keeps its open orders and stop orders, and they can sti
 
 ## Speed
 
-The engine takes 2.4% more CPU time for an order over HTTP than before the keys could be read again. That is above the 2% set as the limit before the measurement, and the cause is not known. The time to the answer shows no clear difference ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/keys/README.md#what-an-order-costs-once-keys-can-be-read-again-d147)).
+The engine takes 2.4% more CPU time for an order over HTTP than before the keys could be read again (95%: 1.0% less to 4.2% more). That is above the 2% set as the limit before the measurement, and the cause is not known. The time to the answer shows no clear difference ([figures](https://github.com/sHyanorn/matching-engine/blob/main/bench-results/keys/README.md#what-an-order-costs-once-keys-can-be-read-again-d147)).
 
 ## Upgrading
 

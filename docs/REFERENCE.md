@@ -305,7 +305,7 @@ docker cp matching-engine:/keys/carol.key keys/carol.key
 
   The answer has `"added":1`. Without the operator's port `docker restart -t 35 matching-engine` does it in place of `curl`.
 
-- **Another symbol** goes at the end of `-symbols`, in a new container on the same volumes. The log warns once that the symbol has no files yet.
+- **Another symbol** goes at the end of `-symbols`, in a new container on the same volumes. The log warns once that the symbol has no files yet. If the operator's port is open, the command also needs `-p 127.0.0.1:8081:8081` and `-operator-addr=:8081` as below. Without them the port is closed again.
 
 ```bash
 docker stop -t 35 matching-engine && docker rm matching-engine
