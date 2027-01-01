@@ -91,7 +91,7 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 
 - **A new order:** if you still want one, send it with the same `client_id`, also if its price or quantity is another now. Then only one is placed. A copy that comes later gets the status of that order if it asks for the same, and otherwise `409 client_id_reused`. If you want none, place one with the same `client_id` that cannot trade, `post_only` and far from the market, and cancel it.
 - **An amend:** send the one that you want now with the same number, or cancel the order. A copy that comes later gets `409 amend_stale` or `409 order_finished`. Send the amends of an order one by one, each after the answer to the one before: if number 2 comes before number 1 it gets `409 amend_stale`, and a late copy of it is done after number 1.
-- **A request of the operator's** has no number, so an earlier copy without an answer can still be done after the `200` to another. A late `resume` ends a `halt`, and a late cancel takes the orders placed since. After a `halt` look at `halted` in [the book](#get-v1bookssymboldepth20) again.
+- **A request of the operator's** has no number, so an earlier copy without an answer can still be done after the `200` to another. A late `resume` ends a `halt`, and a late cancel takes the orders placed since. After a `halt` stay subscribed to a channel of the symbol on [the stream](#websocket-v1stream): `resumed` tells you if an earlier `resume` has ended it. Without the stream, look at `halted` in [the book](#get-v1bookssymboldepth20) again after a minute.
 
 #### Orders of one account
 
@@ -163,7 +163,7 @@ A copy that comes late, after your next amend, gets `409 amend_stale` and does n
 - `symbol`: optional; without it the list covers every symbol, in the server's order.
 - `limit`: 1 to 1000 orders in one answer, default 100.
 - `after`: where to go on. Pass back the `next` you were given, unchanged, with the same `symbol`; do not compose one yourself. The last page has no `next`, and it may be empty.
-- There is no search by `client_id`. [Send the order again](#sending-an-order-again) with it: you get its status, or it is placed now.
+- There is no search by `client_id`. If you still want the order, [send it again](#sending-an-order-again): you get its status, or it is placed now, also if it ended over 24 hours ago. Only to look, use [`GET /v1/orders/{id}`](#get-v1ordersid) with the `order_id` of its answer.
 
 Within a symbol the orders stand in the order they came to rest. An order that stays open while you read the pages is in them exactly once, also if the engine restarts in between. One that goes to the back of a queue meanwhile, by an amend, can come a second time: the later one counts. Each symbol's part of a page is exact for one moment, and the whole list is not one moment: an order that is placed or finishes while you read may be in it or not.
 
@@ -365,7 +365,7 @@ Your position is then as old as the `ts` of the events.
 
 With `"cancel_on_disconnect": true` in the `subscribe`, all open orders of your account are canceled when the stream breaks, with the reason `user_cancel` ([D132](DECISIONS.md)). It is in force once `subscribed` has the same field.
 
-- **A break** is every end of the connection, also if you close it, [read too slowly](#if-you-read-slowly) or the network carries nothing for 10 to 15 s. To leave your orders open, unsubscribe and wait for `unsubscribed` first. If that has the field too, another stream of your account still asks for it, perhaps one that the network dropped in the last 15 s, and your orders go when it ends.
+- **A break** is every end of the connection, also if you close it, [read too slowly](#if-you-read-slowly) or the network carries nothing for 10 to 15 s. To leave your orders open, unsubscribe and wait for `unsubscribed` first. If that has the field too, another stream of your account still asks for it, perhaps one that the network dropped in the last 15 s, and your orders go when it ends. To keep them, subscribe again with `"cancel_on_disconnect": true` at once, wait 20 s and unsubscribe again. If the field is still there, another program of yours asks for it.
 - **With several streams** that asked for it, the last to break cancels.
 - **If the engine is stopped or killed,** the next start cancels before it takes an order.
 - **An order that reaches the engine after the break** stays open, so stop sending first.
