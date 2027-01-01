@@ -2,7 +2,7 @@ The engine does what v0.7.0 does, with less code. No client has to change anythi
 
 ## A smaller download
 
-`go get github.com/sHyanorn/matching-engine/book` and `go install` of the engine download 4.3 MB instead of 21.6 MB. The measurements in `bench-results` are a module of their own now and stay out of it.
+`go get github.com/sHyanorn/matching-engine/book` and `go install` of the engine download 4.1 MB instead of 21.6 MB. The measurements in `bench-results` are a module of their own now and stay out of it.
 
 ## The load generator
 
