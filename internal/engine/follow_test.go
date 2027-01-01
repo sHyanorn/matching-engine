@@ -321,6 +321,53 @@ func TestTriggersNoLongerHeld(t *testing.T) {
 	}
 }
 
+// TestEndNoLongerHeld: a symbol that remembers two finished orders has dropped
+// the end of a third. Whoever needs it is told of a gap, also if the trade that
+// brought the end and has the same Seq is still held: otherwise that fill is
+// told a second time. Whoever has it gets the next one, which has the next Seq.
+func TestEndNoLongerHeld(t *testing.T) {
+	run := func(history int, recs ...logRecord) (*market, []AccountEvent) {
+		m, model := testMarket(history), newOwnModel()
+		for i, rec := range recs {
+			rec.cmd.Timestamp = int64(i + 1)
+			got, _ := step(m, rec)
+			model.add(got.events, got.status)
+		}
+		return m, model.events[1]
+	}
+	place := func(n uint64, a Account, s book.Side, tif book.TIF) logRecord {
+		return logRecord{account: a, cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(n, 3),
+			Side: s, Type: book.Limit, TIF: tif, Price: 5, Qty: 1, Owner: uint32(a)}}
+	}
+	cancel := func(n uint64) logRecord {
+		return logRecord{account: 1, cmd: book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(n, 3)}}
+	}
+
+	// The order of account 1 is filled, and two others end after it.
+	filled := []logRecord{place(1, 1, book.Sell, book.GTC), place(2, 2, book.Buy, book.GTC), place(3, 2, book.Buy, book.IOC)}
+	m, events := run(2, filled...)
+	longer, _ := run(3, filled...)
+	for name, m := range map[string]*market{
+		"live":                              m,
+		"restored":                          restored(t, snapshotOf(t, m, 1), 2),
+		"restored, and remembers fewer now": restored(t, snapshotOf(t, longer, 1), 2),
+	} {
+		if _, held := m.orders.lookup(makeOrderID(1, 3)); held || m.tape.at(1) == nil {
+			t.Fatalf("%s: the order is held: %v, and its trade is %+v; want the trade alone", name, held, m.tape.at(1))
+		}
+		w := walk{m: m}
+		if got, err := w.look(1, events[0].Place, make([]AccountEvent, 0, 5)); !errors.Is(err, ErrEventsDropped) {
+			t.Errorf("%s, after the fill: %+v, %v; want ErrEventsDropped", name, got, err)
+		}
+	}
+
+	m, events = run(2, place(1, 1, book.Sell, book.GTC), place(2, 1, book.Sell, book.GTC), place(3, 1, book.Sell, book.GTC), cancel(1), cancel(2), cancel(3))
+	w := walk{m: m}
+	if got, err := w.look(1, events[0].Place, make([]AccountEvent, 0, 5)); err != nil || !slices.Equal(got, events[1:]) {
+		t.Errorf("after the first of three cancels: %v, %s", err, firstDifference(got, events[1:]))
+	}
+}
+
 func firstDifference(got, want []AccountEvent) string {
 	for i := range min(len(got), len(want)) {
 		if got[i] != want[i] {
