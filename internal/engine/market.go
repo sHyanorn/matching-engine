@@ -116,7 +116,7 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 		clock:    cfg.Clock,
 		book:     book.New(),
 		orders:   newOrderTracker(symbol, cfg.History, firstHistory(len(cfg.Symbols))),
-		tape:     tradeTape{limit: cfg.Trades},
+		tape:     tradeTape{recent: recent[Trade]{limit: cfg.Trades}},
 		names:    symbolNames{table: names},
 	}
 }

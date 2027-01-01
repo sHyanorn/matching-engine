@@ -111,7 +111,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	for n := m.names.oldest; n != nil; n = n.later {
 		names++
 	}
-	dst = slices.Grow(dst, entry*(len(t.open)+len(t.ring)+names+len(m.tape.ring))+8*t.parked) // a parked order has a stop price too
+	dst = slices.Grow(dst, entry*(len(t.open)+len(t.finished.ring)+names+len(m.tape.ring))+8*t.parked) // a parked order has a stop price too
 	start := len(dst)
 	dst = append(dst, snapMagic...)
 	dst = le.AppendUint16(dst, snapVersion)
@@ -120,7 +120,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	dst = append(dst, m.symbol...)
 	dst = le.AppendUint64(dst, covered)
 	dst = le.AppendUint64(dst, m.counter)
-	dst = le.AppendUint32(dst, uint32(t.history))
+	dst = le.AppendUint32(dst, uint32(t.finished.limit))
 	dst = le.AppendUint64(dst, m.book.LastSeq())
 	dst = le.AppendUint64(dst, m.tape.last)
 	dst = le.AppendUint64(dst, uint64(m.names.now))
@@ -140,9 +140,9 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	dst = le.AppendUint32(dst, uint32(len(t.ring)))
-	dst = le.AppendUint32(dst, uint32(t.next))
-	for _, s := range t.ring {
+	dst = le.AppendUint32(dst, uint32(len(t.finished.ring)))
+	dst = le.AppendUint32(dst, uint32(t.finished.next))
+	for _, s := range t.finished.ring {
 		dst = appendSnapOrder(dst, s.Order)
 		state := byte(s.State)
 		if s.Triggered {
@@ -164,8 +164,8 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 		dst = le.AppendUint64(dst, uint64(n.stop))
 	}
 	dst = le.AppendUint32(dst, uint32(len(m.tape.ring)))
-	for i := range m.tape.ring {
-		tr := &m.tape.ring[(m.tape.next+i)%len(m.tape.ring)]
+	for n := m.tape.oldest(); n <= m.tape.last; n++ {
+		tr := m.tape.at(n)
 		dst = le.AppendUint64(dst, tr.Seq)
 		dst = le.AppendUint64(dst, uint64(tr.Timestamp))
 		dst = append(dst, byte(tr.TakerSide))
@@ -409,7 +409,7 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 	if n > history || (n < history && next != 0) || (n == history && next >= history) {
 		return bad("%d finished orders, next %d, under a history limit of %d", n, next, history)
 	}
-	ring := make([]OrderStatus, n)
+	ring := make([]endedOrder, n)
 	for i := range ring {
 		s := &ring[i]
 		s.Order = r.order()
@@ -521,17 +521,18 @@ func (m *market) restore(b []byte) (covered uint64, err error) {
 		t.rest(o)
 	}
 	t.refused = refused
-	if history != t.history {
+	done := &t.finished
+	if history != done.limit {
 		// Oldest first, then the newest that fit.
 		ring = slices.Concat(ring[next:], ring[:next])
-		ring, next = ring[len(ring)-min(len(ring), t.history):], 0
+		ring, next = ring[len(ring)-min(len(ring), done.limit):], 0
 	}
-	if len(ring) > cap(t.ring) {
-		t.ring = make([]OrderStatus, 0, ringCap(len(ring), t.history))
+	if len(ring) > cap(done.ring) {
+		done.ring = make([]endedOrder, 0, ringCap(len(ring), done.limit))
 	}
-	t.ring = append(t.ring, ring...)
-	t.next = next
-	for i, s := range t.ring {
+	done.ring = append(done.ring, ring...)
+	done.next, done.last = next, uint64(len(ring))
+	for i, s := range done.ring {
 		t.index[s.ID] = i
 	}
 	m.names.now = now
@@ -578,20 +579,10 @@ func orders(open []*openOrder) []book.Order {
 	return orders
 }
 
-func ringOrders(ring []OrderStatus) []book.Order {
+func ringOrders(ring []endedOrder) []book.Order {
 	orders := make([]book.Order, len(ring))
 	for i, s := range ring {
 		orders[i] = s.Order
 	}
 	return orders
-}
-
-// ringCap is the capacity of a ring of finished orders or trades once it
-// holds n under limit h, as grown makes it from nothing.
-func ringCap(n, h int) int {
-	c := 0
-	for c < n {
-		c = min(max(2*c, historyBlock), h)
-	}
-	return c
 }

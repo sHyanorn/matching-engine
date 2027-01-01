@@ -30,7 +30,7 @@ func TestDefaultsKeepTotals(t *testing.T) {
 	if got, want := cap(e.markets[0].in), 1<<20/300; got != want {
 		t.Errorf("300 symbols: queue capacity %d, want %d", got, want)
 	}
-	if got, want := e.markets[0].orders.history, 25_600_000/300; got != want {
+	if got, want := e.markets[0].orders.finished.limit, 25_600_000/300; got != want {
 		t.Errorf("300 symbols: history %d, want %d", got, want)
 	}
 }
@@ -42,12 +42,12 @@ func TestDefaultsKeepTotals(t *testing.T) {
 func TestFirstHistoryDividedAmongSymbols(t *testing.T) {
 	for _, c := range []struct{ symbols, want int }{{1, 100_000}, {4, 25_000}, {97, 1030}, {98, 0}, {10_000, 0}} {
 		tr := newOrderTracker("A", defaultHistory(c.symbols), firstHistory(c.symbols))
-		if got := cap(tr.ring); got != c.want {
+		if got := cap(tr.finished.ring); got != c.want {
 			t.Errorf("%d symbols: room for %d finished orders at the start, want %d", c.symbols, got, c.want)
 		}
 	}
-	if tr := newOrderTracker("A", 3000, firstHistory(1)); cap(tr.ring) != 3000 {
-		t.Errorf("history 3000: room for %d finished orders at the start, want 3000", cap(tr.ring))
+	if tr := newOrderTracker("A", 3000, firstHistory(1)); cap(tr.finished.ring) != 3000 {
+		t.Errorf("history 3000: room for %d finished orders at the start, want 3000", cap(tr.finished.ring))
 	}
 }
 
@@ -56,14 +56,14 @@ func TestFirstHistoryDividedAmongSymbols(t *testing.T) {
 // to its limit (D067).
 func TestHistoryGrowsAsOrdersFinish(t *testing.T) {
 	tr := newOrderTracker("A", 3000, historyBlock)
-	if cap(tr.ring) != 0 {
-		t.Fatalf("new symbol: history capacity %d, want 0", cap(tr.ring))
+	if cap(tr.finished.ring) != 0 {
+		t.Fatalf("new symbol: history capacity %d, want 0", cap(tr.finished.ring))
 	}
 	wantCap := map[int]int{1: 1024, 1024: 1024, 1025: 2048, 2049: 3000, 3000: 3000, 5000: 3000}
 	for n := 1; n <= 5000; n++ {
 		tr.finish(&openOrder{OrderStatus: OrderStatus{ID: book.OrderID(n)}}, ending{})
-		if want, ok := wantCap[n]; ok && cap(tr.ring) != want {
-			t.Errorf("after %d finished orders: capacity %d, want %d", n, cap(tr.ring), want)
+		if want, ok := wantCap[n]; ok && cap(tr.finished.ring) != want {
+			t.Errorf("after %d finished orders: capacity %d, want %d", n, cap(tr.finished.ring), want)
 		}
 	}
 	if _, ok := tr.lookup(2000); ok {

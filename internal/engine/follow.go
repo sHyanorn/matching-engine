@@ -453,14 +453,14 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 		if budget == 0 {
 			return nil, nil
 		}
-		tr, end, tg := tape.at(w.trade-1), t.endAt(w.end-1), t.triggers.at(w.trigger-1)
+		tr, end, tg := tape.at(w.trade-1), t.finished.at(w.end-1), t.triggers.at(w.trigger-1)
 		trade, ended, triggered := seqs(tr, end, tg, 0)
 		switch newest := max(trade, ended, triggered); {
 		case newest <= gone:
 			return nil, ErrEventsDropped
 		case newest == ended:
 			w.end--
-			if t.ring[t.slot(w.end)].Account() == a {
+			if end.Account() == a {
 				w.at = w.at.prev(end.ts, 0)
 			}
 		case newest == triggered:
@@ -482,7 +482,7 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 			}
 		}
 	}
-	if w.trade < tape.oldest() || w.end+uint64(len(t.ring)) <= t.finished || w.trigger < t.triggers.oldest() {
+	if w.trade < tape.oldest() || w.end < t.finished.oldest() || w.trigger < t.triggers.oldest() {
 		// The position was dropped since the last look, but perhaps none of
 		// the account's events with it.
 		*w = walk{m: w.m}
@@ -494,7 +494,7 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 		return &room[len(room)-1]
 	}
 	for ; budget > 0 && len(room)+1 < cap(room); budget-- { // a trade can be two events
-		tr, end, tg := tape.at(w.trade), t.endAt(w.end), t.triggers.at(w.trigger)
+		tr, end, tg := tape.at(w.trade), t.finished.at(w.end), t.triggers.at(w.trigger)
 		trade, ended, triggered := seqs(tr, end, tg, math.MaxUint64)
 		switch oldest := min(trade, ended, triggered); oldest {
 		case math.MaxUint64: // all are read to their ends
@@ -511,8 +511,8 @@ func (w *walk) look(a Account, from Place, room []AccountEvent) ([]AccountEvent,
 			}
 		case ended:
 			w.end++
-			if o := &t.ring[t.slot(w.end-1)]; o.Account() == a {
-				tell(end.ts, 0).Order = *o
+			if end.Account() == a {
+				tell(end.ts, 0).Order = end.OrderStatus
 			}
 		default:
 			w.trigger++
@@ -530,7 +530,7 @@ func (t *Trade) takerNet() int64 {
 
 // seqs returns the Seq of each event, or none for one that is nil. Of these
 // only a trade and the ends that it brought have the same.
-func seqs(tr *Trade, end *ending, tg *trigger, none uint64) (trade, ended, triggered uint64) {
+func seqs(tr *Trade, end *endedOrder, tg *trigger, none uint64) (trade, ended, triggered uint64) {
 	trade, ended, triggered = none, none, none
 	if tr != nil {
 		trade = tr.Seq
@@ -554,16 +554,7 @@ func (t *Trade) makerFill() Fill {
 
 // newest returns the position after everything.
 func (m *market) newest() position {
-	return position{m.tape.last + 1, m.orders.finished + 1, m.orders.triggers.last + 1}
-}
-
-// at returns the trade with ID id, or nil if it is not held.
-func (t *tradeTape) at(id uint64) *Trade {
-	if id > t.last || id < t.oldest() {
-		return nil
-	}
-	n := len(t.ring)
-	return &t.ring[(t.next+n-1-int(t.last-id))%n]
+	return position{m.tape.last + 1, m.orders.finished.last + 1, m.orders.triggers.last + 1}
 }
 
 // trigger is the event that triggered a parked order.
@@ -574,58 +565,18 @@ type trigger struct {
 	account Account
 }
 
-// triggerRing holds the most recent triggers of a symbol, as many as finished
-// orders at most, numbered from 1.
-type triggerRing struct {
-	ring  []trigger // oldest overwritten first once full
-	next  int       // ring index the next one goes to once full
-	last  uint64    // the number of the last one, 0 before the first
-	gone  uint64    // the Seq of the newest one no longer held, 0 if none
-	limit int
+// triggers are the most recent triggers of a symbol, as many as finished
+// orders at most.
+type triggers struct {
+	recent[trigger]
+	gone uint64 // the Seq of the newest one no longer held, 0 if none
 }
 
-func (r *triggerRing) add(t trigger) {
-	r.last++
-	if len(r.ring) < r.limit {
-		r.ring = append(grown(r.ring, r.limit), t)
-		return
+func (r *triggers) record(t trigger) {
+	if r.full() {
+		r.gone = r.ring[r.next].seq
 	}
-	r.gone = r.ring[r.next].seq
-	r.ring[r.next] = t
-	r.next = (r.next + 1) % r.limit
-}
-
-// oldest returns the number of the oldest one held, or of the next one if none
-// is.
-func (r *triggerRing) oldest() uint64 { return r.last - uint64(len(r.ring)) + 1 }
-
-// at returns the one with number n, or nil if it is not held.
-func (r *triggerRing) at(n uint64) *trigger {
-	if n > r.last || n < r.oldest() {
-		return nil
-	}
-	return &r.ring[(r.next+len(r.ring)-1-int(r.last-n))%len(r.ring)]
-}
-
-// ending is the event that ended an order.
-type ending struct {
-	seq uint64
-	ts  int64
-}
-
-// slot returns where in the ring the finished order with number n lies,
-// which must be held. The last one has the number t.finished.
-func (t *orderTracker) slot(n uint64) int {
-	return (t.next + len(t.ring) - 1 - int(t.finished-n)) % len(t.ring)
-}
-
-// endAt returns how the finished order with number n ended, or nil if it is
-// not held.
-func (t *orderTracker) endAt(n uint64) *ending {
-	if n > t.finished || n+uint64(len(t.ring)) <= t.finished {
-		return nil
-	}
-	return &t.ends[t.slot(n)]
+	*r.add() = t
 }
 
 // place returns the place of a's last event.
@@ -721,11 +672,6 @@ func (c *fed) next() position {
 	return position{c.from.trade + uint64(len(c.trades)), c.from.end + uint64(len(c.ends)), c.from.trigger + uint64(len(c.triggers))}
 }
 
-type endedOrder struct {
-	OrderStatus
-	ts int64
-}
-
 // feedFollowers is called after each batch. What came before the first
 // follower did is for nobody.
 func (m *market) feedFollowers() {
@@ -755,16 +701,16 @@ func (m *market) feed(c *fed) {
 		c.reset()
 		c.from = m.fed
 	}
-	if m.fed.trade < tape.oldest() || m.fed.end+uint64(len(t.ring)) <= t.finished || m.fed.trigger < t.triggers.oldest() {
+	if m.fed.trade < tape.oldest() || m.fed.end < t.finished.oldest() || m.fed.trigger < t.triggers.oldest() {
 		// The feeder has not come for a long time. Whoever follows an account
 		// that had events in the gap is told so when it looks them up.
 		c.reset()
 		c.gap = true
-		m.fed = position{max(m.fed.trade, tape.oldest()), max(m.fed.end, t.finished-uint64(len(t.ring))+1), max(m.fed.trigger, t.triggers.oldest())}
+		m.fed = position{max(m.fed.trade, tape.oldest()), max(m.fed.end, t.finished.oldest()), max(m.fed.trigger, t.triggers.oldest())}
 		c.from = m.fed
 	}
 	for len(c.order) < maxFed {
-		tr, end, tg := tape.at(m.fed.trade), t.endAt(m.fed.end), t.triggers.at(m.fed.trigger)
+		tr, end, tg := tape.at(m.fed.trade), t.finished.at(m.fed.end), t.triggers.at(m.fed.trigger)
 		trade, ended, triggered := seqs(tr, end, tg, math.MaxUint64)
 		kind := fedTrigger
 		switch oldest := min(trade, ended, triggered); oldest {
@@ -777,7 +723,7 @@ func (m *market) feed(c *fed) {
 			m.fed.trade++
 		case ended:
 			kind = fedEnd
-			c.ends = append(c.ends, endedOrder{t.ring[t.slot(m.fed.end)], end.ts})
+			c.ends = append(c.ends, *end)
 			m.fed.end++
 		default:
 			c.triggers = append(c.triggers, *tg)
@@ -908,13 +854,13 @@ func (m *market) appendOwn(dst []byte) []byte {
 		dst = le.AppendUint64(dst, t.place(a).Sum)
 		dst = le.AppendUint64(dst, uint64(t.place(a).Position))
 	}
-	for i := range t.ends {
-		e := t.ends[(t.next+i)%len(t.ends)]
+	for n := t.finished.oldest(); n <= t.finished.last; n++ {
+		e := t.finished.at(n)
 		dst = le.AppendUint64(dst, e.seq)
 		dst = le.AppendUint64(dst, uint64(e.ts))
 	}
-	for i := range m.tape.ring {
-		tr := &m.tape.ring[(m.tape.next+i)%len(m.tape.ring)]
+	for n := m.tape.oldest(); n <= m.tape.last; n++ {
+		tr := m.tape.at(n)
 		dst = le.AppendUint64(dst, uint64(tr.TakerFilled))
 		dst = le.AppendUint64(dst, uint64(tr.MakerFilled))
 	}
@@ -990,14 +936,13 @@ func (m *market) restoreOwn(o ownState, trades []Trade) {
 	for a, p := range o.places {
 		t.list(a).place = p
 	}
-	t.finished, t.gone = uint64(len(t.ring)), o.gone
-	cut := len(o.ends) - len(t.ring)
+	t.gone = o.gone
+	cut := len(o.ends) - len(t.finished.ring)
 	if cut > 0 {
 		t.gone = max(t.gone, o.ends[cut-1].seq)
 	}
-	t.ends = make([]ending, len(t.ring), cap(t.ring))
 	for i, e := range o.ends[cut:] {
-		t.ends[(t.next+i)%len(t.ends)] = e
+		t.finished.at(uint64(i + 1)).ending = e
 	}
 	for i, f := range o.filled {
 		trades[i].TakerFilled, trades[i].MakerFilled = f[0], f[1]
@@ -1006,6 +951,6 @@ func (m *market) restoreOwn(o ownState, trades []Trade) {
 		m.tape.gone = trades[cut-1].Seq
 	}
 	for _, tg := range o.triggers {
-		t.triggers.add(tg)
+		t.triggers.record(tg)
 	}
 }

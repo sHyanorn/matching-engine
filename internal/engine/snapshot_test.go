@@ -126,8 +126,8 @@ func marketStream(seed uint64, n int) []logRecord {
 			// Of an order that rests, or now and then of a finished one.
 			resting := made.book.Stops(made.book.Orders(nil))
 			st, _ := made.orders.lookup(resting[r.IntN(len(resting))].ID)
-			if len(made.orders.ring) > 0 && r.IntN(8) == 0 {
-				st = made.orders.ring[r.IntN(len(made.orders.ring))]
+			if len(made.orders.finished.ring) > 0 && r.IntN(8) == 0 {
+				st = made.orders.finished.ring[r.IntN(len(made.orders.finished.ring))].OrderStatus
 			}
 			rec := logRecord{account: st.Account(), amend: st.Amends + 1, cmd: book.Command{
 				Kind: book.CommandAmend, OrderID: st.ID, Price: max(1, st.Price), Qty: st.Qty, Timestamp: int64(len(recs)), AllowSelfTrade: r.IntN(2) == 0,
@@ -294,9 +294,9 @@ func TestSnapshotRoundTrip(t *testing.T) {
 					}
 				}
 			}
-			if len(m.orders.open) == 0 || len(m.orders.ring) == 0 || len(namesOf(m)) == 0 {
+			if len(m.orders.open) == 0 || len(m.orders.finished.ring) == 0 || len(namesOf(m)) == 0 {
 				t.Fatalf("seed %d: the stream leaves %d open orders, %d finished and %d names; want some of each",
-					seed, len(m.orders.open), len(m.orders.ring), len(namesOf(m)))
+					seed, len(m.orders.open), len(m.orders.finished.ring), len(namesOf(m)))
 			}
 		}
 	}
@@ -314,19 +314,19 @@ func TestSnapshotUnderAnotherHistory(t *testing.T) {
 	for _, rec := range marketStream(9, 5_000) {
 		step(m, rec)
 	}
-	if len(m.orders.ring) != 100 || m.orders.next == 0 {
-		t.Fatalf("ring of %d, next %d; want a full ring that wrapped", len(m.orders.ring), m.orders.next)
+	if len(m.orders.finished.ring) != 100 || m.orders.finished.next == 0 {
+		t.Fatalf("ring of %d, next %d; want a full ring that wrapped", len(m.orders.finished.ring), m.orders.finished.next)
 	}
-	newest := slices.Concat(m.orders.ring[m.orders.next:], m.orders.ring[:m.orders.next])
+	newest := slices.Concat(m.orders.finished.ring[m.orders.finished.next:], m.orders.finished.ring[:m.orders.finished.next])
 	snap := snapshotOf(t, m, 1)
 	for _, h := range []int{30, 100, 2000} {
 		rm := restored(t, snap, h)
 		want := newest[len(newest)-min(h, 100):]
-		got := slices.Concat(rm.orders.ring[rm.orders.next:], rm.orders.ring[:rm.orders.next])
-		if !slices.Equal(got, want) || cap(rm.orders.ring) != ringCap(len(want), h) {
-			t.Errorf("history %d: kept %d finished orders, capacity %d; want the newest %d, capacity %d", h, len(got), cap(rm.orders.ring), len(want), ringCap(len(want), h))
+		got := slices.Concat(rm.orders.finished.ring[rm.orders.finished.next:], rm.orders.finished.ring[:rm.orders.finished.next])
+		if !slices.Equal(got, want) || cap(rm.orders.finished.ring) != ringCap(len(want), h) {
+			t.Errorf("history %d: kept %d finished orders, capacity %d; want the newest %d, capacity %d", h, len(got), cap(rm.orders.finished.ring), len(want), ringCap(len(want), h))
 		}
-		for i, s := range rm.orders.ring {
+		for i, s := range rm.orders.finished.ring {
 			if rm.orders.index[s.ID] != i {
 				t.Fatalf("history %d: order %d indexed at %d, lies at %d", h, s.ID, rm.orders.index[s.ID], i)
 			}
