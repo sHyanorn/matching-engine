@@ -176,7 +176,7 @@ To try a backup beside the running engine, leave out `docker stop` and `docker r
 
 What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so have clients read their open orders and the last trades again before they send.
 
-**If the operator reads the trades to settle them,** the last of them are settled and no longer in the engine, and new trades take their numbers. Look back through your stored trades of each symbol for the last one that the engine has too, with the same `ts` and the same two order IDs, and go on after it. The stored ones behind it stay settled. Whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it. Whoever goes on after the engine's `last_trade_id` misses those that clients have made since the start.
+**If the operator reads the trades to settle them,** the last of them are settled and no longer in the engine, and new trades take their numbers. Look back through your stored trades of each symbol for the last one that the engine has too, with the same `ts` and the same two order IDs, and go on after it, or from 0 if it has none of them. The stored ones behind it stay settled. Whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it. Whoever goes on after the engine's `last_trade_id` misses those that clients have made since the start.
 
 ## After a crash
 
