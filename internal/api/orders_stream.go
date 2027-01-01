@@ -45,7 +45,7 @@ const ownBatch = 8
 // serverMessage. The pointers are nil where the engine does not say it: a
 // position of 0 is written, and so are no places, as {}.
 type ordersMessage struct {
-	Type     string         `json:"type"` // subscribing, subscribed, events, reset, halted or resumed
+	Type     string         `json:"type"` // subscribing, subscribed, unsubscribed, events, reset, halted or resumed
 	Channel  string         `json:"channel"`
 	Symbol   string         `json:"symbol,omitempty"`
 	Place    string         `json:"place,omitempty"`    // after all of Events, or where a reset goes on
@@ -56,7 +56,7 @@ type ordersMessage struct {
 	After              *map[string]string `json:"after,omitempty"`
 	Positions          *map[string]int64  `json:"positions,omitempty"` // at the places of After
 	HaltedSymbols      []string           `json:"halted_symbols,omitempty"`
-	CancelOnDisconnect bool               `json:"cancel_on_disconnect,omitempty"`
+	CancelOnDisconnect bool               `json:"cancel_on_disconnect,omitempty"` // and unsubscribed, if another stream still asks for it
 }
 
 type ownEventJSON struct {
@@ -182,7 +182,7 @@ func (st *stream) unsubscribeOrders() {
 	st.orders.stop()
 	<-st.orders.done
 	st.orders = nil
-	st.send(serverMessage{Type: "unsubscribed", Channel: ordersChannel})
+	st.send(ordersMessage{Type: "unsubscribed", Channel: ordersChannel, CancelOnDisconnect: st.srv.eng.CancelsOnDisconnect(st.account)})
 }
 
 // pumpOrders sends what p's follower tells, and asks it for more only when the

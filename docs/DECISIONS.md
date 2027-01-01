@@ -906,6 +906,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: any stream that breaks cancels (a second program, or the dead end of a connection that was replaced, would clear the book of a client that is there); a time to come back in before the cancel (a number to choose, for a client that asked not to be left in the market without a connection); a record in each symbol's log (a new kind of command, for a wish that concerns no single symbol); leaving the orders when the engine dies (then the wish fails when it is needed most)
 - Checked: TestCancelOnDisconnect, TestCancelWhenAStreamBreaks, TestCancelAfterTheEngineStops, TestDamagedGuardFile, TestGuardFileCannotBeWritten, TestStreamsThatEndTogether, TestKillWhileOrdersAreCanceled, TestALaterBreakIsKept, and TestKillUnderLoad with a killed process. TestCancelOpenFindsAmendedOrders has an amend move an order while its account's are canceled
 - Limits: An order that reaches the engine after the break stays open. One break asks every symbol, as a list of open orders does (D077). A restart for an upgrade cancels the orders of all who asked
+- Update 2027-01-01: `unsubscribed` says whether another stream of the account still asks (D196)
 
 ## D133 A fill says how much of its order is filled
 - Date: 2026-12-27
@@ -1056,3 +1057,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: a search by `client_id` (the order sent again with it has the answer, D063); a hint beside the answer (no program reads it)
 - Checked: TestUnknownNamesAreRefused finds the routes in the code, so one that is added without the check fails it. TestRequestErrors, TestSyncIntervalZero and TestClientSeq have the others
 - Limits: `/healthz`, `/metrics` and the page take any parameter, as what asks for them can add its own. Those of a `POST`, `PATCH` or `DELETE` are not looked at, as its body or path says all
+
+## D196 `unsubscribed` says whether another stream still asks for the cancels
+- Date: 2027-01-01
+- Decision: The `unsubscribed` of the channel `orders` has `"cancel_on_disconnect": true` as long as the account's open orders go when another of its streams ends, or are going now (D132). Otherwise the field is absent, as in `subscribed`
+- Rationale: docs/API.md says to wait for `unsubscribed` if the orders are to stay. The network dropped the stream of a client without a word. The client came back at once, asked for the cancels again, placed an order, unsubscribed and closed. The dead stream was then the last that had asked, and when the engine gave it up, up to 15 s later, every order went
+- Alternatives: a new stream takes the place of the old one (two programs of one account could not both ask); `unsubscribed` ends it for all streams (one program would decide for the others)
+- Checked: TestUnsubscribedNamesAnotherStream
+- Limits: The engine cannot tell a dead stream from a quiet one before a ping stays without an answer. A client that subscribes and unsubscribes again later sees whether the other one is gone
