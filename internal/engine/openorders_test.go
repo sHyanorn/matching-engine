@@ -133,7 +133,7 @@ func TestOpenOrders(t *testing.T) {
 				for _, id := range ids {
 					if st, ok, err := e.Order(ctx, id); err != nil {
 						t.Fatal(err)
-					} else if ok && st.State == StateOpen && st.Account == a && (symbol == "" || st.Symbol == symbol) {
+					} else if ok && st.State == StateOpen && st.Account() == a && (symbol == "" || st.Symbol == symbol) {
 						want = append(want, st)
 					}
 				}

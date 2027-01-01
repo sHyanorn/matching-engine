@@ -29,6 +29,7 @@ A high-performance limit order book matching engine written in Go. It matches or
 ### Optional
 
 - Order amendment (reducing quantity keeps priority; increasing quantity or changing price re-queues the order): built (D125, D126)
+- Stop orders (stop-limit and stop-market, triggered by the price of the last trade): built (D135 to D138)
 - Self-trade prevention (buy and sell orders from the same account do not trade with each other): built, on by default (D095)
 - A simple web order book display
 
@@ -101,6 +102,7 @@ Complexity targets:
 6. A new order that reaches a resting order of its own account trades no further: its remainder is canceled, whatever its type, and the resting order stays. A FOK order that would reach one before it is filled is rejected without producing any trades. The operator can turn this rule off (D095)
 7. An amend gives a resting order another price or total quantity. With less quantity at the same price the order keeps its place. Otherwise it leaves its place, and what is open of it is matched and rests by rules 1 to 6 as a new order. A total not above what has traded cancels the rest (D125)
 8. A post-only order whose price reaches the best opposite price is rejected, and an amend that would bring one there is rejected and leaves the order as it was (D127)
+9. An order with a stop price is parked beside the book until a trade reaches that price, at or above it for a buy and at or below it for a sell. It is then matched by rules 1 to 6 as a new order, after the command that made the trade and before the next one. Several go one by one, a buy and a sell in turns, those reached first by the price first, and in order of arrival at one price. An order whose stop price the last trade has reached already is rejected (D135)
 
 ## 7. Invariants (for property tests)
 
@@ -108,6 +110,7 @@ Complexity targets:
 - Quantity conservation: submitted quantity, or the total of the last amend, equals filled plus remaining plus canceled
 - Each price level's totalQty equals the sum of the remaining quantities of the orders in its queue
 - Orders in the orders map correspond one-to-one with orders in the tree
+- After a command no parked order has a stop price that the last trade has reached
 - Replaying the same command log twice produces exactly the same event sequence
 
 ## 8. API

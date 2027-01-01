@@ -8,7 +8,7 @@ A limit order book matching engine in Go, for a small exchange, a simulator or a
 
 **It takes 25,000 requests a second** for one symbol, engine and clients sharing 8 vCPUs, and 99% of the trades are on the stream within 5 ms of their order ([results](#results)).
 
-**Take another** for matching as a C++ library or for stop orders: [CppTrader](https://github.com/chronoxor/CppTrader) or [Liquibook](https://github.com/enewhuis/liquibook). For balances and risk checks on the JVM, take [exchange-core](https://github.com/exchange-core/exchange-core).
+**Take another** for matching as a C++ library: [CppTrader](https://github.com/chronoxor/CppTrader) or [Liquibook](https://github.com/enewhuis/liquibook). For balances and risk checks on the JVM, take [exchange-core](https://github.com/exchange-core/exchange-core).
 
 ## Run it
 
@@ -16,11 +16,11 @@ With Docker, this makes keys for accounts 1 and 2 and serves two symbols of your
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys 1 /keys/alice.key
+  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 1 /keys/alice.key
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 2 /keys/bob.key
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA
+  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA
 until curl -sf localhost:8080/healthz > /dev/null; do sleep 1; done
 mkdir -p keys
 docker cp matching-engine:/keys/alice.key keys/alice.key
@@ -66,6 +66,7 @@ http://localhost:8080 shows the first symbol's book:
 - **An account does not trade with itself.** An order that meets one of its own account is [canceled](docs/API.md#orders-of-one-account). To try the engine with one key, start it with `-allow-self-trade`.
 - **To change an open order**, send `PATCH /v1/orders/{id}` with another price, another quantity or both. It keeps its ID and what it has traded, and with less quantity at the same price also its place in the queue ([rules](docs/API.md#patch-v1ordersid)).
 - **To only rest an order**, give it `"tif":"post_only"`. If it would trade at once it is rejected.
+- **To wait for a price**, add a `stop_price`. The order is parked until a trade reaches that price ([stop orders](docs/API.md#stop-orders)).
 - **Without Docker**, [build it with Go](docs/REFERENCE.md#from-source).
 
 ### Send an order again
@@ -158,15 +159,15 @@ seq 4 trade order 2 maker 1: 2 @ 101
 ask 101: 3 in 1 order(s)
 ```
 
-`Book.Orders` and `Restore` save and rebuild a book, and [`book/doc.go`](book/doc.go) explains the events. Before v1.0.0 a minor version may change the package.
+`Book.Orders`, `Book.Stops` and `Restore` save and rebuild a book, and [`book/doc.go`](book/doc.go) explains the events. Before v1.0.0 a minor version may change the package.
 
 ## Limits
 
-- **Orders:** limit and market only, with GTC, IOC, FOK and post-only. There are no stop orders.
-- **No balances or settlement.** The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle elsewhere.
-- **One process on one machine**, with no replica to take over, for at most 65,536 symbols.
-- **No TLS:** keys cross the network in clear, so keep the port on the machine itself or on a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.
-- **Open to read.** Whoever reaches the port can read the book, the trades with both order IDs, and `/metrics` without a key.
+- **Orders:** limit and market with GTC, IOC, FOK and post-only, and [stop orders](docs/API.md#stop-orders).
+- **No balances or settlement.** The operator gets each trade [with both accounts](docs/API.md#the-operator) to settle.
+- **One process on one machine**, with no replica and at most 65,536 symbols.
+- **No TLS:** keys cross the network in clear, so keep the port on the machine or a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.
+- **Open to read.** Without a key one can read the book, the trades with both order IDs, and `/metrics`, which [can tell of stop orders](docs/API.md#stop-orders).
 - **[Memory](docs/REFERENCE.md#memory-and-open-files):** the `client_id`s of a day of 100 orders a second take 1.3 to 1.5 GB. `-client-id-retention` shortens the 24 hours.
 
 ## More

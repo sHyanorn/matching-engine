@@ -175,6 +175,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	retention := fs.Duration("client-id-retention", 24*time.Hour, "how long after an order has ended a retry with its client_id still gets it and places none, in the time of the command log; "+
 		"0: for ever. A longer time set later does not bring back client_ids already dropped")
 	trades := fs.Int("trades", 0, "how many recent trades each symbol holds; the operator loses those it has not read by then. 0: 100000, or 6400000 divided among the symbols above 64")
+	maxStops := fs.Int("max-stops", engine.DefaultMaxStops, "how many stop orders an account can have parked on each symbol. A lower number set later leaves those that are parked")
 	operatorAddr := fs.String("operator-addr", "", "address to serve the operator's routes on (docs/API.md), apart from the API; needs a key of the operator's in -keys; off if empty")
 	allowSelfTrade := fs.Bool("allow-self-trade", false, "let an account's orders trade with each other, for a load test or a simulation with one key; otherwise a new order that reaches one of its own account is canceled")
 	shutdownTimeout := fs.Duration("shutdown-timeout", 10*time.Second, "how long to wait for in-flight requests on shutdown")
@@ -200,6 +201,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	}
 	if *syncInterval == 0 {
 		return errors.New("engine: -sync-interval 0 is no interval: -1ms fsyncs after every batch, before its answers")
+	}
+	if *maxStops == 0 {
+		return fmt.Errorf("engine: -max-stops 0 is no number of stop orders: give 1 at least, or leave it out for %d", engine.DefaultMaxStops)
 	}
 	symbolList, err := symbolsFrom(fs, *symbols, *symbolsFile)
 	if err != nil {
@@ -243,6 +247,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		SegmentSize:       *segmentSize,
 		ClientIDRetention: *retention,
 		Trades:            *trades,
+		MaxStops:          *maxStops,
 		Limits:            limits,
 		AllowSelfTrade:    *allowSelfTrade,
 		Logger:            logger,

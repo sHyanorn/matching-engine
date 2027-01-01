@@ -1,6 +1,9 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/engine"
 )
@@ -9,20 +12,38 @@ import (
 // number with a fraction, or a string, fails to decode.
 
 type orderRequest struct {
-	Symbol   string `json:"symbol"`
-	Side     string `json:"side"`
-	Type     string `json:"type"`
-	TIF      string `json:"tif"`
-	Price    int64  `json:"price"`
-	Qty      int64  `json:"qty"`
-	ClientID string `json:"client_id"`
+	Symbol    string    `json:"symbol"`
+	Side      string    `json:"side"`
+	Type      string    `json:"type"`
+	TIF       string    `json:"tif"`
+	Price     int64     `json:"price"`
+	StopPrice stopPrice `json:"stop_price"`
+	Qty       int64     `json:"qty"`
+	ClientID  string    `json:"client_id"`
 }
 
 // amendRequest is an engine.Amend of the order the path names.
 type amendRequest struct {
-	Price int64  `json:"price"`
-	Qty   int64  `json:"qty"`
-	Amend uint32 `json:"amend"`
+	Price     int64     `json:"price"`
+	StopPrice stopPrice `json:"stop_price"`
+	Qty       int64     `json:"qty"`
+	Amend     uint32    `json:"amend"`
+}
+
+// stopPrice is the stop price of a request, 0 if it is left out. A 0 or a null
+// that is sent becomes -1, which is refused as any price below 1 is: taken for
+// one left out, it would have an order trade at once that is meant to wait
+// (D160).
+type stopPrice int64
+
+func (p *stopPrice) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, (*int64)(p)); err != nil {
+		return fmt.Errorf("stop_price: %w", err)
+	}
+	if *p == 0 {
+		*p = -1
+	}
+	return nil
 }
 
 type orderJSON struct {
@@ -33,6 +54,8 @@ type orderJSON struct {
 	Type         string       `json:"type"`
 	TIF          string       `json:"tif"`
 	Price        int64        `json:"price"`
+	StopPrice    int64        `json:"stop_price,omitempty"`
+	Triggered    bool         `json:"triggered,omitempty"`
 	Qty          int64        `json:"qty"`
 	FilledQty    int64        `json:"filled_qty"`
 	RemainingQty int64        `json:"remaining_qty"`
@@ -51,8 +74,10 @@ type eventJSON struct {
 	TradeID uint64       `json:"trade_id,omitempty"`
 	Side    string       `json:"side,omitempty"`
 	Price   int64        `json:"price,omitempty"`
+	Stop    int64        `json:"stop_price,omitempty"`
 	Qty     int64        `json:"qty,omitempty"`
 	Reason  string       `json:"reason,omitempty"`
+	Last    int64        `json:"last_price,omitempty"` // of the last trade, with the reason stop_reached
 	*eventAmend
 	*eventLevel
 }
@@ -159,7 +184,7 @@ func toOrderJSON(s engine.OrderStatus) orderJSON {
 	return orderJSON{
 		OrderID: s.ID, Symbol: s.Symbol, ClientID: s.ClientID,
 		Side: s.Side.String(), Type: s.Type.String(), TIF: s.TIF.String(),
-		Price: int64(s.Price), Qty: int64(s.Qty),
+		Price: int64(s.Price), StopPrice: int64(s.StopPrice), Triggered: s.Triggered, Qty: int64(s.Qty),
 		FilledQty: int64(s.Filled), RemainingQty: int64(s.Remaining), Amends: s.Amends,
 		Status: s.State.String(), Reason: reasonName(s.Reason), TS: s.Timestamp,
 	}
@@ -172,7 +197,7 @@ func toEventsJSON(evs []book.Event, firstTrade uint64) []eventJSON {
 	for i, e := range evs {
 		out[i] = eventJSON{
 			Seq: e.Seq, TS: e.Timestamp, Type: e.Kind.String(), OrderID: e.OrderID, MakerID: e.MakerID,
-			Side: sideName(e.Side), Price: int64(e.Price), Qty: int64(e.Qty), Reason: reasonName(e.Reason),
+			Side: sideName(e.Side), Price: int64(e.Price), Stop: int64(e.StopPrice()), Qty: int64(e.Qty), Reason: reasonName(e.Reason),
 		}
 		switch e.Kind {
 		case book.EventTrade:
@@ -181,6 +206,8 @@ func toEventsJSON(evs []book.Event, firstTrade uint64) []eventJSON {
 		case book.EventAmended:
 			out[i].MakerID = 0
 			out[i].eventAmend = &eventAmend{RemainingQty: int64(e.Remaining()), Requeued: e.Requeued()}
+		case book.EventRejected:
+			out[i].Price, out[i].Last = 0, int64(e.Price)
 		default:
 		}
 		if e.LevelSide.Valid() {

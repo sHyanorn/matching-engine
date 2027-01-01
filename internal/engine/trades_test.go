@@ -65,6 +65,9 @@ func TestTradesNumberedAcrossRestarts(t *testing.T) {
 			if err != nil || last != uint64(len(all[i])) || !slices.Equal(withoutAccounts(before), all[i][len(all[i])-len(before):]) || (len(all[i]) > 0 && len(before) < 300) {
 				t.Fatalf("%s: %d trades up to %d after the start, %v; want the newest of %d", s, len(before), last, err, len(all[i]))
 			}
+			if err := gens[i].watch(e); err != nil {
+				t.Fatal(err)
+			}
 			results, err := gens[i].send(e, 4000)
 			if err != nil {
 				t.Fatal(err)

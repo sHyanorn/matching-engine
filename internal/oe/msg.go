@@ -40,6 +40,7 @@ const (
 	StatusHalted           Status = 11 // 409 halted
 	StatusAmendStale       Status = 12 // 409 amend_stale
 	StatusWouldTrade       Status = 13 // 409 would_trade
+	StatusAmendMismatch    Status = 14 // 409 amend_mismatch
 )
 
 var statusNames = [...]string{
@@ -56,6 +57,7 @@ var statusNames = [...]string{
 	StatusHalted:           "halted",
 	StatusAmendStale:       "amend_stale",
 	StatusWouldTrade:       "would_trade",
+	StatusAmendMismatch:    "amend_mismatch",
 }
 
 func (s Status) String() string { return name(statusNames[:], s, "Status") }

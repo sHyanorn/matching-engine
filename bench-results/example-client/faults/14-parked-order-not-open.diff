@@ -1,0 +1,11 @@
+--- docs/API.md
++++ docs/API.md
+@@ -634,7 +634,7 @@
+ 		return err
+ 	}
+ 	switch code := r.Error.Code; {
+-	case r.Order.Status == "open", r.Order.Status == "parked":
++	case r.Order.Status == "open":
+ 		a.open[r.Order.ID] = true
+ 	case code == "log_failed", again && (code == "halted" || code == "too_many_stops"):
+ 		log.Printf("%s: %s, asking again after the next break", id, code)

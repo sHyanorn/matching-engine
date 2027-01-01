@@ -42,6 +42,8 @@ type sentOrder struct {
 	taken   int64 // as taker
 	lastOne bool  // whether it was the taker of its last trade
 
+	stop *stopOrder // nil for an order without a stop price
+
 	// untold: an answer that can have told of trades was lost since the last
 	// check.
 	untold bool
@@ -52,20 +54,32 @@ type sentOrder struct {
 // lostAmend is an amend whose answer the trader threw away or did not get.
 type lostAmend struct {
 	price, qty int64
+	stop       int64 // of a parked order
 	number     uint32
 	thrown     bool
 }
 
 func (o *sentOrder) body() string {
+	if s := o.stop; s != nil {
+		typ := "limit"
+		if s.market {
+			typ = "market"
+		}
+		return fmt.Sprintf(`{"symbol":%q,"side":%q,"type":%q,"price":%d,"stop_price":%d,"qty":%d,"client_id":%q}`, o.symbol, o.side, typ, o.price, s.price, o.qty, o.name)
+	}
 	return fmt.Sprintf(`{"symbol":%q,"side":%q,"type":"limit","price":%d,"qty":%d,"client_id":%q}`, o.symbol, o.side, o.price, o.qty, o.name)
 }
 
 func (o *sentOrder) status() string {
 	switch {
+	case o.reason == "stop_reached":
+		return "rejected"
 	case o.canceled:
 		return "canceled"
 	case o.filled == o.qty:
 		return "filled"
+	case o.isParked():
+		return "parked"
 	}
 	return "open"
 }
@@ -78,6 +92,7 @@ type fill struct {
 	Side    string `json:"taker_side"`
 	Taker   uint64 `json:"taker_order_id"`
 	Maker   uint64 `json:"maker_order_id"`
+	Seq     uint64 `json:"book_seq"`
 }
 
 type trader struct {
@@ -94,6 +109,7 @@ type trader struct {
 	amended    []*sentOrder              // with an amend to send again
 	halts      func(symbol string) int64 // the operator's count of the symbol's halts
 	cancel     *sentOrder                // its cancel got no answer
+	stops      bool                      // sends stop orders too
 	failed     string                    // the first answer that was not as it should be
 }
 
@@ -103,6 +119,10 @@ func (w *trader) placed(o *sentOrder, r orderReply) {
 	o.id, o.known, o.reason = r.Order.OrderID, time.Now(), r.Order.Reason
 	o.canceled = o.reason != ""
 	w.orders = append(w.orders, o)
+	if o.stop != nil {
+		o.placedStop(r)
+		return
+	}
 	if !w.tell(o, r) {
 		o.events, o.open = 1, true // accepted
 		o.sweptSince()
@@ -121,8 +141,11 @@ func (o *sentOrder) sweptSince() {
 // there are any. If not, the answer that had them was lost.
 func (w *trader) tell(o *sentOrder, r orderReply) bool {
 	for _, e := range r.Events {
+		if e.OrderID != o.id { // of an order that it triggered
+			w.failed = fmt.Sprintf("the answer to order %d tells of %+v", o.id, e)
+		}
 		if e.Type == "trade" {
-			w.fills[o.symbol] = append(w.fills[o.symbol], fill{e.TradeID, e.Price, e.Qty, e.Side, e.OrderID, e.MakerID})
+			w.fills[o.symbol] = append(w.fills[o.symbol], fill{e.TradeID, e.Price, e.Qty, e.Side, e.OrderID, e.MakerID, e.Seq})
 		} else {
 			o.events++
 		}
@@ -135,7 +158,16 @@ func (w *trader) tell(o *sentOrder, r orderReply) bool {
 // or one that came later, without events.
 func (w *trader) changed(o *sentOrder, a lostAmend, r orderReply) {
 	o.amends++
-	same := a.price == o.price && a.qty == o.qty
+	same := a.price == o.price && a.qty == o.qty && (a.stop == 0 || a.stop == o.stop.price)
+	if a.stop != 0 {
+		if !same {
+			o.changedStop(a, r)
+		}
+		return
+	}
+	if o.stop != nil {
+		o.stop.after++
+	}
 	kept := a.price == o.price && a.qty < o.qty
 	told := !same && w.tell(o, r)
 	if o.reason = r.Order.Reason; o.reason != "amended" {
@@ -154,9 +186,23 @@ func (w *trader) changed(o *sentOrder, a lostAmend, r orderReply) {
 	o.sweptSince()
 }
 
+// canceledNow notes that its owner's cancel, answered with body, ended o.
+func (o *sentOrder) canceledNow(body []byte) {
+	o.canceled = true
+	o.events++
+	var r orderReply
+	if o.stop != nil && json.Unmarshal(body, &r) == nil && len(r.Events) == 1 {
+		o.stop.canceled = r.Events[0].Seq
+	}
+}
+
 func sendAmend(c *http.Client, base string, o *sentOrder) outcome {
 	a := o.lost
-	return change(c, http.MethodPatch, orderURL(base, o.id), fmt.Sprintf(`{"price":%d,"qty":%d,"amend":%d}`, a.price, a.qty, a.number))
+	stop := ""
+	if a.stop != 0 {
+		stop = fmt.Sprintf(`"stop_price":%d,`, a.stop)
+	}
+	return change(c, http.MethodPatch, orderURL(base, o.id), fmt.Sprintf(`{"price":%d,%s"qty":%d,"amend":%d}`, a.price, stop, a.qty, a.number))
 }
 
 // amend amends o, half the time at its price, and reports whether the trader
@@ -166,6 +212,17 @@ func (w *trader) amend(base string, o *sentOrder) bool {
 	if w.rng.IntN(2) == 0 {
 		a.price = 95 + w.rng.Int64N(11)
 	}
+	if o.isParked() {
+		a.stop = o.stop.price
+		if w.rng.IntN(3) > 0 {
+			a.stop = w.stopPrice(o.side)
+		}
+		if o.stop.market {
+			a.price = 0
+		}
+	} else if o.stop != nil && o.stop.market {
+		return true // triggered, so it has ended
+	}
 	o.lost = &a
 	from := w.halts(o.symbol)
 	res := sendAmend(w.client, base, o)
@@ -174,7 +231,7 @@ func (w *trader) amend(base string, o *sentOrder) bool {
 		return false
 	}
 	code := errorCode(res.body)
-	same := a.price == o.price && a.qty == o.qty
+	same := a.price == o.price && a.qty == o.qty && (a.stop == 0 || a.stop == o.stop.price)
 	if halted, open := judge(from, w.halts(o.symbol)); (halted && code != "halted" && code != "order_finished") || (open && code == "halted") {
 		w.failed = fmt.Sprintf("PATCH %d %+v: %d %s; the symbol was halted: %v", o.id, a, res.status, res.body, halted)
 		return false
@@ -182,6 +239,7 @@ func (w *trader) amend(base string, o *sentOrder) bool {
 	var r orderReply
 	switch {
 	case code == "halted", code == "order_finished": // not done
+	case o.refusedAmend(code):
 	case res.status != http.StatusOK || json.Unmarshal(res.body, &r) != nil || (len(r.Events) == 0) != same:
 		w.failed = fmt.Sprintf("PATCH %d %+v: %d %s", o.id, a, res.status, res.body)
 		return false
@@ -218,8 +276,7 @@ func (w *trader) run(base string, acks *atomic.Int64) {
 				w.cancel = o
 				return
 			case res.status == http.StatusOK:
-				o.canceled = true
-				o.events++
+				o.canceledNow(res.body)
 			case errorCode(res.body) != "order_finished": // filled or canceled before
 				w.failed = fmt.Sprintf("DELETE %d: %d %s", o.id, res.status, res.body)
 				return
@@ -230,6 +287,9 @@ func (w *trader) run(base string, acks *atomic.Int64) {
 		o := &sentOrder{
 			account: w.account, symbol: w.symbols[w.rng.IntN(len(w.symbols))], side: []string{"buy", "sell"}[w.rng.IntN(2)],
 			name: fmt.Sprintf("%s-%d", w.name, w.sent), price: 95 + w.rng.Int64N(11), qty: 1 + w.rng.Int64N(10),
+		}
+		if w.stops && w.rng.IntN(3) == 0 {
+			w.newStop(o)
 		}
 		from := w.halts(o.symbol)
 		res := post(w.client, base, o.body())
@@ -280,6 +340,9 @@ func (w *trader) settle(t *testing.T, base string) {
 		if errorCode(res.body) == "order_finished" && !a.thrown {
 			continue // before the amend arrived
 		}
+		if !a.thrown && o.refusedAmend(errorCode(res.body)) {
+			continue // now or before
+		}
 		decode(t, res, &r)
 		if r.Order.Amends != a.number || (a.thrown && len(r.Events) > 0) {
 			t.Errorf("amend %+v of order %d, sent again after the restart, made %+v and left %+v", a, o.id, r.Events, r.Order)
@@ -289,14 +352,19 @@ func (w *trader) settle(t *testing.T, base string) {
 	if o := w.cancel; o != nil {
 		switch res := deleteOrder(w.client, base, o.id); res.status {
 		case http.StatusOK:
-			o.canceled = true
-			o.events++
+			o.canceledNow(res.body)
 		case http.StatusConflict: // filled, or canceled by the first request
 			var got orderStatus
 			decode(t, getOrder(t, w.client, base, o.id), &got)
+			if o.stop != nil && got.Reason != "user_cancel" {
+				break // it ended when it was triggered
+			}
 			if got.Status == "canceled" && !o.canceled {
 				o.canceled, o.reason = true, got.Reason
 				o.events++
+				if o.stop != nil {
+					o.stop.doubt = true
+				}
 			}
 		default:
 			t.Errorf("DELETE %d again: %d %s %v", o.id, res.status, res.body, res.err)
@@ -319,9 +387,15 @@ type floor struct {
 	stopped  int // orders in byID that stopped at one of their own account
 	partly   int // those of them that had traded before
 	amends   int // of the orders in byID
+	stops    stops
+	// doubts are the orders of each symbol that can have two more events since
+	// the last check than anybody was told of, and extra the events of those
+	// that had them.
+	doubts, extra map[string]uint64
 }
 
-// newFloor returns n traders, by turns of account 1 to 3, with an operator
+// newFloor returns n traders, by turns of account 1 to 3, of which those of the
+// last also send stop orders, with an operator
 // that collects their trades, and the flags that have an engine serve them.
 func newFloor(t *testing.T, n int, idle []string, symbols ...string) (f *floor, flags []string) {
 	t.Helper()
@@ -340,7 +414,7 @@ func newFloor(t *testing.T, n int, idle []string, symbols ...string) (f *floor, 
 		return &http.Client{Transport: asKey{tr, key}, Timeout: 3 * waitFor}
 	}
 	f = &floor{
-		symbols: symbols, tape: map[string][]fill{}, byID: map[uint64]*sentOrder{},
+		symbols: symbols, tape: map[string][]fill{}, byID: map[uint64]*sentOrder{}, doubts: map[string]uint64{}, extra: map[string]uint64{},
 		operator: &collector{client: client(ops), trades: make([][]settled, len(symbols)), halts: make([]halts, len(symbols))},
 	}
 	for _, key := range accounts {
@@ -351,7 +425,7 @@ func newFloor(t *testing.T, n int, idle []string, symbols ...string) (f *floor, 
 		f.traders = append(f.traders, &trader{
 			name: fmt.Sprintf("t%d", i), account: uint32(1 + a), client: client(accounts[a]), symbols: symbols,
 			halts: func(symbol string) int64 { return f.operator.halts[slices.Index(symbols, symbol)].n.Load() },
-			rng:   rand.New(rand.NewPCG(uint64(i), 0x7ade)), fills: map[string][]fill{},
+			rng:   rand.New(rand.NewPCG(uint64(i), 0x7ade)), fills: map[string][]fill{}, stops: a == 2,
 		})
 	}
 	return f, []string{"-symbols", strings.Join(slices.Concat(symbols, idle), ","), "-keys", keys, "-operator-addr", "127.0.0.1:0"}
@@ -416,6 +490,8 @@ func (f *floor) settle(t *testing.T, p *process) {
 //   - each account's open orders are exactly those that its answers and the
 //     trades leave open, each with the price and quantity of its last amend,
 //     the number of its amends and the fills its trades add up to;
+//   - a stop order is parked exactly if no trade has reached its stop price
+//     since it was parked (checkStops);
 //   - the book is the sum of the open orders, and its seq the number of
 //     events that all of this makes;
 //   - the operator, who followed the trades across the kills, has each once,
@@ -440,6 +516,9 @@ func (f *floor) check(t *testing.T, p *process) {
 		f.checkTrades(t, base, symbol)
 	}
 	f.checkOperator(t, p)
+	for _, w := range f.traders {
+		f.checkStops(t, base, w)
+	}
 	for _, s := range f.sweepers {
 		f.checkSweeper(t, base, s)
 	}
@@ -455,7 +534,7 @@ func (f *floor) check(t *testing.T, p *process) {
 	f.stopped, f.partly, f.amends = 0, 0, 0
 	for _, w := range f.traders {
 		for _, o := range w.orders {
-			if o.status() == "open" {
+			if s := o.status(); s == "open" || s == "parked" {
 				want[w.account-1][o.id] = o
 			}
 			if o.reason == "self_trade" {
@@ -482,6 +561,9 @@ func (f *floor) check(t *testing.T, p *process) {
 			}
 			delete(want[i], got.OrderID)
 			f.checkOrder(t, o, got)
+			if o.isParked() {
+				continue // in no depth
+			}
 			if rest[o.symbol] == nil {
 				rest[o.symbol] = map[string]level{}
 			}
@@ -508,7 +590,13 @@ func (f *floor) check(t *testing.T, p *process) {
 		if levels != len(rest[symbol]) {
 			t.Errorf("%s: the book has %d levels, the open orders %d", symbol, levels, len(rest[symbol]))
 		}
-		if n := seq[symbol] + uint64(len(f.tape[symbol])); bk.Seq != n {
+		n := seq[symbol] + uint64(len(f.tape[symbol])) + f.extra[symbol]
+		if more := bk.Seq - n; bk.Seq > n && more%2 == 0 && more <= 2*f.doubts[symbol] {
+			f.extra[symbol] += more
+			n = bk.Seq
+		}
+		f.doubts[symbol] = 0
+		if bk.Seq != n {
 			t.Errorf("%s: seq %d, the orders, cancels and trades make %d", symbol, bk.Seq, n)
 		}
 	}
@@ -542,7 +630,8 @@ func (f *floor) checkTrades(t *testing.T, base, symbol string) {
 				t.Errorf("%s: trade %+v is between orders of which one is unknown to the traders", symbol, tr)
 				continue
 			}
-			if was, ok := told[tr.TradeID]; (!ok && !taker.untold) || (ok && was != tr) {
+			// Nobody is answered with what a triggered order trades.
+			if was, ok := told[tr.TradeID]; (!ok && !taker.untold && taker.stop == nil) || (ok && was != tr) {
 				t.Errorf("%s: trade %+v; an answer told of it: %v, as %+v", symbol, tr, ok, was)
 			}
 			delete(told, tr.TradeID)
@@ -567,8 +656,16 @@ func (f *floor) checkOrder(t *testing.T, o *sentOrder, got orderStatus) {
 		OrderID: o.id, Symbol: o.symbol, ClientID: o.name, Side: o.side, Type: "limit", TIF: "gtc",
 		Price: o.price, Qty: o.qty, FilledQty: o.filled, Amends: o.amends, Status: o.status(), TS: got.TS,
 	}
+	if s := o.stop; s != nil {
+		if want.StopPrice = s.price; s.market {
+			want.Type, want.TIF = "market", "ioc"
+		}
+		want.Triggered = s.triggered || s.doubt && got.Triggered
+	}
 	switch want.Status {
-	case "open":
+	case "rejected":
+		want.Reason = o.reason
+	case "open", "parked":
 		want.RemainingQty = o.qty - o.filled
 	case "canceled":
 		if want.Reason = o.reason; o.reason == "" {

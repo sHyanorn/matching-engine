@@ -35,6 +35,8 @@ func TestWireValuesArePinned(t *testing.T) {
 		{"EventCanceled", uint8(EventCanceled), 5},
 		{"EventAmended", uint8(EventAmended), 6},
 		{"EventDequeued", uint8(EventDequeued), 7},
+		{"EventParked", uint8(EventParked), 8},
+		{"EventTriggered", uint8(EventTriggered), 9},
 		{"ReasonNone", uint8(ReasonNone), 0},
 		{"ReasonInvalidCommand", uint8(ReasonInvalidCommand), 1},
 		{"ReasonInvalidOrderID", uint8(ReasonInvalidOrderID), 2},
@@ -54,6 +56,9 @@ func TestWireValuesArePinned(t *testing.T) {
 		{"ReasonSelfTrade", uint8(ReasonSelfTrade), 16},
 		{"ReasonAmended", uint8(ReasonAmended), 17},
 		{"ReasonWouldTrade", uint8(ReasonWouldTrade), 18},
+		{"ReasonInvalidStopPrice", uint8(ReasonInvalidStopPrice), 19},
+		{"ReasonStopReached", uint8(ReasonStopReached), 20},
+		{"ReasonAmendMismatch", uint8(ReasonAmendMismatch), 21},
 	}
 	for _, p := range pins {
 		if p.got != p.want {
@@ -74,9 +79,9 @@ func TestLayout(t *testing.T) {
 		name      string
 		got, want uintptr
 	}{
-		{"Command", unsafe.Sizeof(Command{}), 48},
+		{"Command", unsafe.Sizeof(Command{}), 56},
 		{"Event", unsafe.Sizeof(Event{}), 64},
-		{"Order", unsafe.Sizeof(Order{}), 64},
+		{"Order", unsafe.Sizeof(Order{}), 72},
 		{"LevelUpdate", unsafe.Sizeof(LevelUpdate{}), 32},
 	}
 	for _, tt := range tests {

@@ -23,13 +23,18 @@ func openOf(t *testing.T, e *Engine, a Account) int {
 	return len(orders)
 }
 
-// rest gives account a and account 9 three orders each on every symbol.
+// rest gives account a and account 9 three orders each on every symbol, one of
+// them parked.
 func rest(t *testing.T, e *Engine, a Account) {
 	t.Helper()
 	for _, s := range e.Symbols() {
-		for i := range 3 {
-			place1(t, e, a, s, book.Buy, book.Price(10+i), 1)
-			place1(t, e, 9, s, book.Buy, book.Price(10+i), 1)
+		for _, a := range []Account{a, 9} {
+			for i := range 2 {
+				place1(t, e, a, s, book.Buy, book.Price(10+i), 1)
+			}
+			if _, err := e.PlaceOrder(t.Context(), of(a, stopOrder(s, book.Buy, 500, 500, 1))); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -62,7 +67,7 @@ func TestCancelWhenAStreamBreaks(t *testing.T) {
 	}
 	for told := 0; told < 6; {
 		for _, ev := range next(t, watch).Events {
-			if o := ev.Order; o.State != StateCanceled || o.Reason != book.ReasonUserCancel || o.Account != 1 {
+			if o := ev.Order; o.State != StateCanceled || o.Reason != book.ReasonUserCancel || o.Account() != 1 {
 				t.Fatalf("told of %+v, want a cancel in the account's name", ev)
 			}
 			told++
@@ -213,7 +218,7 @@ func TestGuardFileCannotBeWritten(t *testing.T) {
 	if err := os.Remove(inTheWay); err != nil {
 		t.Fatal(err)
 	}
-	place1(t, e, 9, "A", book.Sell, 12, 1)
+	place1(t, e, 9, "A", book.Sell, 11, 1)
 	if n := next(t, asked); len(n.Events) != 2 || len(e.guard.accounts) != 1 {
 		t.Fatalf("after the failures: %+v, and %v is known of accounts, want account 1 alone", n, e.guard.accounts)
 	}
@@ -340,7 +345,8 @@ func TestStreamsThatEndTogether(t *testing.T) {
 
 // TestKillWhileOrdersAreCanceled: an account's stream breaks, and the engine
 // is killed before it has canceled all orders. The next start cancels those
-// from before the break, and no order that the account was answered after it.
+// from before the break, and no order that the account was answered after it,
+// parked or not.
 // It is the same if the account has come back meanwhile and unsubscribed, and
 // if it has come back and broken again it is the later break that counts. An
 // engine that lives on does the same.
@@ -383,7 +389,11 @@ func TestKillWhileOrdersAreCanceled(t *testing.T) {
 
 	before := layout16.orderID(e.lastIssued.Load(), 0)
 	file("the orders up to the break", upTo(before))
-	later := place1(t, e, 1, "B", book.Buy, 10, 1).OrderID
+	parked, err := e.PlaceOrder(t.Context(), of(1, stopOrder("B", book.Buy, 500, 500, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := parked.OrderID
 	killed("after the break", later)
 
 	back := follow(t, e, 1, map[string]Place{}, true) // with places, as without them it asks A

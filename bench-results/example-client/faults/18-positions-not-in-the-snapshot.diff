@@ -1,0 +1,11 @@
+--- internal/engine/follow.go
++++ internal/engine/follow.go
+@@ -897,7 +897,7 @@
+ 		dst = le.AppendUint32(dst, uint32(a))
+ 		dst = le.AppendUint64(dst, t.place(a).N)
+ 		dst = le.AppendUint64(dst, t.place(a).Sum)
+-		dst = le.AppendUint64(dst, uint64(t.place(a).Position))
++		dst = le.AppendUint64(dst, 0)
+ 	}
+ 	for i := range t.ends {
+ 		e := t.ends[(t.next+i)%len(t.ends)]
