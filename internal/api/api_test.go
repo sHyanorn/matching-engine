@@ -1358,6 +1358,9 @@ func TestUnknownNamesAreRefused(t *testing.T) {
 	}
 	routes := 0
 	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
 		code, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
