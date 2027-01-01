@@ -283,23 +283,16 @@ func TestEngineRecoversTornLog(t *testing.T) {
 	dir := t.TempDir()
 	cfg := Config{Symbols: []string{"A"}, DataDir: dir}
 	e, _ := New(cfg)
-	if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Sell, 100, 5)); err != nil {
-		t.Fatal(err)
-	}
+	mustPlace(t, e, limitOrder("A", book.Sell, 100, 5))
 	mustClose(t, e)
 	path := segPath(dir, "A", 1)
 	intact, _ := os.ReadFile(path)
 	half := appendRecord(nil, logRecord{cmd: book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(1, 0), Timestamp: 9}})
-	if err := os.WriteFile(path, append(slices.Clone(intact), half[:len(half)/2]...), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, append(slices.Clone(intact), half[:len(half)/2]...))
 
 	var logs lockedBuffer
 	cfg.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	e2, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e2 := mustNew(t, cfg)
 	if got, _ := os.ReadFile(path); !bytes.Equal(got, intact) {
 		t.Fatalf("log is %d bytes after recovery, want the intact %d", len(got), len(intact))
 	}
@@ -309,9 +302,7 @@ func TestEngineRecoversTornLog(t *testing.T) {
 	if _, found, _ := e2.Order(ctx, makeOrderID(1, 0)); !found {
 		t.Fatal("the order before the torn record was lost")
 	}
-	if _, err := e2.PlaceOrder(ctx, limitOrder("A", book.Buy, 90, 1)); err != nil {
-		t.Fatal(err)
-	}
+	mustPlace(t, e2, limitOrder("A", book.Buy, 90, 1))
 	mustClose(t, e2)
 	e3, err := New(cfg) // the record written after recovery replays too
 	if err != nil {
@@ -344,9 +335,7 @@ func TestEngineRefusesDamagedLength(t *testing.T) {
 	data[second] ^= 0x40 // 37 -> 101: still a plausible payload length
 	dir := t.TempDir()
 	path := segPath(dir, "A", 1)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, data)
 	e, err := New(Config{Symbols: []string{"A"}, DataDir: dir})
 	if err == nil {
 		d, _ := e.Depth(context.Background(), "A", 10)
@@ -380,18 +369,14 @@ func TestEngineRefusesBadLogs(t *testing.T) {
 	}
 	// A log written for another symbol order.
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "A.log"), appendHeader(nil, "A", 1, layout16), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "A.log"), appendHeader(nil, "A", 1, layout16))
 	if _, err := New(Config{Symbols: []string{"A"}, DataDir: dir}); err == nil || !strings.Contains(err.Error(), "index 1") {
 		t.Errorf("reordered symbols: New err = %v", err)
 	}
 	// A log without even a header: a new log is renamed into place with
 	// its header written, so the engine never leaves one.
 	dir = t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "A.log"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "A.log"), nil)
 	if e, err := New(Config{Symbols: []string{"A"}, DataDir: dir}); !errors.Is(err, ErrCorruptLog) {
 		t.Errorf("empty log: New err = %v", err)
 		if err == nil {
@@ -401,13 +386,6 @@ func TestEngineRefusesBadLogs(t *testing.T) {
 }
 
 // mustClose closes e and fails t if Close reports an error.
-func mustClose(t *testing.T, e *Engine) {
-	t.Helper()
-	if err := e.Close(); err != nil {
-		t.Error(err)
-	}
-}
-
 // TestLogFormatGolden pins the on-disk format byte for byte: symbol "A"
 // at index 3, its log and its segment of record 9 holding eight records. The
 // expected bytes were produced by an independent implementation of the
@@ -490,9 +468,7 @@ func TestEngineRefusesLogV1(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "A.log")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, data)
 	e, err := New(Config{Symbols: []string{"X", "Y", "Z", "A"}, DataDir: dir})
 	if err == nil {
 		mustClose(t, e)
@@ -510,9 +486,7 @@ func TestEngineRefusesLogV1(t *testing.T) {
 func writeLog(t *testing.T, dir string, recs ...logRecord) {
 	t.Helper()
 	data, _ := encodeLog(recs)
-	if err := os.WriteFile(segPath(dir, "A", 1), data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, segPath(dir, "A", 1), data)
 }
 
 // TestRestartCounterFromNewOrdersOnly restores the ID counter from a log
@@ -537,10 +511,7 @@ func TestRestartCounterFromNewOrdersOnly(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		writeLog(t, dir, tc.recs...)
-		e, err := New(Config{Symbols: []string{"A"}, DataDir: dir})
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: dir})
 		r, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 90, 1))
 		if err != nil || counterOf(r.OrderID) != tc.want {
 			t.Errorf("%s: next ID has counter %d, err %v; want %d", tc.name, counterOf(r.OrderID), err, tc.want)
@@ -565,20 +536,14 @@ func TestIDsNotReusedAfterLostTail(t *testing.T) {
 			info, _ := os.Stat(path)
 			keep = info.Size()
 		}
-		r, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 1))
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 		issued[r.OrderID] = true
 	}
 	mustClose(t, e)
 	if err := os.Truncate(path, keep); err != nil { // the last 7 orders are lost
 		t.Fatal(err)
 	}
-	e2, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e2 := mustNew(t, cfg)
 	defer mustClose(t, e2)
 	for range 20 {
 		r, err := e2.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 1))
@@ -590,9 +555,7 @@ func TestIDsNotReusedAfterLostTail(t *testing.T) {
 
 func TestIDStoreRefusesCorruption(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "ids"), []byte("garbage"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "ids"), []byte("garbage"))
 	if _, err := New(Config{Symbols: []string{"A"}, DataDir: dir}); !errors.Is(err, ErrCorruptLog) || !strings.Contains(err.Error(), "ids file") {
 		t.Fatalf("New with a corrupt ids file: err = %v, want ErrCorruptLog naming the ids file", err)
 	}
@@ -602,13 +565,8 @@ func TestIDStoreRefusesCorruption(t *testing.T) {
 // the creation of a log: only the temporary file exists. New replaces it.
 func TestLeftoverTempLog(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "A.log.tmp"), make([]byte, 7), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "A.log.tmp"), make([]byte, 7))
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: dir})
 	mustClose(t, e)
 	data, _ := os.ReadFile(filepath.Join(dir, "A.log"))
 	if !bytes.Equal(data, appendHeader(nil, "A", 0, layout16)) {

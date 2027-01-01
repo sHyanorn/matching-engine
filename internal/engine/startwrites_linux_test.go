@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -25,11 +24,7 @@ func (noWriteAhead) Fd() uintptr { return 1 << 30 }
 // a failure stops the log, and its records never count as on disk. The
 // other log of the round goes on.
 func TestFailedWriteAheadStopsTheLog(t *testing.T) {
-	ctx := context.Background()
-	e, err := New(Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SyncInterval: 50 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SyncInterval: 50 * time.Millisecond})
 	if e.rounds == nil {
 		mustClose(t, e)
 		t.Skip("a log alone in its rounds is not written ahead")
@@ -38,9 +33,7 @@ func TestFailedWriteAheadStopsTheLog(t *testing.T) {
 	f := noWriteAhead{a.file.(*os.File)}
 	a.file, a.hfile = f, f
 	for _, s := range []string{"A", "B"} { // both in the first round
-		if _, err := e.PlaceOrder(ctx, limitOrder(s, book.Buy, 100, 1)); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, limitOrder(s, book.Buy, 100, 1))
 	}
 	waitFor(t, "the record of B", func() bool { return b.synced.has(1) })
 	waitFor(t, "the failure of A", func() bool { return e.LogErr("A") != nil })

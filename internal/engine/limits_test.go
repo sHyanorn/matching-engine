@@ -22,10 +22,7 @@ func TestLimits(t *testing.T) {
 	ctx := context.Background()
 	wide := Limits{MinPrice: 90, MaxPrice: 110, MinQty: 5, MaxQty: 50}
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 8 << 10, Limits: map[string]Limits{"A": wide}}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	r := rand.New(rand.NewPCG(4, 4))
 	sent := []NewOrder{ // first some that rest outside the later limits
 		{Account: 1, Symbol: "A", Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 90, Qty: 50, ClientID: "low"},
@@ -87,9 +84,7 @@ func TestLimits(t *testing.T) {
 	}
 
 	cfg.Limits = map[string]Limits{"A": {MinPrice: 95, MaxPrice: 105, MinQty: 1, MaxQty: 10}}
-	if e, err = New(cfg); err != nil {
-		t.Fatal(err)
-	}
+	e = mustNew(t, cfg)
 	defer func() { mustClose(t, e) }()
 	if after := openNow(); !slices.Equal(after, before) {
 		t.Fatalf("%d orders open under narrower limits, %d before", len(after), len(before))
@@ -108,9 +103,7 @@ func TestLimits(t *testing.T) {
 	// Market orders have no price to limit: sell until the bid at 90 trades.
 	sell := NewOrder{Account: 4, Symbol: "A", Side: book.Sell, Type: book.Market, TIF: book.IOC, Qty: 10}
 	for range 10_000 {
-		if _, err := e.PlaceOrder(ctx, sell); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, sell)
 		if st, _, err := e.Order(ctx, low); err != nil || st.Filled > 0 {
 			return
 		}

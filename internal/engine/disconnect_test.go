@@ -32,9 +32,7 @@ func rest(t *testing.T, e *Engine, a Account) {
 			for i := range 2 {
 				place1(t, e, a, s, book.Buy, book.Price(10+i), 1)
 			}
-			if _, err := e.PlaceOrder(t.Context(), of(a, stopOrder(s, book.Buy, 500, 500, 1))); err != nil {
-				t.Fatal(err)
-			}
+			mustPlace(t, e, of(a, stopOrder(s, book.Buy, 500, 500, 1)))
 		}
 	}
 }
@@ -54,9 +52,7 @@ func TestCancelWhenAStreamBreaks(t *testing.T) {
 	if n := openOf(t, e, 1); n != 6 {
 		t.Fatalf("%d orders open after one of two streams broke, want 6", n)
 	}
-	if err := second.Close(); err != nil {
-		t.Fatal(err)
-	}
+	mustClose(t, second)
 	second.Broke() // too late
 	if n := openOf(t, e, 1); n != 6 {
 		t.Fatalf("%d orders open after the last stream was closed, want 6", n)
@@ -82,10 +78,7 @@ func TestCancelWhenAStreamBreaks(t *testing.T) {
 // nothing more.
 func TestCancelAfterTheEngineStops(t *testing.T) {
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir()}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	for _, a := range []Account{1, 2, 3} {
 		rest(t, e, a)
 	}
@@ -95,9 +88,7 @@ func TestCancelAfterTheEngineStops(t *testing.T) {
 	}
 	wg.Wait()
 	closed := follow(t, e, 3, nil, true)
-	if err := closed.Close(); err != nil {
-		t.Fatal(err)
-	}
+	mustClose(t, closed)
 	backup := filepath.Join(t.TempDir(), "b")
 	if _, err := Backup(cfg.DataDir, backup); err != nil {
 		t.Fatal(err)
@@ -105,10 +96,7 @@ func TestCancelAfterTheEngineStops(t *testing.T) {
 	for name, dir := range map[string]string{"kill": copyDir(t, cfg.DataDir), "backup": backup} {
 		cfg.DataDir = dir
 		for start := range 2 {
-			e, err := New(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			e := mustNew(t, cfg)
 			var open [4]int
 			for a := range open {
 				open[a] = openOf(t, e, Account(a))
@@ -130,16 +118,11 @@ func TestCancelAfterTheEngineStops(t *testing.T) {
 // engine's by then.
 func TestStreamsEndAfterTheEngine(t *testing.T) {
 	dir := t.TempDir()
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: dir})
 	broken, closed := follow(t, e, 1, nil, true), follow(t, e, 2, nil, true)
 	mustClose(t, e)
 	path := filepath.Join(dir, guardFile)
-	if err := os.WriteFile(path, []byte("another engine's"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, []byte("another engine's"))
 	broken.Broke()
 	if err := closed.Close(); !errors.Is(err, ErrClosed) {
 		t.Errorf("closing a stream after the engine: %v, want ErrClosed", err)
@@ -153,10 +136,7 @@ func TestStreamsEndAfterTheEngine(t *testing.T) {
 // the file that names the accounts is damaged. It changes nothing.
 func TestDamagedGuardFile(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	rest(t, e, 1)
 	follow(t, e, 1, nil, true)
 	path := filepath.Join(cfg.DataDir, guardFile)
@@ -166,9 +146,7 @@ func TestDamagedGuardFile(t *testing.T) {
 	}
 	mustClose(t, e)
 	for name, bad := range map[string][]byte{"empty": {}, "cut short": good[:4], "another account": append([]byte{good[0] + 1}, good[1:]...)} {
-		if err := os.WriteFile(path, bad, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, path, bad)
 		before := dirContents(t, cfg.DataDir)
 		if e, err := New(cfg); !errors.Is(err, ErrCorruptLog) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "Restore the file") {
 			t.Errorf("%s: %v, %v; want a refusal that names the file", name, e, err)
@@ -177,12 +155,8 @@ func TestDamagedGuardFile(t *testing.T) {
 			t.Errorf("%s: the refused start left %v, there were %v", name, sortedNames(after), sortedNames(before))
 		}
 	}
-	if err := os.WriteFile(path, good, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if e, err = New(cfg); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, good)
+	e = mustNew(t, cfg)
 	if n := openOf(t, e, 1); n != 0 {
 		t.Errorf("%d orders open after a start with the file restored", n)
 	}
@@ -377,10 +351,7 @@ func TestKillWhileOrdersAreCanceled(t *testing.T) {
 		t.Helper()
 		copied := cfg
 		copied.DataDir, copied.Clock = copyDir(t, cfg.DataDir), nil
-		started, err := New(copied)
-		if err != nil {
-			t.Fatal(err)
-		}
+		started := mustNew(t, copied)
 		if got := openIDs(t, started, 1); !slices.Equal(got, want) {
 			t.Errorf("killed %s: after the start the orders %d are open, want %d", when, got, want)
 		}
@@ -389,19 +360,14 @@ func TestKillWhileOrdersAreCanceled(t *testing.T) {
 
 	before := layout16.orderID(e.lastIssued.Load(), 0)
 	file("the orders up to the break", upTo(before))
-	parked, err := e.PlaceOrder(t.Context(), of(1, stopOrder("B", book.Buy, 500, 500, 1)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	parked := mustPlace(t, e, of(1, stopOrder("B", book.Buy, 500, 500, 1)))
 	later := parked.OrderID
 	killed("after the break", later)
 
 	back := follow(t, e, 1, map[string]Place{}, true) // with places, as without them it asks A
 	file("all orders", everything)
 	killed("after it came back")
-	if err := back.Close(); err != nil {
-		t.Fatal(err)
-	}
+	mustClose(t, back)
 	file("the orders up to the break", upTo(before))
 	killed("after it came back and unsubscribed", later)
 

@@ -18,10 +18,7 @@ import (
 func TestSpinSymbolsTakeCoresInTheirOrder(t *testing.T) {
 	pool, log := spintest.New(t, 2)
 	syms := []string{"A", "B", "C"}
-	e, err := New(Config{Symbols: syms, DataDir: t.TempDir(), Spin: pool})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: syms, DataDir: t.TempDir(), Spin: pool})
 	if pool.Free() != 0 {
 		t.Errorf("%d cores free after New, want 0: the cores are reserved before New returns", pool.Free())
 	}
@@ -38,9 +35,7 @@ func TestSpinSymbolsTakeCoresInTheirOrder(t *testing.T) {
 			t.Fatalf("PlaceOrder on %s: %+v, %v", s, r, err)
 		}
 	}
-	if err := e.Close(); err != nil {
-		t.Fatal(err)
-	}
+	mustClose(t, e)
 	if pool.Free() != 2 {
 		t.Errorf("%d cores free after Close, want 2: it waits for every symbol's goroutine", pool.Free())
 	}
@@ -99,9 +94,7 @@ func TestSpinFsyncsWhileIdle(t *testing.T) {
 		},
 	})
 	start := time.Now()
-	if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); err != nil {
-		t.Fatal(err)
-	}
+	mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 	select {
 	case <-synced:
 		if d := time.Since(start); d < 100*time.Millisecond {

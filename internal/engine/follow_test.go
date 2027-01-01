@@ -381,10 +381,7 @@ func TestFollowAcrossRestarts(t *testing.T) {
 	}
 	never := func(*reader) bool { return false }
 	for part := range 5 {
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		var followers []*Follower
 		for _, r := range readers {
 			followers = append(followers, follow(t, e, r.account, r.places, false))
@@ -476,10 +473,7 @@ func TestPositions(t *testing.T) {
 		var backup *world
 		old := map[Account][]map[string]Place{} // the places that a stream had after each part, of every history
 		for part := range 12 {
-			e, err := New(Config{Symbols: symbols, DataDir: w.dir, SegmentSize: 4 << 10, Trades: 300, History: 200, AllowSelfTrade: true})
-			if err != nil {
-				t.Fatal(err)
-			}
+			e := mustNew(t, Config{Symbols: symbols, DataDir: w.dir, SegmentSize: 4 << 10, Trades: 300, History: 200, AllowSelfTrade: true})
 			for _, g := range w.gens {
 				if err := g.watch(e); err != nil {
 					t.Fatal(err)
@@ -759,11 +753,7 @@ func place1(t *testing.T, e *Engine, a Account, symbol string, side book.Side, p
 	t.Helper()
 	o := limitOrder(symbol, side, price, qty)
 	o.Account = a
-	r, err := e.PlaceOrder(t.Context(), o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
+	return mustPlace(t, e, o)
 }
 
 // TestPlaceOfALostHistory: an account comes back with a place from events
@@ -773,10 +763,7 @@ func place1(t *testing.T, e *Engine, a Account, symbol string, side book.Side, p
 // loss still holds.
 func TestPlaceOfALostHistory(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	fill := func(e *Engine, n int) (places []Place) {
 		f := follow(t, e, 1, nil, false)
 		for range n {
@@ -795,9 +782,7 @@ func TestPlaceOfALostHistory(t *testing.T) {
 	mustClose(t, e)
 
 	cfg.DataDir = backup
-	if e, err = New(cfg); err != nil {
-		t.Fatal(err)
-	}
+	e = mustNew(t, cfg)
 	defer mustClose(t, e)
 	now := fill(e, 3) // events 4 to 6
 	if lost[2].N != now[2].N {
@@ -926,10 +911,7 @@ func TestFollowV040(t *testing.T) {
 	gen := newTraffic("BTC-USD", 0, layout16, 9)
 	var first [4][]AccountEvent
 	for start := range 3 {
-		e, err := New(Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true})
 		for a := Account(1); a <= 3; a++ {
 			n := next(t, follow(t, e, a, map[string]Place{}, false))
 			for n.Symbol != "BTC-USD" {
@@ -965,10 +947,7 @@ func TestPositionAfterUpgrade(t *testing.T) {
 	accounts := []Account{1, 2, 3}
 	differences := map[Account]map[string]int64{}
 	for start := range 3 {
-		e, err := New(Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true, AllowSelfTrade: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true, AllowSelfTrade: true})
 		told := func(a Account) map[string]Place {
 			f := follow(t, e, a, nil, false)
 			defer f.Broke()

@@ -96,10 +96,7 @@ func placeAll(t *testing.T, e *Engine, c badCounts) (failed int) {
 // sends more, until each log has failed. It ends as a kill would.
 func TestDiskError(t *testing.T) {
 	cfg := badConfig(t)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	n := len(cfg.Symbols)
 	c := badCounts{make([]uint64, n), make([]uint64, n), make([]uint64, n)}
 	for range 20 {
@@ -169,10 +166,7 @@ func TestStartAfterDiskError(t *testing.T) {
 		}
 		cfg.DataDir = *badCopy
 	}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	c, all := readBadCounts(t), uint64(0)
 	for i, m := range e.markets {
 		if m.log.records != c.Answered[i] {

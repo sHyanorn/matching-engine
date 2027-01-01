@@ -61,10 +61,7 @@ func TestSyncsSharePlaces(t *testing.T) {
 			for i := range names {
 				names[i] = fmt.Sprintf("S%d", i)
 			}
-			e, err := New(Config{Symbols: names, DataDir: t.TempDir(), SyncInterval: c.interval})
-			if err != nil {
-				t.Fatal(err)
-			}
+			e := mustNew(t, Config{Symbols: names, DataDir: t.TempDir(), SyncInterval: c.interval})
 			var running, most atomic.Int64
 			entered := make(chan struct{}, 4*symbols)
 			release := make(chan struct{})
@@ -100,9 +97,7 @@ func TestSyncsSharePlaces(t *testing.T) {
 				<-entered
 			}
 			wg.Wait()
-			if err := e.Close(); err != nil {
-				t.Fatal(err)
-			}
+			mustClose(t, e)
 			if n := most.Load(); n != maxSyncs {
 				t.Errorf("at most %d fsyncs ran at once, want %d", n, maxSyncs)
 			}
@@ -159,16 +154,11 @@ func TestCreateLogsLeavesExistingOnes(t *testing.T) {
 		kept[segPath(dir, symbols[i], 1)] = appendRecord(appendSegHeader(nil, symbols[i], i, layout16, 1), logRecord{cmd: book.Command{Kind: book.CommandCancel, OrderID: 1}})
 	}
 	for path, b := range kept {
-		if err := os.WriteFile(path, b, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, path, b)
 	}
 	prepare := func() []string {
 		t.Helper()
-		files, err := scanDir(dir, symbols)
-		if err != nil {
-			t.Fatal(err)
-		}
+		files := mustScan(t, dir, symbols)
 		created, _, err := prepareLogs(dir, symbols, layout16, files, slog.New(slog.DiscardHandler), nil)
 		if err != nil {
 			t.Fatal(err)

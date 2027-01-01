@@ -36,14 +36,8 @@ func selfTradeAcrossSettings(t *testing.T, dir string, wholeLog bool) {
 	var live []book.Event
 	for stretch, allow := range []bool{true, false, true, false, false} {
 		cfg.AllowSelfTrade = allow
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		before, err := e.Depth(ctx, symbol, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
+		before := mustDepth(t, e, symbol, 0)
 		if err := gen.watch(e); err != nil {
 			t.Fatal(err)
 		}
@@ -100,10 +94,7 @@ func TestV021OrdersDoNotSelfTrade(t *testing.T) {
 	ctx := context.Background()
 	for _, side := range []book.Side{book.Buy, book.Sell} {
 		dir, said := v021Dir(t)
-		e, err := New(Config{Symbols: v021Symbols, DataDir: dir})
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, Config{Symbols: v021Symbols, DataDir: dir})
 		own := make(map[book.OrderID]Account)
 		for a := range said.Open {
 			open, _, err := e.OpenOrders(ctx, a, "BTC-USD", "", 0, 1000)
@@ -120,10 +111,7 @@ func TestV021OrdersDoNotSelfTrade(t *testing.T) {
 		stopped := 0
 		for _, a := range slices.Sorted(maps.Keys(said.Open)) {
 			o := NewOrder{Account: a, Symbol: "BTC-USD", Side: side, Type: book.Market, TIF: book.IOC, Qty: book.MaxQty}
-			r, err := e.PlaceOrder(ctx, o)
-			if err != nil {
-				t.Fatal(err)
-			}
+			r := mustPlace(t, e, o)
 			for _, ev := range r.Events {
 				if ev.Kind == book.EventTrade && own[ev.MakerID] == a {
 					t.Fatalf("account %d traded with its own order %d of v0.2.1", a, ev.MakerID)

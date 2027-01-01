@@ -20,17 +20,11 @@ import (
 func makeDataDir(t *testing.T, symbols ...string) (dir string, ids []book.OrderID) {
 	t.Helper()
 	dir = t.TempDir()
-	e, err := New(Config{Symbols: symbols, DataDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: symbols, DataDir: dir})
 	for _, s := range symbols {
 		o := limitOrder(s, book.Buy, 100, 1)
 		o.Account, o.ClientID = 1, s
-		r, err := e.PlaceOrder(context.Background(), o)
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := mustPlace(t, e, o)
 		ids = append(ids, r.OrderID)
 	}
 	mustClose(t, e)
@@ -109,9 +103,7 @@ func TestAnyFileOfASymbolLeftOutIsRefused(t *testing.T) {
 	} {
 		dir, _ := makeDataDir(t, "A")
 		path := tc.path(dir)
-		if err := os.WriteFile(path, tc.data, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, path, tc.data)
 		if msg := refusal(t, dir, "A"); !strings.Contains(msg, "not configured: "+tc.want) {
 			t.Errorf("%s: %s\nwant %s", filepath.Base(path), msg, tc.want)
 		}
@@ -129,14 +121,9 @@ func TestOtherFilesInTheDirectory(t *testing.T) {
 		"B.1.seg", "B.seg", "B.000000000000000A.seg", "B.0000000000000001.seg.old", "B.0000000000000001.snapshot", "ids.bak",
 		strings.Repeat("B", 33) + ".log",
 	} {
-		if err := os.WriteFile(filepath.Join(dir, name), appendHeader(nil, "B", 1, layout16), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, name), appendHeader(nil, "B", 1, layout16))
 	}
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: dir})
 	mustClose(t, e)
 }
 
@@ -176,10 +163,7 @@ func TestSymbolReplaced(t *testing.T) {
 			t.Errorf("%s", msg)
 		}
 		move(dir, away)
-		e, err := New(Config{Symbols: replaced, DataDir: dir})
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, Config{Symbols: replaced, DataDir: dir})
 		if _, found, err := e.Order(ctx, ids[1]); err != nil || found {
 			t.Errorf("order %d of the symbol moved out: found %v, %v", ids[1], found, err)
 		}
@@ -188,10 +172,7 @@ func TestSymbolReplaced(t *testing.T) {
 		}
 		sell := limitOrder("NEW", book.Sell, 100, 1)
 		sell.Account, sell.ClientID = 1, client
-		s, err := e.PlaceOrder(ctx, sell)
-		if err != nil {
-			t.Fatal(err)
-		}
+		s := mustPlace(t, e, sell)
 		b, err := e.PlaceOrder(ctx, limitOrder("NEW", book.Buy, 100, 1))
 		if err != nil || b.FirstTrade != 1 {
 			t.Errorf("the first trade of the new symbol: number %d, %v; want 1", b.FirstTrade, err)
@@ -205,9 +186,7 @@ func TestSymbolReplaced(t *testing.T) {
 			t.Fatal(err)
 		}
 		move(away, dir)
-		if e, err = New(Config{Symbols: old, DataDir: dir}); err != nil {
-			t.Fatal(err)
-		}
+		e = mustNew(t, Config{Symbols: old, DataDir: dir})
 		if st, found, err := e.Order(ctx, ids[1]); err != nil || !found || st.State != StateOpen {
 			t.Errorf("order %d with its files back: %v, found %v, %v; want it open", ids[1], st.State, found, err)
 		}

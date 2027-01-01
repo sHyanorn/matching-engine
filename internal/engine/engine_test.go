@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -29,16 +30,64 @@ func newTestEngine(t *testing.T, cfg Config) *Engine {
 		var now atomic.Int64
 		cfg.Clock = func() int64 { return now.Add(1) }
 	}
+	e := mustNew(t, cfg)
+	t.Cleanup(func() { mustClose(t, e) })
+	return e
+}
+
+// mustNew starts an engine with cfg, for a test that closes it itself.
+func mustNew(tb testing.TB, cfg Config) *Engine {
+	tb.Helper()
 	e, err := New(cfg)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := e.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	return e
+}
+
+// mustClose closes c, an engine or a follower that has no failure to report.
+func mustClose(tb testing.TB, c io.Closer) {
+	tb.Helper()
+	if err := c.Close(); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+// mustPlace places o, which reaches its book.
+func mustPlace(tb testing.TB, e *Engine, o NewOrder) Result {
+	tb.Helper()
+	r, err := e.PlaceOrder(tb.Context(), o)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return r
+}
+
+// mustDepth returns the book of symbol, n levels a side.
+func mustDepth(tb testing.TB, e *Engine, symbol string, n int) Depth {
+	tb.Helper()
+	d, err := e.Depth(tb.Context(), symbol, n)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return d
+}
+
+// mustScan returns what dir holds of each of symbols.
+func mustScan(tb testing.TB, dir string, symbols []string) []symbolFiles {
+	tb.Helper()
+	files, err := scanDir(dir, symbols)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return files
+}
+
+func mustWrite(tb testing.TB, path string, data []byte) {
+	tb.Helper()
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		tb.Fatal(err)
+	}
 }
 
 func limitOrder(sym string, s book.Side, p book.Price, q book.Qty) NewOrder {
@@ -86,23 +135,15 @@ func TestNewValidatesConfig(t *testing.T) {
 			_ = e.Close()
 		}
 	}
-	e, err := New(Config{Symbols: []string{"BTC-USD", "ETH_USD", "X.1"}, DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.Close(); err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"BTC-USD", "ETH_USD", "X.1"}, DataDir: t.TempDir()})
+	mustClose(t, e)
 }
 
 func TestPlaceCancelAndQuery(t *testing.T) {
 	ctx := context.Background()
 	e := newTestEngine(t, Config{Symbols: []string{"BTC-USD"}})
 
-	sell, err := e.PlaceOrder(ctx, NewOrder{Symbol: "BTC-USD", Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: 101, Qty: 10, ClientID: "c-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	sell := mustPlace(t, e, NewOrder{Symbol: "BTC-USD", Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: 101, Qty: 10, ClientID: "c-1"})
 	want := []book.Event{
 		{Seq: 1, Timestamp: 1, Kind: book.EventAccepted, OrderID: sell.OrderID, Side: book.Sell, Price: 101, Qty: 10},
 		{Seq: 2, Timestamp: 1, Kind: book.EventRested, OrderID: sell.OrderID, Side: book.Sell, Price: 101, Qty: 10, LevelSide: book.Sell, LevelQty: 10, LevelOrders: 1},
@@ -111,10 +152,7 @@ func TestPlaceCancelAndQuery(t *testing.T) {
 		t.Fatalf("sell events = %+v\nwant %+v", sell.Events, want)
 	}
 
-	buy, err := e.PlaceOrder(ctx, limitOrder("BTC-USD", book.Buy, 102, 4))
-	if err != nil {
-		t.Fatal(err)
-	}
+	buy := mustPlace(t, e, limitOrder("BTC-USD", book.Buy, 102, 4))
 	want = []book.Event{
 		{Seq: 3, Timestamp: 2, Kind: book.EventAccepted, OrderID: buy.OrderID, Side: book.Buy, Price: 102, Qty: 4},
 		{Seq: 4, Timestamp: 2, Kind: book.EventTrade, OrderID: buy.OrderID, MakerID: sell.OrderID, Side: book.Buy, Price: 101, Qty: 4, LevelSide: book.Sell, LevelQty: 6, LevelOrders: 1},
@@ -123,10 +161,7 @@ func TestPlaceCancelAndQuery(t *testing.T) {
 		t.Fatalf("buy events = %+v\nwant %+v", buy.Events, want)
 	}
 
-	d, err := e.Depth(ctx, "BTC-USD", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := mustDepth(t, e, "BTC-USD", 10)
 	if d.LastSeq != 4 || d.Bids != nil || !slices.Equal(d.Asks, []book.Level{{Price: 101, Qty: 6, Orders: 1}}) {
 		t.Fatalf("depth = %+v", d)
 	}
@@ -159,10 +194,7 @@ func TestOrderIDsCarryTheirSymbol(t *testing.T) {
 	seen := map[book.OrderID]bool{}
 	for round := range 3 {
 		for i, s := range syms {
-			r, err := e.PlaceOrder(ctx, limitOrder(s, book.Buy, 100, 1))
-			if err != nil {
-				t.Fatal(err)
-			}
+			r := mustPlace(t, e, limitOrder(s, book.Buy, 100, 1))
 			if symbolIndexOf(r.OrderID) != i || seen[r.OrderID] {
 				t.Fatalf("round %d, %s: ID %d has symbol index %d (or repeats)", round, s, r.OrderID, symbolIndexOf(r.OrderID))
 			}
@@ -319,10 +351,7 @@ func TestCloseDrainsAndRefuses(t *testing.T) {
 
 // closeDuringTraffic runs the symbol on a core of pool, if there is one.
 func closeDuringTraffic(t *testing.T, pool *spin.Pool) {
-	e, err := New(Config{Symbols: []string{"A"}, QueueSize: 64, DataDir: t.TempDir(), Spin: pool})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, QueueSize: 64, DataDir: t.TempDir(), Spin: pool})
 	var wg sync.WaitGroup
 	var applied, refused int
 	var mu sync.Mutex
@@ -343,9 +372,7 @@ func closeDuringTraffic(t *testing.T, pool *spin.Pool) {
 			}
 		}()
 	}
-	if err := e.Close(); err != nil {
-		t.Fatal(err)
-	}
+	mustClose(t, e)
 	wg.Wait()
 	if applied+refused != 50 {
 		t.Fatalf("applied %d + refused %d != 50", applied, refused)
@@ -363,10 +390,7 @@ func closeDuringTraffic(t *testing.T, pool *spin.Pool) {
 // configuration.
 func TestFailedStartRemovesNewLogs(t *testing.T) {
 	dir := t.TempDir()
-	e, err := New(Config{Symbols: []string{"A", "B"}, DataDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A", "B"}, DataDir: dir})
 	mustClose(t, e)
 	if _, err := New(Config{Symbols: []string{"A", "X", "B"}, DataDir: dir}); err == nil {
 		t.Fatal("New with B moved to index 2 succeeded")
@@ -376,10 +400,7 @@ func TestFailedStartRemovesNewLogs(t *testing.T) {
 			t.Fatalf("%s after the failed start: %v, want it removed", path, err)
 		}
 	}
-	e, err = New(Config{Symbols: []string{"A", "B", "X"}, DataDir: dir})
-	if err != nil {
-		t.Fatalf("New with X appended: %v", err)
-	}
+	e = mustNew(t, Config{Symbols: []string{"A", "B", "X"}, DataDir: dir})
 	mustClose(t, e)
 }
 
@@ -404,24 +425,16 @@ func TestDeviceNamesAsSymbols(t *testing.T) {
 
 func TestDataDirLocked(t *testing.T) {
 	dir := t.TempDir()
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: dir})
 	if _, err := New(Config{Symbols: []string{"A", "B"}, DataDir: dir}); !errors.Is(err, ErrDataDirInUse) {
 		t.Fatalf("second New on the directory: %v, want ErrDataDirInUse", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "B.log")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("B.log after the refused start: %v, want none", err)
 	}
-	if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); err != nil {
-		t.Fatalf("order after the refused start: %v", err)
-	}
+	mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 	mustClose(t, e)
-	e, err = New(Config{Symbols: []string{"A", "B"}, DataDir: dir})
-	if err != nil {
-		t.Fatalf("New after Close: %v", err)
-	}
+	e = mustNew(t, Config{Symbols: []string{"A", "B"}, DataDir: dir})
 	mustClose(t, e)
 }
 
@@ -429,10 +442,7 @@ func TestDataDirLocked(t *testing.T) {
 // directory is unlocked by then, and another engine may own the ids file.
 func TestNoReservationAfterClose(t *testing.T) {
 	dir := t.TempDir()
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: dir})
 	ctx := context.Background()
 	for range idBlock { // invalid orders take IDs without being logged
 		if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 0)); err == nil {
@@ -457,10 +467,7 @@ func TestNoReservationAfterClose(t *testing.T) {
 func TestReservationErr(t *testing.T) {
 	dir := t.TempDir()
 	var logs lockedBuffer
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: dir, Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: dir, Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
 	defer mustClose(t, e)
 	ctx := context.Background()
 	for range idBlock { // invalid orders take IDs without being logged

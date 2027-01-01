@@ -94,10 +94,7 @@ const recordSize = 4 + payloadFixed + 4
 func sameDepth(t *testing.T, cfg Config, want Depth) {
 	t.Helper()
 	cfg.Clock = nil
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	defer mustClose(t, e)
 	got, _ := e.Depth(context.Background(), "A", 100)
 	if !slices.Equal(got.Bids, want.Bids) || !slices.Equal(got.Asks, want.Asks) || got.LastSeq != want.LastSeq {
@@ -131,10 +128,7 @@ func shortWrite(t *testing.T, interval time.Duration, l *faultyLog) {
 	ctx := context.Background()
 	g := testclock.New(nil)
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), Clock: g.Now, SyncInterval: interval}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	injectFault(e, l)
 
 	stalled, release := g.Stall()
@@ -192,10 +186,7 @@ func shortWrite(t *testing.T, interval time.Duration, l *faultyLog) {
 // comes later is surely not in the log, and gives its own back (D123).
 func TestUnreadableLogAfterAFailedWrite(t *testing.T) {
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir()}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	injectFault(e, &faultyLog{taken: 1 << 20, unread: true})
 	send := func(symbol, clientID string, qty book.Qty, want error) {
 		t.Helper()
@@ -212,9 +203,7 @@ func TestUnreadableLogAfterAFailedWrite(t *testing.T) {
 	send("A", "later", 1, ErrLogFailed)
 	send("B", "later", 1, nil)
 	_ = e.Close() // the log's failure
-	if e, err = New(cfg); err != nil {
-		t.Fatal(err)
-	}
+	e = mustNew(t, cfg)
 	if a, b := e.OpenOrderCount("A"), e.OpenOrderCount("B"); a != 1 || b != 1 {
 		t.Errorf("after the restart %d orders on A and %d on B, want the one in the log of A and the later one on B", a, b)
 	}
@@ -231,18 +220,12 @@ func TestUnreadableLogAfterAFailedWrite(t *testing.T) {
 // drops the zeros.
 func TestFailedWriteThatLeavesZeros(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	injectFault(e, &faultyLog{taken: recordSize, zeros: true})
 	if r, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrLogFailed) || len(r.Events) != 0 {
 		t.Errorf("got %v, %d events; want ErrLogFailed and none", err, len(r.Events))
 	}
-	live, err := e.Depth(context.Background(), "A", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	live := mustDepth(t, e, "A", 1)
 	_ = e.Close() // the log's failure
 	sameDepth(t, cfg, live)
 }
@@ -252,10 +235,7 @@ func TestFailedWriteThatLeavesZeros(t *testing.T) {
 // creates no next segment (D120, D122).
 func TestFailedWriteIsFsynced(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: 5 * time.Millisecond}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	injectFault(e, &faultyLog{taken: recordSize})
 	if r, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrLogFailed) || len(r.Events) == 0 {
 		t.Errorf("got %v, %d events; want ErrLogFailed with the events", err, len(r.Events))
@@ -276,10 +256,7 @@ func TestFailedWriteIsFsynced(t *testing.T) {
 // neither if the log does not hold it. Then its client_id is free too (D123).
 func TestRetryAfterAFailedLog(t *testing.T) {
 	ctx := context.Background()
-	e, err := New(Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), History: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), History: 1})
 	send := func(symbol, clientID string, side book.Side, qty book.Qty) (Result, error) {
 		o := limitOrder(symbol, side, 100, qty)
 		o.ClientID = clientID
@@ -344,10 +321,7 @@ func TestRetryAfterAFailedLog(t *testing.T) {
 func TestRetryInAFailedBatch(t *testing.T) {
 	ctx := context.Background()
 	g := testclock.New(nil)
-	e, err := New(Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), Clock: g.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), Clock: g.Now})
 	injectFault(e, &faultyLog{limit: recordSize}) // the first batch
 	stalled, release := g.Stall()
 	var wg sync.WaitGroup
@@ -523,10 +497,7 @@ func TestCanceledSubscribeDoesNotLeak(t *testing.T) {
 // waits for the shutdown too.
 func TestConcurrentCloseWaits(t *testing.T) {
 	g := testclock.New(nil)
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), Clock: g.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir(), Clock: g.Now})
 	stalled, release := g.Stall()
 	go func() { _, _ = e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)) }()
 	<-stalled
@@ -570,13 +541,10 @@ func (l *lockedBuffer) String() string {
 // without another command having to arrive; the other symbol is unaffected.
 func TestLogFailureReported(t *testing.T) {
 	var logs lockedBuffer
-	e, err := New(Config{
+	e := mustNew(t, Config{
 		Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SyncInterval: 5 * time.Millisecond,
 		Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() {
 		if err := e.Close(); !errors.Is(err, ErrLogFailed) {
 			t.Errorf("Close = %v, want ErrLogFailed", err)
@@ -612,7 +580,7 @@ func TestLogFailureReported(t *testing.T) {
 func TestOnSyncReportsEveryFsync(t *testing.T) {
 	var mu sync.Mutex
 	var syncs []string
-	e, err := New(Config{
+	e := mustNew(t, Config{
 		Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: -1,
 		OnSync: func(symbol string, took time.Duration) {
 			mu.Lock()
@@ -623,14 +591,8 @@ func TestOnSyncReportsEveryFsync(t *testing.T) {
 			syncs = append(syncs, symbol)
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
 	for range 3 {
-		if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 1)); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 	}
 	mu.Lock()
 	got := slices.Clone(syncs)
@@ -645,16 +607,11 @@ func TestOnSyncReportsEveryFsync(t *testing.T) {
 // go on meanwhile (D031). Once the fsync returns its failure, the log
 // stops as after any other.
 func TestCommandsDoNotWaitForIntervalFsync(t *testing.T) {
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond})
 	l := &faultyLog{limit: -1, syncErr: errInjected, stall: make(chan struct{}), syncing: make(chan struct{})}
 	injectFault(e, l)
 	ctx := context.Background()
-	if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 1)); err != nil {
-		t.Fatal(err)
-	}
+	mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 	<-l.syncing
 	done := make(chan error, 1)
 	go func() {
@@ -688,15 +645,10 @@ func TestCommandsDoNotWaitForIntervalFsync(t *testing.T) {
 // TestCloseWaitsForIntervalFsync checks that Close returns only once the
 // round's fsync in progress is done, so nothing touches the log after it.
 func TestCloseWaitsForIntervalFsync(t *testing.T) {
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond})
 	l := &faultyLog{limit: -1, stall: make(chan struct{}), syncing: make(chan struct{})}
 	injectFault(e, l)
-	if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); err != nil {
-		t.Fatal(err)
-	}
+	mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 	<-l.syncing
 	closed := make(chan error, 1)
 	go func() { closed <- e.Close() }()

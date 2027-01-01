@@ -45,15 +45,10 @@ func TestClientIDHeldForTheRetention(t *testing.T) {
 	const day = 24 * time.Hour
 	var clock clockAt
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), History: 1, Clock: clock.now.Load, ClientIDRetention: day}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	restart := func() {
 		mustClose(t, e)
-		if e, err = New(cfg); err != nil {
-			t.Fatal(err)
-		}
+		e = mustNew(t, cfg)
 	}
 	defer func() { mustClose(t, e) }()
 
@@ -106,10 +101,7 @@ func TestNamesStayBounded(t *testing.T) {
 	twin := t.TempDir()
 	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 16 << 10, sealAtSize: true, Clock: clock.now.Load, ClientIDRetention: day}
 	keepIn(&cfg, twin)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	count := func() (n int) {
 		e.names.mu.Lock()
 		defer e.names.mu.Unlock()
@@ -223,10 +215,7 @@ func TestNameUsedAgainOnAnotherSymbol(t *testing.T) {
 				if snapshots {
 					cfg.SegmentSize, cfg.sealAtSize, cfg.SyncInterval = minSegmentSize(cfg.Symbols), true, -1 // one after each record
 				}
-				e, err := New(cfg)
-				if err != nil {
-					t.Fatal(err)
-				}
+				e := mustNew(t, cfg)
 				defer func() { mustClose(t, e) }()
 				first, _ := placed(t, e, named(tc.idle, book.Buy, 100, "c-1"))
 				if _, err := e.CancelOrder(ctx, 1, first); err != nil {
@@ -253,15 +242,10 @@ func TestNameUsedAgainOnAnotherSymbol(t *testing.T) {
 					waitSnapshots(t, e)
 					mustClose(t, e)
 					cfg.ClientIDRetention = retention
-					if e, err = New(cfg); err != nil {
-						t.Fatal(err)
-					}
+					e = mustNew(t, cfg)
 					check(fmt.Sprintf("after a restart with a retention of %v", retention))
 				}
-				files, err := scanDir(cfg.DataDir, cfg.Symbols)
-				if err != nil {
-					t.Fatal(err)
-				}
+				files := mustScan(t, cfg.DataDir, cfg.Symbols)
 				for i, f := range files {
 					if (len(f.snaps) > 0) != snapshots {
 						t.Fatalf("snapshots of %s: %v, want some: %v", cfg.Symbols[i], f.snaps, snapshots)
@@ -294,21 +278,15 @@ func TestRetryAfterTheClockWentBack(t *testing.T) {
 			cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SyncInterval: -1, sealAtSize: true, Clock: clock.now.Load, ClientIDRetention: day}
 			cfg.SegmentSize = minSegmentSize(cfg.Symbols) // a snapshot after each record
 			keepIn(&cfg, twin)
-			e, err := New(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			e := mustNew(t, cfg)
 			a1, _ := placed(t, e, named("A", book.Buy, 100, "a1"))
 			o := named("B", book.Buy, 100, "b1")
 			o.TIF = book.IOC // ends at once
 			b1, _ := placed(t, e, o)
 			clock.set(day + time.Hour)
-			if ahead == "cancel" {
-				_, err = e.CancelOrder(ctx, 1, a1)
-			} else {
-				_, err = e.PlaceOrder(ctx, named("A", book.Buy, 100, "a2"))
-			}
-			if err != nil {
+			if ahead != "cancel" {
+				mustPlace(t, e, named("A", book.Buy, 100, "a2"))
+			} else if _, err := e.CancelOrder(ctx, 1, a1); err != nil {
 				t.Fatal(err)
 			}
 			check := func(when string, e *Engine) {
@@ -358,10 +336,7 @@ func TestRetryBehindAnOlderOrderOfTheName(t *testing.T) {
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SyncInterval: -1, sealAtSize: true, Clock: clock.now.Load, ClientIDRetention: day}
 	cfg.SegmentSize = minSegmentSize(cfg.Symbols) // a snapshot after each record
 	keepIn(&cfg, twin)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	x, y := named("A", book.Buy, 100, "k"), named("B", book.Buy, 100, "k")
 	x.TIF, y.TIF = book.IOC, book.IOC // each ends at once
 	idX, _ := placed(t, e, x)
@@ -374,11 +349,8 @@ func TestRetryBehindAnOlderOrderOfTheName(t *testing.T) {
 	clock.set(time.Hour)
 	check := func(when string, e *Engine) {
 		t.Helper()
-		before, err := e.Depth(ctx, "B", 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = e.PlaceOrder(ctx, y)
+		before := mustDepth(t, e, "B", 1)
+		_, err := e.PlaceOrder(ctx, y)
 		if want := fmt.Sprintf("order %d", idX); !errors.Is(err, ErrClientIDReused) || !strings.HasSuffix(err.Error(), want) {
 			t.Errorf("%s: a retry of Y: %v, want ErrClientIDReused naming %s", when, err, want)
 		}
@@ -413,10 +385,7 @@ func TestHeldNamesAgree(t *testing.T) {
 		twin := t.TempDir()
 		cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 512, sealAtSize: true, SyncInterval: -1, Clock: clock.now.Load, ClientIDRetention: day}
 		keepIn(&cfg, twin)
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		now := 10 * day
 		var ids []book.OrderID
 		for range 600 {
@@ -491,10 +460,7 @@ func TestHeldNamesAgree(t *testing.T) {
 func TestSameNameAtOnceOnTwoSymbols(t *testing.T) {
 	const names = 200
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), ClientIDRetention: time.Hour}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	winner := make([]NewOrder, names)
 	ids := make([]book.OrderID, names)
 	for i := range names {

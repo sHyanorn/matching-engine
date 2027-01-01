@@ -27,9 +27,7 @@ func TestSubscribersReceiveEveryUpdateInOrder(t *testing.T) {
 	e := newTestEngine(t, Config{Symbols: []string{"A", "B"}})
 	// Events before the subscriptions are not delivered; FromSeq says
 	// where the stream starts.
-	if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Sell, 100, 5)); err != nil {
-		t.Fatal(err)
-	}
+	mustPlace(t, e, limitOrder("A", book.Sell, 100, 5))
 	s1, err := e.Subscribe(ctx, "A", 16, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -84,9 +82,7 @@ func TestDeliveredEventsAreNotOverwritten(t *testing.T) {
 	u, _ := receive(t, s)
 	keep := slices.Clone(u.Events)
 	for range 20 {
-		if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 1)); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 	}
 	if !slices.Equal(u.Events, keep) || !slices.Equal(r.Events, keep) {
 		t.Fatal("a delivered update changed after later commands")
@@ -103,9 +99,7 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 	fast, _ := e.Subscribe(ctx, "A", 64, 0)
 	const n = 10
 	for range n {
-		if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 1)); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 	}
 	got := 0
 	for {
@@ -127,10 +121,7 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 
 func TestSubscriptionClose(t *testing.T) {
 	ctx := context.Background()
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir()})
 	s, _ := e.Subscribe(ctx, "A", 4, 0)
 	s.Close()
 	if _, ok := receive(t, s); ok || s.Err() != nil {
@@ -167,9 +158,7 @@ func TestSubscribeSnapshotLinesUp(t *testing.T) {
 		if i%2 == 0 {
 			side = book.Sell
 		}
-		if _, err := e.PlaceOrder(ctx, limitOrder("A", side, book.Price(100+i*3-6), 2)); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, limitOrder("A", side, book.Price(100+i*3-6), 2))
 	}
 	want, _ := e.Depth(ctx, "A", 10)
 	s, err := e.Subscribe(ctx, "A", 8, 10)
@@ -179,9 +168,7 @@ func TestSubscribeSnapshotLinesUp(t *testing.T) {
 	if s.FromSeq != want.LastSeq || s.Snapshot.LastSeq != want.LastSeq || !slices.Equal(s.Snapshot.Bids, want.Bids) || !slices.Equal(s.Snapshot.Asks, want.Asks) {
 		t.Fatalf("snapshot %+v at %d, want %+v", s.Snapshot, s.FromSeq, want)
 	}
-	if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 1, 1)); err != nil {
-		t.Fatal(err)
-	}
+	mustPlace(t, e, limitOrder("A", book.Buy, 1, 1))
 	if u, _ := receive(t, s); u.Events[0].Seq != s.FromSeq+1 {
 		t.Fatalf("first update starts at Seq %d, want %d", u.Events[0].Seq, s.FromSeq+1)
 	}

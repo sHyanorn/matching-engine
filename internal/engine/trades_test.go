@@ -49,10 +49,7 @@ func TestTradesNumberedAcrossRestarts(t *testing.T) {
 	all := make([][]Trade, 2)
 	for _, limit := range []int{1500, 1500, 300, 2000} {
 		cfg.Trades = limit
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		for i, s := range symbols {
 			sub, err := e.Subscribe(ctx, s, 10_000, 0)
 			if err != nil {
@@ -110,10 +107,7 @@ func TestTradesNumberedAcrossRestarts(t *testing.T) {
 		waitSnapshots(t, e)
 		mustClose(t, e)
 	}
-	files, err := scanDir(cfg.DataDir, symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, cfg.DataDir, symbols)
 	if len(files[0].snaps) == 0 || files[0].snaps[0] == 0 {
 		t.Fatal("no snapshot was taken")
 	}
@@ -139,10 +133,7 @@ func TestSnapshotVersion1Opens(t *testing.T) {
 	cfg := Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: snapshot1Dir(t), SegmentSize: 200, SyncInterval: -1, sealAtSize: true}
 	var want []Trade
 	for start := range 3 {
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		if st, ok, err := e.Order(ctx, 65536); err != nil || !ok || st.Remaining != book.Qty(2-start) || st.ClientID != "open-1" {
 			t.Fatalf("start %d: order 65536 %+v, %v, %v; want %d of 5 left", start, st, ok, err, 2-start)
 		}
@@ -176,10 +167,7 @@ func TestSnapshotVersion1Opens(t *testing.T) {
 		waitSnapshots(t, e)
 		mustClose(t, e)
 	}
-	files, err := scanDir(cfg.DataDir, cfg.Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, cfg.DataDir, cfg.Symbols)
 	if snaps := files[0].snaps; len(snaps) != 1 || snaps[0] <= 4 {
 		t.Fatalf("snapshots %v, want one after the version 1 snapshot of 4 records", snaps)
 	}

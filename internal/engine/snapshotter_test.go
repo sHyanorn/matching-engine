@@ -258,9 +258,7 @@ func wholeLog(t *testing.T, dir, twin string) string {
 			if strings.HasSuffix(name, ".snap") || (d == twin && !strings.HasSuffix(name, ".seg")) {
 				continue
 			}
-			if err := os.WriteFile(filepath.Join(out, name), []byte(b), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			mustWrite(t, filepath.Join(out, name), []byte(b))
 		}
 	}
 	return out
@@ -287,10 +285,7 @@ func startAndClose(t *testing.T, cfg Config) started {
 		st.events[index[s]] = append(st.events[index[s]], evs...)
 		mu.Unlock()
 	}
-	var err error
-	if st.e, err = New(cfg); err != nil {
-		t.Fatal(err)
-	}
+	st.e = mustNew(t, cfg)
 	mustClose(t, st.e)
 	for _, m := range st.e.markets {
 		if err := m.book.CheckInvariants(); err != nil {
@@ -344,10 +339,7 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 	results := make([][]Result, n)
 	var e *Engine
 	for phase := range 3 {
-		var err error
-		if e, err = New(cfg); err != nil {
-			t.Fatal(err)
-		}
+		e = mustNew(t, cfg)
 		forEachSymbol(n, func(i int) {
 			if err := gens[i].watch(e); err != nil {
 				t.Error(err)
@@ -372,10 +364,7 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 		events[i] = stream(t, results[i])
 	}
 	live := closeAndDump(t, e, cfg.DataDir, events)
-	files, err := scanDir(cfg.DataDir, symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, cfg.DataDir, symbols)
 	for i, s := range symbols {
 		if len(files[i].snaps) != 1 || len(files[i].segs) != 1 || files[i].segs[0] != files[i].snaps[0]+1 {
 			t.Fatalf("%s: snapshots %v and segments %v, want one snapshot and the segment after it", s, files[i].snaps, files[i].segs)
@@ -417,10 +406,7 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 		} else {
 			c.DataDir = wholeLog(t, cfg.DataDir, twin)
 		}
-		e, err := New(c)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, c)
 		rec := &replyLog{e: e, want: first}
 		g := make([]*traffic, n)
 		for i := range gens {
@@ -449,10 +435,7 @@ func TestHistoryChangeAtRestart(t *testing.T) {
 	twin := t.TempDir()
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, History: 50, sealAtSize: true}
 	keepIn(&cfg, twin)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	if _, err := newTraffic("A", 0, layout16, 3).send(e, 1500); err != nil {
 		t.Fatal(err)
 	}
@@ -491,30 +474,20 @@ func TestRestartReplaysOnlyTail(t *testing.T) {
 	record := len(appendRecord(nil, logRecord{cmd: book.Command{Kind: book.CommandNewOrder}}))
 	for _, segs := range []int{2, 20} {
 		cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: int64(header + 100*record), sealAtSize: true}
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		for i := range segs*100 + 37 {
 			// One request at a time, so that every batch holds one record.
-			if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, book.Price(1+i%500), 1)); err != nil {
-				t.Fatal(err)
-			}
+			mustPlace(t, e, limitOrder("A", book.Buy, book.Price(1+i%500), 1))
 		}
 		waitSnapshots(t, e)
 		mustClose(t, e)
-		files, err := scanDir(cfg.DataDir, cfg.Symbols)
-		if err != nil {
-			t.Fatal(err)
-		}
+		files := mustScan(t, cfg.DataDir, cfg.Symbols)
 		if want := uint64(segs * 100); !slices.Equal(files[0].snaps, []uint64{want}) || !slices.Equal(files[0].segs, []uint64{want + 1}) {
 			t.Fatalf("%d segments: snapshots %v and segments %v, want %d and %d", segs, files[0].snaps, files[0].segs, want, want+1)
 		}
 		replayed := 0
 		cfg.onReplay = func(string, []book.Event) { replayed++ }
-		if e, err = New(cfg); err != nil {
-			t.Fatal(err)
-		}
+		e = mustNew(t, cfg)
 		mustClose(t, e)
 		if replayed != 37 {
 			t.Errorf("%d segments: the start replayed %d records, want 37", segs, replayed)
@@ -533,19 +506,13 @@ func TestFailedSnapshotKeepsSegments(t *testing.T) {
 	snaps := make(chan done, 10)
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true,
 		onSnapshot: func(_ string, covered uint64, err error) { snaps <- done{covered, err} }}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	defer mustClose(t, e)
-	e.snaps.writeFile = func(string, []byte) error { return errInjected }
+	FailSnapshots(e)
 	g := newTraffic("A", 0, layout16, 5)
 	files := func() symbolFiles {
 		t.Helper()
-		f, err := scanDir(cfg.DataDir, cfg.Symbols)
-		if err != nil {
-			t.Fatal(err)
-		}
+		f := mustScan(t, cfg.DataDir, cfg.Symbols)
 		return f[0]
 	}
 	for len(files().segs) < 2 {
@@ -589,10 +556,7 @@ func TestFailedSnapshotKeepsSegments(t *testing.T) {
 // snapshot's name and then remove it, and changes no file.
 func TestSnapshotCoversMoreRecords(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	defer mustClose(t, e)
 	g := newTraffic("A", 0, layout16, 3)
 	covered := func() uint64 {
@@ -660,10 +624,7 @@ func TestDurableOrder(t *testing.T) {
 			}
 			return os.Remove(path)
 		}}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	st.take() // the creation of the log and first segment
 	dir := filepath.Base(cfg.DataDir)
 	seg := func(first uint64) string { return filepath.Base(segPath("", "A", first)) }
@@ -706,10 +667,7 @@ func TestDurableOrder(t *testing.T) {
 
 	// The last snapshot is durable and the files it covers are left.
 	keep.Store(false)
-	e, err = New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e = mustNew(t, cfg)
 	defer mustClose(t, e)
 	if got, want := st.take(), []string{"syncdir " + dir, "remove " + seg(sealed), "remove " + snap(covered)}; !slices.Equal(got, want) {
 		t.Fatalf("start: steps\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -736,10 +694,7 @@ func TestRemovalTriedAgain(t *testing.T) {
 			}
 			return os.Remove(path)
 		}}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	defer mustClose(t, e)
 	g := newTraffic("A", 0, layout16, 13)
 	snapshot := func(fail bool) symbolFiles {
@@ -754,10 +709,7 @@ func TestRemovalTriedAgain(t *testing.T) {
 			}
 		}
 		waitSnapshots(t, e)
-		f, err := scanDir(cfg.DataDir, cfg.Symbols)
-		if err != nil {
-			t.Fatal(err)
-		}
+		f := mustScan(t, cfg.DataDir, cfg.Symbols)
 		return f[0]
 	}
 
@@ -769,9 +721,7 @@ func TestRemovalTriedAgain(t *testing.T) {
 		t.Errorf("snapshot 3, its own files removed: SnapshotErr %v, RemovalErr %v, files %+v; want the failure shown while snapshot 1 and segment 2 remain",
 			e.SnapshotErr("A"), e.RemovalErr("A"), f)
 	}
-	e.snaps.mu.Lock()
-	e.snaps.writeFile = func(string, []byte) error { return errInjected }
-	e.snaps.mu.Unlock()
+	FailSnapshots(e)
 	if snapshot(false); !errors.Is(e.SnapshotErr("A"), errInjected) || !errors.Is(e.RemovalErr("A"), errInjected) {
 		t.Errorf("snapshot 4, failed: SnapshotErr %v, RemovalErr %v; want both failures", e.SnapshotErr("A"), e.RemovalErr("A"))
 	}
@@ -792,9 +742,7 @@ func writeDir(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, b := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, name), []byte(b))
 	}
 	return dir
 }
@@ -808,10 +756,7 @@ func TestCrashPoints(t *testing.T) {
 	twin := t.TempDir()
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true, Clock: func() int64 { return 7 }}
 	keepIn(&cfg, twin)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	g := newTraffic("A", 0, layout16, 9)
 	if _, err := g.send(e, 300); err != nil {
 		t.Fatal(err)
@@ -822,14 +767,8 @@ func TestCrashPoints(t *testing.T) {
 	for name, b := range dirContents(t, cfg.DataDir) {
 		all[name] = b
 	}
-	files, err := scanDir(cfg.DataDir, cfg.Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old, err := scanDir(twin, cfg.Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, cfg.DataDir, cfg.Symbols)
+	old := mustScan(t, twin, cfg.Symbols)
 	segs := slices.Sorted(slices.Values(append(old[0].segs, files[0].segs...)))
 	if len(files[0].snaps) != 1 {
 		t.Fatalf("snapshots %v, want one", files[0].snaps)
@@ -971,10 +910,7 @@ func TestCrashPoints(t *testing.T) {
 				t.Errorf("%s: client_id names %v, a whole replay %v", tc.name, a, b)
 			}
 		}
-		left, err := scanDir(got.DataDir, symbols)
-		if err != nil {
-			t.Fatal(err)
-		}
+		left := mustScan(t, got.DataDir, symbols)
 		for i, f := range left {
 			if len(f.temps) > 0 || f.next || len(f.snaps) > 1 || (len(f.snaps) == 1 && f.segs[0] != f.snaps[0]+1) {
 				t.Errorf("%s: left %+v, want no temporary or next file and nothing a snapshot covers", tc.name, f)

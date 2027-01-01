@@ -110,9 +110,7 @@ func TestWriteRestartSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	write := func(path string, b []byte) {
-		if err := os.WriteFile(path, b, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, path, b)
 	}
 	names := newClientIDs(int64(cfg.ClientIDRetention))
 	covered := k * seg
@@ -185,10 +183,7 @@ func restartDigests(t *testing.T, dir string, n int) [][sha256.Size]byte {
 	t.Helper()
 	cfg := restartConfig(t, dir, n)
 	restore := keepSnapshots(t, dir)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	mustClose(t, e)
 	restore()
 	digests := make([][sha256.Size]byte, n)
@@ -210,10 +205,7 @@ func restartDigests(t *testing.T, dir string, n int) [][sha256.Size]byte {
 func restartConfig(tb testing.TB, dir string, n int) Config {
 	tb.Helper()
 	cfg := Config{Symbols: restartSymbolNames(n), DataDir: dir, remove: func(string) error { return nil }}
-	files, err := scanDir(dir, cfg.Symbols)
-	if err != nil {
-		tb.Fatal(err)
-	}
+	files := mustScan(tb, dir, cfg.Symbols)
 	for i, s := range cfg.Symbols {
 		if len(files[i].segs) == 0 {
 			tb.Fatalf("%s: no segment of %s", dir, s)
@@ -261,9 +253,7 @@ func BenchmarkRestart(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if err := e.Close(); err != nil {
-			b.Fatal(err)
-		}
+		mustClose(b, e)
 		restore()
 		b.StartTimer()
 	}

@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -117,39 +116,8 @@ func TestAppliedOrderReportedWhenSyncFails(t *testing.T) {
 func TestRemovalFailureReported(t *testing.T) {
 	cfg := engine.Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 256}
 	engine.FailRemovals(&cfg)
-	e, err := engine.New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := e.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	hs := httptest.NewServer(api.New(e, api.Options{}).Handler())
-	t.Cleanup(hs.Close)
-	get := func(path string) string {
-		t.Helper()
-		resp, err := hs.Client().Get(hs.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		data, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	for start := time.Now(); e.RemovalErr("A") == nil; {
-		o := engine.NewOrder{Account: 1, Symbol: "A", Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}
-		if _, err := e.PlaceOrder(context.Background(), o); err != nil {
-			t.Fatal(err)
-		}
-		if time.Since(start) > time.Minute {
-			t.Fatal("no snapshot after a minute")
-		}
-	}
+	e, get := serve(t, cfg)
+	placeUntil(t, e, e.RemovalErr)
 	if err := e.SnapshotErr("A"); err != nil {
 		t.Fatalf("SnapshotErr %v, want the snapshot durable", err)
 	}
@@ -167,7 +135,25 @@ func TestRemovalFailureReported(t *testing.T) {
 // A failed snapshot shows in /healthz, which stays 200 (D029), and in a
 // gauge, for its symbol alone.
 func TestSnapshotFailureReported(t *testing.T) {
-	e, err := engine.New(engine.Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 256})
+	e, get := serve(t, engine.Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 256})
+	engine.FailSnapshots(e)
+	placeUntil(t, e, e.SnapshotErr)
+	if body := get("/healthz"); body != `{"status":"degraded","snapshot_failed":["A"]}`+"\n" {
+		t.Errorf("/healthz after the failure: %s, want degraded with A", body)
+	}
+	metrics := get("/metrics")
+	for _, want := range []string{`matching_engine_snapshot_failed{symbol="A"} 1`, `matching_engine_snapshot_failed{symbol="B"} 0`} {
+		if !strings.Contains(metrics, want+"\n") {
+			t.Errorf("metrics lack %s", want)
+		}
+	}
+}
+
+// serve starts an engine with cfg. get returns what its API answers, with 200,
+// to a path.
+func serve(t *testing.T, cfg engine.Config) (e *engine.Engine, get func(path string) string) {
+	t.Helper()
+	e, err := engine.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,43 +162,29 @@ func TestSnapshotFailureReported(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	engine.FailSnapshots(e)
-	keys, err := auth.Parse(strings.NewReader(auth.Line(1, auth.NewKey())))
-	if err != nil {
-		t.Fatal(err)
-	}
-	hs := httptest.NewServer(api.New(e, api.Options{Keys: keys}).Handler())
-	t.Cleanup(hs.Close)
-	get := func(path string) (int, string) {
+	h := api.New(e, api.Options{}).Handler()
+	return e, func(path string) string {
 		t.Helper()
-		resp, err := hs.Client().Get(hs.URL + path)
-		if err != nil {
-			t.Fatal(err)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
 		}
-		defer func() { _ = resp.Body.Close() }()
-		data, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp.StatusCode, string(data)
+		return rec.Body.String()
 	}
+}
 
-	for start := time.Now(); e.SnapshotErr("A") == nil; {
+// placeUntil places orders on A until failure, a method of e, tells of one
+// there.
+func placeUntil(t *testing.T, e *engine.Engine, failure func(symbol string) error) {
+	t.Helper()
+	for start := time.Now(); failure("A") == nil; {
 		o := engine.NewOrder{Account: 1, Symbol: "A", Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 100, Qty: 1}
-		if _, err := e.PlaceOrder(context.Background(), o); err != nil {
+		if _, err := e.PlaceOrder(t.Context(), o); err != nil {
 			t.Fatal(err)
 		}
 		if time.Since(start) > time.Minute {
-			t.Fatal("no snapshot failed after a minute")
-		}
-	}
-	if status, body := get("/healthz"); status != http.StatusOK || body != `{"status":"degraded","snapshot_failed":["A"]}`+"\n" {
-		t.Errorf("/healthz after the failure: %d %s, want 200 degraded with A", status, body)
-	}
-	_, metrics := get("/metrics")
-	for _, want := range []string{`matching_engine_snapshot_failed{symbol="A"} 1`, `matching_engine_snapshot_failed{symbol="B"} 0`} {
-		if !strings.Contains(metrics, want+"\n") {
-			t.Errorf("metrics lack %s", want)
+			t.Fatal("no failure after a minute")
 		}
 	}
 }
