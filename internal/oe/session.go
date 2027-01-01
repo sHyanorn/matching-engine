@@ -272,32 +272,22 @@ func (c *conn) refuse(seq uint64, kind book.CommandKind, symbol uint8, id book.O
 // engine's queue, for the reason err. A NewOrder for a symbol that does not
 // exist is not counted, as over REST.
 func (s *Server) countRefused(kind book.CommandKind, symbol uint8, id book.OrderID, err error) {
-	n := s.opts.Counts
+	r := engine.Reply{Kind: kind, OrderID: id, Err: err}
 	switch {
-	case n == nil:
-	case kind == book.CommandCancel:
-		n.CountCancel(id, nil, engine.OrderStatus{}, err)
-	case kind == book.CommandAmend:
-		n.CountAmend(id, nil, 0, engine.OrderStatus{}, err)
+	case s.opts.Counts == nil:
+	case kind != book.CommandNewOrder:
+		s.opts.Counts.Count("", r)
 	case int(symbol) < len(s.opts.Symbols):
-		n.CountOrder(s.opts.Symbols[symbol], nil, 0, err)
+		s.opts.Counts.Count(s.opts.Symbols[symbol], r)
 	}
 }
 
 // countReply reports a command the engine has answered, whether or not its
 // session still has a connection or still exists.
 func (s *Server) countReply(r engine.Reply) {
-	n := s.opts.Counts
-	switch {
-	case n == nil:
-	case r.Kind == book.CommandCancel:
-		n.CountCancel(r.OrderID, r.Events, r.Status, r.Err)
-	case r.Kind == book.CommandAmend:
-		n.CountAmend(r.OrderID, r.Events, r.Trades, r.Status, r.Err)
-	default:
-		if symbol, ok := s.opts.Engine.SymbolOf(r.OrderID); ok {
-			n.CountOrder(symbol, r.Events, r.Trades, r.Err)
-		}
+	if s.opts.Counts != nil {
+		symbol, _ := s.opts.Engine.SymbolOf(r.OrderID)
+		s.opts.Counts.Count(symbol, r)
 	}
 }
 

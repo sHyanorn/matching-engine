@@ -22,10 +22,10 @@ func commandCounts(m metricSet) map[string]float64 {
 	return counts
 }
 
-// TestCountOrderAndCountCancel: a command is counted by its events and its
+// TestCount: a command is counted by its events and its
 // error, whatever protocol it came over, and one that names no configured
 // symbol or an ID the engine has not issued is not counted.
-func TestCountOrderAndCountCancel(t *testing.T) {
+func TestCount(t *testing.T) {
 	env := newEnv(t, envConfig{})
 	id := book.OrderID(env.place(t, limitOrder("sell", 100, 5)).Order.OrderID)
 	notIssued := id + 1<<40
@@ -36,27 +36,32 @@ func TestCountOrderAndCountCancel(t *testing.T) {
 	canceled := []book.Event{{Kind: book.EventCanceled}}
 	none := engine.OrderStatus{}
 	filled := engine.OrderStatus{Order: book.Order{ID: id}, State: engine.StateFilled}
-	s := env.srv
-	s.CountOrder(btc, accepted, 3, nil)                 // two of them by orders that it triggered
-	s.CountOrder(btc, accepted, 1, engine.ErrLogFailed) // it took effect
-	s.CountOrder(eth, rejected, 0, nil)
-	s.CountOrder(btc, nil, 0, &engine.InvalidError{Reason: book.ReasonInvalidQty})
-	s.CountOrder(btc, nil, 0, engine.ErrBusy)
-	s.CountOrder(btc, nil, 0, engine.ErrClosed)
-	s.CountOrder(btc, nil, 0, engine.ErrLogFailed)
-	s.CountOrder(btc, nil, 0, nil)                      // answered by the order its client_id names
-	s.CountOrder(btc, nil, 0, engine.ErrOrderFinished)  // the same, forgotten
-	s.CountOrder(btc, nil, 0, engine.ErrClientIDReused) // refused
-	s.CountOrder("NOPE", accepted, 0, nil)
-	s.CountOrder("NOPE", nil, 0, engine.ErrClosed)
-	s.CountCancel(id, canceled, none, nil)
-	s.CountCancel(id, nil, none, engine.ErrUnknownOrder)
-	s.CountCancel(id, nil, filled, engine.ErrOrderFinished)
-	s.CountCancel(id, nil, none, engine.ErrBusy)
-	s.CountCancel(id, nil, none, engine.ErrClosed)
-	s.CountCancel(notIssued, nil, none, engine.ErrUnknownOrder)
-	s.CountCancel(notIssued, nil, none, engine.ErrClosed)
-	s.CountCancel(0, nil, none, &engine.InvalidError{Reason: book.ReasonInvalidOrderID})
+	order := func(symbol string, events []book.Event, trades int, err error) {
+		env.srv.Count(symbol, engine.Reply{Kind: book.CommandNewOrder, Events: events, Trades: trades, Err: err})
+	}
+	cancel := func(id book.OrderID, events []book.Event, status engine.OrderStatus, err error) {
+		env.srv.Count("", engine.Reply{Kind: book.CommandCancel, OrderID: id, Events: events, Status: status, Err: err})
+	}
+	order(btc, accepted, 3, nil)                 // two of them by orders that it triggered
+	order(btc, accepted, 1, engine.ErrLogFailed) // it took effect
+	order(eth, rejected, 0, nil)
+	order(btc, nil, 0, &engine.InvalidError{Reason: book.ReasonInvalidQty})
+	order(btc, nil, 0, engine.ErrBusy)
+	order(btc, nil, 0, engine.ErrClosed)
+	order(btc, nil, 0, engine.ErrLogFailed)
+	order(btc, nil, 0, nil)                      // answered by the order its client_id names
+	order(btc, nil, 0, engine.ErrOrderFinished)  // the same, forgotten
+	order(btc, nil, 0, engine.ErrClientIDReused) // refused
+	order("NOPE", accepted, 0, nil)
+	order("NOPE", nil, 0, engine.ErrClosed)
+	cancel(id, canceled, none, nil)
+	cancel(id, nil, none, engine.ErrUnknownOrder)
+	cancel(id, nil, filled, engine.ErrOrderFinished)
+	cancel(id, nil, none, engine.ErrBusy)
+	cancel(id, nil, none, engine.ErrClosed)
+	cancel(notIssued, nil, none, engine.ErrUnknownOrder)
+	cancel(notIssued, nil, none, engine.ErrClosed)
+	cancel(0, nil, none, &engine.InvalidError{Reason: book.ReasonInvalidOrderID})
 
 	want := map[string]float64{
 		sampleKey("matching_engine_orders_total", "symbol", btc, "result", "accepted"):  2,
@@ -83,18 +88,18 @@ func TestCountOrderAndCountCancel(t *testing.T) {
 	}
 }
 
-// BenchmarkCountOrder measures counting one order that traded twice, which
+// BenchmarkCount measures counting one order that traded twice, which
 // an OE1 session does on the goroutine of the order's symbol.
-func BenchmarkCountOrder(b *testing.B) {
+func BenchmarkCount(b *testing.B) {
 	eng, err := engine.New(engine.Config{Symbols: []string{btc}, DataDir: b.TempDir()})
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = eng.Close() })
 	s := api.New(eng, api.Options{})
-	events := []book.Event{{Kind: book.EventAccepted}, {Kind: book.EventTrade}, {Kind: book.EventTrade}}
+	r := engine.Reply{Kind: book.CommandNewOrder, Events: []book.Event{{Kind: book.EventAccepted}, {Kind: book.EventTrade}, {Kind: book.EventTrade}}, Trades: 2}
 	b.ReportAllocs()
 	for b.Loop() {
-		s.CountOrder(btc, events, 2, nil)
+		s.Count(btc, r)
 	}
 }
