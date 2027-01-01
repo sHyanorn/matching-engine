@@ -174,7 +174,7 @@ docker logs matching-engine 2>&1 | grep recovered
 
 The `recovered` line comes once the start is done, and must show the three numbers that the backup printed.
 
-**From now on the data is in `me-data-2`.** Write that name in place of `me-data` in every command of this manual that starts or upgrades the engine. Started on `me-data`, it would go on with the orders from before the restore.
+**From now on the data is in `me-data-2`.** The commands of this manual find it there, as they take the volumes that the engine has. Do not start the engine with the command of the README again: on `me-data` it would go on with the orders from before the restore.
 
 To try a backup beside the running engine, leave out `docker stop` and `docker rm`, and give this one another name, port and volume.
 
@@ -301,13 +301,15 @@ docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
 
-- **Another symbol** goes at the end of `-symbols`, in a new container on the same volumes. The log warns once that the symbol has no files yet.
+- **New flags need a new container,** started with all the old flags too. The commands below rename the old one to `engine-before` and take over its volumes with `--volumes-from`, whatever they are called. If docker cannot start the new one, `docker rm -f matching-engine`, `docker rename engine-before matching-engine` and `docker start matching-engine` go on with the old one. If the engine itself refuses a flag, its log says so, and the same commands with the right flags put it straight.
+- **Another symbol** goes at the end of `-symbols`. The log warns once that the symbol has no files yet.
 
 ```bash
-docker stop -t 35 matching-engine && docker rm matching-engine
+docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW
+  --volumes-from engine-before \
+  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW &&
+docker rm engine-before
 ```
 
 - **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only:
@@ -315,10 +317,11 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
   ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys operator /keys/operator.key
-docker stop -t 35 matching-engine && docker rm matching-engine
+docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -p 127.0.0.1:8081:8081 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
+  -p 127.0.0.1:8081:8081 --volumes-from engine-before \
+  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081 &&
+docker rm engine-before
 docker cp matching-engine:/keys/operator.key keys/operator.key
 ```
 
@@ -346,20 +349,20 @@ A key file left behind cannot bring the key back: from version 0.3.0 `keygen` re
 
 ## Upgrading
 
-In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all. The copy is named after the version that made it, here 0.4.0. If you run another, write that one here and in the commands to go back.
+In a container: stop the engine, copy its data, and start the new image on the volumes of the old container, with the same flags, `-symbols` above all. The copy is named after the version that made it, here 0.4.0. If you run another, write that one here and in the commands to go back.
 
 ```bash
 docker stop -t 35 matching-engine
-docker run --rm -v me-data:/from:ro -v me-data-0.4.0:/to alpine \
-  sh -c 'test -z "$(ls -A /to)" && cp -a /from/. /to || { echo "not copied"; exit 1; }' && {
-  docker rm matching-engine
-  docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
-    -v me-keys:/keys:ro -v me-data:/data \
-    ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA
-}
+docker run --rm --volumes-from matching-engine:ro -v me-data-0.4.0:/to alpine \
+  sh -c 'test -z "$(ls -A /to)" && cp -a /data/. /to || { echo "not copied"; exit 1; }' &&
+docker rename matching-engine engine-before &&
+docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
+  --volumes-from engine-before \
+  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA &&
+docker rm engine-before
 ```
 
-If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-0.4.0` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
+If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. If docker cannot start the new one, [the old container comes back](#in-a-container) as after any change of flags. When `me-data-0.4.0` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
 
 To go back, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore):
 
@@ -371,7 +374,9 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
   ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
-**From now on the data is in `me-data-0.4.0`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
+**From now on the data is in `me-data-0.4.0`.** The commands of this manual find it there, also when you upgrade again, with a new name for the copy. Keep that volume, and start nothing on `me-data`, which holds what the newer version did.
+
+**Do what [a restore](#backup-and-restore) asks for too:** tell your clients, and let a program that stores the trades go on after the `last_trade_id` that the engine has now. After its old number it would miss every new trade up to that one, without an error.
 
 **Only to go back to v0.2.1 or earlier,** and only if you have made a key of the operator's, take it out of the keys file before you start the old image. Those versions do not start with it (`account "operator": want a number`), and every later one needs it for `-operator-addr`:
 
