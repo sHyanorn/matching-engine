@@ -262,7 +262,7 @@ func closeFiles(files []openFile) {
 func startFiles(symbol string, files symbolFiles) []string {
 	names := []string{logPath("", symbol), nextPath("", symbol)}
 	covered, after := files.newest()
-	if covered > 0 {
+	if len(files.snaps) > 0 {
 		names = append(names, snapPath("", symbol, covered))
 	}
 	for _, first := range after {

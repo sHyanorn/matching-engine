@@ -295,6 +295,8 @@ func TestBackupRefusals(t *testing.T) {
 	delete(noA, segPath("", "A", 1))
 	noSeg := maps.Clone(dirContents(t, good))
 	delete(noSeg, segPath("", "B", 1))
+	snapOfNone := maps.Clone(dirContents(t, good))
+	snapOfNone[snapPath("", "B", 0)] = "" // no engine writes one
 	badIDs := maps.Clone(dirContents(t, good))
 	badIDs["ids"] = "damaged"
 	cutShort := filepath.Join(t.TempDir(), "copy")
@@ -315,6 +317,7 @@ func TestBackupRefusals(t *testing.T) {
 		{"no first symbol", writeDir(t, noA), "", "no log of the symbol at index 0"},
 		{"a damaged record", writeDir(t, damaged), "", "no start is possible from the copy"},
 		{"no segment", writeDir(t, noSeg), "", "no segment"},
+		{"a snapshot of no records", writeDir(t, snapOfNone), "", "no start is possible from the copy"},
 		{"a damaged ids file", writeDir(t, badIDs), "", "ids is 7 bytes, want 12"},
 	} {
 		parent := t.TempDir()
