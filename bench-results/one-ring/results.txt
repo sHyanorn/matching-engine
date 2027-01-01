@@ -62,3 +62,15 @@ cpu: Intel(R) Xeon(R) Processor @ 2.80GHz
 TradesHeld/trades=100000/save-4      13.03m ± 6%   13.42m ± 3%       ~ (p=0.242 n=20)   13.22m ± 5%       ~ (p=0.718 n=20)
 TradesHeld/trades=100000/restore-4   7.307m ± 5%   7.314m ± 2%       ~ (p=0.512 n=20)   7.210m ± 4%       ~ (p=0.327 n=20)
 geomean                              9.759m        9.908m       +1.53%                  9.763m       +0.05%
+
+# The matching and the bookkeeping alone, no log and no queue: one order rests
+# and the next one fills it, with every ring full. before is this version, and
+# after has the one type note the Seq of what it drops, which was not taken.
+# Twenty rounds of three runs.
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.80GHz
+       │   before    │               after                │
+       │   sec/op    │   sec/op     vs base               │
+Full-4   237.2n ± 2%   243.5n ± 1%  +2.63% (p=0.004 n=60)
