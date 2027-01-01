@@ -1,0 +1,15 @@
+diff --git a/internal/auth/auth.go b/internal/auth/auth.go
+index 80ea3e1..7aaefbf 100644
+--- a/internal/auth/auth.go
++++ b/internal/auth/auth.go
+@@ -131,10 +131,6 @@ func (p *Pass) Context() context.Context { return p.ctx }
+ // done between the two is over once the operator is told that the key is gone.
+ func (p *Pass) Use() bool {
+ 	p.using.RLock()
+-	if p.ctx.Err() != nil {
+-		p.using.RUnlock()
+-		return false
+-	}
+ 	return true
+ }
+ 

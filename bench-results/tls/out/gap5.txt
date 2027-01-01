@@ -1,0 +1,18 @@
+commit: 6d66c3bbb20fc7bcaa726a799fe2aaf1cae72310
+nginx version: nginx/1.30.9
+Linux 6.18.44-fc-v5796 x86_64
+13 ms
+2844 ms
+14 ms
+4018 ms
+13 ms
+4314 ms
+16 ms
+4425 ms
+17 ms
+4370 ms
+13 ms
+4753 ms
+14 ms
+4792 ms
+13 ms

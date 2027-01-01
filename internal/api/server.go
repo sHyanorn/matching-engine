@@ -80,11 +80,9 @@ func New(eng *engine.Engine, opts Options) *Server {
 		streams: make(map[*stream]struct{}),
 	}
 	s.stop, s.endStop = context.WithCancel(context.Background())
-	s.handle(s.mux, "POST /v1/orders", s.authorized(s.placeOrder))
-	s.handle(s.mux, "GET /v1/orders", s.authorized(s.listOrders))
-	s.handle(s.mux, "PATCH /v1/orders/{id}", s.authorized(s.amendOrder))
-	s.handle(s.mux, "DELETE /v1/orders/{id}", s.authorized(s.cancelOrder))
-	s.handle(s.mux, "GET /v1/orders/{id}", s.authorized(s.getOrder))
+	for _, r := range s.accountRoutes() {
+		s.handle(s.mux, r.pattern, s.authorized(r.h))
+	}
 	s.handle(s.mux, "GET /v1/books/{symbol}", s.getBook)
 	s.handle(s.mux, "GET /v1/trades/{symbol}", s.getTrades)
 	s.handle(s.mux, "GET /healthz", s.health)
@@ -92,6 +90,27 @@ func New(eng *engine.Engine, opts Options) *Server {
 	s.mux.HandleFunc("GET /v1/stream", s.stream) // long-lived: not timed
 	s.mux.HandleFunc("GET /{$}", page(eng.Symbols()[0]))
 	return s
+}
+
+// keyedRoute is a route that needs a key. h gets the key's pass, and has to
+// refuse the request if the key is removed while h reads it or waits. What
+// changes something does so with use. TestRoutesRefuseARemovedKey tries each
+// route.
+type keyedRoute struct {
+	pattern string
+	h       func(http.ResponseWriter, *http.Request, *auth.Pass)
+}
+
+// accountRoutes are the routes that need a key of an account. The stream does
+// not need one, and takes it in its handshake (streamPass).
+func (s *Server) accountRoutes() []keyedRoute {
+	return []keyedRoute{
+		{"POST /v1/orders", s.placeOrder},
+		{"GET /v1/orders", s.listOrders},
+		{"PATCH /v1/orders/{id}", s.amendOrder},
+		{"DELETE /v1/orders/{id}", s.cancelOrder},
+		{"GET /v1/orders/{id}", s.getOrder},
+	}
 }
 
 // Handler returns the handler for every route but the operator's.
@@ -158,25 +177,37 @@ func (s *Server) handle(mux *http.ServeMux, pattern string, h http.HandlerFunc) 
 
 // authorized lets a request through to h only if it presents a configured
 // key, as "Authorization: Bearer KEY" with the key in hex, and passes h the
-// key's account. It runs before anything else reads the request, so a
-// request without a valid key learns nothing about the order it names and
-// takes no order ID. A missing and an unknown key get the same answer, and
-// the connection is closed: otherwise net/http reads up to 256 KB of an
-// unread body before it answers.
-func (s *Server) authorized(h func(http.ResponseWriter, *http.Request, engine.Account)) http.HandlerFunc {
+// key's pass, which h asks for again with use. It runs before anything else
+// reads the request, so a request without a valid key learns nothing about the
+// order it names and takes no order ID. A missing and an unknown key get the
+// same answer, and the connection is closed: otherwise net/http reads up to
+// 256 KB of an unread body before it answers.
+func (s *Server) authorized(h func(http.ResponseWriter, *http.Request, *auth.Pass)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key, ok := bearerKey(r)
 		if !ok || s.opts.Keys == nil {
 			unauthorized(w)
 			return
 		}
-		account, ok := s.opts.Keys.Account(key)
+		pass, ok := s.opts.Keys.Account(key)
 		if !ok {
 			unauthorized(w)
 			return
 		}
-		h(w, r, account)
+		h(w, r, pass)
 	}
+}
+
+// use reports whether pass still holds, and refuses the request if its key
+// has been removed since authorized looked it up. A handler calls it once it
+// has read the request, for which the client can take seconds, and
+// pass.Done when it has ended (D145).
+func use(w http.ResponseWriter, pass *auth.Pass) bool {
+	if pass.Use() {
+		return true
+	}
+	unauthorized(w)
+	return false
 }
 
 func unauthorized(w http.ResponseWriter) {
