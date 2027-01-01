@@ -349,7 +349,7 @@ A key file left behind cannot bring the key back: from version 0.3.0 `keygen` re
 
 ## Upgrading
 
-In a container: stop the engine, copy its data, and start the new image on the volumes of the old container, with the same flags, `-symbols` above all. The copy is named after the version that made it, here 0.4.0. If you run another, write that one here and in the commands to go back.
+In a container: stop the engine, copy its data, and start the new image on the volumes of the old container, with the same flags, `-symbols` above all. The copy is named after the version that made it, here 0.4.0. If you run another, write that one here and in the commands to go back. The engine stands still for as long as the copy takes.
 
 ```bash
 docker stop -t 35 matching-engine
@@ -362,7 +362,12 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 docker rm engine-before
 ```
 
-If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. If docker cannot start the new one, [the old container comes back](#in-a-container) as after any change of flags. When `me-data-0.4.0` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
+If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. Look at the line above it first:
+
+- **`No space left on device`:** the copy is not whole and takes the room that the engine needs. Delete it with `docker volume rm me-data-0.4.0` before you start the old one.
+- **Nothing:** `me-data-0.4.0` holds files already, as after an earlier try, or is the volume with your data. Keep it and take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
+
+If docker cannot start the new one, [the old container comes back](#in-a-container) as after any change of flags.
 
 To go back, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore):
 
@@ -376,7 +381,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 
 **From now on the data is in `me-data-0.4.0`.** The commands of this manual find it there, also when you upgrade again, with a new name for the copy. Keep that volume, and start nothing on `me-data`, which holds what the newer version did.
 
-**Do what [a restore](#backup-and-restore) asks for too:** tell your clients, and let a program that stores the trades go on after the `last_trade_id` that the engine has now. After its old number it would miss every new trade up to that one, without an error.
+**Do what [a restore](#backup-and-restore) asks for too:** tell your clients, and let a program that stores the trades go on after the `last_trade_id` that the engine has now. After its old number it would miss every new trade up to that one, without an error. An account that adds [a difference from before v0.5.0](API.md#your-own-orders-and-fills) finds it anew after the next upgrade.
 
 **Only to go back to v0.2.1 or earlier,** and only if you have made a key of the operator's, take it out of the keys file before you start the old image. Those versions do not start with it (`account "operator": want a number`), and every later one needs it for `-operator-addr`:
 
@@ -387,6 +392,7 @@ docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /key
 - **From v0.4.0 to v0.5.0,** and the same from v0.3.0 and v0.3.1.
   - **The directory** opens as it is, with its orders, books and trades. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know amends. They end with `command log version 6, this engine reads 2 to 5`, or `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot, and change nothing. So the only way back is the copy made before. A first start that fails leaves the directory as it was ([D125](DECISIONS.md)).
   - **Clients** need no change if they skip fields they do not know and send a valid key, or none, when they open `/v1/stream`. [The release notes](releases/v0.5.0.md#what-clients-can-meet) list all that is new to them.
+  - **If you go back,** programs that use what v0.5.0 brought get errors: an amend `405`, `post_only` `400 invalid_tif`, the channel `orders` `unknown_channel`.
   - **Afterwards** make a new backup, as a restored one of v0.4.0 [can give out old order IDs again](#backup-and-restore).
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
