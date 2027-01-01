@@ -39,17 +39,7 @@ func (r *recorder) add(c counted) {
 	r.mu.Unlock()
 }
 
-func (r *recorder) CountOrder(symbol string, events []book.Event, trades int, err error) {
-	r.add(counted{symbol: symbol, events: len(events), trades: trades, err: err})
-}
-
-func (r *recorder) CountCancel(id book.OrderID, events []book.Event, status engine.OrderStatus, err error) {
-	r.add(counted{kind: book.CommandCancel, id: id, events: len(events), status: status, err: err})
-}
-
-func (r *recorder) CountAmend(id book.OrderID, events []book.Event, trades int, status engine.OrderStatus, err error) {
-	r.add(counted{kind: book.CommandAmend, id: id, events: len(events), trades: trades, status: status, err: err})
-}
+func (r *recorder) Count(symbol string, rep engine.Reply) { r.add(countedReply(symbol, rep)) }
 
 // take returns what was counted since the last call.
 func (r *recorder) take() []counted {

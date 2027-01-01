@@ -19,7 +19,8 @@ finish() {
 }
 trap finish EXIT
 
-(cd "$here" && go build -o "$tmp/engine" ../../cmd/engine && go build -o "$tmp/ways" ./ways)
+(cd "$here/../.." && go build -o "$tmp/engine" ./cmd/engine)
+(cd "$here" && go build -o "$tmp/ways" ./ways)
 
 mkdir "$tmp/certs"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=localhost \

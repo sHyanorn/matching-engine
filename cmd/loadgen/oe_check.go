@@ -12,8 +12,8 @@ import (
 // measureChecked runs cfg's OE1 flow and checks its trades against the
 // engine's HTTP side, as the REST mode does (D036): the rise of
 // matching_engine_trades_total against the trade Events of the replies, and
-// with -push the stream of trades:SYMBOL against both, which also gives flow
-// T, the time from the due time of each order that traded to its first push.
+// with -push the stream of trades:SYMBOL against both, which also gives the
+// time from the due time of each order that traded to its first push.
 // The counter is read before the session starts and after it has ended, and
 // the pushes are joined with the replies once the run is over, so none of
 // that happens during the run. The stream reader is the exception: with

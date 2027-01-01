@@ -51,10 +51,6 @@ func (s OrderStatus) Account() Account { return Account(s.Owner) }
 // Finished reports whether the order can no longer trade.
 func (s OrderStatus) Finished() bool { return s.State != StateOpen && s.State != StateParked }
 
-// historyBlock is the least size of a symbol's first block of finished
-// orders; each later one doubles it, up to the symbol's limit.
-const historyBlock = 1024
-
 // firstHistory is the size of the first block of each of an engine's n
 // symbols: the default history of one symbol, divided among them (D067).
 // A market of the snapshotter's own, for which n is 0, has the least.
@@ -76,19 +72,26 @@ type orderTracker struct {
 	// recent is the list of recentAccount, the last one that list returned.
 	recent        *openList
 	recentAccount Account
-	ring          []OrderStatus // finished orders, oldest overwritten first once full
-	history       int           // the most finished orders ring holds
-	next          int           // ring index the next finished order goes to
-	index         map[book.OrderID]int
+	finished      recent[endedOrder]            // as many as Config.History
+	index         map[book.OrderID]int          // where each lies in the ring
+	gone          uint64                        // the Seq that ended the newest order no longer in finished, 0 if none
 	refused       map[book.OrderID]amendRefusal // of the open orders with AmendRefused
-	ends          []ending                      // of the orders in ring, slot by slot
-	finished      uint64                        // counts the orders that came to ring, those of a snapshot too
-	gone          uint64                        // the Seq that ended the newest order no longer in ring, 0 if none
 	ended         []*name                       // of the orders the last command finished
 	sides         []tradeSides                  // of the last command's trades, in turn
 	own           int                           // how many events of the last command come before the first order it triggered
 	free          []*openOrder                  // of finished orders, ready for new ones
-	triggers      triggerRing
+	triggers      triggers
+}
+
+// endedOrder is a finished order and the event that ended it.
+type endedOrder struct {
+	OrderStatus
+	ending
+}
+
+type ending struct {
+	seq uint64
+	ts  int64
 }
 
 // amendRefusal is an amend that the book refused: what it asked for, and why.
@@ -112,12 +115,10 @@ func newOrderTracker(symbol string, history, first int) *orderTracker {
 		symbol:   symbol,
 		open:     make(map[book.OrderID]*openOrder),
 		accounts: make(map[Account]*openList),
-		ring:     make([]OrderStatus, 0, first),
-		ends:     make([]ending, 0, first),
-		history:  history,
+		finished: recent[endedOrder]{ring: make([]endedOrder, 0, first), limit: history},
 		index:    make(map[book.OrderID]int, first),
 		refused:  make(map[book.OrderID]amendRefusal),
-		triggers: triggerRing{limit: history},
+		triggers: triggers{recent: recent[trigger]{limit: history}},
 	}
 }
 
@@ -127,7 +128,7 @@ func (t *orderTracker) lookup(id book.OrderID) (OrderStatus, bool) {
 		return s.OrderStatus, true
 	}
 	if i, ok := t.index[id]; ok {
-		return t.ring[i], true
+		return t.finished.ring[i].OrderStatus, true
 	}
 	return OrderStatus{}, false
 }
@@ -141,8 +142,8 @@ func (t *orderTracker) cancelable(c book.Command, account Account) (OrderStatus,
 	if s, ok := t.open[c.OrderID]; ok && (s.Account() == account || c.Kind == book.CommandOperatorCancel) {
 		return OrderStatus{}, nil
 	}
-	if i, ok := t.index[c.OrderID]; ok && t.ring[i].Account() == account {
-		return t.ring[i], ErrOrderFinished
+	if st, ok := t.lookup(c.OrderID); ok && st.Finished() && st.Account() == account {
+		return st, ErrOrderFinished
 	}
 	return OrderStatus{}, ErrUnknownOrder
 }
@@ -259,7 +260,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			taker.State, taker.Triggered = 0, true
 			l := t.list(taker.Account())
 			l.place = l.place.next(e.Timestamp, 0)
-			t.triggers.add(trigger{e.Seq, e.Timestamp, e.OrderID, taker.Account()})
+			t.triggers.record(trigger{e.Seq, e.Timestamp, e.OrderID, taker.Account()})
 		case book.EventAmended:
 			taker.Price, taker.Qty, taker.Remaining = e.Price, e.Qty, e.Remaining()
 			if taker.State == StateParked {
@@ -365,29 +366,12 @@ func (t *orderTracker) finish(s *openOrder, at ending) {
 		s.name = nil
 	}
 	s.Remaining = 0
-	if len(t.ring) < t.history {
-		t.ring = append(grown(t.ring, t.history), s.OrderStatus)
-		t.ends = append(grown(t.ends, t.history), at)
-		t.index[s.ID] = len(t.ring) - 1
-	} else {
-		delete(t.index, t.ring[t.next].ID)
-		t.gone = t.ends[t.next].seq
-		t.ring[t.next], t.ends[t.next] = s.OrderStatus, at
-		t.index[s.ID] = t.next
-		t.next = (t.next + 1) % t.history
+	if t.finished.full() {
+		first := &t.finished.ring[t.finished.next]
+		delete(t.index, first.ID)
+		t.gone = first.seq
 	}
-	t.finished++
+	*t.finished.add() = endedOrder{s.OrderStatus, at}
+	t.index[s.ID] = t.finished.slot(t.finished.last)
 	t.free = append(t.free, s)
-}
-
-// grown returns ring with room for one more entry. It grows by doubling, so
-// that a symbol with few orders holds little memory (D067), and never past
-// limit.
-func grown[T any](ring []T, limit int) []T {
-	if len(ring) < cap(ring) {
-		return ring
-	}
-	g := make([]T, len(ring), min(max(2*cap(ring), historyBlock), limit))
-	copy(g, ring)
-	return g
 }

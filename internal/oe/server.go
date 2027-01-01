@@ -52,16 +52,14 @@ type Commands interface {
 }
 
 // Counts is told of each NewOrder, Amend and Cancel the sessions answer, but for
-// a NewOrder for a symbol that does not exist, with the events and the
-// error the answer came from: once, when the answer is made and before its
-// Done is queued, so a client that has read a Done finds its command
-// counted. *api.Server has it, and counts a command as it counts a REST
-// request. The methods may not block: the goroutine of a symbol calls them,
-// and a session's reader, at times with the session locked.
+// a NewOrder for a symbol that does not exist, with the reply the answer came
+// from: once, when the answer is made and before its Done is queued, so a client
+// that has read a Done finds its command counted. symbol is that of a NewOrder.
+// *api.Server has it, and counts a command as it counts a REST request. Count
+// may not block: the goroutine of a symbol calls it, and a session's reader, at
+// times with the session locked.
 type Counts interface {
-	CountOrder(symbol string, events []book.Event, trades int, err error)
-	CountCancel(id book.OrderID, events []book.Event, status engine.OrderStatus, err error)
-	CountAmend(id book.OrderID, events []book.Event, trades int, status engine.OrderStatus, err error)
+	Count(symbol string, r engine.Reply)
 }
 
 // Server serves OE1 sessions.

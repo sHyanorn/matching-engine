@@ -324,6 +324,53 @@ func TestTriggersNoLongerHeld(t *testing.T) {
 	}
 }
 
+// TestEndNoLongerHeld: a symbol that remembers two finished orders has dropped
+// the end of a third. Whoever needs it is told of a gap, also if the trade that
+// brought the end and has the same Seq is still held: otherwise that fill is
+// told a second time. Whoever has it gets the next one, which has the next Seq.
+func TestEndNoLongerHeld(t *testing.T) {
+	run := func(history int, recs ...logRecord) (*market, []AccountEvent) {
+		m, model := testMarket(history), newOwnModel()
+		for i, rec := range recs {
+			rec.cmd.Timestamp = int64(i + 1)
+			got, _ := step(m, rec)
+			model.add(got.events, got.status)
+		}
+		return m, model.events[1]
+	}
+	place := func(n uint64, a Account, s book.Side, tif book.TIF) logRecord {
+		return logRecord{account: a, cmd: book.Command{Kind: book.CommandNewOrder, OrderID: makeOrderID(n, 3),
+			Side: s, Type: book.Limit, TIF: tif, Price: 5, Qty: 1, Owner: uint32(a)}}
+	}
+	cancel := func(n uint64) logRecord {
+		return logRecord{account: 1, cmd: book.Command{Kind: book.CommandCancel, OrderID: makeOrderID(n, 3)}}
+	}
+
+	// The order of account 1 is filled, and two others end after it.
+	filled := []logRecord{place(1, 1, book.Sell, book.GTC), place(2, 2, book.Buy, book.GTC), place(3, 2, book.Buy, book.IOC)}
+	m, events := run(2, filled...)
+	longer, _ := run(3, filled...)
+	for name, m := range map[string]*market{
+		"live":                              m,
+		"restored":                          restored(t, snapshotOf(t, m, 1), 2),
+		"restored, and remembers fewer now": restored(t, snapshotOf(t, longer, 1), 2),
+	} {
+		if _, held := m.orders.lookup(makeOrderID(1, 3)); held || m.tape.at(1) == nil {
+			t.Fatalf("%s: the order is held: %v, and its trade is %+v; want the trade alone", name, held, m.tape.at(1))
+		}
+		w := walk{m: m}
+		if got, err := w.look(1, events[0].Place, make([]AccountEvent, 0, 5)); !errors.Is(err, ErrEventsDropped) {
+			t.Errorf("%s, after the fill: %+v, %v; want ErrEventsDropped", name, got, err)
+		}
+	}
+
+	m, events = run(2, place(1, 1, book.Sell, book.GTC), place(2, 1, book.Sell, book.GTC), place(3, 1, book.Sell, book.GTC), cancel(1), cancel(2), cancel(3))
+	w := walk{m: m}
+	if got, err := w.look(1, events[0].Place, make([]AccountEvent, 0, 5)); err != nil || !slices.Equal(got, events[1:]) {
+		t.Errorf("after the first of three cancels: %v, %s", err, firstDifference(got, events[1:]))
+	}
+}
+
 func firstDifference(got, want []AccountEvent) string {
 	for i := range min(len(got), len(want)) {
 		if got[i] != want[i] {
@@ -384,10 +431,7 @@ func TestFollowAcrossRestarts(t *testing.T) {
 	}
 	never := func(*reader) bool { return false }
 	for part := range 5 {
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		var followers []*Follower
 		for _, r := range readers {
 			followers = append(followers, follow(t, e, r.account, r.places, false))
@@ -479,10 +523,7 @@ func TestPositions(t *testing.T) {
 		var backup *world
 		old := map[Account][]map[string]Place{} // the places that a stream had after each part, of every history
 		for part := range 12 {
-			e, err := New(Config{Symbols: symbols, DataDir: w.dir, SegmentSize: 4 << 10, Trades: 300, History: 200, AllowSelfTrade: true})
-			if err != nil {
-				t.Fatal(err)
-			}
+			e := mustNew(t, Config{Symbols: symbols, DataDir: w.dir, SegmentSize: 4 << 10, Trades: 300, History: 200, AllowSelfTrade: true})
 			for _, g := range w.gens {
 				if err := g.watch(e); err != nil {
 					t.Fatal(err)
@@ -762,11 +803,7 @@ func place1(t *testing.T, e *Engine, a Account, symbol string, side book.Side, p
 	t.Helper()
 	o := limitOrder(symbol, side, price, qty)
 	o.Account = a
-	r, err := e.PlaceOrder(t.Context(), o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
+	return mustPlace(t, e, o)
 }
 
 // TestPlaceOfALostHistory: an account comes back with a place from events
@@ -776,10 +813,7 @@ func place1(t *testing.T, e *Engine, a Account, symbol string, side book.Side, p
 // loss still holds.
 func TestPlaceOfALostHistory(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	fill := func(e *Engine, n int) (places []Place) {
 		f := follow(t, e, 1, nil, false)
 		for range n {
@@ -798,9 +832,7 @@ func TestPlaceOfALostHistory(t *testing.T) {
 	mustClose(t, e)
 
 	cfg.DataDir = backup
-	if e, err = New(cfg); err != nil {
-		t.Fatal(err)
-	}
+	e = mustNew(t, cfg)
 	defer mustClose(t, e)
 	now := fill(e, 3) // events 4 to 6
 	if lost[2].N != now[2].N {
@@ -929,10 +961,7 @@ func TestFollowV040(t *testing.T) {
 	gen := newTraffic("BTC-USD", 0, layout16, 9)
 	var first [4][]AccountEvent
 	for start := range 3 {
-		e, err := New(Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true})
 		for a := Account(1); a <= 3; a++ {
 			n := next(t, follow(t, e, a, map[string]Place{}, false))
 			for n.Symbol != "BTC-USD" {
@@ -968,10 +997,7 @@ func TestPositionAfterUpgrade(t *testing.T) {
 	accounts := []Account{1, 2, 3}
 	differences := map[Account]map[string]int64{}
 	for start := range 3 {
-		e, err := New(Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true, AllowSelfTrade: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, Config{Symbols: v021Symbols, DataDir: dir, SegmentSize: 6000, sealAtSize: true, AllowSelfTrade: true})
 		told := func(a Account) map[string]Place {
 			f := follow(t, e, a, nil, false)
 			defer f.Broke()

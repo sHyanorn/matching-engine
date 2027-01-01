@@ -35,10 +35,7 @@ func TestSettledTradesHaveBothAccounts(t *testing.T) {
 	owner, filled := make(map[book.OrderID]Account), make(map[book.OrderID]book.Qty)
 	var made, got []Trade
 	for range 4 {
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		if page, err := e.SettledTrades(ctx, "A", 0, len(made)+1, 0); err != nil || !slices.Equal(page.Trades, made) {
 			t.Fatalf("after a start: %d trades, %v; want the %d made, with their accounts", len(page.Trades), err, len(made))
 		}
@@ -178,10 +175,7 @@ func TestOpensV021(t *testing.T) { opensSample(t, "v021") }
 func TestOpensV040(t *testing.T) {
 	ctx := context.Background()
 	cfg := opensSample(t, "v040")
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	if e.Halted("BTC-USD") || !e.Halted("ETH-USD") {
 		t.Errorf("halted: BTC-USD %v, ETH-USD %v; want only ETH-USD", e.Halted("BTC-USD"), e.Halted("ETH-USD"))
 	}
@@ -216,9 +210,7 @@ func TestOpensV040(t *testing.T) {
 		t.Fatalf("%d orders amended", len(amended))
 	}
 	mustClose(t, e)
-	if e, err = New(cfg); err != nil {
-		t.Fatal(err)
-	}
+	e = mustNew(t, cfg)
 	defer mustClose(t, e)
 	for id, want := range amended {
 		if st, _, err := e.Order(ctx, id); err != nil || st != want {
@@ -237,10 +229,7 @@ func TestOpensV050(t *testing.T) {
 	ctx := context.Background()
 	cfg := opensSample(t, "v050")
 	_, said := sampleDir(t, "v050")
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	defer mustClose(t, e)
 	if len(said.Refused) < 5 {
 		t.Fatalf("%d refused amends", len(said.Refused))
@@ -276,10 +265,7 @@ func opensSample(t *testing.T, name string) Config {
 	cfg := Config{Symbols: v021Symbols, DataDir: dir}
 	keepSegments(&cfg)
 	for start := range 2 {
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		checkV021(t, fmt.Sprintf("start %d", start), e, said)
 		mustClose(t, e)
 	}
@@ -290,10 +276,7 @@ func opensSample(t *testing.T, name string) Config {
 			t.Errorf("%s changed", name)
 		}
 	}
-	files, err := scanDir(dir, v021Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, dir, v021Symbols)
 	for i, s := range v021Symbols {
 		segs := files[i].segs
 		last := segs[len(segs)-1]
@@ -432,15 +415,10 @@ func TestSnapshotVersion2TradeOfForgottenOrder(t *testing.T) {
 	at := len(b) - 4 - (last-forgotten+1)*snapTradeSize + 8 + 8 + 1 + 8
 	binary.LittleEndian.PutUint64(b[at:], 2<<16)
 	binary.LittleEndian.PutUint32(b[len(b)-4:], crc32.Checksum(b[:len(b)-4], castagnoli))
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, path, b)
 	ctx := context.Background()
 	for start := range 2 {
-		e, err := New(Config{Symbols: []string{"BTC-USD", "ETH-USD", "SOL-USD"}, DataDir: dir, SegmentSize: 200, SyncInterval: -1})
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, Config{Symbols: []string{"BTC-USD", "ETH-USD", "SOL-USD"}, DataDir: dir, SegmentSize: 200, SyncInterval: -1})
 		var dropped *TradesDroppedError
 		if _, err := e.SettledTrades(ctx, "BTC-USD", forgotten-1, 10, 0); !errors.As(err, &dropped) || dropped.Oldest != forgotten+1 {
 			t.Errorf("start %d: trades after %d: %v, want them refused and %d the oldest", start, forgotten-1, err, forgotten+1)
@@ -453,9 +431,7 @@ func TestSnapshotVersion2TradeOfForgottenOrder(t *testing.T) {
 			t.Errorf("start %d: %d trades without the accounts, %v; want all", start, len(got), err)
 		}
 		for i := range 8 { // a snapshot of version 3 follows
-			if _, err := e.PlaceOrder(ctx, limitOrder("BTC-USD", book.Buy, 1, book.Qty(i+1))); err != nil {
-				t.Fatal(err)
-			}
+			mustPlace(t, e, limitOrder("BTC-USD", book.Buy, 1, book.Qty(i+1)))
 		}
 		waitSnapshots(t, e)
 		mustClose(t, e)
@@ -471,10 +447,7 @@ func TestSettledTradesWaitForDisk(t *testing.T) {
 	defer cancel()
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond}
 	for _, start := range []string{"new", "replayed"} {
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		held := &faultyLog{limit: -1, stall: make(chan struct{}), syncing: make(chan struct{})}
 		if start == "new" {
 			injectFault(e, held)
@@ -548,10 +521,7 @@ func TestSettledTradesWaitForATrade(t *testing.T) {
 		t.Fatalf("trades of B: %v, want ErrUnknownSymbol", err)
 	}
 
-	failing, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: 50 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	failing := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: 50 * time.Millisecond})
 	FailSyncs(failing)
 	place(failing, book.Sell)
 	place(failing, book.Buy)
@@ -577,14 +547,9 @@ func TestNextNamedAfterFsync(t *testing.T) {
 		segPath(dir, "A", 1): appendRecord(appendSegHeader(nil, "A", 0, layout16, 1), order(1)),
 		nextPath(dir, "A"):   appendRecord(appendSegHeader(nil, "A", 0, layout16, 2), order(2)),
 	} {
-		if err := os.WriteFile(path, b, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, path, b)
 	}
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: dir, trace: st.trace})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: dir, trace: st.trace})
 	got := st.take()
 	mustClose(t, e)
 	first, next := filepath.Base(segPath("", "A", 1)), filepath.Base(segPath("", "A", 2))
@@ -597,17 +562,11 @@ func TestNextNamedAfterFsync(t *testing.T) {
 // says nothing of the records the failed one lost, so they never count as on
 // disk, neither while the engine runs nor after Close.
 func TestSyncAfterAFailedOne(t *testing.T) {
-	ctx := context.Background()
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Hour})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Hour})
 	file := &faultyLog{limit: -1}
 	file.failOnce.Store(true)
 	injectFault(e, file)
-	if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Sell, 100, 1)); err != nil {
-		t.Fatal(err)
-	}
+	mustPlace(t, e, limitOrder("A", book.Sell, 100, 1))
 	l := e.markets[0].log
 	for range 2 {
 		l.turn()
@@ -633,10 +592,7 @@ func TestCancelOpen(t *testing.T) {
 	symbols := []string{"A", "B"}
 	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 16 << 10}
 	keepSegments(&cfg)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	gens := []*traffic{newTraffic("A", 0, layout16, 21), newTraffic("B", 1, layout16, 22)}
 	openNow := func() (open []OrderStatus) {
 		for a := Account(1); a <= 3; a++ {
@@ -659,9 +615,7 @@ func TestCancelOpen(t *testing.T) {
 			for n := range 3 * (cancelPage + 50) { // far from the others, more than a page for each account
 				o := limitOrder(symbols[i], book.Buy, 1, 1)
 				o.Account = Account(1 + n%3)
-				if _, err := e.PlaceOrder(ctx, o); err != nil {
-					t.Fatal(err)
-				}
+				mustPlace(t, e, o)
 			}
 		}
 		before := openNow()
@@ -719,9 +673,7 @@ func TestCancelOpenLeavesLaterOrders(t *testing.T) {
 	onB := o
 	onB.Symbol = "B"
 	for range early {
-		if _, err := e.PlaceOrder(ctx, o); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, o)
 	}
 	stalled, release := g.Stall()
 	type answer struct {
@@ -739,10 +691,7 @@ func TestCancelOpenLeavesLaterOrders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := e.PlaceOrder(ctx, onB)
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := mustPlace(t, e, onB)
 	release()
 	if a := <-got; a.err != nil || a.n != early {
 		t.Fatalf("%d canceled, %v; want the %d open before", a.n, a.err, early)
@@ -763,9 +712,7 @@ func TestCancelOpenWaitsForDisk(t *testing.T) {
 	o := limitOrder("A", book.Buy, 100, 1)
 	o.Account = 1
 	for range 100 {
-		if _, err := e.PlaceOrder(ctx, o); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, o)
 	}
 	got := make(chan error, 1)
 	go func() {
@@ -792,17 +739,12 @@ func TestCancelOpenWaitsForDisk(t *testing.T) {
 // and the number canceled.
 func TestCancelOpenFails(t *testing.T) {
 	ctx := context.Background()
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: -1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: -1})
 	injectFault(e, &faultyLog{limit: 500*recordSize + 100*recordSize + 7})
 	for range 500 {
 		o := limitOrder("A", book.Buy, 100, 1)
 		o.Account = 1
-		if _, err := e.PlaceOrder(ctx, o); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, o)
 	}
 	if n, err := e.CancelOpen(ctx, 1, ""); !errors.Is(err, ErrLogFailed) || n != 100 {
 		t.Fatalf("%d canceled, %v; want the 100 whose records fit and the log's failure", n, err)
@@ -826,10 +768,7 @@ func TestHalt(t *testing.T) {
 	ctx := context.Background()
 	var logs lockedBuffer
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&logs, nil))}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	order := func(symbol, id string, qty book.Qty) NewOrder {
 		o := limitOrder(symbol, book.Buy, 100, qty)
 		o.Account, o.ClientID = 1, id
@@ -837,10 +776,7 @@ func TestHalt(t *testing.T) {
 	}
 	place := func(o NewOrder) Result {
 		t.Helper()
-		r, err := e.PlaceOrder(ctx, o)
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := mustPlace(t, e, o)
 		return r
 	}
 	first, second := place(order("A", "a-1", 5)), place(order("A", "a-2", 5))
@@ -903,9 +839,7 @@ func TestHalt(t *testing.T) {
 			cfg.SegmentSize = minSegmentSize(cfg.Symbols)
 			cfg.SyncInterval = -1
 		}
-		if e, err = New(cfg); err != nil {
-			t.Fatal(err)
-		}
+		e = mustNew(t, cfg)
 		refused(fmt.Sprintf("start %d", start))
 		// Each cancel is a record, though it finds no order.
 		for range 3 {
@@ -947,10 +881,7 @@ func TestHaltWithinABatch(t *testing.T) {
 	ctx := context.Background()
 	g := testclock.New(nil)
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), Clock: g.Now}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	t.Cleanup(g.ReleaseAll)
 	stalled, release := g.Stall()
 	replies := make(cancelReplies, 10)
@@ -996,18 +927,13 @@ func TestHaltWithinABatch(t *testing.T) {
 // and is in effect all the same, also after a restart that finds it.
 func TestHaltOnAFailedLog(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir()}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	injectFault(e, &faultyLog{limit: -1, syncErr: errInjected})
 	if err := e.Halt(context.Background(), "A", true); !errors.Is(err, ErrLogFailed) || !e.Halted("A") {
 		t.Errorf("Halt = %v, halted %v; want ErrLogFailed and the symbol halted", err, e.Halted("A"))
 	}
 	_ = e.Close() // the log's failure
-	if e, err = New(cfg); err != nil {
-		t.Fatal(err)
-	}
+	e = mustNew(t, cfg)
 	if !e.Halted("A") {
 		t.Error("not halted after the restart")
 	}

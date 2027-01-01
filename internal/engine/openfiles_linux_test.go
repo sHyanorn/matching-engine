@@ -31,16 +31,10 @@ func openNow(t *testing.T) int {
 func TestSegmentsOpenedWithoutAppend(t *testing.T) {
 	for _, interval := range []time.Duration{0, -1} {
 		cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, SyncInterval: interval, sealAtSize: true}
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		g := newTraffic("A", 0, layout16, 8)
 		for {
-			f, err := scanDir(cfg.DataDir, cfg.Symbols)
-			if err != nil {
-				t.Fatal(err)
-			}
+			f := mustScan(t, cfg.DataDir, cfg.Symbols)
 			if len(f[0].segs) > 1 {
 				break
 			}
@@ -81,10 +75,7 @@ func TestOpenFiles(t *testing.T) {
 	}
 	cfg := Config{Symbols: symbols, DataDir: t.TempDir(), SegmentSize: 4096}
 	before := openNow(t)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	defer mustClose(t, e)
 	started := openNow(t)
 	// place has every symbol rest k orders of one record each, 49 bytes.

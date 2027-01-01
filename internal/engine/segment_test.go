@@ -23,9 +23,7 @@ func copyDir(t *testing.T, src string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, b := range dirContents(t, src) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, name), []byte(b))
 	}
 	return dir
 }
@@ -91,10 +89,7 @@ func TestLogRotates(t *testing.T) {
 func testLogRotates(t *testing.T, syncInterval time.Duration) {
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SegmentSize: 4096, SyncInterval: syncInterval, sealAtSize: true}
 	keepSegments(&cfg)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	var events [][]book.Event
 	for i, s := range cfg.Symbols {
 		results, _ := randomTraffic(t, e, s, uint64(i+1), 1500)
@@ -102,10 +97,7 @@ func testLogRotates(t *testing.T, syncInterval time.Duration) {
 	}
 	live := closeAndDump(t, e, cfg.DataDir, events)
 	removeSnapshots(t, cfg.DataDir)
-	files, err := scanDir(cfg.DataDir, cfg.Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, cfg.DataDir, cfg.Symbols)
 	for i, s := range cfg.Symbols {
 		segs := files[i].segs
 		if len(segs) < 5 || segs[0] != 1 {
@@ -138,17 +130,11 @@ func testLogRotates(t *testing.T, syncInterval time.Duration) {
 func TestSegmentRefusals(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true}
 	keepSegments(&cfg)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	randomTraffic(t, e, "A", 1, 300)
 	mustClose(t, e)
 	removeSnapshots(t, cfg.DataDir)
-	files, err := scanDir(cfg.DataDir, cfg.Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, cfg.DataDir, cfg.Symbols)
 	segs := files[0].segs
 	if len(segs) < 4 {
 		t.Fatalf("segments %v, want at least 4", segs)
@@ -178,9 +164,7 @@ func TestSegmentRefusals(t *testing.T) {
 		tc.change(contents)
 		dir := t.TempDir()
 		for name, b := range contents {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			mustWrite(t, filepath.Join(dir, name), []byte(b))
 		}
 		e, err := New(Config{Symbols: cfg.Symbols, DataDir: dir, SegmentSize: 1024, sealAtSize: true})
 		if err == nil {
@@ -230,10 +214,7 @@ func TestUpgradeFromLogV2AndM10(t *testing.T) {
 			t.Helper()
 			cfg := Config{Symbols: symbols, DataDir: dir, SegmentSize: 256, sealAtSize: true, Clock: func() int64 { return 1 }}
 			keepSegments(&cfg)
-			e, err := New(cfg)
-			if err != nil {
-				t.Fatalf("%s: %v", tc.dir, err)
-			}
+			e := mustNew(t, cfg)
 			for i, s := range symbols {
 				marker, err1 := os.ReadFile(logPath(dir, s))
 				seg, err2 := os.ReadFile(segPath(dir, s, 1))
@@ -261,10 +242,7 @@ func TestUpgradeFromLogV2AndM10(t *testing.T) {
 				}
 			}
 			st := closeAndDump(t, e, dir, make([][]book.Event, len(symbols)))
-			got, err := scanDir(dir, symbols)
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := mustScan(t, dir, symbols)
 			for i, s := range symbols {
 				if len(got[i].segs) < 2 {
 					t.Errorf("%s, %s: segments %v, want segment 1 sealed", tc.dir, s, got[i].segs)
@@ -285,9 +263,7 @@ func TestUpgradeFromLogV2AndM10(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := os.WriteFile(logPath(dir, symbols[0])+".tmp", []byte("MECMD"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, logPath(dir, symbols[0])+".tmp", []byte("MECMD"))
 		if diff := differing(symbols, clean, upgrade(dir)); len(diff) > 0 {
 			t.Errorf("%s: the interrupted upgrade differs on %v", tc.dir, diff)
 		}
@@ -303,10 +279,7 @@ func TestUpgradeFromLogV2AndM10(t *testing.T) {
 func TestUpgradeOrder(t *testing.T) {
 	var st steps
 	dir := copyDir(t, filepath.Join("testdata", "logv2"))
-	e, err := New(Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir, trace: st.trace})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir, trace: st.trace})
 	mustClose(t, e)
 	got, d := st.take(), filepath.Base(dir)
 	want := []string{"link BTC-USD.0000000000000001.seg", "link ETH-USD.0000000000000001.seg", "syncdir " + d,
@@ -376,10 +349,7 @@ func TestSegmentHoldsARecord(t *testing.T) {
 
 	ctx := context.Background()
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: -1, SegmentSize: header + recordSize}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	e.markets[0].log.segSize = header // reached by a segment's header alone
 	var ids []book.OrderID
 	for i, price := range []book.Price{100, 99} {
@@ -394,18 +364,12 @@ func TestSegmentHoldsARecord(t *testing.T) {
 		}
 		o := limitOrder("A", book.Buy, price, 5)
 		o.Account = 1
-		r, err := e.PlaceOrder(ctx, o)
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := mustPlace(t, e, o)
 		ids = append(ids, r.OrderID)
 		waitSnapshots(t, e)
 	}
 	mustClose(t, e)
-	e, err = New(cfg)
-	if err != nil {
-		t.Fatalf("restart: %v", err)
-	}
+	e = mustNew(t, cfg)
 	defer mustClose(t, e)
 	for _, id := range ids {
 		if st, found, err := e.Order(ctx, id); err != nil || !found || st.State != StateOpen {
@@ -419,10 +383,7 @@ func TestSegmentHoldsARecord(t *testing.T) {
 // next segment.
 func TestTurnFailureNamesItsStep(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	defer func() { _ = e.Close() }() // the log's failure
 	if err := os.Mkdir(nextPath(cfg.DataDir, "A"), 0o755); err != nil {
 		t.Fatal(err)
@@ -465,10 +426,7 @@ func (f *failedSyncs) Close() error {
 // fails stops the log, naming the seal, and closes that segment.
 func TestFailedSealClosesSegment(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, SyncInterval: time.Hour, sealAtSize: true}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	defer func() { _ = e.Close() }() // the log's failure
 	m := e.markets[0]
 	f := &failedSyncs{File: m.log.file.(*os.File)}
@@ -488,11 +446,7 @@ func TestFailedSealClosesSegment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for start := time.Now(); m.log.next.Load() != nextReady; time.Sleep(time.Millisecond) {
-		if time.Since(start) > time.Minute {
-			t.Fatal("the next segment was not ready a minute after the segment was half full")
-		}
-	}
+	waitFor(t, "the next segment", func() bool { return m.log.next.Load() == nextReady })
 	f.fail.Store(true)
 	for start := time.Now(); e.LogErr("A") == nil; {
 		if time.Since(start) > time.Minute {
@@ -546,10 +500,7 @@ func TestFailedSyncKeepsNextSegment(t *testing.T) {
 
 func failedSyncKeepsNext(t *testing.T, interval time.Duration) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, SyncInterval: interval}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	l := e.markets[0].log
 	h := &heldSyncs{File: l.file.(*os.File), release: make(chan struct{})}
 	h.failOnce.Store(true)
@@ -557,9 +508,7 @@ func failedSyncKeepsNext(t *testing.T, interval time.Duration) {
 	place := func(n int) {
 		t.Helper()
 		for range n {
-			if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); err != nil {
-				t.Fatal(err)
-			}
+			mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 		}
 	}
 	full := int(cfg.SegmentSize/recordSize) + 1
@@ -575,10 +524,7 @@ func failedSyncKeepsNext(t *testing.T, interval time.Duration) {
 	if interval < time.Hour {
 		waitFor(t, "the failed fsync to be taken up", func() bool { return e.LogErr("A") != nil })
 	}
-	live, err := e.Depth(context.Background(), "A", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	live := mustDepth(t, e, "A", 1)
 	if err := e.Close(); !errors.Is(err, errInjected) {
 		t.Fatalf("Close = %v, want the failed fsync", err)
 	}
@@ -592,10 +538,7 @@ func failedSyncKeepsNext(t *testing.T, interval time.Duration) {
 // a turn of the log is between its reads. The records in the next one do not
 // count as on disk before that has been fsynced (D110).
 func TestSealDuringATurn(t *testing.T) {
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, SyncInterval: time.Hour})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, SyncInterval: time.Hour})
 	l := e.markets[0].log
 	place := func() {
 		if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); err != nil {
@@ -647,10 +590,7 @@ func TestSealDuringATurn(t *testing.T) {
 func TestSealWaitsForNoFsync(t *testing.T) {
 	var seals atomic.Int64
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, onSeal: func(string, time.Duration) { seals.Add(1) }}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	m := e.markets[0]
 	h := &heldSyncs{File: m.log.file.(*os.File), release: make(chan struct{})}
 	m.log.file, m.log.hfile = h, h
@@ -674,14 +614,7 @@ func TestSealWaitsForNoFsync(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for start := time.Now(); m.log.next.Load() != nextReady; time.Sleep(time.Millisecond) {
-		if err := m.log.err(); err != nil {
-			t.Fatalf("before the next segment was ready: %v", err)
-		}
-		if time.Since(start) > time.Minute {
-			t.Fatal("the next segment was not ready a minute after the segment was half full")
-		}
-	}
+	waitFor(t, "the next segment", func() bool { return m.log.next.Load() == nextReady || m.log.err() != nil })
 
 	h.hold.Store(true)
 	sent := make(chan error, 1)
@@ -706,12 +639,7 @@ func TestSealWaitsForNoFsync(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want, err := e.Depth(context.Background(), "A", 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.Close(); err != nil {
-		t.Fatal(err)
-	}
+	want := mustDepth(t, e, "A", 100)
+	mustClose(t, e)
 	sameDepth(t, cfg, want)
 }

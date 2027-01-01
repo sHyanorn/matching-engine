@@ -98,10 +98,7 @@ func openPages(t *testing.T, e *Engine, account Account, symbol string, limit in
 func TestOpenOrders(t *testing.T) {
 	ctx := context.Background()
 	cfg := Config{Symbols: []string{"A", "B", "C"}, DataDir: t.TempDir(), SegmentSize: 8 << 10}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	r := rand.New(rand.NewPCG(3, 1))
 	var ids []book.OrderID
 	for range 3000 {
@@ -119,10 +116,7 @@ func TestOpenOrders(t *testing.T) {
 		if r.IntN(2) == 0 { // most of these rest
 			o.Price = map[book.Side]book.Price{book.Buy: 50, book.Sell: 150}[o.Side]
 		}
-		res, err := e.PlaceOrder(ctx, o)
-		if err != nil {
-			t.Fatal(err)
-		}
+		res := mustPlace(t, e, o)
 		ids = append(ids, res.OrderID)
 	}
 	check := func() {
@@ -160,10 +154,7 @@ func TestOpenOrders(t *testing.T) {
 					sums[fmt.Sprint(o.Side, o.Price)] += o.Remaining
 				}
 			}
-			d, err := e.Depth(ctx, s, 1000)
-			if err != nil {
-				t.Fatal(err)
-			}
+			d := mustDepth(t, e, s, 1000)
 			for side, levels := range map[book.Side][]book.Level{book.Buy: d.Bids, book.Sell: d.Asks} {
 				for _, l := range levels {
 					if k := fmt.Sprint(side, l.Price); sums[k] != l.Qty {
@@ -179,10 +170,7 @@ func TestOpenOrders(t *testing.T) {
 	check()
 	waitSnapshots(t, e)
 	mustClose(t, e)
-	files, err := scanDir(cfg.DataDir, cfg.Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, cfg.DataDir, cfg.Symbols)
 	if len(files[0].snaps) == 0 {
 		t.Fatal("no snapshot was taken")
 	}
@@ -199,10 +187,7 @@ func TestOpenOrdersWhileTheyChange(t *testing.T) {
 	place := func(symbol string) book.OrderID {
 		o := limitOrder(symbol, book.Buy, 100, 1)
 		o.Account = 1
-		res, err := e.PlaceOrder(ctx, o)
-		if err != nil {
-			t.Fatal(err)
-		}
+		res := mustPlace(t, e, o)
 		return res.OrderID
 	}
 	var ids []book.OrderID
@@ -250,18 +235,12 @@ func TestOpenOrdersUnknownSymbol(t *testing.T) {
 func BenchmarkOpenOrders(b *testing.B) {
 	const open = 100_000
 	ctx := context.Background()
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: b.TempDir()})
-	if err != nil {
-		b.Fatal(err)
-	}
+	e := mustNew(b, Config{Symbols: []string{"A"}, DataDir: b.TempDir()})
 	b.Cleanup(func() { _ = e.Close() })
 	r := rand.New(rand.NewPCG(1, 2))
 	var last uint64
 	for range open {
-		res, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, book.Price(1+r.IntN(1000)), 1))
-		if err != nil {
-			b.Fatal(err)
-		}
+		res := mustPlace(b, e, limitOrder("A", book.Buy, book.Price(1+r.IntN(1000)), 1))
 		last = res.Status.RestedSeq
 	}
 	for _, limit := range []int{100, 1000} {

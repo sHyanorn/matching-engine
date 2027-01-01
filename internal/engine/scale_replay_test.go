@@ -181,11 +181,11 @@ func dumpMarket(m *market) []byte {
 		b = appendStatus(b, m.orders.open[id].OrderStatus)
 	}
 	t := m.orders
-	b = binary.LittleEndian.AppendUint32(b, uint32(len(t.ring)))
-	b = binary.LittleEndian.AppendUint32(b, uint32(cap(t.ring)))
-	b = binary.LittleEndian.AppendUint32(b, uint32(t.next))
-	for _, s := range t.ring {
-		b = appendStatus(b, s)
+	b = binary.LittleEndian.AppendUint32(b, uint32(len(t.finished.ring)))
+	b = binary.LittleEndian.AppendUint32(b, uint32(cap(t.finished.ring)))
+	b = binary.LittleEndian.AppendUint32(b, uint32(t.finished.next))
+	for _, s := range t.finished.ring {
+		b = appendStatus(b, s.OrderStatus)
 	}
 	b = fmt.Append(b, t.refused) // in the order of the keys
 	b = binary.LittleEndian.AppendUint64(b, uint64(m.names.now))
@@ -242,10 +242,7 @@ func closeAndDump(t *testing.T, e *Engine, dir string, events [][]book.Event) sc
 // each segment in order.
 func dirLogs(t *testing.T, dir string, symbols []string) [][]byte {
 	t.Helper()
-	files, err := scanDir(dir, symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, dir, symbols)
 	logs := make([][]byte, len(symbols))
 	for i, s := range symbols {
 		for _, path := range append([]string{logPath(dir, s)}, segPaths(dir, s, files[i].segs)...) {
@@ -269,10 +266,7 @@ func replayScale(t *testing.T, cfg Config) scaleState {
 	}
 	events := make([][]book.Event, len(cfg.Symbols))
 	cfg.onReplay = func(s string, evs []book.Event) { events[index[s]] = append(events[index[s]], evs...) }
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	return closeAndDump(t, e, cfg.DataDir, events)
 }
 
@@ -319,10 +313,7 @@ func TestScaleReplay(t *testing.T) {
 		symbols[i] = fmt.Sprintf("S%05d", i)
 	}
 	cfg := Config{Symbols: symbols, DataDir: t.TempDir()}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	events := make([][]book.Event, n)
 	named := make([]book.OrderID, n)
 	forEachSymbol(n, func(i int) {
@@ -355,9 +346,7 @@ func TestScaleReplay(t *testing.T) {
 	// events; the name with another quantity or on another symbol is
 	// refused. None is logged, as the replays below check.
 	ctx := context.Background()
-	if e, err = New(cfg); err != nil {
-		t.Fatal(err)
-	}
+	e = mustNew(t, cfg)
 	forEachSymbol(n, func(i int) {
 		o := namedOrder(symbols[i], i)
 		if r, err := e.PlaceOrder(ctx, o); err != nil || r.OrderID != named[i] || len(r.Events) != 0 || r.Status.State != StateOpen {
@@ -391,9 +380,7 @@ func TestScaleReplay(t *testing.T) {
 		if name == segPath("", symbols[k], 1) {
 			b = string(rewriteFirstQty(t, []byte(b), len(appendSegHeader(nil, symbols[k], k, layout16, 1))))
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, name), []byte(b))
 	}
 	ctl := cfg
 	ctl.DataDir = dir

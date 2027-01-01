@@ -81,7 +81,7 @@ func New(eng *engine.Engine, opts Options) *Server {
 	}
 	s.stop, s.endStop = context.WithCancel(context.Background())
 	for _, r := range s.accountRoutes() {
-		s.handle(s.mux, r.pattern, s.authorized(r.h))
+		s.handle(s.mux, r.pattern, s.authorized((*auth.Keys).Account, r.h))
 	}
 	s.handle(s.mux, "GET /v1/books/{symbol}", s.getBook)
 	s.handle(s.mux, "GET /v1/trades/{symbol}", s.getTrades)
@@ -92,13 +92,15 @@ func New(eng *engine.Engine, opts Options) *Server {
 	return s
 }
 
-// keyedRoute is a route that needs a key. h gets the key's pass, and has to
-// refuse the request if the key is removed while h reads it or waits. What
+// keyedHandler serves a route that needs a key. It gets the key's pass, and has
+// to refuse the request if the key is removed while it reads it or waits. What
 // changes something does so with use. TestRoutesRefuseARemovedKey tries each
 // route.
+type keyedHandler func(http.ResponseWriter, *http.Request, *auth.Pass)
+
 type keyedRoute struct {
 	pattern string
-	h       func(http.ResponseWriter, *http.Request, *auth.Pass)
+	h       keyedHandler
 }
 
 // accountRoutes are the routes that need a key of an account. The stream does
@@ -180,22 +182,32 @@ func (s *Server) handle(mux *http.ServeMux, pattern string, h http.HandlerFunc) 
 // key's pass, which h asks for again with use. It runs before anything else
 // reads the request, so a request without a valid key learns nothing about the
 // order it names and takes no order ID. A missing and an unknown key get the
-// same answer, and the connection is closed: otherwise net/http reads up to
-// 256 KB of an unread body before it answers.
-func (s *Server) authorized(h func(http.ResponseWriter, *http.Request, *auth.Pass)) http.HandlerFunc {
+// same answer, and so does one that find has no pass for: the operator's on a
+// trading route, and an account's on the operator's (D090). The connection is
+// then closed: otherwise net/http reads up to 256 KB of an unread body before
+// it answers.
+func (s *Server) authorized(find findPass, h keyedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		key, ok := bearerKey(r)
-		if !ok || s.opts.Keys == nil {
-			unauthorized(w)
-			return
-		}
-		pass, ok := s.opts.Keys.Account(key)
+		pass, ok := s.pass(r, find)
 		if !ok {
 			unauthorized(w)
 			return
 		}
 		h(w, r, pass)
 	}
+}
+
+// findPass is the method of auth.Keys that looks up the keys a route takes.
+type findPass func(*auth.Keys, auth.Key) (*auth.Pass, bool)
+
+// pass returns the pass of the key that r presents, and false if it presents
+// none or find does not have it.
+func (s *Server) pass(r *http.Request, find findPass) (*auth.Pass, bool) {
+	key, ok := bearerKey(r)
+	if !ok || s.opts.Keys == nil {
+		return nil, false
+	}
+	return find(s.opts.Keys, key)
 }
 
 // use reports whether pass still holds, and refuses the request if its key

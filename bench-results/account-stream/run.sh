@@ -42,7 +42,8 @@ for v in old new; do
 	[ $v = new ] || src=$bin/old
 	(cd "$src" && go build -o "$bin/engine-$v" ./cmd/engine && go test -c -o "$bin/test-$v" ./internal/engine)
 done
-(cd "$root" && go build -o "$bin/loadgen" ./cmd/loadgen && go build -o "$bin/streams" ./bench-results/account-stream/streams)
+(cd "$root" && go build -o "$bin/loadgen" ./cmd/loadgen)
+go -C "$root/bench-results" build -o "$bin/streams" ./account-stream/streams
 "$bin/streams" keys 1000 "$bin/secret" "$bin/keys"
 head -1 "$bin/secret" > "$bin/key"
 {

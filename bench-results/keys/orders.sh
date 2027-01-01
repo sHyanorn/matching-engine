@@ -21,7 +21,8 @@ trap finish EXIT
 git -C "$here" worktree add --quiet --detach "$tmp/src" 49d8f1153a06b573525f94ad710dfaf3618901d8
 (cd "$tmp/src" && go build -o "$tmp/before" ./cmd/engine)
 cp "$tmp/before" "$tmp/same"
-(cd "$here" && go build -o "$tmp/now" ../../cmd/engine && go build -o "$tmp/ways" ../tls/ways)
+(cd "$here/../.." && go build -o "$tmp/now" ./cmd/engine)
+(cd "$here" && go build -o "$tmp/ways" ../tls/ways)
 "$tmp/now" keygen -keys "$tmp/keys" 1 "$tmp/client.key"
 "$tmp/now" keygen -keys "$tmp/keys" operator "$tmp/operator.key"
 port=18080

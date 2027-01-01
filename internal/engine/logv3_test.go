@@ -58,10 +58,7 @@ func TestEngineOpensLogV2DataDir(t *testing.T) {
 	before := dirContents(t, dir)
 	cfg := Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir}
 	keepSegments(&cfg) // the first start seals segment 1, and a snapshot follows
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	t.Cleanup(func() { _ = e.Close() })
 	checkOrders := func(want map[book.OrderID]OrderState) {
 		t.Helper()
@@ -102,10 +99,7 @@ func TestEngineOpensLogV2DataDir(t *testing.T) {
 
 	// A symbol added later gets a log whose IDs hold the symbol in 8 bits.
 	cfg.Symbols = append(cfg.Symbols, "SOL-USD")
-	e, err = New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e = mustNew(t, cfg)
 	checkOrders(map[book.OrderID]OrderState{256: StateOpen, 513: StateCanceled, placed.OrderID: StateOpen, 1281: StateOpen})
 	s := limitOrder("SOL-USD", book.Buy, 100, 1)
 	s.Account = 1
@@ -151,9 +145,7 @@ func TestEngineRefusesMixedIDLayouts(t *testing.T) {
 	data[len(logMagic)+4] = 8 // the header's ID symbol bits
 	dir := t.TempDir()
 	for name, b := range map[string][]byte{"X.log": appendHeader(nil, "X", 0, layout16), segPath("", "X", 1): appendSegHeader(nil, "X", 0, layout16, 1), "A.log": data, "LOCK": nil} {
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, name), b)
 	}
 	before := dirContents(t, dir)
 	e, err := New(Config{Symbols: []string{"X", "Y", "Z", "A"}, DataDir: dir})

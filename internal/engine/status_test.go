@@ -16,10 +16,7 @@ func TestOrderStatusLifecycle(t *testing.T) {
 	e := newTestEngine(t, Config{Symbols: []string{"A"}})
 	place := func(o NewOrder) Result {
 		t.Helper()
-		r, err := e.PlaceOrder(ctx, o)
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := mustPlace(t, e, o)
 		return r
 	}
 	check := func(name string, id book.OrderID, state OrderState, reason book.Reason, filled, remaining book.Qty) {
@@ -64,10 +61,7 @@ func TestOrderHistoryIsBounded(t *testing.T) {
 	e := newTestEngine(t, Config{Symbols: []string{"A"}, History: 3})
 	var ids []book.OrderID
 	for range 5 { // IOC orders into an empty book finish at once
-		r, err := e.PlaceOrder(ctx, NewOrder{Symbol: "A", Side: book.Buy, Type: book.Limit, TIF: book.IOC, Price: 100, Qty: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := mustPlace(t, e, NewOrder{Symbol: "A", Side: book.Buy, Type: book.Limit, TIF: book.IOC, Price: 100, Qty: 1})
 		ids = append(ids, r.OrderID)
 	}
 	for i, id := range ids {

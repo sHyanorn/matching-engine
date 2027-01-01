@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -128,9 +129,6 @@ func TestMeasure(t *testing.T) {
 	}
 	if n := r.Latency["trade_push"].Count; n != r.Outcomes["order_traded"] {
 		t.Errorf("%d trade push samples, want one per order that traded, %d", n, r.Outcomes["order_traded"])
-	}
-	if r.Series != nil {
-		t.Errorf("a REST report has a series: %+v", r.Series)
 	}
 	if tc := r.Trades; tc.Replies < r.Outcomes["order_traded"] || tc.Pushes != tc.Replies || tc.Metric != tc.Replies {
 		t.Errorf("trades %+v, want equal counts, at least one per order that traded (%d)", tc, r.Outcomes["order_traded"])
@@ -310,6 +308,89 @@ func TestWokeLate(t *testing.T) {
 	} {
 		if got := wokeLate(nil, tc.late); !slices.Equal(got, tc.want) {
 			t.Errorf("wokeLate(%v) = %v, want %v", tc.late, got, tc.want)
+		}
+	}
+}
+
+// The flags that choose a flow, and what is checked against the engine's
+// HTTP side, are checked before anything is dialed.
+func TestRunFlowFlagErrors(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-orders"}, "-orders without -oe"},
+		{[]string{"-oe", "x:1", "-orders", "-push"}, "-push without -http"},
+		{[]string{"-oe", "x:1", "-push", "-http", "x:2"}, "-push without -orders"},
+		{[]string{"-push"}, "-push without -orders"},
+		{[]string{"-http", "x:2"}, "-http without -orders"},
+		{[]string{"-oe", "x:1", "-http", "x:2"}, "-http without -orders"},
+		// A flag given at its default value counts as given.
+		{[]string{"-oe", "x:1", "-seed", "1"}, "-seed with -oe"},
+		{[]string{"-oe", "x:1", "-sd", "5"}, "-sd with -oe"},
+	} {
+		err := run(context.Background(), c.args, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("run %v = %v, want an error containing %q", c.args, err, c.want)
+		}
+	}
+}
+
+// -seed and -sd shape the order flow, so the REST mode and -orders take them,
+// and the Pings of a plain -oe run without them.
+func TestCheckFlowsSeedAndSD(t *testing.T) {
+	both := map[string]bool{"seed": true, "sd": true}
+	for _, c := range []struct {
+		name string
+		cfg  config
+		set  map[string]bool
+	}{
+		{"REST with both", config{}, both},
+		{"-orders with both", config{oeAddr: "x:1", orders: true}, both},
+		{"-oe without them", config{oeAddr: "x:1"}, map[string]bool{"rate": true, "spin": true}},
+	} {
+		if err := checkFlows(c.cfg, c.set); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+// A run of the order flow over OE1 is reported with the rows it has, and the
+// trades line shows the pushes when they were read and the counter when it
+// was.
+func TestPrintReportOEOrders(t *testing.T) {
+	rep := report{Mode: "oe_orders", Symbol: "BTC-USD", Valid: true, Trades: tradeCounts{Replies: 10, Pushes: 10},
+		Latency: map[string]summary{"reply": {Count: 7}, "service": {Count: 7}, "send_lag": {Count: 7}}}
+	for _, c := range []struct {
+		name         string
+		counter      bool // read, and never seen to rise
+		push         bool
+		want, absent []string
+	}{
+		{"alone", false, false, []string{"OE1 orders on BTC-USD: ", "trades: 10 in replies\n", "request to reply ", "service time ", "send lag ", "\nvalid\n"},
+			[]string{"order to trade push"}},
+		{"with the counter", true, false, []string{"trades: 10 in replies, counter rose 0\n"}, []string{"order to trade push"}},
+		{"with the pushes", true, true, []string{"trades: 10 in replies, 10 pushed, counter rose 0\n", "order to trade push "}, nil},
+	} {
+		r := rep
+		r.CounterRead = c.counter
+		if c.push {
+			r.Latency = maps.Clone(rep.Latency)
+			r.Latency["trade_push"] = summary{Count: 7}
+		}
+		var b strings.Builder
+		if err := printReport(&b, r); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(b.String(), want) {
+				t.Errorf("%s: no %q in the report:\n%s", c.name, want, b.String())
+			}
+		}
+		for _, absent := range c.absent {
+			if strings.Contains(b.String(), absent) {
+				t.Errorf("%s: %q in the report:\n%s", c.name, absent, b.String())
+			}
 		}
 	}
 }

@@ -23,7 +23,8 @@ bin=$(mktemp -d)
 trap 'git -C "$root" worktree remove --force "$bin/src"; rm -rf "$bin"' EXIT
 git -C "$root" worktree add --quiet --detach "$bin/src" 3e9c5d1
 (cd "$bin/src" && go build -o "$bin/old" ./cmd/engine)
-(cd "$root" && go build -o "$bin/now" ./cmd/engine && go build -o "$bin/crowd" ./bench-results/account-stream/crowd)
+(cd "$root" && go build -o "$bin/now" ./cmd/engine)
+go -C "$root/bench-results" build -o "$bin/crowd" ./account-stream/crowd
 {
 	echo "commit: $(git -C "$root" rev-parse HEAD)$([ -z "$(git -C "$root" status --porcelain -- . ':!bench-results')" ] || echo ' (modified)')"
 	echo "go: $(go version)"

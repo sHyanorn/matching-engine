@@ -41,7 +41,7 @@ func keygen(args []string, stdout io.Writer) error {
 	isNew := errors.Is(err, fs.ErrNotExist)
 	if isNew {
 		key = auth.NewKey()
-		err = writeNew(keyPath, key.String()+"\n")
+		err = write(keyPath, key.String()+"\n", os.O_EXCL, 0o600)
 	}
 	if err != nil {
 		return fmt.Errorf("keygen: %w", err)
@@ -65,21 +65,18 @@ func keygen(args []string, stdout io.Writer) error {
 	return nil
 }
 
-// writeNew writes data to a new file at path, readable by its owner only.
-func writeNew(path, data string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+// write opens the file at path with flags, making it with perm if it is
+// missing, writes data to it and fsyncs it.
+func write(path, data string, flags int, perm fs.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|flags, perm)
 	if err != nil {
 		return err
 	}
-	if _, err := f.WriteString(data); err != nil {
-		_ = f.Close()
-		return err
+	_, err = f.WriteString(data)
+	if err == nil {
+		err = f.Sync()
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
+	return errors.Join(err, f.Close())
 }
 
 // lists reports whether the keys file at path, which may be missing, lists
@@ -109,17 +106,5 @@ func addLine(path, line string) error {
 	if len(data) > 0 && data[len(data)-1] != '\n' {
 		line = "\n" + line
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.WriteString(line + "\n"); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
+	return write(path, line+"\n", os.O_APPEND, 0o644)
 }

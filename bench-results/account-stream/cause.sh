@@ -32,7 +32,8 @@ stop() { # the streams first, then the engine
 trap 'stop; git -C "$root" worktree remove --force "$bin/old"; rm -rf "$bin"' EXIT
 git -C "$root" worktree add --quiet --detach "$bin/old" 502d867
 (cd "$bin/old" && go build -o "$bin/engine-old" ./cmd/engine)
-(cd "$root" && go build -o "$bin/engine-new" ./cmd/engine && go build -o "$bin/loadgen" ./cmd/loadgen && go build -o "$bin/streams" ./bench-results/account-stream/streams)
+(cd "$root" && go build -o "$bin/engine-new" ./cmd/engine && go build -o "$bin/loadgen" ./cmd/loadgen)
+go -C "$root/bench-results" build -o "$bin/streams" ./account-stream/streams
 "$bin/streams" keys 1000 "$bin/all" "$bin/keys"
 cp "$bin/all" "$bin/each"
 head -1 "$bin/all" > "$bin/one"

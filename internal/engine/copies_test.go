@@ -19,10 +19,7 @@ func TestIncompleteCopies(t *testing.T) {
 	twin := t.TempDir()
 	cfg := Config{Symbols: []string{"A", "ZETA"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true, Clock: func() int64 { return 7 }}
 	keepIn(&cfg, twin)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	g := newTraffic("ZETA", 1, layout16, 9)
 	for range 60 {
 		if _, err := g.send(e, 5); err != nil {
@@ -33,14 +30,8 @@ func TestIncompleteCopies(t *testing.T) {
 	mustClose(t, e)
 	all := dirContents(t, twin)
 	maps.Copy(all, dirContents(t, cfg.DataDir))
-	old, err := scanDir(twin, cfg.Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now, err := scanDir(cfg.DataDir, cfg.Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	old := mustScan(t, twin, cfg.Symbols)
+	now := mustScan(t, cfg.DataDir, cfg.Symbols)
 	segs := slices.Concat(old[1].segs, now[1].segs)
 	n := len(segs)
 	if n < 6 {

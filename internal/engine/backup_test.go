@@ -34,10 +34,7 @@ func TestBackupUnderLoad(t *testing.T) {
 	keepIn(&cfg, twin)
 	var snapshots atomic.Int64
 	cfg.onSnapshot = func(string, uint64, error) { snapshots.Add(1) }
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	var stop atomic.Bool
 	var wg sync.WaitGroup
 	answered := make([]atomic.Uint64, len(symbols)) // the Seq of the last event an answer told of
@@ -84,10 +81,7 @@ func TestBackupUnderLoad(t *testing.T) {
 		if err != nil {
 			t.Fatalf("backup %d: %v", k, err)
 		}
-		c, err := New(Config{Symbols: symbols, DataDir: to, History: 100, Trades: 100})
-		if err != nil {
-			t.Fatalf("start from backup %d: %v", k, err)
-		}
+		c := mustNew(t, Config{Symbols: symbols, DataDir: to, History: 100, Trades: 100})
 		mustClose(t, c)
 		open := 0
 		for i, m := range c.markets {
@@ -123,10 +117,7 @@ func TestBackupUnderLoad(t *testing.T) {
 
 	// The states that the whole logs go through.
 	whole := wholeLog(t, cfg.DataDir, twin)
-	files, err := scanDir(whole, symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, whole, symbols)
 	limits := cfg
 	if err := limits.normalize(); err != nil {
 		t.Fatal(err)
@@ -218,15 +209,9 @@ func TestRestoredBackupRepeatsNoID(t *testing.T) {
 		for restores := range 3 {
 			backup := filepath.Join(t.TempDir(), "copy")
 			for restarts := range 2 {
-				e, err := New(Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir})
-				if err != nil {
-					t.Fatal(err)
-				}
+				e := mustNew(t, Config{Symbols: []string{"BTC-USD", "ETH-USD"}, DataDir: dir})
 				place := func() book.OrderID {
-					res, err := e.PlaceOrder(ctx, limitOrder("ETH-USD", book.Buy, 100, 1))
-					if err != nil {
-						t.Fatal(err)
-					}
+					res := mustPlace(t, e, limitOrder("ETH-USD", book.Buy, 100, 1))
 					return res.OrderID
 				}
 				if id := place(); id <= last {
@@ -312,6 +297,8 @@ func TestBackupRefusals(t *testing.T) {
 	delete(noA, segPath("", "A", 1))
 	noSeg := maps.Clone(dirContents(t, good))
 	delete(noSeg, segPath("", "B", 1))
+	snapOfNone := maps.Clone(dirContents(t, good))
+	snapOfNone[snapPath("", "B", 0)] = "" // no engine writes one
 	badIDs := maps.Clone(dirContents(t, good))
 	badIDs["ids"] = "damaged"
 	cutShort := filepath.Join(t.TempDir(), "copy")
@@ -332,6 +319,7 @@ func TestBackupRefusals(t *testing.T) {
 		{"no first symbol", writeDir(t, noA), "", "no log of the symbol at index 0"},
 		{"a damaged record", writeDir(t, damaged), "", "no start is possible from the copy"},
 		{"no segment", writeDir(t, noSeg), "", "no segment"},
+		{"a snapshot of no records", writeDir(t, snapOfNone), "", "no start is possible from the copy"},
 		{"a damaged ids file", writeDir(t, badIDs), "", "ids is 7 bytes, want 12"},
 	} {
 		parent := t.TempDir()
@@ -426,9 +414,7 @@ func TestFileOnItsWayOut(t *testing.T) {
 	defer func() { _ = root.Close() }()
 	for i := range 3000 {
 		name := fmt.Sprint(i)
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mustWrite(t, filepath.Join(dir, name), []byte("x"))
 		removed := make(chan error, 1)
 		go func() { removed <- os.Remove(filepath.Join(dir, name)) }()
 		for err = nil; err == nil; {

@@ -92,14 +92,8 @@ func TestSendMatchesPlace(t *testing.T) {
 		var now int64
 		return Config{Symbols: []string{"BTC-USD"}, DataDir: dir, Clock: func() int64 { now++; return now }}
 	}
-	a, err := New(cfg(dirA))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := New(cfg(dirB))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := mustNew(t, cfg(dirA))
+	b := mustNew(t, cfg(dirB))
 	s := &chanSink{ch: make(chan call, 1)}
 
 	g := flow.New(1, 5)
@@ -175,9 +169,7 @@ func TestSendErrorsAreReturned(t *testing.T) {
 	if err := e.SendCancel(s, 5, 0, makeOrderID(1<<30, 0)); !errors.Is(err, ErrUnknownOrder) {
 		t.Errorf("cancel of an ID never issued: %v", err)
 	}
-	if err := e.Close(); err != nil {
-		t.Fatal(err)
-	}
+	mustClose(t, e)
 	if id, err := e.SendOrder(s, 6, limitOrder("A", book.Buy, 100, 1)); !errors.Is(err, ErrClosed) || id == 0 {
 		t.Errorf("after Close: ID %d, %v; want ErrClosed", id, err)
 	}
@@ -343,10 +335,7 @@ func TestSendEventsReachSubscribers(t *testing.T) {
 // events, and later commands fail without them, as PlaceOrder reports them.
 func TestSendLogFailed(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: -1}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	injectFault(e, &faultyLog{limit: -1, syncErr: errInjected})
 	rec := &recorder{}
 	s := rec.sink(0)

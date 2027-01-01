@@ -85,10 +85,7 @@ func TestReplayDeterminism(t *testing.T) {
 	ctx := context.Background()
 	syms := []string{"A", "B", "C"}
 	cfg := Config{Symbols: syms, DataDir: t.TempDir(), QueueSize: 32, MaxBatch: 8}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 
 	const clientsPerSymbol, perClient = 3, 400
 	var mu sync.Mutex
@@ -128,10 +125,7 @@ func TestReplayDeterminism(t *testing.T) {
 	for run := 1; run <= 2; run++ {
 		replayed := map[string][]book.Event{}
 		cfg.onReplay = func(symbol string, evs []book.Event) { replayed[symbol] = append(replayed[symbol], evs...) }
-		r, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := mustNew(t, cfg)
 		for _, s := range syms {
 			if !slices.Equal(replayed[s], want[s]) {
 				t.Fatalf("run %d, %s: replay gave %d events, the original run %d, or they differ", run, s, len(replayed[s]), len(want[s]))

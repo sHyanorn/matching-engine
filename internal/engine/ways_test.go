@@ -48,10 +48,7 @@ func TestWayByTheNumberOfSymbols(t *testing.T) {
 			names[i] = fmt.Sprintf("S%d", i)
 		}
 		var logs lockedBuffer
-		e, err := New(Config{Symbols: names, DataDir: t.TempDir(), SyncInterval: c.interval, Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, Config{Symbols: names, DataDir: t.TempDir(), SyncInterval: c.interval, Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
 		if shared := e.rounds != nil; shared != (c.way == "all logs in rounds") {
 			t.Errorf("%d symbols, interval %v: shared rounds %v", c.symbols, c.interval, shared)
 		}
@@ -65,18 +62,12 @@ func TestWayByTheNumberOfSymbols(t *testing.T) {
 // TestWrittenDuringAnFsync: what is written while an fsync runs does not
 // count as on disk once that ends, only after the next.
 func TestWrittenDuringAnFsync(t *testing.T) {
-	ctx := context.Background()
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond})
 	file := &faultyLog{limit: -1, stall: make(chan struct{}), syncing: make(chan struct{})}
 	injectFault(e, file)
 	place := func() {
 		t.Helper()
-		if _, err := e.PlaceOrder(ctx, limitOrder("A", book.Buy, 100, 1)); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 	}
 	place()
 	<-file.syncing
@@ -95,13 +86,8 @@ func TestWrittenDuringAnFsync(t *testing.T) {
 // TestCloseFsyncsWhatARoundLeft: a round takes a log by clearing unsynced.
 // A close that comes before the round's turn does what the turn would have.
 func TestCloseFsyncsWhatARoundLeft(t *testing.T) {
-	e, err := New(Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Hour})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Hour})
+	mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 	l := e.markets[0].log
 	l.unsynced.Store(false)
 	mustClose(t, e)
@@ -119,10 +105,7 @@ func TestCloseFsyncsWhatARoundLeft(t *testing.T) {
 func TestStalledFsyncHoldsNoAnswer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	e, err := New(Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir(), SyncInterval: time.Millisecond})
 	file := &faultyLog{limit: -1, stall: make(chan struct{}), syncing: make(chan struct{})}
 	injectFault(e, file)
 	for i := range 20 {
@@ -144,10 +127,7 @@ func TestStalledFsyncHoldsNoAnswer(t *testing.T) {
 func TestFailedLogStopsAlone(t *testing.T) {
 	ctx := context.Background()
 	symbols := []string{"A", "B", "C"}
-	e, err := New(Config{Symbols: symbols, DataDir: t.TempDir(), SyncInterval: 20 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: symbols, DataDir: t.TempDir(), SyncInterval: 20 * time.Millisecond})
 	injectFault(e, &faultyLog{limit: -1, syncErr: errInjected})
 	for range 2 {
 		for i, s := range symbols {
@@ -172,18 +152,13 @@ func TestFailedLogStopsAlone(t *testing.T) {
 // not wait for the next round, here an hour away, nor for more orders.
 func TestSealWaitsForNoRound(t *testing.T) {
 	sealed, snapped := false, make(chan error, 1)
-	e, err := New(Config{
+	e := mustNew(t, Config{
 		Symbols: []string{"A"}, DataDir: t.TempDir(), SyncInterval: time.Hour, SegmentSize: 1024, sealAtSize: true,
 		onSeal:     func(string, time.Duration) { sealed = true }, // before the answer to the next request
 		onSnapshot: func(_ string, _ uint64, err error) { snapped <- err },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	for !sealed {
-		if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, 100, 1)); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, limitOrder("A", book.Buy, 100, 1))
 		if _, err := e.Depth(context.Background(), "A", 1); err != nil { // sees the seal of the order's batch
 			t.Fatal(err)
 		}
@@ -209,14 +184,9 @@ func TestCancelOpenWaitsOnceForTheDisk(t *testing.T) {
 	for i := range names {
 		names[i] = fmt.Sprintf("S%d", i)
 	}
-	e, err := New(Config{Symbols: names, DataDir: t.TempDir(), SyncInterval: interval})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, Config{Symbols: names, DataDir: t.TempDir(), SyncInterval: interval})
 	for _, s := range names {
-		if _, err := e.PlaceOrder(ctx, limitOrder(s, book.Buy, 100, 1)); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, limitOrder(s, book.Buy, 100, 1))
 	}
 	began := time.Now()
 	n, err := e.CancelOpen(ctx, 0, "")

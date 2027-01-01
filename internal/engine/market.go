@@ -116,7 +116,7 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 		clock:    cfg.Clock,
 		book:     book.New(),
 		orders:   newOrderTracker(symbol, cfg.History, firstHistory(len(cfg.Symbols))),
-		tape:     tradeTape{limit: cfg.Trades},
+		tape:     tradeTape{recent: recent[Trade]{limit: cfg.Trades}},
 		names:    symbolNames{table: names},
 	}
 }
@@ -127,7 +127,7 @@ func newMarket(symbol string, index int, layout idLayout, cfg Config, names *cli
 // older snapshots and the segments the snapshot covers, which a crash left
 // (D074). It returns the market, the records the snapshot covers and the
 // first records of the segments it replayed.
-func openMarket(dir, symbol string, index int, layout idLayout, files symbolFiles, cfg Config, places chan struct{}, names *clientIDs) (*market, uint64, []uint64, error) {
+func openMarket(dir, symbol string, index int, layout idLayout, files symbolFiles, cfg Config, places syncPlaces, names *clientIDs) (*market, uint64, []uint64, error) {
 	m := newMarket(symbol, index, layout, cfg, names)
 	segs := files.segs
 	var covered uint64

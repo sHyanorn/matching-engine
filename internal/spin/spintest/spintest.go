@@ -5,7 +5,10 @@ package spintest
 import (
 	"context"
 	"log/slog"
+	"os"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -137,6 +140,34 @@ func (l *Log) Unserved() []string {
 		}
 	}
 	return what
+}
+
+// ThreadMasks returns the lists of CPUs that the threads of the process may run
+// on, as /proc writes them, each with how many threads have it. The main
+// thread is left out: a goroutine that ends locked to it parks it for good
+// instead of ending it. It skips the test on a system without /proc.
+func ThreadMasks(tb testing.TB) map[string]int {
+	tb.Helper()
+	tasks, err := os.ReadDir("/proc/self/task")
+	if err != nil {
+		tb.Skip(err)
+	}
+	masks := map[string]int{}
+	for _, task := range tasks {
+		if task.Name() == strconv.Itoa(os.Getpid()) {
+			continue
+		}
+		status, err := os.ReadFile("/proc/self/task/" + task.Name() + "/status")
+		if err != nil {
+			continue // the thread has exited
+		}
+		for line := range strings.Lines(string(status)) {
+			if list, ok := strings.CutPrefix(line, "Cpus_allowed_list:"); ok {
+				masks[strings.TrimSpace(list)]++
+			}
+		}
+	}
+	return masks
 }
 
 // AllocsPerRun is testing.AllocsPerRun for code that spins. That one sets

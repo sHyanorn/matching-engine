@@ -1252,6 +1252,29 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: drop the copies as soon as nobody follows (then each batch without a stream takes a lock); a number with each copy (memory for every copy, for what one comparison tells)
 - Checked: TestFollowAfterNobodyDid holds the feeder up and meets the fault each time. In TestFollowersComeAndGo followers of three accounts on three symbols come, go and read at random while the feeder stands still now and then. It fails on the old code each time, and also if the feeder does not ask for the rest. TestFollowSweep fails if no stream is woken after a gap. TestPositionAfterResets had found the fault, on a busy machine and once in many runs
 
+## D185 The pair runner and the two flows made for it are gone
+- Date: 2027-01-01
+- Decision: `cmd/pairrun`, `scripts/pair.sh`, `scripts/pair.go` and `scripts/pair-test.sh` are removed, and from `loadgen` the flags `-ioc` and `-ack-cancel` and the `series` of its report. v0.7.0 is the last version that has them (commit ad5d798)
+- Rationale: They were made to measure the engine between two rented machines (D043, D050, D051), with the flows R1 and R2 of D048. D052 ended that after two pilots, and D053 ran the same matrix once more on a laptop, where it stopped as well. Nothing has used them since: no CI job, no later measurement and no figure of the README. They were 15,000 of the 78,000 lines of Go and its scripts, each of which a reader of this repository had to pass by
+- What stays: the results in `bench-results/pair-floor`, `pair-pilot-1`, `pair-pilot-2`, `pair-diagnostics` and `laptop-matrix`, whose READMEs name their commits, and the floor of D043 that docs/BENCHMARKS.md gives. `loadgen -oe` still sends Pings and, with `-orders`, the flow of SPEC §9, and checks them with `-http` and `-push`. `scripts/hostcpu.py` records the laptop for other measurements too
+- Alternatives: keep them for a later attempt (D052 says what one would need first, and v0.7.0 has the code); a repository of their own (one more to keep, for a tool that nobody runs)
+- Limits: who wants to measure between two machines again starts from v0.7.0
+
+## D186 The measurements are a module of their own
+- Date: 2027-01-01
+- Decision: `bench-results` has a `go.mod`, which takes the engine from the directory above it. CI vets and builds the programs in it with two commands of their own
+- Rationale: `go get` downloads the module that a package is in, and leaves out directories that are modules themselves. Who took the package `book` (D059), or installed the engine with `go install`, downloaded every measured run: 21.6 MB, and 84 MB unpacked in 6,201 files. It is 4.3 MB now, and 6.9 MB in 464 files, half of it the picture in the README
+- Alternatives: the results in a repository of their own (a change and its figures would no longer be one commit); `book` as a module of its own (a second version line to keep in step, as D059 says)
+- Limits: `go vet ./...` and `golangci-lint run ./...` in the root no longer see these programs. The scripts that build one of them do so in `bench-results`
+
+## D187 One type holds the trades, the finished orders and the triggers
+- Date: 2027-01-01
+- Decision: `recent` in `internal/engine/recent.go` is the ring of the newest of what a symbol numbers from 1. The trades, the finished orders and the triggers each have one. The event that ended an order stands beside the order, and no longer in a second ring that had to be kept in step
+- Rationale: The three had their own rings with the same arithmetic: where the next one goes, which number the oldest has, where the one with a given number lies. The snapshot and the stream of an account wrote parts of it out again. A mistake in one of them gives an account the wrong fill, and the arithmetic stood in eleven places, of which two are left
+- Cost: none that the runs show ([`one-ring`](../bench-results/one-ring/results.txt)). Ten rounds in turns of 15 benchmarks, among them an order, a replay and a start, differ by no more than the runs of one version do, but for one: writing a snapshot with 100,000 trades took 7.0% longer (p = 0.035), as each trade was looked up by its number. A snapshot now walks the ring from the oldest to the newest. After that it takes 1.5% longer in twenty rounds, which is within the noise (p = 0.72)
+- Alternatives: leave the three (the code that gives an account its events then reads three forms of the same thing); `container/ring` of the standard library (a pointer for each entry, and no access by number); have `recent` note the Seq of the newest one it dropped, as each of the three does on its own (13 lines less, but it copies the entry to ask for its Seq: an order and its fill take 2.6% longer once the rings are full, p = 0.004, and without the copy every use needs a second type parameter)
+- Checked: a fixed stream of commands gives the same log, snapshots and answers byte for byte as v0.7.0, and the directories of v0.4.0, v0.5.0 and v0.7.0 open with every order, trade and position (`bench-results/upgrade/run.py`). Eight faults planted in the type each turn a test red
+
 ## D195 What the engine does not know it refuses and names
 - Date: 2027-01-01
 - Decision: What a client or the operator says and the engine does not know is refused, with its name. Until now the engine went on without it in these places:

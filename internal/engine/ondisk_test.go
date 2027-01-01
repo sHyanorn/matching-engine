@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -36,10 +35,7 @@ func withFlush(t *testing.T, f func(*os.File) error) {
 func killed(t *testing.T) (Config, Depth) {
 	t.Helper()
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	FailSnapshots(e)
 	l := e.markets[0].log
 	h := &heldSyncs{File: l.file.(*os.File), release: make(chan struct{})}
@@ -49,14 +45,9 @@ func killed(t *testing.T) (Config, Depth) {
 			waitFor(t, "the next segment", func() bool { return l.next.Load() == nextReady })
 			h.hold.Store(true) // the seal is not finished
 		}
-		if _, err := e.PlaceOrder(context.Background(), limitOrder("A", book.Buy, book.Price(100+n), 1)); err != nil {
-			t.Fatal(err)
-		}
+		mustPlace(t, e, limitOrder("A", book.Buy, book.Price(100+n), 1))
 	}
-	live, err := e.Depth(context.Background(), "A", 100)
-	if err != nil {
-		t.Fatal(err)
-	}
+	live := mustDepth(t, e, "A", 100)
 	cfg.DataDir = copyDir(t, cfg.DataDir)
 	close(h.release)
 	mustClose(t, e)
@@ -199,19 +190,13 @@ func TestOneFileWrittenAgainAtATime(t *testing.T) {
 func TestStartComparesWhatItReplays(t *testing.T) {
 	cfg := Config{Symbols: []string{"A"}, DataDir: t.TempDir(), SegmentSize: 1024, sealAtSize: true}
 	keepSegments(&cfg)
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	if _, err := newTraffic("A", 0, layout16, 11).send(e, 100); err != nil {
 		t.Fatal(err)
 	}
 	waitSnapshots(t, e)
 	mustClose(t, e)
-	files, err := scanDir(cfg.DataDir, cfg.Symbols)
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := mustScan(t, cfg.DataDir, cfg.Symbols)
 	segs, snaps := files[0].segs, files[0].snaps
 	if len(segs) < 2 || len(snaps) == 0 {
 		t.Fatalf("segments %v and snapshots %v, want some covered", segs, snaps)
@@ -275,9 +260,7 @@ func TestDroppedNextSegmentIsWarned(t *testing.T) {
 	if warns := startupLogs(t, cfg, slog.LevelWarn); len(warns) != 1 || !strings.Contains(warns[0]["msg"].(string), "follow some missing") {
 		t.Errorf("warnings %v, want one of the next segment dropped", warns)
 	}
-	if err := os.WriteFile(nextPath(cfg.DataDir, "A"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, nextPath(cfg.DataDir, "A"), nil)
 	if warns := startupLogs(t, cfg, slog.LevelWarn); len(warns) != 0 {
 		t.Errorf("warnings %v for an empty next segment, want none", warns)
 	}

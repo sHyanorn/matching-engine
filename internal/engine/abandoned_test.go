@@ -21,10 +21,7 @@ func TestAbandonedQueries(t *testing.T) {
 	t.Cleanup(g.ReleaseAll)
 	var id book.OrderID
 	for i := range 20 { // trades and open orders
-		r, err := e.PlaceOrder(ctx, limitOrder("A", book.Side(1+i%2), 100, book.Qty(1+i%3)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := mustPlace(t, e, limitOrder("A", book.Side(1+i%2), 100, book.Qty(1+i%3)))
 		id = r.OrderID
 	}
 	for name, query := range map[string]func(context.Context) error{

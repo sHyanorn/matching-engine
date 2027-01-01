@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"net"
 	"reflect"
 	"runtime"
 	"strings"
@@ -34,70 +33,6 @@ func fixedClockEngine(t testing.TB, symbols []string, pool *spin.Pool) *engine.E
 	return e
 }
 
-// rawClient reads the frames of a session as the server sent them.
-type rawClient struct {
-	t   *testing.T
-	c   net.Conn
-	buf []byte
-}
-
-func rawDial(t *testing.T, addr string) *rawClient {
-	t.Helper()
-	c, err := net.Dial("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = c.Close() })
-	return &rawClient{t: t, c: c}
-}
-
-func (r *rawClient) send(frames ...frame) {
-	r.t.Helper()
-	var b []byte
-	for _, f := range frames {
-		b = f.Append(b)
-	}
-	if _, err := r.c.Write(b); err != nil {
-		r.t.Fatalf("write: %v", err)
-	}
-}
-
-// next returns the next frame, whole.
-func (r *rawClient) next() (Type, []byte) {
-	r.t.Helper()
-	_ = r.c.SetReadDeadline(time.Now().Add(10 * time.Second))
-	for {
-		typ, _, n, err := Next(r.buf)
-		if err != nil {
-			r.t.Fatalf("from the server: %v", err)
-		}
-		if n > 0 {
-			raw := bytes.Clone(r.buf[:n])
-			r.buf = r.buf[n:]
-			return typ, raw
-		}
-		var tmp [4096]byte
-		k, err := r.c.Read(tmp[:])
-		r.buf = append(r.buf, tmp[:k]...)
-		if err != nil && k == 0 {
-			r.t.Fatalf("read: %v", err)
-		}
-	}
-}
-
-// login opens a session and reads the frames that answer the Login: the
-// LoginAccepted and a Symbol for each of symbols.
-func (r *rawClient) login(symbols int) {
-	r.t.Helper()
-	r.send(Login{Version: Version, Key: testKey})
-	for range 1 + symbols {
-		r.next()
-	}
-}
-
-// done is the Done in the frame raw.
-func done(raw []byte) Done { return DecodeDone(raw[HeaderSize:]) }
-
 // sessionFrames runs cmds over one session, one at a time, against a new
 // engine with a fixed clock, and returns every Event and Done frame the
 // session received, bytes as sent.
@@ -105,8 +40,8 @@ func sessionFrames(t *testing.T, pool *spin.Pool, cmds []parityCommand) [][]byte
 	t.Helper()
 	e := fixedClockEngine(t, testSymbols, pool)
 	_, addr := startServer(t, ServerOptions{Engine: e, Symbols: e.Symbols(), Heartbeat: time.Hour, Spin: pool})
-	c := rawDial(t, addr)
-	c.login(len(testSymbols))
+	c := dial(t, addr)
+	c.login()
 	var frames [][]byte
 	var ids []book.OrderID // the order each command made, 0 for none
 	for i, cmd := range cmds {
@@ -121,15 +56,15 @@ func sessionFrames(t *testing.T, pool *spin.Pool, cmds []parityCommand) [][]byte
 			c.send(NewOrder{ClientSeq: seq, Symbol: cmd.symIdx, Side: book.Side(cmd.sideN), Type: book.OrderType(cmd.typN), TIF: book.TIF(cmd.tifN), Price: book.Price(cmd.price), Qty: book.Qty(cmd.qty)})
 		}
 		for {
-			typ, raw := c.next()
-			if typ != TypeEvent && typ != TypeDone {
-				t.Fatalf("command %d: got a %q frame, want Events and a Done", i, byte(typ))
+			typ, raw, err := c.raw()
+			if err != nil || typ != TypeEvent && typ != TypeDone {
+				t.Fatalf("command %d: got a %q frame and %v, want Events and a Done", i, byte(typ), err)
 			}
 			frames = append(frames, raw)
 			if typ == TypeDone {
 				ids = append(ids, 0)
 				if !cmd.cancel {
-					ids[i] = done(raw).OrderID
+					ids[i] = DecodeDone(raw[HeaderSize:]).OrderID
 				}
 				break
 			}
@@ -180,8 +115,8 @@ func flowSession(t *testing.T, pool *spin.Pool, n int) sessionResult {
 	t.Helper()
 	e := fixedClockEngine(t, []string{"BTC-USD"}, pool)
 	_, addr := startServer(t, ServerOptions{Engine: e, Symbols: e.Symbols(), Heartbeat: time.Hour, Spin: pool})
-	c := rawDial(t, addr)
-	c.login(1)
+	c := dial(t, addr)
+	c.send(Login{Version: Version, Key: testKey})
 	g := flow.New(7, 5)
 	var orders []book.OrderID // the ID of each order answered, by the flow's order number minus 1
 	isOrder := map[uint64]bool{}
@@ -208,13 +143,19 @@ func flowSession(t *testing.T, pool *spin.Pool, n int) sessionResult {
 		c.send(frames...)
 		var answered []book.OrderID
 		for left := len(frames); left > 0; {
-			if typ, raw := c.next(); typ == TypeDone {
-				left--
-				if d := done(raw); d.Status != StatusOK && d.Status != StatusOrderFinished {
-					t.Fatalf("command %d answered %v", d.ClientSeq, d.Status)
-				} else if isOrder[d.ClientSeq] {
-					answered = append(answered, d.OrderID)
-				}
+			f, err := c.next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, ok := f.(Done)
+			if !ok {
+				continue
+			}
+			left--
+			if d.Status != StatusOK && d.Status != StatusOrderFinished {
+				t.Fatalf("command %d answered %v", d.ClientSeq, d.Status)
+			} else if isOrder[d.ClientSeq] {
+				answered = append(answered, d.OrderID)
 			}
 		}
 		orders = append(orders, answered...)

@@ -44,34 +44,21 @@ func namesOf(m *market) []heldName {
 // client_id after a restart, as a client does whose request timed out: the
 // engine answers with the order it already has and rests nothing more.
 func TestRetryAfterRestartPlacesOnce(t *testing.T) {
-	ctx := context.Background()
 	cfg := Config{Symbols: []string{"BTC-USD"}, DataDir: t.TempDir()}
 	o := limitOrder("BTC-USD", book.Sell, 100, 5)
 	o.Account, o.ClientID = 1, "c-1"
 
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := e.PlaceOrder(ctx, o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
+	first := mustPlace(t, e, o)
 	mustClose(t, e)
 
 	e = newTestEngine(t, cfg)
-	again, err := e.PlaceOrder(ctx, o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := mustPlace(t, e, o)
 	if again.OrderID != first.OrderID || again.Status.State != StateOpen || again.Status.Remaining != 5 || len(again.Events) != 0 {
 		t.Errorf("retry after restart = order %d %v remaining %d with %d events, want order %d open remaining 5 with no events",
 			again.OrderID, again.Status.State, again.Status.Remaining, len(again.Events), first.OrderID)
 	}
-	d, err := e.Depth(ctx, "BTC-USD", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := mustDepth(t, e, "BTC-USD", 10)
 	if want := []book.Level{{Price: 100, Qty: 5, Orders: 1}}; len(d.Asks) != 1 || d.Asks[0] != want[0] {
 		t.Errorf("asks after the retry = %+v, want %+v", d.Asks, want)
 	}
@@ -116,9 +103,7 @@ func TestRetryInOneRun(t *testing.T) {
 	// A later retry sees the order as it is now: partly filled.
 	buy := limitOrder("A", book.Buy, 100, 2)
 	buy.Account = 2
-	if _, err := e.PlaceOrder(ctx, buy); err != nil {
-		t.Fatal(err)
-	}
+	mustPlace(t, e, buy)
 	again, err := e.PlaceOrder(ctx, o)
 	if err != nil || again.OrderID != first.OrderID || again.Status.Filled != 2 || again.Status.Remaining != 3 || len(again.Events) != 0 {
 		t.Errorf("retry after a fill = order %d filled %d remaining %d with %d events, err %v; want order %d filled 2 remaining 3",
@@ -132,10 +117,7 @@ func TestRetryInOneRun(t *testing.T) {
 	if err != nil || res.OrderID == first.OrderID || len(res.Events) == 0 {
 		t.Errorf("another account's order = %d with %d events, err %v; want a new order", res.OrderID, len(res.Events), err)
 	}
-	d, err := e.Depth(ctx, "A", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := mustDepth(t, e, "A", 10)
 	if len(d.Asks) != 2 || d.Asks[0] != (book.Level{Price: 100, Qty: 8, Orders: 2}) {
 		t.Errorf("asks = %+v, want 2 orders, 8 at 100, then the order at 200", d.Asks)
 	}
@@ -176,10 +158,7 @@ func TestLateCopyOfARefusedOrder(t *testing.T) {
 		}
 		now := late
 		now.Price = price
-		placed, err := e.PlaceOrder(ctx, now)
-		if err != nil {
-			t.Fatal(err)
-		}
+		placed := mustPlace(t, e, now)
 		res, err := e.PlaceOrder(ctx, late)
 		if same := price == late.Price; len(res.Events) > 0 || (same && (err != nil || res.OrderID != placed.OrderID)) || (!same && !errors.Is(err, ErrClientIDReused)) {
 			t.Errorf("the late copy after one at %d: %+v, %v", price, res, err)
@@ -198,14 +177,8 @@ func TestClientIDReusedForAnotherOrder(t *testing.T) {
 	cfg := Config{Symbols: []string{"A", "B"}, DataDir: t.TempDir()}
 	o := limitOrder("A", book.Sell, 100, 5)
 	o.Account, o.ClientID = 1, "c-1"
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := e.PlaceOrder(ctx, o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
+	first := mustPlace(t, e, o)
 	mustClose(t, e)
 	e = newTestEngine(t, cfg)
 
@@ -228,10 +201,7 @@ func TestClientIDReusedForAnotherOrder(t *testing.T) {
 		}
 	}
 	for _, sym := range cfg.Symbols {
-		d, err := e.Depth(ctx, sym, 10)
-		if err != nil {
-			t.Fatal(err)
-		}
+		d := mustDepth(t, e, sym, 10)
 		if levels := len(d.Bids) + len(d.Asks); levels != map[string]int{"A": 1, "B": 0}[sym] || d.LastSeq != map[string]uint64{"A": 2, "B": 0}[sym] {
 			t.Errorf("%s after the refused orders: %d levels, seq %d; want only the first order", sym, levels, d.LastSeq)
 		}

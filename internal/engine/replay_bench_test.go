@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -34,9 +33,7 @@ func writeFlowLog(tb testing.TB, dir, symbol string, n int) int64 {
 		c := flowCommand(g.Next(), int64(i+1))
 		data = appendRecord(data, logRecord{cmd: c})
 	}
-	if err := os.WriteFile(segPath(dir, symbol, 1), data, 0o644); err != nil {
-		tb.Fatal(err)
-	}
+	mustWrite(tb, segPath(dir, symbol, 1), data)
 	return int64(len(data))
 }
 
@@ -50,13 +47,8 @@ func BenchmarkReplay(b *testing.B) {
 	cfg := Config{Symbols: []string{"BTC-USD"}, DataDir: dir, SyncInterval: time.Hour}
 	b.ResetTimer()
 	for range b.N {
-		e, err := New(cfg)
-		if err != nil {
-			b.Fatal(err)
-		}
-		if err := e.Close(); err != nil {
-			b.Fatal(err)
-		}
+		e := mustNew(b, cfg)
+		mustClose(b, e)
 	}
 	b.StopTimer()
 	perStart := b.Elapsed().Seconds() / float64(b.N)
@@ -95,10 +87,7 @@ func TestReplayOfFlowLog(t *testing.T) {
 		buf = want.Apply(c, buf[:0])
 		wantEvents += len(buf)
 	}
-	d, err := e.Depth(t.Context(), "BTC-USD", 1000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := mustDepth(t, e, "BTC-USD", 1000)
 	if events != wantEvents || d.LastSeq != want.LastSeq() {
 		t.Errorf("replay gave %d events up to seq %d, want %d up to %d", events, d.LastSeq, wantEvents, want.LastSeq())
 	}

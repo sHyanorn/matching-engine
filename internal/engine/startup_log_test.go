@@ -21,10 +21,7 @@ func startupLogs(t *testing.T, cfg Config, level slog.Level) []map[string]any {
 	t.Helper()
 	var logs lockedBuffer
 	cfg.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	mustClose(t, e)
 	return logRecords(t, logs.String(), level)
 }
@@ -66,10 +63,7 @@ func TestFreshStartLogsEmptyBook(t *testing.T) {
 func TestMissingLogWithEarlierStateWarned(t *testing.T) {
 	dir := t.TempDir()
 	cfg := Config{Symbols: []string{"A"}, DataDir: dir}
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := mustNew(t, cfg)
 	mustClose(t, e)
 	if err := errors.Join(os.Remove(logPath(dir, "A")), os.Remove(segPath(dir, "A", 1))); err != nil {
 		t.Fatal(err)
@@ -104,15 +98,9 @@ func TestStartSaysWhatItRecovered(t *testing.T) {
 	}
 	place := func(n int, symbol string) (last book.OrderID) {
 		t.Helper()
-		e, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mustNew(t, cfg)
 		for range n {
-			r, err := e.PlaceOrder(ctx, limitOrder(symbol, book.Buy, 100, 1))
-			if err != nil {
-				t.Fatal(err)
-			}
+			r := mustPlace(t, e, limitOrder(symbol, book.Buy, 100, 1))
 			last = r.OrderID
 		}
 		if _, err := e.CancelOrder(ctx, 0, last); err != nil {
@@ -162,15 +150,11 @@ func TestConversionIsLogged(t *testing.T) {
 		}
 		return strings.Count(logs.String(), "an older engine can no longer open it") - before, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "ids"), []byte("garbage"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "ids"), []byte("garbage"))
 	if n, err := start(); err == nil || n != 0 {
 		t.Errorf("a start that failed (%v) logged %d conversions, want none", err, n)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "ids"), ids, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWrite(t, filepath.Join(dir, "ids"), ids)
 	for i, want := range []int{1, 0} {
 		if n, err := start(); err != nil || n != want {
 			t.Errorf("start %d: %d conversions logged, %v; want %d", i+1, n, err, want)

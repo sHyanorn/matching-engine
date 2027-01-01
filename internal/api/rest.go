@@ -201,7 +201,7 @@ func orderOutcome(res engine.Result, err error) outcome {
 		return halted
 	}
 	// engineStatus allocates, so it is asked only here: an order with
-	// events is counted on its symbol's goroutine (CountOrder).
+	// events is counted on its symbol's goroutine (Count).
 	if status, _ := engineStatus(err); status == http.StatusBadRequest {
 		return invalid
 	}
@@ -242,13 +242,22 @@ func amendOutcome(res engine.Result, err error) outcome {
 	return orderOutcome(res, err)
 }
 
-// CountOrder counts a new order for symbol that ended with events and err,
-// and the trades it made, those of the orders it triggered too. REST requests
-// and OE1 commands are both counted here, so a result means the same over
-// either. An order for a symbol that is not configured is not counted.
-// CountOrder does not block, and allocates nothing for an order with events.
-func (s *Server) CountOrder(symbol string, events []book.Event, trades int, err error) {
-	s.countOrder(symbol, engine.Result{Events: events, Trades: trades}, err)
+// Count counts a command that ended with r, and the trades it made, those of
+// the orders it triggered too. REST requests and OE1 commands are counted the
+// same, so a result means the same over either. symbol is that of a new order,
+// which is not counted if it is not configured. A cancel or an amend of an ID
+// the engine has not issued is not counted either (D019). Count does not block,
+// and allocates nothing for a command with events.
+func (s *Server) Count(symbol string, r engine.Reply) {
+	res := engine.Result{Events: r.Events, Trades: r.Trades, Status: r.Status}
+	switch r.Kind {
+	case book.CommandCancel:
+		s.countCancel(r.OrderID, cancelOutcome(res, r.Err))
+	case book.CommandAmend:
+		s.countAmend(r.OrderID, amendOutcome(res, r.Err), r.Trades)
+	default:
+		s.countOrder(symbol, res, r.Err)
+	}
 }
 
 func (s *Server) countOrder(symbol string, res engine.Result, err error) {
@@ -260,26 +269,12 @@ func (s *Server) countOrder(symbol string, res engine.Result, err error) {
 	c.trades.Add(float64(res.Trades))
 }
 
-// CountAmend counts an amend of order id that ended with events, the order's
-// status and err, and the trades it made, as CountOrder counts an order. As
-// with a cancel, an ID the engine has not issued is not counted.
-func (s *Server) CountAmend(id book.OrderID, events []book.Event, trades int, status engine.OrderStatus, err error) {
-	s.countAmend(id, amendOutcome(engine.Result{Events: events, Status: status}, err), trades)
-}
-
 func (s *Server) countAmend(id book.OrderID, out outcome, trades int) {
 	if symbol, issued := s.eng.SymbolOf(id); issued {
 		c := s.metrics.symbols[symbol]
 		c.amends[out].Inc()
 		c.trades.Add(float64(trades))
 	}
-}
-
-// CountCancel counts a cancel of order id that ended with events, the
-// order's status and err, as CountOrder counts an order. A cancel of an ID
-// the engine has not issued is not counted (D019).
-func (s *Server) CountCancel(id book.OrderID, events []book.Event, status engine.OrderStatus, err error) {
-	s.countCancel(id, cancelOutcome(engine.Result{Events: events, Status: status}, err))
 }
 
 func (s *Server) countCancel(id book.OrderID, out outcome) {
@@ -419,19 +414,25 @@ func query(w http.ResponseWriter, r *http.Request, names ...string) (url.Values,
 	return q, true
 }
 
-// pageLimit parses the query parameter limit, and writes the error if it is
-// out of range.
-func pageLimit(w http.ResponseWriter, q url.Values) (int, bool) {
-	v := q.Get("limit")
+// countParam parses a query parameter that is a number from 1 to most, and def
+// if it is left out. It writes the error, invalid_limit or invalid_depth, if it
+// is out of range.
+func countParam(w http.ResponseWriter, q url.Values, name string, def, most int) (int, bool) {
+	v := q.Get(name)
 	if v == "" {
-		return defaultPage, true
+		return def, true
 	}
 	n, err := strconv.Atoi(v)
-	if err != nil || n < 1 || n > maxPage {
-		writeError(w, http.StatusBadRequest, "invalid_limit", fmt.Sprintf("limit must be 1 to %d", maxPage))
+	if err != nil || n < 1 || n > most {
+		writeError(w, http.StatusBadRequest, "invalid_"+name, fmt.Sprintf("%s must be 1 to %d", name, most))
 		return 0, false
 	}
 	return n, true
+}
+
+// pageLimit is countParam for how many entries a page has.
+func pageLimit(w http.ResponseWriter, q url.Values) (int, bool) {
+	return countParam(w, q, "limit", defaultPage, maxPage)
 }
 
 func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
@@ -439,14 +440,9 @@ func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	depth := defaultDepth
-	if v := q.Get("depth"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxDepth {
-			writeError(w, http.StatusBadRequest, "invalid_depth", fmt.Sprintf("depth must be 1 to %d", maxDepth))
-			return
-		}
-		depth = n
+	depth, ok := countParam(w, q, "depth", defaultDepth, maxDepth)
+	if !ok {
+		return
 	}
 	symbol := r.PathValue("symbol")
 	d, err := s.eng.Depth(r.Context(), symbol, depth)
