@@ -379,6 +379,7 @@ func TestFollowAcrossRestarts(t *testing.T) {
 	for i := range 6 {
 		readers = append(readers, &reader{Account(1 + i%3), map[string]Place{}, map[string][]AccountEvent{}})
 	}
+	never := func(*reader) bool { return false }
 	for part := range 5 {
 		e, err := New(cfg)
 		if err != nil {
@@ -393,13 +394,14 @@ func TestFollowAcrossRestarts(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		read := func(i int) {
+		// read takes the news of a reader until it has all, or none has come for so long.
+		read := func(i int, wait time.Duration, all func(*reader) bool) {
 			r := readers[i]
-			for done := false; !done; {
-				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			for !all(r) {
+				ctx, cancel := context.WithTimeout(t.Context(), wait)
 				n, err := followers[i].Next(ctx)
 				cancel()
-				if done = errors.Is(err, context.DeadlineExceeded); done {
+				if errors.Is(err, context.DeadlineExceeded) {
 					break
 				}
 				if err != nil || n.Lost != nil {
@@ -420,12 +422,15 @@ func TestFollowAcrossRestarts(t *testing.T) {
 				}
 			}
 			for i := range 3 { // the others only read after the last part
-				read(i)
+				read(i, 20*time.Millisecond, never)
 			}
 		}
 		if part == 4 {
 			for i := range readers {
-				read(i)
+				read(i, 30*time.Second, func(r *reader) bool {
+					return len(r.got["A"]) >= len(models[0].events[r.account]) && len(r.got["B"]) >= len(models[1].events[r.account])
+				})
+				read(i, 20*time.Millisecond, never) // and nothing more
 			}
 		}
 		waitSnapshots(t, e)
