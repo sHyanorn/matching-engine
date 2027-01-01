@@ -1,4 +1,4 @@
-commit: bcc3264645ac2d954e49bedfecdc826ea7078f3a
+commit: 6d66c3bbb20fc7bcaa726a799fe2aaf1cae72310
 nginx version: nginx/1.30.9
 Linux 6.18.44-fc-v5796 x86_64
 13 ms

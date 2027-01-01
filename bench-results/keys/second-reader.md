@@ -2,13 +2,13 @@
 
 They attacked the reload of keys and `docs/tls` with programs of their own, which are not in this repository. These are their figures as they gave them.
 
-On commit caafd10, before the corrections of [D145](../../docs/DECISIONS.md):
+On commit 8fa5ed2, before the corrections of [D145](../../docs/DECISIONS.md):
 
 - A removed key got nothing after the answer in 840 rounds with about 3.07 million answers, nor in 500 rounds and 180,000 aimed requests on an engine with pauses. What it could do all the same is in the [README](README.md#what-a-removed-key-can-still-do-d145).
 - None of 85,210 reloads made a request with a good key fail. After 10,000 reloads and 15,000 connections the engine was back at 16 goroutines.
 - nginx was restarted 12 times and killed 68 times under about 286,000 requests: no order was done twice, and none that was answered with 200 was lost. 2 of 383 amends that got a 502 had been done.
 
-On commit 9854519, after them:
+On commit f422344, after them:
 
 | What | Result |
 |---|---|

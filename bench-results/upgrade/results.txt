@@ -1,4 +1,4 @@
-# v0.4.0, 09270c9 (v0.5.0), e13775a (0.6.0) and 7f6c108 (0.7.0)
+# v0.4.0, 09270c9 (v0.5.0), c728dc2 (0.6.0) and 68e51e2 (0.7.0)
 v0.4.0 without stops (284 trades, 0 parked, snapshots [3], SIGKILL) -> v0.4.0: opened, ok; snapshots [3] at the end
   back to v0.4.0 after v0.5.0, snapshots [4]: refused, ok: AAA.00000000000000a5.snap: engine: snapshot version 4, this engine reads 1 to 3
   back to v0.4.0 after v0.5.0, snapshots [4]: refused, ok: AAA.00000000000000ee.snap: engine: snapshot version 4, this engine reads 1 to 3

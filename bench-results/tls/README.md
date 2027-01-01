@@ -4,7 +4,7 @@ What an order costs when keys and orders do not cross the network in clear, thro
 
 ## What an order costs
 
-`run.sh OUT` starts the proxies on one machine and times them in turns. `ways/main.go` says what is timed. The engine's own TLS was a prototype of 49 lines, which is not kept: commit 4b09eaf has it, with the script as it was for the run below.
+`run.sh OUT` starts the proxies on one machine and times them in turns. `ways/main.go` says what is timed. The engine's own TLS was a prototype of 49 lines, which is not kept: commit 0130fed has it, with the script as it was for the run below.
 
 Ten rounds in turns on 2026-12-30 on a cloud VM with 4 vCPUs (`out/ways.txt`, `out/env.txt`). Median of an order on one connection, the ratio to the way in clear within one round with its range, and the CPU time of all server processes for an order with 16 connections:
 

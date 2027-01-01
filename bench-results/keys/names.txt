@@ -1,4 +1,4 @@
-commit: 7b8d70b4cd66223e8b2145dca66a681031f56055, Linux 6.18.44-fc-v5796 x86_64, 4 logical CPUs, 40 rounds in turns, median and range
+commit: 5b0473b9af34fef9c8fbc064bf8623ddb948ee36, Linux 6.18.44-fc-v5796 x86_64, 4 logical CPUs, 40 rounds in turns, median and range
 1 symbols, 20 accounts: before 0.22 ms (0.14 to 0.53)
 1 symbols, 20 accounts: now 0.23 ms (0.16 to 0.35)
 1 symbols, 20 accounts: now takes 0.01 ms more (-0.20 to 0.10), ratio 1.03 (0.56 to 1.47)

@@ -4,7 +4,7 @@
 On Linux, from a clone of this repository with its history: how long the
 operator waits for the answer to a reload of the keys that names the accounts
 with orders and no key (D162, "now", the commit checked out), and for that of
-dcc6c07, which reads no symbol ("before"). Each account has one order open on
+d1ed6dd, which reads no symbol ("before"). Each account has one order open on
 each symbol, all but the last one have a key, and the file does not change. Two
 engines run on copies of one directory and are asked in turns. It takes about a
 minute.
@@ -22,7 +22,7 @@ import tempfile
 import threading
 import time
 
-BEFORE = "dcc6c073e72c2841449c327b838fed50f0a0efb9"
+BEFORE = "d1ed6dd476d0f2f7e85ff982ced48162eb1e36af"
 CASES = [(1, 20), (100, 20), (1000, 20), (1, 10000)]  # symbols, accounts
 PORT = 18200
 

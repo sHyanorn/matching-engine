@@ -1,4 +1,4 @@
-# commit f650bcd, 4 CPUs, 5 processes
+# commit 148f74f, 4 CPUs, 5 processes
 # seed result comparisons after_messages trades sides subscriptions network_cut network_dead client_killed engine_killed logs_cut restored backup symbol_away triggers parked snapshots key_changed
 41 passed 16 6 2850 2845 41 3 4 3 1 9 2 8 5 197 4950 150 1
 42 passed 16 7 3009 2591 43 2 3 4 4 10 1 7 3 202 3550 150 4

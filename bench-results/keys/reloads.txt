@@ -1,4 +1,4 @@
-commit: 1fecfcb1b038c52c56df3c7999b61af28383e462, Linux 6.18.44-fc-v5796 x86_64, 4 logical CPUs
+commit: 58c8585df3052ea3c70d4024629909b625d137a5, Linux 6.18.44-fc-v5796 x86_64, 4 logical CPUs
 1 symbols, 0 open orders: the reload answered after 1.5, 1.1, 0.9, 1.0, 1.6 ms
 1 symbols, 1000 open orders: the reload answered after 15.7, 14.0, 13.6, 5.7, 8.0 ms
 1 symbols, 100000 open orders: the reload answered after 191.7, 171.5, 162.1, 171.1, 177.0 ms

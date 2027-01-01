@@ -16,9 +16,9 @@ with 4 CPUs (Intel Xeon @ 2.30GHz).
 
 ## What an order costs once keys can be read again (D147)
 
-`orders-75446d0/orders.txt`: 60 rounds in turns of `orders.sh` on 2026-12-31,
+`orders-681f968/orders.txt`: 60 rounds in turns of `orders.sh` on 2026-12-31,
 on a cloud VM with 4 vCPUs. The median over the rounds of the ratio to the
-engine before (04e989d), with its range. `same` is a second copy of that
+engine before (49d8f11), with its range. `same` is a second copy of that
 engine, and says how much of a ratio is noise.
 
 | | p50 on one connection | CPU time with 16 |
@@ -31,7 +31,7 @@ engine, and says how much of a ratio is noise.
 All four are within the line of 1.02. An order took 130 µs over HTTP and 56 µs
 over OE1.
 
-**After D160 to D162 the line fails.** `orders-aa06218-60` is the run that
+**After D160 to D162 the line fails.** `orders-6f073c0-60` is the run that
 judges it, on 2026-12-31 on another VM with 4 vCPUs:
 
 | | p50 on one connection | CPU time with 16 |
@@ -42,14 +42,14 @@ judges it, on 2026-12-31 on another VM with 4 vCPUs:
 | OE1, same | 1.006 (0.885 to 1.132) | 1.012 (0.831 to 1.173) |
 
 The 95% interval of the 1.024 is 0.990 to 1.042, and that of the second copy
-0.985 to 1.009. `orders.py orders-aa06218-60/orders.txt` works them out from
+0.985 to 1.009. `orders.py orders-6f073c0-60/orders.txt` works them out from
 the rounds, which are rounded there, so a median can differ by 0.001.
 
-`orders-7b8d70b-30` and `orders-69579e4-60` came before it and judge nothing.
+`orders-5b0473b-30` and `orders-987761e-60` came before it and judge nothing.
 The second copy had 1.026 and 1.031 for the p50 over HTTP, and the rule allows
 1.02. The CPU time over HTTP was 1.006 and 1.004 in them.
 
-`orders-60` is the same run on commit 17e30e5, before each frame of OE1 used
+`orders-60` is the same run on commit ec4b47e, before each frame of OE1 used
 the pass and before a stream did: 0.994 and 0.999 over HTTP, 1.006 and 0.996
 over OE1.
 
@@ -63,7 +63,7 @@ run 16 minutes of quiet connections were measured on the same machine.
 ## What a reload takes to name the accounts without a key (D162)
 
 `names.txt`: the answer to a reload with a file that did not change, 40 rounds
-of `names.py` on 2026-12-31, on a cloud VM with 4 vCPUs. `Before` is dcc6c07,
+of `names.py` on 2026-12-31, on a cloud VM with 4 vCPUs. `Before` is d1ed6dd,
 which reads no symbol for it. The medians, and the median and range of the
 difference in a round:
 
@@ -82,12 +82,12 @@ on it an order waits for a part of the last figure.
 `attack.txt`: 300 keys, each used in nine ways at once while the operator
 removes it (`attack.sh`, `attack/main.go`). Two more ways have the engine cancel
 (`attack/cancel.go`), and one takes a session of OE1 from its owner
-(`attack/takeover.go`). `attack-caafd10.txt` is the same attack on the version
+(`attack/takeover.go`). `attack-8fa5ed2.txt` is the same attack on the version
 that a second reader broke. The two files with `delays` have 150 keys, on
 engines that pause where a reload could fall between a look at the key and
 what is done with it (`delays.py`).
 
-| After the answer to the reload | Now | caafd10 | Now, with pauses | caafd10, with pauses |
+| After the answer to the reload | Now | 8fa5ed2 | Now, with pauses | 8fa5ed2, with pauses |
 |---|---|---|---|---|
 | What the nine ways got done | nothing | nothing, but see below | nothing | nothing |
 | Orders over OE1 that were in the queue by then | 5,503, the last one 1.10 ms after it | 16,395, 4.17 ms | 0 | 1, 0.30 ms |
@@ -100,13 +100,13 @@ what is done with it (`delays.py`).
 
 - The orders in the queue differ from run to run. In other runs of this version
   the last one was done up to 4.27 ms after the answer.
-- In caafd10 the engine told the attacker of two events of such orders before it
+- In 8fa5ed2 the engine told the attacker of two events of such orders before it
   had closed the connection. That can happen now too.
 - Half of the clients that took nothing had sent so much that the engine was
   closing their streams before the key was removed. The last lines of each file
   have the reasons, `key_removed` and `slow_consumer_bytes`.
 
-The last five rows are what the second reader looked for in caafd10 and found.
+The last five rows are what the second reader looked for in 8fa5ed2 and found.
 [`second-reader.md`](second-reader.md) has what they measured themselves, there
 and after the corrections.
 
@@ -120,7 +120,7 @@ new keys are in effect before, and only the answer waits.
 | 100,000 | 162 to 192 ms | 147 to 221 ms |
 
 The nine ways on engines with one fault planted in each
-(`checks/removed-*.diff` on commit 670b984, and the output beside it), 300 keys
+(`checks/removed-*.diff` on commit 0455312, and the output beside it), 300 keys
 for the last one and 50 for the others:
 
 | Fault | What the attack found | Tests that fail |

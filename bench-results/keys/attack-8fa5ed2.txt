@@ -1,4 +1,4 @@
-commit: caafd1069155720da67aba712701e5acf0abd754, Linux 6.18.44-fc-v5796 x86_64, 4 logical CPUs
+commit: 8fa5ed2791d02a5ec3be3e0dba49628e463708bd, Linux 6.18.44-fc-v5796 x86_64, 4 logical CPUs
 300 keys removed
 way                                              tries   done      late
 orders over HTTP                                 41233      0  18.29 ms

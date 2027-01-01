@@ -1,4 +1,4 @@
-commit: 043b0fe5c2a8af1f6acdd5b1b7c250a9a7807a29
+commit: 686317312ce4fc4d64f398b77ca3a85cde6181da
 nginx version: nginx/1.30.9
 Linux 6.18.44-fc-v5796 x86_64
 nginx -s reload: answers again after 319 ms

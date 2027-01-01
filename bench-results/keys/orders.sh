@@ -3,7 +3,7 @@
 #
 # On Linux, from a clone of this repository with its history: times orders
 # over HTTP and OE1 on the engine before the keys could be read again
-# (04e989d, "before", and "same", a second one of it) and on the commit
+# (49d8f11, "before", and "same", a second one of it) and on the commit
 # checked out ("now"), in turns within one run (../tls/ways). The rule for the
 # figures is in D147. 30 rounds take about three minutes.
 set -euo pipefail
@@ -18,7 +18,7 @@ finish() {
 	rm -rf "$tmp"
 }
 trap finish EXIT
-git -C "$here" worktree add --quiet --detach "$tmp/src" 04e989d70b02a434fce6772d109d514d1d398e11
+git -C "$here" worktree add --quiet --detach "$tmp/src" 49d8f1153a06b573525f94ad710dfaf3618901d8
 (cd "$tmp/src" && go build -o "$tmp/before" ./cmd/engine)
 cp "$tmp/before" "$tmp/same"
 (cd "$here" && go build -o "$tmp/now" ../../cmd/engine && go build -o "$tmp/ways" ../tls/ways)

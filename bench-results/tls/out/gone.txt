@@ -1,4 +1,4 @@
-commit: a4a4a968cc1dc12ebd713f1e31123f5586ae515b
+commit: 96d696992a1cea9df971eba7837e039182742595
 nginx version: nginx/1.30.9
 Linux 6.18.44-fc-v5796 x86_64
 without nginx: the engine still counts 0 of 1 streams after 152 s
