@@ -188,7 +188,7 @@ What was answered after the backup is gone. Its trade numbers can be given out a
 
 **Store the trades yourself,** with [the loop](API.md#get-v1operatortradessymbolafter117wait30) that runs from the first start on. An account that traded before v0.5.0 [asks you for its position](API.md#your-own-orders-and-fills), which is what it has bought less what it has sold in all of them. One that was away too long asks for its fills.
 
-**If the operator reads the trades to settle them,** the last of them are settled and no longer in the engine, and new trades take their numbers. Look back through your stored trades of each symbol for the last one that the engine has too, with the same `ts` and the same two order IDs, and go on after it. The stored ones behind it stay settled. Whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it. Whoever goes on after the engine's `last_trade_id` misses those that clients have made since the start.
+**If the operator reads the trades to settle them,** the last of them are settled and no longer in the engine, and new trades take their numbers. Look back through your stored trades of each symbol for the last one that the engine has too, with the same `ts` and the same two order IDs, and go on after it, or from 0 if it has none of them. The stored ones behind it stay settled. Whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it. Whoever goes on after the engine's `last_trade_id` misses those that clients have made since the start.
 
 ### To another machine
 
@@ -422,7 +422,10 @@ Your engine has run in a container of its own, by the commands of the [README](.
 
 **All clients change their address at that moment,** to `https://` and `wss://`, as port 8080 is no longer open. Programs on this machine can change one by one: add `"127.0.0.1:8080:8080"` to the engine's `ports` and take it out when the last one has changed.
 
-From then on the engine's container is called `venue-engine-1`. Write that in place of `matching-engine` in the commands of this manual, as in [that for a backup](#backup-and-restore). For new flags or another version change `compose.yaml` and run `docker compose up -d --wait`, [after a copy of the data](#upgrading) where that is needed.
+From then on the engine's container is called `venue-engine-1`. Write that in place of `matching-engine` in the commands that look, copy or restart, such as `docker logs`, `docker cp` and [the one for a backup](#backup-and-restore). **Do not use those that start a new container.** `compose.yaml` does that here:
+
+- **New flags or a newer version:** change `command` or `image` and run `docker compose up -d --wait`. Where the version [needs a copy of the data](#upgrading) first, run `docker stop -t 35 venue-engine-1` and the `docker run` with `cp` before you change the file.
+- **To restore a backup or go back to a copy:** run only the `docker run` with `cp` of [a restore](#backup-and-restore), and nothing if you have the copy already. Then write the volume that has the data in `compose.yaml`, such as `data: {external: true, name: me-data-2}`, and for an older version its image, and run `docker compose up -d --wait`. If the old name stays there, the engine starts on the old orders again, without a warning.
 
 ### While it runs
 
