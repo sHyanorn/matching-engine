@@ -30,16 +30,11 @@ var (
 func putOnDisk(dir string, symbols []string, files []symbolFiles, logger *slog.Logger, trace tracer) error {
 	var paths []string
 	for i, s := range symbols {
-		f, covered := files[i], uint64(0)
-		if n := len(f.snaps); n > 0 {
-			covered = f.snaps[n-1]
+		_, after := files[i].newest()
+		for _, first := range after {
+			paths = append(paths, segPath(dir, s, first))
 		}
-		for _, first := range f.segs {
-			if first > covered {
-				paths = append(paths, segPath(dir, s, first))
-			}
-		}
-		if f.next {
+		if files[i].next {
 			paths = append(paths, nextPath(dir, s))
 		}
 	}

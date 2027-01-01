@@ -25,7 +25,7 @@ type snapshotter struct {
 	layout  idLayout
 	limits  Config // History, Trades and ClientIDRetention
 	logger  *slog.Logger
-	places  chan struct{} // the engine's fsync places (D068)
+	places  syncPlaces // the engine's
 	remove  func(path string) error
 	onSnap  func(symbol string, covered uint64, err error)
 	trace   tracer // see Config.trace
@@ -61,7 +61,7 @@ type snapState struct {
 // errAborted is how a snapshot that close dropped ends.
 var errAborted = errors.New("engine: snapshot dropped at close")
 
-func newSnapshotter(dir string, layout idLayout, symbols []string, cfg Config, places chan struct{}) *snapshotter {
+func newSnapshotter(dir string, layout idLayout, symbols []string, cfg Config, places syncPlaces) *snapshotter {
 	return &snapshotter{
 		dir:       dir,
 		layout:    layout,
@@ -99,9 +99,13 @@ func (s *snapshotter) opened(i int, covered uint64, segs []uint64) {
 // opened queued.
 func (s *snapshotter) start() {
 	go s.run()
+	s.signal()
+}
+
+func (s *snapshotter) signal() {
 	select {
 	case s.wake <- struct{}{}:
-	default: // a seal has woken it already
+	default: // it is woken already
 	}
 }
 
@@ -118,10 +122,7 @@ func (s *snapshotter) sealed(i int, first, next uint64) {
 		s.queue = append(s.queue, i)
 	}
 	s.mu.Unlock()
-	select {
-	case s.wake <- struct{}{}:
-	default: // the snapshotter is woken already
-	}
+	s.signal()
 }
 
 // err returns why symbol i's last snapshot failed, or nil.
@@ -263,31 +264,17 @@ func (s *snapshotter) replaySealed(m *market, path string, i int, first uint64) 
 		return 0, err
 	}
 	defer func() { _ = f.Close() }() // opened for reading
-	info, err := f.Stat()
-	if err != nil {
-		return 0, err
-	}
-	h, err := readSegHeader(f, s.symbols[i], i, first)
-	if err != nil {
-		return 0, err
-	}
-	if h.layout != s.layout {
-		return 0, fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", h.layout, s.layout)
-	}
-	good, torn, err := readRecords(f, h.size, info.Size(), func(rec logRecord) error {
+	_, good, tail, err := readSegment(f, s.symbols[i], i, s.layout, first, func(rec logRecord) error {
 		if s.abort.Load() {
 			return errAborted
 		}
 		n++
 		return m.replay(rec, nil)
 	})
-	switch {
-	case err != nil:
-		return 0, err
-	case torn:
-		return 0, fmt.Errorf("%w: a torn record at offset %d in a sealed segment", ErrCorruptLog, good)
+	if err == nil && tail > 0 {
+		err = fmt.Errorf("%w: a torn record at offset %d in a sealed segment", ErrCorruptLog, good)
 	}
-	return n, nil
+	return n, err
 }
 
 // write writes snapshot b to a temporary file, fsyncs it, renames it to
@@ -295,7 +282,7 @@ func (s *snapshotter) replaySealed(m *market, path string, i int, first uint64) 
 // removes the temporary file.
 func (s *snapshotter) write(path string, b []byte) error {
 	tmp := path + ".tmp"
-	err := s.withPlace(func() error { return s.trace.step("fsync", tmp, s.writeFile(tmp, b)) })
+	err := s.places.hold(func() error { return s.trace.step("fsync", tmp, s.writeFile(tmp, b)) })
 	if err == nil && s.abort.Load() {
 		err = errAborted
 	}
@@ -306,7 +293,7 @@ func (s *snapshotter) write(path string, b []byte) error {
 		_ = os.Remove(tmp) // err is the one to report
 		return err
 	}
-	return s.withPlace(func() error { return s.trace.step("syncdir", s.dir, syncDir(s.dir)) })
+	return s.places.hold(func() error { return s.trace.step("syncdir", s.dir, syncDir(s.dir)) })
 }
 
 // removeFiles removes the files at paths, which durable snapshots cover,
@@ -320,10 +307,4 @@ func (s *snapshotter) removeFiles(paths []string) (left []string, err error) {
 		}
 	}
 	return left, errors.Join(errs...)
-}
-
-func (s *snapshotter) withPlace(f func() error) error {
-	s.places <- struct{}{}
-	defer func() { <-s.places }()
-	return f()
 }

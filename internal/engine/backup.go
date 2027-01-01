@@ -261,15 +261,12 @@ func closeFiles(files []openFile) {
 // snapshot and the segments after that.
 func startFiles(symbol string, files symbolFiles) []string {
 	names := []string{logPath("", symbol), nextPath("", symbol)}
-	var covered uint64
-	if n := len(files.snaps); n > 0 {
-		covered = files.snaps[n-1]
+	covered, after := files.newest()
+	if covered > 0 {
 		names = append(names, snapPath("", symbol, covered))
 	}
-	for _, first := range files.segs {
-		if first > covered {
-			names = append(names, segPath("", symbol, first))
-		}
+	for _, first := range after {
+		names = append(names, segPath("", symbol, first))
 	}
 	return names
 }
@@ -317,7 +314,7 @@ func copySymbol(i int, files []openFile, layout idLayout, cfg Config, info *Back
 			copied.segs = append(copied.segs, n)
 		}
 	}
-	m, covered, _, err := openMarket(cfg.DataDir, cfg.Symbols[i], i, layout, copied, cfg, make(chan struct{}, 1), newClientIDs(0))
+	m, covered, _, err := openMarket(cfg.DataDir, cfg.Symbols[i], i, layout, copied, cfg, make(syncPlaces, 1), newClientIDs(0))
 	if err != nil {
 		return fmt.Errorf("engine: no start is possible from the copy: %w", err)
 	}

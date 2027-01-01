@@ -72,9 +72,7 @@ type cmdLog struct {
 	failure atomic.Pointer[error] // the first failure (wraps ErrLogFailed)
 	unread  bool                  // the last write failed and could not be read back: the log may hold more of it
 
-	// places holds one token per fsync in progress in the engine: an fsync
-	// takes a place first, so at most cap(places) run at once (D068).
-	places chan struct{}
+	places syncPlaces // the engine's
 
 	// rounds has the log fsynced at intervals: rounds that many logs share,
 	// or else some of its own, which close stops. It is nil if every batch
@@ -180,6 +178,17 @@ type sealJob struct {
 // holds an OS thread while it runs, and a Go process ends past 10,000.
 const maxSyncs = 32
 
+// syncPlaces holds one token for each fsync in progress in an engine: an
+// fsync takes a place first, so at most cap(places) run at once (D068).
+type syncPlaces chan struct{}
+
+// hold runs f, an fsync, once it has a place.
+func (p syncPlaces) hold(f func() error) error {
+	p <- struct{}{}
+	defer func() { <-p }()
+	return f()
+}
+
 // The default segment size keeps the bytes of every symbol's unsealed
 // segment under 1 GiB in all (D072).
 const (
@@ -214,6 +223,20 @@ type symbolFiles struct {
 	snaps []uint64
 	temps []string
 	next  bool
+}
+
+// newest returns how many records the newest snapshot covers, 0 if there is
+// none, and the segments after it.
+func (f symbolFiles) newest() (covered uint64, after []uint64) {
+	if n := len(f.snaps); n > 0 {
+		covered = f.snaps[n-1]
+	}
+	for i, first := range f.segs {
+		if first > covered {
+			return covered, f.segs[i:]
+		}
+	}
+	return covered, nil
 }
 
 // scanDir lists dir once and returns the files of each of symbols. It
@@ -400,7 +423,7 @@ func prepareLogs(dir string, symbols []string, layout idLayout, files []symbolFi
 			return nil, nil, noSegment(dir, s)
 		case !f.log:
 		case h.layout != layout:
-			return nil, nil, fmt.Errorf("%s: engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", path, h.layout, layout)
+			return nil, nil, fmt.Errorf("%s: %w", path, layoutError(h.layout, layout))
 		case h.version < segVersion && len(f.segs)+len(f.snaps) > 0 && !linked(dir, s, f):
 			return nil, nil, fmt.Errorf("%s: %w: a log of version %d beside segments", path, ErrCorruptLog, h.version)
 		case h.version < segVersion:
@@ -531,24 +554,10 @@ func createLogs(dir string, paths []string, headers [][]byte, trace tracer) ([]s
 	return created, trace.step("syncdir", dir, syncDir(dir))
 }
 
-// inParallel calls f with 0 to n-1, maxSyncs calls at a time, and returns
-// their errors.
+// inParallel is each for an f that can fail. It returns the errors.
 func inParallel(n int, f func(i int) error) error {
 	errs := make([]error, n)
-	next := make(chan int)
-	var wg sync.WaitGroup
-	for range min(maxSyncs, n) {
-		wg.Go(func() {
-			for i := range next {
-				errs[i] = f(i)
-			}
-		})
-	}
-	for i := range n {
-		next <- i
-	}
-	close(next)
-	wg.Wait()
+	each(n, func(i int) { errs[i] = f(i) })
 	return errors.Join(errs...)
 }
 
@@ -594,7 +603,7 @@ func writeFileSync(path string, data []byte) error {
 // record after the segments, it is named and replayed as the last segment;
 // otherwise it is removed (D072). The log it returns appends to the last
 // segment, and segs gains the segment named.
-func openLog(dir, symbol string, index int, layout idLayout, covered uint64, segs []uint64, next bool, cfg Config, places chan struct{}, apply func(logRecord) error) (*cmdLog, []uint64, error) {
+func openLog(dir, symbol string, index int, layout idLayout, covered uint64, segs []uint64, next bool, cfg Config, places syncPlaces, apply func(logRecord) error) (*cmdLog, []uint64, error) {
 	l := &cmdLog{
 		dir:        dir,
 		symbol:     symbol,
@@ -713,26 +722,42 @@ func (l *cmdLog) takeNext(apply func(logRecord) error) (bool, error) {
 	return true, nil
 }
 
+// readSegment reads segment f, whose first record is first, from its header
+// to its end, and hands every record to apply. It returns the header, the
+// offset past the last good record and how many bytes of a torn tail follow.
+func readSegment(f *os.File, symbol string, index int, layout idLayout, first uint64, apply func(logRecord) error) (h logHeader, good, tail int64, err error) {
+	info, err := f.Stat()
+	if err != nil {
+		return h, 0, 0, err
+	}
+	if h, err = readSegHeader(f, symbol, index, first); err != nil {
+		return h, 0, 0, err
+	}
+	if h.layout != layout {
+		return h, 0, 0, layoutError(h.layout, layout)
+	}
+	good, torn, err := readRecords(f, h.size, info.Size(), apply)
+	if torn {
+		tail = info.Size() - good
+	}
+	return h, good, tail, err
+}
+
+// layoutError is the refusal of a log or segment whose order IDs have the
+// layout got, where the data directory's first log has want.
+func layoutError(got, want idLayout) error {
+	return fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", got, want)
+}
+
 // replaySegment reads segment f from its header to its end and returns its
 // size and version, leaving it positioned for appending. A torn tail is
 // truncated if the segment is the last.
 func replaySegment(f *os.File, symbol string, index int, layout idLayout, first uint64, last bool, logger *slog.Logger, apply func(logRecord) error) (size int64, version uint16, err error) {
-	info, err := f.Stat()
+	h, good, tail, err := readSegment(f, symbol, index, layout, first, apply)
 	if err != nil {
 		return 0, 0, err
 	}
-	h, err := readSegHeader(f, symbol, index, first)
-	if err != nil {
-		return 0, 0, err
-	}
-	if h.layout != layout {
-		return 0, 0, fmt.Errorf("engine: command log has order IDs with the symbol in %d bits, the data directory's first log in %d", h.layout, layout)
-	}
-	good, torn, err := readRecords(f, h.size, info.Size(), apply)
-	if err != nil {
-		return 0, 0, err
-	}
-	if torn {
+	if tail > 0 {
 		if !last {
 			return 0, 0, fmt.Errorf("%w: a torn record at offset %d in a segment that another follows", ErrCorruptLog, good)
 		}
@@ -742,7 +767,7 @@ func replaySegment(f *os.File, symbol string, index int, layout idLayout, first 
 		if err := f.Sync(); err != nil {
 			return 0, 0, err
 		}
-		logger.Warn("dropped a torn tail from the command log", "symbol", symbol, "bytes", info.Size()-good)
+		logger.Warn("dropped a torn tail from the command log", "symbol", symbol, "bytes", tail)
 	}
 	// Writes go on at the end, after the last good record.
 	_, err = f.Seek(0, io.SeekEnd)
@@ -905,9 +930,9 @@ func (l *cmdLog) begin() error {
 	first := l.records + 1
 	path := segPath(l.dir, l.symbol, first)
 	header := appendSegHeader(nil, l.symbol, l.index, l.layout, first)
-	err := l.trace.step("create", path, l.withPlace(func() error { return createLog(path, header) }))
+	err := l.trace.step("create", path, l.places.hold(func() error { return createLog(path, header) }))
 	if err == nil {
-		err = l.trace.step("syncdir", l.dir, l.withPlace(func() error { return syncDir(l.dir) }))
+		err = l.trace.step("syncdir", l.dir, l.places.hold(func() error { return syncDir(l.dir) }))
 	}
 	if err != nil {
 		return err
@@ -958,7 +983,7 @@ func (l *cmdLog) renew() (undo func() error, err error) {
 // thread while it runs (D068).
 func (l *cmdLog) finishSeal(job *sealJob) error {
 	l.hfile = job.file
-	err := l.withPlace(func() error {
+	err := l.places.hold(func() error {
 		err := l.trace.step("fsync", segPath(l.dir, l.symbol, job.first), l.syncFile(job.old))
 		err = errors.Join(err, job.old.Close())
 		if err == nil && l.lost {
@@ -987,7 +1012,7 @@ func (l *cmdLog) finishSeal(job *sealJob) error {
 // is there. It opens the file through an os.Root, which on Windows opens a
 // file that can be renamed while open, as finishSeal renames it.
 func (l *cmdLog) createNext() error {
-	return l.withPlace(func() error {
+	return l.places.hold(func() error {
 		r, err := os.OpenRoot(l.dir)
 		if err != nil {
 			return err
@@ -1076,7 +1101,7 @@ func (l *cmdLog) writeAhead() {
 
 // fsync flushes segment f, once it has a place.
 func (l *cmdLog) fsync(f logFile) error {
-	return l.withPlace(func() error { return l.syncFile(f) })
+	return l.places.hold(func() error { return l.syncFile(f) })
 }
 
 // syncFile flushes segment f and reports how long the flush took. The
@@ -1088,13 +1113,6 @@ func (l *cmdLog) syncFile(f logFile) error {
 		l.onSync(l.symbol, time.Since(start))
 	}
 	return err
-}
-
-// withPlace runs f, an fsync, once it has a place.
-func (l *cmdLog) withPlace(f func() error) error {
-	l.places <- struct{}{}
-	defer func() { <-l.places }()
-	return f()
 }
 
 // fail records the first failed write or fsync. It is safe to call from any
@@ -1133,7 +1151,7 @@ func (l *cmdLog) close() error {
 	}
 	err := l.file.Close()
 	if l.next.Load() == nextReady {
-		err = errors.Join(err, l.withPlace(func() error {
+		err = errors.Join(err, l.places.hold(func() error {
 			return errors.Join(l.nextFile.Close(), os.Remove(nextPath(l.dir, l.symbol)))
 		}))
 	}

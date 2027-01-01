@@ -80,26 +80,26 @@ func (r *rounds) run() {
 		logs, r.due = r.due, logs[:0]
 		r.mu.Unlock()
 		if len(logs) > 1 {
-			each(logs, (*cmdLog).writeAhead)
+			each(len(logs), func(i int) { logs[i].writeAhead() })
 		}
-		each(logs, func(l *cmdLog) {
-			l.unsynced.Store(false) // before the turn reads mark: a later write is for the next round
-			l.turn()
+		each(len(logs), func(i int) {
+			logs[i].unsynced.Store(false) // before the turn reads mark: a later write is for the next round
+			logs[i].turn()
 		})
 		clear(logs)
 	}
 }
 
-// each calls do on each of logs, on up to maxSyncs goroutines.
-func each(logs []*cmdLog, do func(*cmdLog)) {
+// each calls do with 0 to n-1, on up to maxSyncs goroutines.
+func each(n int, do func(i int)) {
 	var next atomic.Int64
 	work := func() {
-		for i := next.Add(1); i <= int64(len(logs)); i = next.Add(1) {
-			do(logs[i-1])
+		for i := next.Add(1); i <= int64(n); i = next.Add(1) {
+			do(int(i - 1))
 		}
 	}
 	var wg sync.WaitGroup
-	for range min(maxSyncs, len(logs)) - 1 {
+	for range min(maxSyncs, n) - 1 {
 		wg.Go(work)
 	}
 	work()

@@ -544,7 +544,7 @@ func New(cfg Config) (*Engine, error) {
 	for _, path := range created {
 		isNew[path] = true
 	}
-	places := make(chan struct{}, maxSyncs)
+	places := make(syncPlaces, maxSyncs)
 	e.snaps = newSnapshotter(cfg.DataDir, e.layout, cfg.Symbols, cfg, places)
 	var maxCounter, replayed uint64
 	var open int
