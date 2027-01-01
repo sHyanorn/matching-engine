@@ -44,11 +44,14 @@ func (s *Server) operator(h http.HandlerFunc) http.HandlerFunc {
 // each with both accounts, once they are on disk (D091). With none yet it
 // waits for one for the seconds of its wait parameter.
 func (s *Server) settledTrades(w http.ResponseWriter, r *http.Request) {
-	limit, ok := pageLimit(w, r)
+	q, ok := query(w, r, "after", "limit", "wait")
 	if !ok {
 		return
 	}
-	q := r.URL.Query()
+	limit, ok := pageLimit(w, q)
+	if !ok {
+		return
+	}
 	after, err := strconv.ParseUint(q.Get("after"), 10, 64)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_after", "after must be the trade_id of the last trade you have, or 0 for none")

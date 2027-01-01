@@ -2,15 +2,19 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sHyanorn/matching-engine/book"
 	"github.com/sHyanorn/matching-engine/internal/engine"
@@ -32,6 +36,10 @@ var (
 func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
 	var req orderRequest
 	if !decodeBody(w, r, &req, orderFields) {
+		return
+	}
+	if strings.ContainsRune(req.ClientID, utf8.RuneError) { // what JSON cannot say becomes one, so two client_ids can look the same
+		writeError(w, http.StatusBadRequest, "invalid_client_id", "client_id must be UTF-8 text without U+FFFD")
 		return
 	}
 	// Unknown names stay zero, and validation reports them (D008).
@@ -286,6 +294,9 @@ func (s *Server) countCancel(id book.OrderID, out outcome) {
 }
 
 func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, account engine.Account) {
+	if _, ok := query(w, r); !ok {
+		return
+	}
 	id, ok := pathOrderID(w, r)
 	if !ok {
 		return
@@ -307,11 +318,14 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, account engine
 // last order of the page by its symbol and the Seq of the event that rested
 // it: a place that outlives the order and a restart (D077).
 func (s *Server) listOrders(w http.ResponseWriter, r *http.Request, account engine.Account) {
-	limit, ok := pageLimit(w, r)
+	q, ok := query(w, r, "symbol", "limit", "after")
 	if !ok {
 		return
 	}
-	q := r.URL.Query()
+	limit, ok := pageLimit(w, q)
+	if !ok {
+		return
+	}
 	symbol, after := q.Get("symbol"), q.Get("after")
 	var afterSymbol string
 	var afterSeq uint64
@@ -344,7 +358,11 @@ func (s *Server) listOrders(w http.ResponseWriter, r *http.Request, account engi
 // names, or without one the newest. It never leaves a gap: if some of the
 // trades are no longer held it answers 410 with the oldest one that is.
 func (s *Server) getTrades(w http.ResponseWriter, r *http.Request) {
-	limit, ok := pageLimit(w, r)
+	q, ok := query(w, r, "after", "limit")
+	if !ok {
+		return
+	}
+	limit, ok := pageLimit(w, q)
 	if !ok {
 		return
 	}
@@ -352,10 +370,10 @@ func (s *Server) getTrades(w http.ResponseWriter, r *http.Request) {
 	var trades []engine.Trade
 	var last uint64
 	var err error
-	if q := r.URL.Query().Get("after"); q == "" {
+	if v := q.Get("after"); v == "" {
 		trades, last, err = s.eng.LastTrades(r.Context(), symbol, limit)
 	} else {
-		after, errParse := strconv.ParseUint(q, 10, 64)
+		after, errParse := strconv.ParseUint(v, 10, 64)
 		if errParse != nil {
 			writeError(w, http.StatusBadRequest, "invalid_after", "after must be a trade_id, or 0 for the first trade")
 			return
@@ -385,14 +403,33 @@ func (s *Server) writeTradesError(w http.ResponseWriter, err error) {
 	writeJSON(w, http.StatusGone, b)
 }
 
-// pageLimit parses the limit query parameter, and writes the error if it is
+// query returns the query parameters of r, and writes the error if there is
+// one that is not among names, or one twice: without the parameter the answer
+// would be that to another question (D195).
+func query(w http.ResponseWriter, r *http.Request, names ...string) (url.Values, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	for name, values := range q {
+		if !slices.Contains(names, name) {
+			err = fmt.Errorf("unknown parameter %q", name)
+		} else if len(values) > 1 {
+			err = fmt.Errorf("repeated parameter %q", name)
+		}
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("%v: this route takes %s", err, cmp.Or(strings.Join(names, ", "), "none")))
+		return nil, false
+	}
+	return q, true
+}
+
+// pageLimit parses the query parameter limit, and writes the error if it is
 // out of range.
-func pageLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
-	q := r.URL.Query().Get("limit")
-	if q == "" {
+func pageLimit(w http.ResponseWriter, q url.Values) (int, bool) {
+	v := q.Get("limit")
+	if v == "" {
 		return defaultPage, true
 	}
-	n, err := strconv.Atoi(q)
+	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 || n > maxPage {
 		writeError(w, http.StatusBadRequest, "invalid_limit", fmt.Sprintf("limit must be 1 to %d", maxPage))
 		return 0, false
@@ -401,9 +438,13 @@ func pageLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
 }
 
 func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
+	q, ok := query(w, r, "depth")
+	if !ok {
+		return
+	}
 	depth := defaultDepth
-	if q := r.URL.Query().Get("depth"); q != "" {
-		n, err := strconv.Atoi(q)
+	if v := q.Get("depth"); v != "" {
+		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > maxDepth {
 			writeError(w, http.StatusBadRequest, "invalid_depth", fmt.Sprintf("depth must be 1 to %d", maxDepth))
 			return

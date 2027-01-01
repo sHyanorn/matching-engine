@@ -100,7 +100,7 @@ func (e *testEnv) postAs(t *testing.T, key auth.Key, o order) orderReply {
 // openCount returns how many orders of key's account are open.
 func (e *testEnv) openCount(t *testing.T, key auth.Key) int {
 	t.Helper()
-	return len(e.openOrders(t, "Bearer "+key.String(), "?limit=1000"))
+	return len(e.openOrders(t, "Bearer "+key.String(), "limit=1000"))
 }
 
 // TestOrdersChannelMessages: every message of the channel, byte for byte as

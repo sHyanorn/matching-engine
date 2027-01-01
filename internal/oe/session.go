@@ -141,8 +141,8 @@ func (ss *session) endLocked() {
 
 // admit takes the frame with client_seq seq. It reports false if the frame
 // is to go no further: it is a resend, which is dropped; it was answered
-// with shutting_down; or the connection is over. A number that skips one
-// is an error. A command, of kind kind, waits for one of the session's
+// with shutting_down; or the connection is over. A number that skips one or
+// is 0 is an error. A command, of kind kind, waits for one of the session's
 // maxTaken places first; symbol is the index a NewOrder names and id the
 // order a Cancel or an Amend names. kind is 0 for a frame that is not a command. The
 // number is taken in the same step as the place, so that a command is
@@ -156,7 +156,7 @@ func (c *conn) admit(seq uint64, kind book.CommandKind, symbol uint8, id book.Or
 		switch {
 		case c.state != running:
 			return false, errEnd
-		case seq <= ss.lastClientSeq:
+		case seq != 0 && seq <= ss.lastClientSeq:
 			return false, nil
 		case seq != ss.lastClientSeq+1:
 			return false, fmt.Errorf("oe: client_seq %d after %d, want %d", seq, ss.lastClientSeq, ss.lastClientSeq+1)

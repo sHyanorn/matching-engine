@@ -42,6 +42,8 @@ Every error has the same shape:
 | 500 | `log_failed`, `internal` | `log_failed`: the command log failed, and the symbol accepts no more commands. `internal`: an unexpected error; nothing was applied |
 | 503 | `busy` (with `Retry-After: 1`), `shutting_down` | Try again later, [with the same request](#what-an-answer-says); nothing was applied |
 
+**A name that the engine does not know is refused,** and the message says which: a field of a body, a parameter of a `GET` under `/v1/`, a key of a message on [the stream](#websocket-v1stream). So is one that is there twice. Names are case-sensitive ([D195](DECISIONS.md)).
+
 Where the system limits open files, the engine holds only as many network connections, over REST, the operator's port, WebSocket, OE1 and pprof together, as its symbols leave room for, and at least 32 ([D072](DECISIONS.md)). It closes any more as it accepts them, before it reads or writes a byte. The client's connect succeeds, and then its request ends in a connection reset or an end of stream, with no status, no WebSocket handshake and no `LoginRejected`. Nothing was applied, and a new connection is served once another has closed.
 
 A `log_failed` reply to `POST`, `PATCH` or `DELETE` that also holds `order` means the command took effect, but its log record may not be durable. `events` says what it did. With an empty `events` you had placed the order before, or it had what the amend asks for, and `order` is its status now ([D123](DECISIONS.md)).
@@ -61,8 +63,8 @@ Without `order` it has not taken effect. Linux can fail a write and keep it all 
 - `tif`: `gtc`, `ioc`, `fok` or `post_only`; optional, defaulting to `gtc` for limit orders and `ioc` for market orders. A `post_only` order is a `gtc` order that never trades on arrival ([D127](DECISIONS.md)): it rests, or it is rejected. A market order takes `ioc` or `fok`.
 - `price`: 1 to 1,000,000,000 for limit orders, omitted or 0 for market orders.
 - `qty`: 1 to 1,000,000,000.
-- `client_id`: optional, at most 64 bytes, echoed back in order status. It makes a retry safe (see below).
-- The body is one JSON object. Field names are case-sensitive; unknown and repeated fields are rejected.
+- `client_id`: optional, at most 64 bytes of UTF-8 without U+FFFD, echoed back in order status. It makes a retry safe (see below).
+- The body is one JSON object.
 
 `200 OK` once the order has been matched, with the order's status and the events it produced:
 
@@ -160,6 +162,7 @@ A copy that comes late, after your next amend, gets `409 amend_stale` and does n
 - `symbol`: optional; without it the list covers every symbol, in the server's order.
 - `limit`: 1 to 1000 orders in one answer, default 100.
 - `after`: where to go on. Pass back the `next` you were given, unchanged, with the same `symbol`; do not compose one yourself. The last page has no `next`, and it may be empty.
+- There is no search by `client_id`. [Send the order again](#sending-an-order-again) with it: you get its status, or it is placed now.
 
 Within a symbol the orders stand in the order they came to rest. An order that stays open while you read the pages is in them exactly once, also if the engine restarts in between. One that goes to the back of a queue meanwhile, by an amend, can come a second time: the later one counts. Each symbol's part of a page is exact for one moment, and the whole list is not one moment: an order that is placed or finishes while you read may be in it or not.
 
@@ -256,7 +259,7 @@ Data messages (`book_snapshot`, `book_delta`, `trade`) carry the `channel`, a `s
 - `trade`: one execution, with `trade_id`, `price`, `qty`, `taker_side`, `taker_order_id`, `maker_order_id` and `ts`.
 - `subscribed` and `unsubscribed`: acknowledge a channel. For a `trades:` channel `subscribed` carries `last_trade_id`, the symbol's last trade at that moment, 0 if there is none. The channel's first trade is the one after it. While the symbol is halted `subscribed` also has `"halted": true`.
 - `halted` and `resumed`: the operator has halted the channel's symbol or let it trade again, after the event `book_seq`.
-- `error`: a bad message, with `code` and `message`; the connection stays open. A client message over 4 KB gets no `error`: the connection is closed with code 1009 and counted as `client` in `matching_engine_ws_disconnects_total`.
+- `error`: a bad message, with `code` and `message`; the connection stays open. One that names no channel is bad too. A client message over 4 KB gets no `error`: the connection is closed with code 1009 and counted as `client` in `matching_engine_ws_disconnects_total`.
 
 A snapshot followed by its deltas reproduces the book's levels, order counts included. A client that falls behind (1024 updates behind on a channel, over 1 MB of unsent messages apart from the largest, or over 10 s spent writing one message) is disconnected with close code 1008 and reason `slow consumer`; it reconnects and subscribes again for a fresh snapshot. On shutdown connections are closed with code 1001.
 
@@ -767,7 +770,7 @@ An event is `seq u64, ts i64, type u8, side u8, reason u8, level_side u8, level_
 
 The first frame on a connection must be `Login`, with version 2, the key and session 0 to open a new session. The server answers `LoginAccepted` with the session's number, a random nonzero 64-bit value, so that a number from before an engine restart is not taken for a new session, next_server_seq 1 and last_client_seq 0, then one `Symbol` frame per configured symbol in index order; the index is in the low bits of each of the symbol's order IDs ([D065](DECISIONS.md)). As the index is one byte here, the engine refuses `-oe-addr` with more than 256 symbols ([D067](DECISIONS.md)). `LoginRejected` says why a login was refused, and the server then closes the connection: bad_version 1, unknown_session 2, replay_lost 3 (the output the client missed is no longer held), too_many_sessions 4, bad_key 5 (the key is not one the engine has). A Login of version 1, type `L` with a body of 18 bytes and no key, gets bad_version. This version sends all but too_many_sessions, and has no limit on sessions: a session without a connection holds up to about 1.5 MB for 60 s.
 
-`client_seq` starts at 1 in a session and rises by one with each `NewOrder`, `Amend`, `Cancel` and `Ping`. A frame whose number is not above the last one taken is a resend and is dropped; a number that skips one closes the connection. `server_seq` starts at 1 and numbers every `Event` and `Done` of the session. A `Ping` is answered with a `Pong` of the same client_seq without reaching the engine; a `Pong` has no server_seq.
+`client_seq` starts at 1 in a session and rises by one with each `NewOrder`, `Amend`, `Cancel` and `Ping`. A frame whose number is not above the last one taken is a resend and is dropped; a number that skips one, or 0, closes the connection. `server_seq` starts at 1 and numbers every `Event` and `Done` of the session. A `Ping` is answered with a `Pong` of the same client_seq without reaching the engine; a `Pong` has no server_seq.
 
 Either side sends `Heartbeat` after 1 s without sending anything, and the server closes a connection on which nothing has arrived for 15 s. `Logout` ends the session: the server answers every command it has taken, sends all it holds for the client, then closes the connection; frames after the `Logout` are not read. When the server shuts down, it answers the commands it has taken, and until the last of them is answered it answers every command that arrives with `Done` shutting_down; it then sends `EndOfSession` and closes the connection, and sends `EndOfSession` only then. Frames that arrive after `EndOfSession` are not read either, and TCP can answer unread frames with a reset instead of a close: a client that sends after its `Logout` or during a shutdown may lose what it had not yet read, a shutdown's `EndOfSession` included.
 
