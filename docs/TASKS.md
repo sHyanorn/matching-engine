@@ -204,3 +204,13 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] The client of docs/API.md with stop orders, in random histories (D175, `bench-results/example-client`)
 - [x] What parked orders take in memory, and a snapshot that has room for them from the start (D176, `bench-results/open-orders`)
 - [x] Directories of v0.4.0 and v0.5.0 with every position, and the way back (`bench-results/upgrade`)
+
+## Accounts and keys, and TLS
+- [x] TLS in the engine or before it: both tried and timed in turns (`bench-results/tls`)
+- [x] The operator has the keys file read again, and a file with a mistake changes nothing (D144)
+- [x] A removed key does nothing once the reload has answered: 1,000 reloads under load, a kill during one, and twelve ways of attack (D145, `bench-results/keys`)
+- [x] The streams of a removed key cancel nothing after that either, which a second reader found
+- [x] What it costs an order, by a rule fixed before the run, which failed by one of four figures after D162 (D147)
+- [x] Each reload and each start name the accounts that have orders and no key (D162)
+- [x] nginx before the engine, with a compose file, and what it does to quiet, lost and restarted connections (D146)
+- [x] The client of docs/API.md while its key is changed, in random histories (D155)

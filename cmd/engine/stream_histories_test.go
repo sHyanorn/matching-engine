@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/sHyanorn/matching-engine/internal/auth"
 )
 
 var (
@@ -33,14 +35,14 @@ var (
 // It goes on with another and with itself, by orders that the client sends and
 // that another program of the account sends, amends and cancels. Some of all
 // these are stop orders, which trades of anybody trigger. Meanwhile the
-// network breaks or goes dead without a word, the client is killed, and the
-// engine is killed, loses the last records of some logs, or is replaced by one
-// from a backup, often while the client waits for an answer. After every few
-// of these the client's position on each symbol is what the engine's trades
-// add up to, and its open orders are the engine's: first those of the client
-// as it runs, and then those it has when it has come back once more. Now and
-// then the engine then does not serve the last symbol for a while, and the
-// position there holds.
+// network breaks or goes dead without a word, the client is killed, the
+// operator changes its account's key, and the engine is killed, loses the last
+// records of some logs, or is replaced by one from a backup, often while the
+// client waits for an answer. After every few of these the client's position
+// on each symbol is what the engine's trades add up to, and its open orders
+// are the engine's: first those of the client as it runs, and then those it
+// has when it has come back once more. Now and then the engine then does not
+// serve the last symbol for a while, and the position there holds.
 func TestExampleClientHistories(t *testing.T) {
 	bin := buildEngine(t)
 	client := tellingClient(t,
@@ -93,8 +95,9 @@ type history struct {
 	copies  int
 	headers map[string]int64 // the length of a segment without records
 
-	program string // the client
-	dir     string // of its state
+	key     atomic.Pointer[auth.Key] // of the client's account
+	program string                   // the client
+	dir     string                   // of its state
 	client  atomic.Pointer[clientProcess]
 	network *badNetwork
 	left    atomic.Int64       // so many requests of the client pass before one waits
@@ -121,6 +124,8 @@ func newHistory(t *testing.T, bin, program string, seed uint64) *history {
 		h.symbols = append(h.symbols, fmt.Sprintf("S%d", i))
 	}
 	h.floor, h.flags = newFloor(t, 0, nil, h.symbols...)
+	h.key.Store(&testKey)
+	h.floor.accounts[0] = &http.Client{Transport: asNow{h.floor.accounts[0].Transport.(asKey).RoundTripper, &h.key}, Timeout: 3 * waitFor}
 	h.flags = append(h.flags, "-allow-self-trade", "-max-stops", "3", "-segment-size", "500") // so that most symbols start from a snapshot
 	h.startEngine(h.data)
 	for _, s := range h.symbols {
@@ -177,7 +182,7 @@ func (h *history) come() {
 	if c := h.client.Load(); c != nil && c.cmd.ProcessState == nil {
 		return
 	}
-	c := startClient(h.t, h.program, h.dir, h.network.ln.Addr().String(), h.floor.accounts[0].Transport.(asKey).key)
+	c := startClient(h.t, h.program, h.dir, h.network.ln.Addr().String(), *h.key.Load())
 	h.client.Store(c)
 	go h.listen(c)
 }
@@ -311,7 +316,7 @@ func (h *history) trade(r *rand.Rand, symbol string) {
 
 // happen does one thing to the client, the network or the engine.
 func (h *history) happen() {
-	what := []string{"network cut", "network dead", "client killed", "engine killed", "logs cut", "logs cut", "restored", "restored", "backup"}[h.r.IntN(9)]
+	what := []string{"network cut", "network dead", "client killed", "engine killed", "logs cut", "logs cut", "restored", "restored", "backup", "key changed"}[h.r.IntN(10)]
 	if what == "restored" && h.backup == "" {
 		what = "backup"
 	}
@@ -325,6 +330,8 @@ func (h *history) happen() {
 		if c := h.client.Load(); c.cmd.ProcessState == nil {
 			c.kill()
 		}
+	case "key changed":
+		h.changeKey()
 	case "engine killed":
 		h.killEngine()
 		h.startEngine(h.data)
@@ -355,6 +362,35 @@ func (h *history) happen() {
 			h.t.Fatalf("engine backup: %v\n%s", err, out)
 		}
 	}
+}
+
+// changeKey gives the client's account another key while the engine runs. Its
+// client cannot come back with the old one, and starts anew.
+func (h *history) changeKey() {
+	key, file := auth.NewKey(), h.flags[3]
+	lines, err := os.ReadFile(file)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	was := auth.Line(1, *h.key.Load())
+	if err := os.WriteFile(file, []byte(strings.Replace(string(lines), was, auth.Line(1, key), 1)), 0o644); err != nil {
+		h.t.Fatal(err)
+	}
+	if o := change(h.floor.operator.client, http.MethodPost, h.engine.ops+"/v1/operator/reload-keys", ""); o.err != nil || o.status != http.StatusOK || !strings.Contains(string(o.body), `"added":1,"removed":1`) {
+		h.t.Fatalf("reload: %d %s, %v", o.status, o.body, o.err)
+	}
+	h.key.Store(&key)
+	h.client.Load().kill()
+}
+
+// asNow is asKey with a key that can change.
+type asNow struct {
+	http.RoundTripper
+	key *atomic.Pointer[auth.Key]
+}
+
+func (k asNow) RoundTrip(r *http.Request) (*http.Response, error) {
+	return asKey{k.RoundTripper, *k.key.Load()}.RoundTrip(r)
 }
 
 // places returns the places of the client's account, as a stream that begins

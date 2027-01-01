@@ -1,4 +1,4 @@
-# v0.4.0, eba7839 (v0.5.0) and dd3c698 (0.6.0)
+# v0.4.0, 09270c9 (v0.5.0), e13775a (0.6.0) and 7f6c108 (0.7.0)
 v0.4.0 without stops (284 trades, 0 parked, snapshots [3], SIGKILL) -> v0.4.0: opened, ok; snapshots [3] at the end
   back to v0.4.0 after v0.5.0, snapshots [4]: refused, ok: AAA.00000000000000a5.snap: engine: snapshot version 4, this engine reads 1 to 3
   back to v0.4.0 after v0.5.0, snapshots [4]: refused, ok: AAA.00000000000000ee.snap: engine: snapshot version 4, this engine reads 1 to 3
@@ -8,18 +8,48 @@ v0.4.0 without stops (284 trades, 0 parked, snapshots [3], SIGKILL) -> v0.5.0: o
   back to v0.4.0 after v0.6.0, snapshots [5]: refused, ok: AAA.00000000000000eb.snap: engine: snapshot version 5, this engine reads 1 to 3
   back to v0.4.0 after v0.6.0, snapshots [5]: refused, ok: AAA.0000000000000178.snap: engine: snapshot version 5, this engine reads 1 to 3
 v0.4.0 without stops (284 trades, 0 parked, snapshots [3], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end; traded before it counted: 9 of 9 positions
+  back to v0.4.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000a5.snap: engine: snapshot version 5, this engine reads 1 to 3
+  back to v0.4.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000eb.snap: engine: snapshot version 5, this engine reads 1 to 3
+  back to v0.4.0 after v0.7.0, snapshots [5]: refused, ok: AAA.0000000000000133.snap: engine: snapshot version 5, this engine reads 1 to 3
+v0.4.0 without stops (284 trades, 0 parked, snapshots [3], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end; traded before it counted: 9 of 9 positions
 v0.5.0 without stops (265 trades, 0 parked, snapshots [4], SIGKILL) -> v0.4.0: refused, ok: AAA.log: engine: command log version 6, this engine reads 2 to 5
 v0.5.0 without stops (265 trades, 0 parked, snapshots [4], SIGKILL) -> v0.5.0: opened, ok; snapshots [4] at the end
   back to v0.5.0 after v0.6.0, snapshots [5]: refused, ok: AAA.00000000000000da.snap: engine: snapshot version 5, this engine reads 1 to 4
   back to v0.5.0 after v0.6.0, snapshots [5]: refused, ok: AAA.0000000000000120.snap: engine: snapshot version 5, this engine reads 1 to 4
   back to v0.5.0 after v0.6.0, snapshots [5]: refused, ok: AAA.0000000000000165.snap: engine: snapshot version 5, this engine reads 1 to 4
 v0.5.0 without stops (265 trades, 0 parked, snapshots [4], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end
+  back to v0.5.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000da.snap: engine: snapshot version 5, this engine reads 1 to 4
+  back to v0.5.0 after v0.7.0, snapshots [5]: refused, ok: AAA.0000000000000120.snap: engine: snapshot version 5, this engine reads 1 to 4
+  back to v0.5.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000001ad.snap: engine: snapshot version 5, this engine reads 1 to 4
+v0.5.0 without stops (265 trades, 0 parked, snapshots [4], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end
 v0.6.0 without stops (265 trades, 0 parked, snapshots [5], SIGTERM) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
 v0.6.0 without stops (265 trades, 0 parked, snapshots [5], SIGTERM) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
 v0.6.0 without stops (265 trades, 0 parked, snapshots [5], SIGTERM) -> v0.6.0: opened, ok; snapshots [5] at the end
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+v0.6.0 without stops (265 trades, 0 parked, snapshots [5], SIGTERM) -> v0.7.0: opened, ok; snapshots [5] at the end
 v0.6.0 with stops (169 trades, 52 parked, snapshots [5], SIGTERM) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
 v0.6.0 with stops (169 trades, 52 parked, snapshots [5], SIGTERM) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
 v0.6.0 with stops (169 trades, 52 parked, snapshots [5], SIGTERM) -> v0.6.0: opened, ok; snapshots [5] at the end
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+v0.6.0 with stops (169 trades, 52 parked, snapshots [5], SIGTERM) -> v0.7.0: opened, ok; snapshots [5] at the end
+v0.7.0 without stops (265 trades, 0 parked, snapshots [5], SIGTERM) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
+v0.7.0 without stops (265 trades, 0 parked, snapshots [5], SIGTERM) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+v0.7.0 without stops (265 trades, 0 parked, snapshots [5], SIGTERM) -> v0.6.0: opened, ok; snapshots [5] at the end
+v0.7.0 without stops (265 trades, 0 parked, snapshots [5], SIGTERM) -> v0.7.0: opened, ok; snapshots [5] at the end
+v0.7.0 with stops (178 trades, 65 parked, snapshots [5], SIGTERM) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
+v0.7.0 with stops (178 trades, 65 parked, snapshots [5], SIGTERM) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+v0.7.0 with stops (178 trades, 65 parked, snapshots [5], SIGTERM) -> v0.6.0: opened, ok; snapshots [5] at the end
+v0.7.0 with stops (178 trades, 65 parked, snapshots [5], SIGTERM) -> v0.7.0: opened, ok; snapshots [5] at the end
 v0.4.0 without stops (265 trades, 0 parked, snapshots [3], SIGKILL) -> v0.4.0: opened, ok; snapshots [3] at the end
   back to v0.4.0 after v0.5.0, snapshots [4]: refused, ok: AAA.00000000000000ab.snap: engine: snapshot version 4, this engine reads 1 to 3
   back to v0.4.0 after v0.5.0, snapshots [4]: refused, ok: AAA.00000000000000f4.snap: engine: snapshot version 4, this engine reads 1 to 3
@@ -29,18 +59,48 @@ v0.4.0 without stops (265 trades, 0 parked, snapshots [3], SIGKILL) -> v0.5.0: o
   back to v0.4.0 after v0.6.0, snapshots [5]: refused, ok: AAA.00000000000000f0.snap: engine: snapshot version 5, this engine reads 1 to 3
   back to v0.4.0 after v0.6.0, snapshots [5]: refused, ok: AAA.0000000000000136.snap: engine: snapshot version 5, this engine reads 1 to 3
 v0.4.0 without stops (265 trades, 0 parked, snapshots [3], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end; traded before it counted: 9 of 9 positions
+  back to v0.4.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000ab.snap: engine: snapshot version 5, this engine reads 1 to 3
+  back to v0.4.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000f2.snap: engine: snapshot version 5, this engine reads 1 to 3
+  back to v0.4.0 after v0.7.0, snapshots [5]: refused, ok: AAA.0000000000000138.snap: engine: snapshot version 5, this engine reads 1 to 3
+v0.4.0 without stops (265 trades, 0 parked, snapshots [3], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end; traded before it counted: 9 of 9 positions
 v0.5.0 without stops (273 trades, 0 parked, snapshots [4], SIGKILL) -> v0.4.0: refused, ok: AAA.log: engine: command log version 6, this engine reads 2 to 5
 v0.5.0 without stops (273 trades, 0 parked, snapshots [4], SIGKILL) -> v0.5.0: opened, ok; snapshots [4] at the end
   back to v0.5.0 after v0.6.0, snapshots [5]: refused, ok: AAA.00000000000000d5.snap: engine: snapshot version 5, this engine reads 1 to 4
   back to v0.5.0 after v0.6.0, snapshots [5]: refused, ok: AAA.000000000000011d.snap: engine: snapshot version 5, this engine reads 1 to 4
   back to v0.5.0 after v0.6.0, snapshots [5]: refused, ok: AAA.0000000000000161.snap: engine: snapshot version 5, this engine reads 1 to 4
 v0.5.0 without stops (273 trades, 0 parked, snapshots [4], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end
+  back to v0.5.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000d5.snap: engine: snapshot version 5, this engine reads 1 to 4
+  back to v0.5.0 after v0.7.0, snapshots [5]: refused, ok: AAA.000000000000011b.snap: engine: snapshot version 5, this engine reads 1 to 4
+  back to v0.5.0 after v0.7.0, snapshots [5]: refused, ok: AAA.0000000000000162.snap: engine: snapshot version 5, this engine reads 1 to 4
+v0.5.0 without stops (273 trades, 0 parked, snapshots [4], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end
 v0.6.0 without stops (243 trades, 0 parked, snapshots [5], SIGKILL) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
 v0.6.0 without stops (243 trades, 0 parked, snapshots [5], SIGKILL) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
 v0.6.0 without stops (243 trades, 0 parked, snapshots [5], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+v0.6.0 without stops (243 trades, 0 parked, snapshots [5], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end
 v0.6.0 with stops (173 trades, 50 parked, snapshots [5], SIGTERM) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
 v0.6.0 with stops (173 trades, 50 parked, snapshots [5], SIGTERM) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
 v0.6.0 with stops (173 trades, 50 parked, snapshots [5], SIGTERM) -> v0.6.0: opened, ok; snapshots [5] at the end
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+v0.6.0 with stops (173 trades, 50 parked, snapshots [5], SIGTERM) -> v0.7.0: opened, ok; snapshots [5] at the end
+v0.7.0 without stops (250 trades, 0 parked, snapshots [5], SIGKILL) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
+v0.7.0 without stops (250 trades, 0 parked, snapshots [5], SIGKILL) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+v0.7.0 without stops (250 trades, 0 parked, snapshots [5], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end
+v0.7.0 without stops (250 trades, 0 parked, snapshots [5], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end
+v0.7.0 with stops (188 trades, 63 parked, snapshots [5], SIGKILL) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
+v0.7.0 with stops (188 trades, 63 parked, snapshots [5], SIGKILL) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+v0.7.0 with stops (188 trades, 63 parked, snapshots [5], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end
+v0.7.0 with stops (188 trades, 63 parked, snapshots [5], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end
 v0.4.0 without stops (285 trades, 0 parked, snapshots [3], SIGTERM) -> v0.4.0: opened, ok; snapshots [3] at the end
   back to v0.4.0 after v0.5.0, snapshots [4]: refused, ok: AAA.00000000000000a3.snap: engine: snapshot version 4, this engine reads 1 to 3
   back to v0.4.0 after v0.5.0, snapshots [4]: refused, ok: AAA.00000000000000ec.snap: engine: snapshot version 4, this engine reads 1 to 3
@@ -50,16 +110,46 @@ v0.4.0 without stops (285 trades, 0 parked, snapshots [3], SIGTERM) -> v0.5.0: o
   back to v0.4.0 after v0.6.0, snapshots [5]: refused, ok: AAA.00000000000000ec.snap: engine: snapshot version 5, this engine reads 1 to 3
   back to v0.4.0 after v0.6.0, snapshots [5]: refused, ok: AAA.0000000000000133.snap: engine: snapshot version 5, this engine reads 1 to 3
 v0.4.0 without stops (285 trades, 0 parked, snapshots [3], SIGTERM) -> v0.6.0: opened, ok; snapshots [5] at the end; traded before it counted: 9 of 9 positions
+  back to v0.4.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000a3.snap: engine: snapshot version 5, this engine reads 1 to 3
+  back to v0.4.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000ea.snap: engine: snapshot version 5, this engine reads 1 to 3
+  back to v0.4.0 after v0.7.0, snapshots [5]: refused, ok: AAA.000000000000012f.snap: engine: snapshot version 5, this engine reads 1 to 3
+v0.4.0 without stops (285 trades, 0 parked, snapshots [3], SIGTERM) -> v0.7.0: opened, ok; snapshots [5] at the end; traded before it counted: 9 of 9 positions
 v0.5.0 without stops (257 trades, 0 parked, snapshots [4], SIGKILL) -> v0.4.0: refused, ok: AAA.log: engine: command log version 6, this engine reads 2 to 5
 v0.5.0 without stops (257 trades, 0 parked, snapshots [4], SIGKILL) -> v0.5.0: opened, ok; snapshots [4] at the end
   back to v0.5.0 after v0.6.0, snapshots [5]: refused, ok: AAA.00000000000000b7.snap: engine: snapshot version 5, this engine reads 1 to 4
   back to v0.5.0 after v0.6.0, snapshots [5]: refused, ok: AAA.00000000000000ff.snap: engine: snapshot version 5, this engine reads 1 to 4
   back to v0.5.0 after v0.6.0, snapshots [5]: refused, ok: AAA.0000000000000145.snap: engine: snapshot version 5, this engine reads 1 to 4
 v0.5.0 without stops (257 trades, 0 parked, snapshots [4], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end
+  back to v0.5.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000b7.snap: engine: snapshot version 5, this engine reads 1 to 4
+  back to v0.5.0 after v0.7.0, snapshots [5]: refused, ok: AAA.00000000000000fc.snap: engine: snapshot version 5, this engine reads 1 to 4
+  back to v0.5.0 after v0.7.0, snapshots [5]: refused, ok: AAA.0000000000000143.snap: engine: snapshot version 5, this engine reads 1 to 4
+v0.5.0 without stops (257 trades, 0 parked, snapshots [4], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end
 v0.6.0 without stops (245 trades, 0 parked, snapshots [5], SIGKILL) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
 v0.6.0 without stops (245 trades, 0 parked, snapshots [5], SIGKILL) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
 v0.6.0 without stops (245 trades, 0 parked, snapshots [5], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+v0.6.0 without stops (245 trades, 0 parked, snapshots [5], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end
 v0.6.0 with stops (161 trades, 61 parked, snapshots [5], SIGKILL) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
 v0.6.0 with stops (161 trades, 61 parked, snapshots [5], SIGKILL) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
 v0.6.0 with stops (161 trades, 61 parked, snapshots [5], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+  back to v0.6.0 after v0.7.0, snapshots [5]: opened, ok
+v0.6.0 with stops (161 trades, 61 parked, snapshots [5], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end
+v0.7.0 without stops (262 trades, 0 parked, snapshots [5], SIGKILL) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
+v0.7.0 without stops (262 trades, 0 parked, snapshots [5], SIGKILL) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+v0.7.0 without stops (262 trades, 0 parked, snapshots [5], SIGKILL) -> v0.6.0: opened, ok; snapshots [5] at the end
+v0.7.0 without stops (262 trades, 0 parked, snapshots [5], SIGKILL) -> v0.7.0: opened, ok; snapshots [5] at the end
+v0.7.0 with stops (198 trades, 38 parked, snapshots [5], SIGTERM) -> v0.4.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 5
+v0.7.0 with stops (198 trades, 38 parked, snapshots [5], SIGTERM) -> v0.5.0: refused, ok: AAA.log: engine: command log version 7, this engine reads 2 to 6
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+  back to v0.7.0 after v0.6.0, snapshots [5]: opened, ok
+v0.7.0 with stops (198 trades, 38 parked, snapshots [5], SIGTERM) -> v0.6.0: opened, ok; snapshots [5] at the end
+v0.7.0 with stops (198 trades, 38 parked, snapshots [5], SIGTERM) -> v0.7.0: opened, ok; snapshots [5] at the end
 all ok

@@ -88,6 +88,11 @@ func (l *openList) add(o *openOrder) {
 	b.live++
 }
 
+// any reports whether the list has an order.
+func (l *openList) any() bool {
+	return slices.ContainsFunc(l.blocks, func(r blockRef) bool { return r.block != nil && r.block.live > 0 })
+}
+
 // remove takes o out of the list. The orders after it keep their places.
 func (l *openList) remove(o *openOrder) {
 	b := o.block
