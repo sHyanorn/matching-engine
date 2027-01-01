@@ -176,7 +176,7 @@ To try a backup beside the running engine, leave out `docker stop` and `docker r
 
 What was answered after the backup is gone. Its order IDs and trade numbers can be given out again, and its `client_id`s are free, so have clients read their open orders and the last trades again before they send.
 
-**If the operator reads the trades to settle them,** compare its last trade of each symbol with `last_trade_id` of the restored engine before you let clients in. The trades above that number are settled and no longer in the engine, and the next trades take their numbers. Go on after `last_trade_id`: whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it.
+**If the operator reads the trades to settle them,** the last of them are settled and no longer in the engine, and new trades take their numbers. Look back through your stored trades of each symbol for the last one that the engine has too, with the same `ts` and the same two order IDs, and go on after it. The stored ones behind it stay settled. Whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it. Whoever goes on after the engine's `last_trade_id` misses those that clients have made since the start.
 
 ## After a crash
 
@@ -356,7 +356,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
   ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
-**From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy. If a program stores the trades, let it go on after the `last_trade_id` that the engine has now: after its old number it would miss the new trades up to that one, without an error.
+**From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy. If a program stores the trades to settle them, do [what a restore asks for](#backup-and-restore), or it misses new ones without an error.
 
 - **From v0.3.0 and v0.3.1.** The data directory opens as it is, and those versions open it afterwards.
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
