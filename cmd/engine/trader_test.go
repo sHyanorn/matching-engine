@@ -175,7 +175,7 @@ func (w *trader) amend(base string, o *sentOrder) bool {
 	}
 	code := errorCode(res.body)
 	same := a.price == o.price && a.qty == o.qty
-	if halted, open := judge(from, w.halts(o.symbol)); (halted && code != "halted") || (open && code == "halted") {
+	if halted, open := judge(from, w.halts(o.symbol)); (halted && code != "halted" && code != "order_finished") || (open && code == "halted") {
 		w.failed = fmt.Sprintf("PATCH %d %+v: %d %s; the symbol was halted: %v", o.id, a, res.status, res.body, halted)
 		return false
 	}
