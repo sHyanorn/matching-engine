@@ -44,6 +44,17 @@ func (r *recent[T]) at(n uint64) *T {
 	return &r.ring[r.slot(n)]
 }
 
+// all yields those held, from the oldest to the newest.
+func (r *recent[T]) all(yield func(*T) bool) {
+	for _, part := range [][]T{r.ring[r.next:], r.ring[:r.next]} {
+		for i := range part {
+			if !yield(&part[i]) {
+				return
+			}
+		}
+	}
+}
+
 // historyBlock is the least size of a ring's first block; each later one
 // doubles it, up to the limit.
 const historyBlock = 1024

@@ -854,19 +854,16 @@ func (m *market) appendOwn(dst []byte) []byte {
 		dst = le.AppendUint64(dst, t.place(a).Sum)
 		dst = le.AppendUint64(dst, uint64(t.place(a).Position))
 	}
-	for n := t.finished.oldest(); n <= t.finished.last; n++ {
-		e := t.finished.at(n)
+	for e := range t.finished.all {
 		dst = le.AppendUint64(dst, e.seq)
 		dst = le.AppendUint64(dst, uint64(e.ts))
 	}
-	for n := m.tape.oldest(); n <= m.tape.last; n++ {
-		tr := m.tape.at(n)
+	for tr := range m.tape.all {
 		dst = le.AppendUint64(dst, uint64(tr.TakerFilled))
 		dst = le.AppendUint64(dst, uint64(tr.MakerFilled))
 	}
 	dst = le.AppendUint32(dst, uint32(len(t.triggers.ring)))
-	for n := t.triggers.oldest(); n <= t.triggers.last; n++ {
-		tg := t.triggers.at(n)
+	for tg := range t.triggers.all {
 		dst = le.AppendUint64(dst, tg.seq)
 		dst = le.AppendUint64(dst, uint64(tg.ts))
 		dst = le.AppendUint64(dst, uint64(tg.order))

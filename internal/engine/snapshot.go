@@ -164,8 +164,7 @@ func (m *market) appendSnapshot(dst []byte, covered uint64) ([]byte, error) {
 		dst = le.AppendUint64(dst, uint64(n.stop))
 	}
 	dst = le.AppendUint32(dst, uint32(len(m.tape.ring)))
-	for n := m.tape.oldest(); n <= m.tape.last; n++ {
-		tr := m.tape.at(n)
+	for tr := range m.tape.all {
 		dst = le.AppendUint64(dst, tr.Seq)
 		dst = le.AppendUint64(dst, uint64(tr.Timestamp))
 		dst = append(dst, byte(tr.TakerSide))

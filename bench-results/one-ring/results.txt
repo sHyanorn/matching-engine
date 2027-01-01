@@ -1,0 +1,64 @@
+# The engine before and after one type holds its trades, finished orders and
+# triggers (D187). 2027-01-01, a virtual machine with 4 CPUs, Go 1.27.5.
+#
+# Ten rounds of internal/engine's benchmarks, the versions in turns:
+#   before  833b683
+#   reader  7227d1f, one reader of segments and one pool
+#   ring    39a286a, the one type
+# Restart/log starts on a log of 1,000,000 records in four segments and
+# Restart/snapshot on a snapshot of 900,000 and the last 100,000 records.
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.80GHz
+                                    │    before    │               reader                │                ring                 │
+                                    │    sec/op    │    sec/op     vs base               │    sec/op     vs base               │
+OpenOrders/limit=100-4                9.776µ ± 19%   9.983µ ±  6%       ~ (p=0.796 n=10)   9.965µ ±  9%       ~ (p=0.971 n=10)
+OpenOrders/limit=1000-4               70.57µ ± 16%   76.48µ ±  7%       ~ (p=0.105 n=10)   75.78µ ±  7%       ~ (p=0.190 n=10)
+Replay-4                              850.8m ±  6%   848.1m ±  8%       ~ (p=0.739 n=10)   872.6m ±  4%       ~ (p=0.971 n=10)
+Accounts/streams=0-4                   1.361 ±  7%    1.336 ±  6%       ~ (p=0.912 n=10)    1.350 ± 10%       ~ (p=0.912 n=10)
+Accounts/streams=1000-4                1.315 ±  8%    1.295 ±  6%       ~ (p=0.280 n=10)    1.312 ±  5%       ~ (p=0.631 n=10)
+PlaceOrder-4                          4.985µ ±  7%   4.893µ ±  8%       ~ (p=0.853 n=10)   5.147µ ±  8%       ~ (p=0.481 n=10)
+RestAndCancel/open=0-4                7.008µ ±  3%   6.754µ ±  7%       ~ (p=0.119 n=10)   6.921µ ±  7%       ~ (p=0.470 n=10)
+RestAndCancel/open=100000-4           14.33µ ± 12%   15.31µ ± 12%       ~ (p=0.853 n=10)   14.93µ ± 11%       ~ (p=0.853 n=10)
+SendOrder-4                           1.098µ ± 14%   1.096µ ±  6%       ~ (p=0.468 n=10)   1.097µ ± 21%       ~ (p=0.579 n=10)
+TradesHeld/trades=100000/save-4       14.16m ±  3%   14.00m ±  7%       ~ (p=0.684 n=10)   15.15m ±  9%  +6.97% (p=0.035 n=10)
+TradesHeld/trades=100000/restore-4    7.960m ± 11%   8.056m ±  5%       ~ (p=0.796 n=10)   8.064m ± 15%       ~ (p=0.315 n=10)
+Triggers/stops=100000/trade=false-4   110.9m ± 11%   112.8m ±  9%       ~ (p=0.853 n=10)   114.0m ±  7%       ~ (p=0.218 n=10)
+Triggers/stops=100000/trade=true-4    204.3m ±  7%   196.1m ± 12%       ~ (p=0.393 n=10)   201.2m ± 11%       ~ (p=0.971 n=10)
+Restart/log-4                         826.1m ±  4%   811.5m ±  5%       ~ (p=0.247 n=10)   815.3m ±  6%       ~ (p=0.529 n=10)
+Restart/snapshot-4                    292.2m ±  7%   296.6m ±  5%       ~ (p=0.353 n=10)   296.1m ±  8%       ~ (p=0.393 n=10)
+geomean                               3.716m         3.728m        +0.32%                  3.781m        +1.74%
+
+                                    │    before     │                reader                │                 ring                 │
+                                    │   allocs/op   │  allocs/op   vs base                 │  allocs/op   vs base                 │
+OpenOrders/limit=100-4                 6.000 ± 0%      6.000 ± 0%       ~ (p=1.000 n=10) ¹    6.000 ± 0%       ~ (p=1.000 n=10) ¹
+OpenOrders/limit=1000-4                6.000 ± 0%      6.000 ± 0%       ~ (p=1.000 n=10) ¹    6.000 ± 0%       ~ (p=1.000 n=10) ¹
+Replay-4                              497.3k ± 0%     497.4k ± 0%       ~ (p=0.117 n=10)     497.3k ± 0%       ~ (p=0.566 n=10)
+Accounts/streams=0-4                  1.998M ± 0%     1.998M ± 0%       ~ (p=0.684 n=10)     1.998M ± 0%       ~ (p=0.089 n=10)
+Accounts/streams=1000-4               2.032M ± 0%     2.031M ± 0%  -0.02% (p=0.011 n=10)     2.032M ± 0%       ~ (p=0.190 n=10)
+PlaceOrder-4                           3.000 ± 0%      3.000 ± 0%       ~ (p=1.000 n=10) ¹    3.000 ± 0%       ~ (p=1.000 n=10) ¹
+RestAndCancel/open=0-4                 6.000 ± 0%      6.000 ± 0%       ~ (p=1.000 n=10) ¹    6.000 ± 0%       ~ (p=1.000 n=10) ¹
+RestAndCancel/open=100000-4            6.000 ± 0%      6.000 ± 0%       ~ (p=1.000 n=10) ¹    6.000 ± 0%       ~ (p=1.000 n=10) ¹
+SendOrder-4                            0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=10) ¹    0.000 ± 0%       ~ (p=1.000 n=10) ¹
+TradesHeld/trades=100000/save-4        8.000 ± 0%      8.000 ± 0%       ~ (p=1.000 n=10) ¹    8.000 ± 0%       ~ (p=1.000 n=10) ¹
+TradesHeld/trades=100000/restore-4     18.00 ± 0%      18.00 ± 0%       ~ (p=1.000 n=10) ¹    18.00 ± 0%       ~ (p=1.000 n=10) ¹
+Triggers/stops=100000/trade=false-4    466.5 ± 0%      468.0 ± 1%  +0.32% (p=0.001 n=10)      467.5 ± 1%  +0.21% (p=0.003 n=10)
+Triggers/stops=100000/trade=true-4     629.0 ± 0%      632.0 ± 1%       ~ (p=0.096 n=10)      630.0 ± 0%       ~ (p=0.295 n=10)
+Restart/log-4                         430.6k ± 0%     430.6k ± 0%       ~ (p=0.171 n=10)     430.6k ± 0%       ~ (p=0.183 n=10)
+Restart/snapshot-4                    416.9k ± 0%     416.9k ± 0%  +0.00% (p=0.002 n=10)     416.9k ± 0%       ~ (p=0.196 n=10)
+geomean                                           ²                +0.05%                ²                +0.02%                ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+# TradesHeld alone, twenty rounds: before and ring as above, and all, where a
+# snapshot walks a ring by its two halves and looks up no number.
+goos: linux
+goarch: amd64
+pkg: github.com/sHyanorn/matching-engine/internal/engine
+cpu: Intel(R) Xeon(R) Processor @ 2.80GHz
+                                   │   before    │                ring                │                all                 │
+                                   │   sec/op    │   sec/op     vs base               │   sec/op     vs base               │
+TradesHeld/trades=100000/save-4      13.03m ± 6%   13.42m ± 3%       ~ (p=0.242 n=20)   13.22m ± 5%       ~ (p=0.718 n=20)
+TradesHeld/trades=100000/restore-4   7.307m ± 5%   7.314m ± 2%       ~ (p=0.512 n=20)   7.210m ± 4%       ~ (p=0.327 n=20)
+geomean                              9.759m        9.908m       +1.53%                  9.763m       +0.05%
