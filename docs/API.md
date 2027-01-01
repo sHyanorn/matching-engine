@@ -329,7 +329,7 @@ Keep the last trade you handled, all of it. A crash of the server's machine can 
 2. Subscribe as below and note the symbol's position, 0 if it is not listed.
 3. Ask the operator for your position with all trades up to the symbol's newest. The difference is theirs less yours.
 
-The operator says if they [restore a backup](REFERENCE.md#backup-and-restore) from before the upgrade. Then find it anew.
+The operator says if they [restore a backup](REFERENCE.md#backup-and-restore) from before the upgrade, or go back to the older version and upgrade again. Then find it anew.
 
 ### Follow your position
 
