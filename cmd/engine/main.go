@@ -198,6 +198,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 	if *oeSpin && *oeAddr == "" {
 		return errors.New("engine: -oe-spin needs -oe-addr: it spins the OE1 path, which is off without it")
 	}
+	if *syncInterval == 0 {
+		return errors.New("engine: -sync-interval 0 is no interval: -1ms fsyncs after every batch, before its answers")
+	}
 	symbolList, err := symbolsFrom(fs, *symbols, *symbolsFile)
 	if err != nil {
 		return err

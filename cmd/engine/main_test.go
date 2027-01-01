@@ -778,6 +778,22 @@ func TestRunRejectsStrayArguments(t *testing.T) {
 	}
 }
 
+// TestSyncIntervalZero: -sync-interval 0 could mean no wait before an fsync
+// as well as the default, so the engine does not start and names the flag for
+// the first.
+func TestSyncIntervalZero(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	keys := filepath.Join(t.TempDir(), "keys")
+	if err := keygen([]string{"-keys", keys, "1", filepath.Join(t.TempDir(), "key")}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	err := run(ctx, []string{"-addr", "127.0.0.1:0", "-data", t.TempDir(), "-keys", keys, "-sync-interval", "0"}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "-1ms") {
+		t.Errorf("the engine ended with %v, want an error that names -1ms", err)
+	}
+}
+
 func TestHealthcheck(t *testing.T) {
 	in := start(t, t.TempDir())
 	addr := strings.TrimPrefix(in.base, "http://")

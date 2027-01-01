@@ -32,6 +32,8 @@ type clientMessage struct {
 	CancelOnDisconnect bool            `json:"cancel_on_disconnect"`
 }
 
+var messageFields = jsonNames(clientMessage{})
+
 type levelChange struct {
 	Side   string `json:"side"`
 	Price  int64  `json:"price"`
@@ -134,6 +136,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		unauthorized(w)
 		return
 	}
+	if _, ok := query(w, r); !ok {
+		return
+	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return // Accept has written the HTTP error
@@ -207,7 +212,13 @@ func (st *stream) readLoop() {
 			return
 		}
 		var m clientMessage
-		if err := json.Unmarshal(data, &m); err != nil {
+		if err = checkKeys(data, messageFields); err == nil {
+			err = json.Unmarshal(data, &m)
+		}
+		if err == nil && len(m.Channels) == 0 && (m.Op == "subscribe" || m.Op == "unsubscribe") {
+			err = errors.New("channels must name one at least")
+		}
+		if err != nil {
 			st.sendError("bad_request", err.Error())
 			continue
 		}

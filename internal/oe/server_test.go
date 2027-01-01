@@ -211,6 +211,13 @@ func TestClientSeq(t *testing.T) {
 	c.send(Ping{ClientSeq: 1}, Ping{ClientSeq: 2}, Ping{ClientSeq: 2}, Ping{ClientSeq: 1}, Ping{ClientSeq: 3}, Ping{ClientSeq: 5})
 	c.expect(Pong{ClientSeq: 1}, Pong{ClientSeq: 2}, Pong{ClientSeq: 3})
 	c.expectClosed()
+
+	// 0 is the number of no frame, so it is no resend.
+	c = dial(t, addr)
+	c.login()
+	c.send(Ping{ClientSeq: 1}, Ping{ClientSeq: 0}, Ping{ClientSeq: 2})
+	c.expect(Pong{ClientSeq: 1})
+	c.expectClosed()
 }
 
 func TestProtocolErrorsClose(t *testing.T) {

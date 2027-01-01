@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1274,6 +1275,9 @@ func TestRequestErrors(t *testing.T) {
 			`{"SYMBOL":"BTC-USD","Side":"buy","TYPE":"limit","Price":100,"Qty":1}`, 400, "bad_request"},
 		{"repeated field", "POST", "/v1/orders", orderWith(valid + `,"qty":7`), 400, "bad_request"},
 
+		{"client_id of a byte that is no text", "POST", "/v1/orders", orderWith(valid + ",\"client_id\":\"c-\xff\""), 400, "invalid_client_id"},
+		{"client_id of half a character", "POST", "/v1/orders", orderWith(valid + `,"client_id":"c-\ud83d"`), 400, "invalid_client_id"},
+
 		{"unknown route", "GET", "/v1/nothing", "", 404, "not_found"},
 
 		{"GET non-numeric id", "GET", "/v1/orders/abc", "", 400, "invalid_order_id"},
@@ -1326,6 +1330,70 @@ func TestRequestErrors(t *testing.T) {
 	if got := env.getOrder(t, r.Order.OrderID); got.ClientID != id64 {
 		t.Errorf("GET client_id %q, want %q", got.ClientID, id64)
 	}
+}
+
+// TestUnknownNamesAreRefused: a name that the engine does not know is refused
+// and named, in the query of every GET under /v1/, found in the code of the
+// package, and in the messages of the stream. So is one that is there twice
+// (D195).
+func TestUnknownNamesAreRefused(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	env.place(t, limitOrder("buy", 100, 1).with("client_id", "c-1"))
+	refused := func(path, name string) {
+		t.Helper()
+		res := httpResult{}
+		if strings.HasPrefix(path, "/v1/operator/") {
+			res = env.operator(t, http.MethodGet, path, "")
+		} else {
+			res = env.do(t, http.MethodGet, path, "")
+		}
+		expectError(t, res, http.StatusBadRequest, "bad_request")
+		if !strings.Contains(string(res.body), name) {
+			t.Errorf("GET %s: %s does not name %s", path, res.body, name)
+		}
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := 0
+	for _, file := range files {
+		code, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`"GET (/v1/[^"]+)"`).FindAllStringSubmatch(string(code), -1) {
+			routes++
+			refused(strings.NewReplacer("{symbol}", btc, "{id}", "1").Replace(m[1])+"?after_id=0", "after_id")
+		}
+	}
+	if routes < 6 {
+		t.Errorf("found %d routes, want 6 at least", routes)
+	}
+	refused("/v1/orders?client_id=c-1", "client_id") // not all open orders
+	refused("/v1/orders?limit=1&limit=2", "limit")
+	refused("/v1/orders?symbol=%zz", "%zz")
+
+	ws := env.stream(t)
+	for _, c := range []struct{ fields, name string }{
+		{`"channels":["trades:BTC-USD"],"cancelOnDisconnect":true`, "cancelOnDisconnect"},
+		{`"channels":["trades:BTC-USD"],"since":{}`, "since"},
+		{`"channels":["trades:BTC-USD"],"After":{}`, "After"},
+		{`"channels":["trades:BTC-USD"],"channels":["book:BTC-USD"]`, "channels"},
+		{`"channel":"trades:BTC-USD"`, "channel"},
+		{`"Channels":["trades:BTC-USD"]`, "Channels"},
+		{`"channels":[]`, "channels"},
+		{`"channels":null`, "channels"},
+		{`"after":{}`, "channels"},
+	} {
+		for _, op := range []string{"subscribe", "unsubscribe"} {
+			ws.send(t, `{"op":"`+op+`",`+c.fields+`}`)
+			if m := ws.errorMsg(t); m.Code != "bad_request" || !strings.Contains(m.Message, c.name) {
+				t.Errorf("%s with %s: %+v, want bad_request with %s", op, c.fields, m, c.name)
+			}
+		}
+	}
+	ws.requireNoPending(t)
 }
 
 // TestErrorsNameTheOrder: order_finished and client_id_reused have the ID of

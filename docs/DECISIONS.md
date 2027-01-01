@@ -1043,3 +1043,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Cost: nothing while no stream is open, as the symbol finds that out first and copies nothing. Otherwise a comparison for each batch
 - Alternatives: drop the copies as soon as nobody follows (then each batch without a stream takes a lock); a number with each copy (memory for every copy, for what one comparison tells)
 - Checked: TestFollowAfterNobodyDid holds the feeder up and meets the fault each time. In TestFollowersComeAndGo followers of three accounts on three symbols come, go and read at random while the feeder stands still now and then. It fails on the old code each time, and also if the feeder does not ask for the rest. TestFollowSweep fails if no stream is woken after a gap. TestPositionAfterResets had found the fault, on a busy machine and once in many runs
+
+## D195 What the engine does not know it refuses and names
+- Date: 2027-01-01
+- Decision: What a client or the operator says and the engine does not know is refused, with its name. Until now the engine went on without it in these places:
+  - A parameter of a `GET` under `/v1/` that the route does not have, or that is there twice, gets `400 bad_request` with those that it has. The handshake of the stream has none, and the operator's port is held to it too
+  - A message on `/v1/stream` with a key that is unknown, in other case or there twice, or without a channel, gets the error `bad_request`
+  - A `client_id` with U+FFFD in it gets `400 invalid_client_id`. Reading JSON puts this sign in the place of bytes that are no UTF-8 and of half a surrogate pair. OE1 has no `client_id`, and no frame of a client has text
+  - With `-sync-interval 0` the engine does not start, and names `-1ms`. In `Config` 0 stays the default, as in its other fields
+  - A frame of OE1 with the `client_seq` 0 ends the connection, as one that skips a number does
+- Rationale: Each was answered as if all were well, while the client went on with something else in mind. `GET /v1/orders?client_id=c-7` gave all open orders, and other venues have such a search. `cancelOnDisconnect` left the orders open after a break. `since` in place of `after` lost the fills between without a `reset`. Of two `client_id`s that had become the same the second order was not placed, and its sender got `200`. `-sync-interval 0`, meant as no wait for the next fsync, ran at 10 ms. Number 0 was dropped as a frame sent again, without an answer. Bodies over REST have been read so from the start
+- Alternatives: a search by `client_id` (the order sent again with it has the answer, D063); a hint beside the answer (no program reads it)
+- Checked: TestUnknownNamesAreRefused finds the routes in the code, so one that is added without the check fails it. TestRequestErrors, TestSyncIntervalZero and TestClientSeq have the others
+- Limits: `/healthz`, `/metrics` and the page take any parameter, as what asks for them can add its own. Those of a `POST`, `PATCH` or `DELETE` are not looked at, as its body or path says all
