@@ -156,6 +156,15 @@ func (g *guard) add(a Account) error {
 	return err
 }
 
+// CancelsOnDisconnect reports whether a stream of a has still asked for a's
+// open orders to go when it breaks, or has broken and they are going now.
+func (e *Engine) CancelsOnDisconnect(a Account) bool {
+	e.guard.mu.Lock()
+	defer e.guard.mu.Unlock()
+	_, asked := e.guard.accounts[a]
+	return asked
+}
+
 // release forgets a Follower of a that asked, and that its account ended. If
 // it was the last one, it returns once the file no longer has all orders of a
 // canceled. If that fails, nothing has changed.

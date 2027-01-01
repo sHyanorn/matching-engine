@@ -259,6 +259,28 @@ func TestOrdersChannelErrors(t *testing.T) {
 	}
 }
 
+// TestUnsubscribedNamesAnotherStream: unsubscribed says whether another stream
+// of the account still asks for the cancels, so that a client that leaves does
+// not count on orders that go when that one ends (D196).
+func TestUnsubscribedNamesAnotherStream(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	ask := `,"cancel_on_disconnect":true`
+	first, _ := env.own(t, env.key, ask)
+	second, _ := env.own(t, env.key, ask)
+	silent, _ := env.own(t, env.key, "")
+	env.own(t, env.other, ask) // of another account
+	for _, c := range []struct {
+		name string
+		conn *websocket.Conn
+		want bool
+	}{{"a stream that did not ask", silent, true}, {"the first that did", first, true}, {"the last", second, false}} {
+		writeMsg(t, c.conn, `{"op":"unsubscribe","channels":["orders"]}`)
+		if m, raw := readOwn(t, c.conn); m.Type != "unsubscribed" || m.CancelOnDisconnect != c.want {
+			t.Errorf("%s: %s, want cancel_on_disconnect %v", c.name, raw, c.want)
+		}
+	}
+}
+
 // endAtOnce places the orders numbered from up to to, of account 1, that end
 // as they arrive, an event each. Their client_ids are as long as they can be,
 // and nothing but characters that JSON writes in 6 bytes.

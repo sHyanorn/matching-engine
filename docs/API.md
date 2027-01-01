@@ -364,10 +364,11 @@ Your position is then as old as the `ts` of the events.
 
 With `"cancel_on_disconnect": true` in the `subscribe`, all open orders of your account are canceled when the stream breaks, with the reason `user_cancel` ([D132](DECISIONS.md)). It is in force once `subscribed` has the same field.
 
-- **A break** is every end of the connection, also if you close it, [read too slowly](#if-you-read-slowly) or the network carries nothing for 10 to 15 s. To leave your orders open, unsubscribe and wait for `unsubscribed` first.
+- **A break** is every end of the connection, also if you close it, [read too slowly](#if-you-read-slowly) or the network carries nothing for 10 to 15 s. To leave your orders open, unsubscribe and wait for `unsubscribed` first. If that has the field too, another stream of your account still asks for it, perhaps one that the network dropped in the last 15 s, and your orders go when it ends.
 - **With several streams** that asked for it, the last to break cancels.
 - **If the engine is stopped or killed,** the next start cancels before it takes an order.
 - **An order that reaches the engine after the break** stays open, so stop sending first.
+- **If you come back without `cancel_on_disconnect`,** a stream that the network dropped still counts for up to 15 s, and the orders that you place meanwhile go too.
 
 ### An example client
 
