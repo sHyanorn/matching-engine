@@ -6,7 +6,7 @@
 // to an empty C function, as each engine_on_* calls C.push, and LoopC makes
 // n calls from Go to that C function. Built with
 //
-//	go build -tags prof -buildmode=c-shared -o boundary.so ./bench-results/profile/boundary
+//	go -C bench-results build -tags prof -buildmode=c-shared -o boundary.so ./profile/boundary
 package main
 
 /*
