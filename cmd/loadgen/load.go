@@ -32,23 +32,17 @@ type config struct {
 	sd       float64
 	pushWait time.Duration // tests: how long to wait for pushes still missing at the end; 0 means 5 s
 
-	// The OE1 mode, measureOE. At most one of orders, ioc and ackCancel is
-	// set; none means Pings.
+	// The OE1 mode, measureOE.
 	oeAddr     string
-	orders     bool   // flow R3: the order flow of SPEC §9
-	ioc        bool   // flow R1: IOC orders that cancel at once
-	ackCancel  bool   // flow R2: each order is canceled once its Done is in
-	httpAddr   string // with an order flow: the engine's HTTP address, for the trades counter and the stream
-	push       bool   // flow T: time and check the trade pushes of the R3 run
+	orders     bool   // send the order flow of SPEC §9 instead of Pings
+	httpAddr   string // with orders: the engine's HTTP address, for the trades counter and the stream
+	push       bool   // time and check the trade pushes too
 	spin       bool
 	maxSendLag time.Duration            // of a valid run, at p99.9
 	replyWait  time.Duration            // tests: how long to wait for replies still missing at the end; 0 means 5 s
 	oeDial     func() (net.Conn, error) // tests: instead of dialing oeAddr
 	beforeSend func(i int)              // tests: called before each write that carries an order, with its first
 }
-
-// orderFlow reports whether the OE1 mode sends orders rather than Pings.
-func (c config) orderFlow() bool { return c.orders || c.ioc || c.ackCancel }
 
 // pushTimeout is how long a run waits at its end for the pushes still
 // missing.
@@ -70,7 +64,7 @@ func (c config) replyTimeout() time.Duration {
 
 // report is the result of a measurement, written as JSON.
 type report struct {
-	Mode       string             `json:"mode,omitempty"` // OE1: "oe" for Pings, "oe_orders", "oe_ioc" or "oe_ack_cancel" for a flow; REST otherwise
+	Mode       string             `json:"mode,omitempty"` // OE1: "oe" for Pings, "oe_orders" for the order flow; REST otherwise
 	Spin       bool               `json:"spin,omitempty"`
 	SpinRead   bool               `json:"spin_read,omitempty"`   // the reader spun on the socket
 	Pinned     []int              `json:"pinned_cpus,omitempty"` // of the pacer and the reader; -1: not pinned
@@ -88,16 +82,10 @@ type report struct {
 	Valid      bool               `json:"valid"`
 	Problems   []string           `json:"problems,omitempty"`
 	Outcomes   map[string]int     `json:"outcomes"`
-	Cancels    int                `json:"cancels_sent,omitempty"` // oe_ack_cancel: Cancels sent for the orders of the window
 	Trades     tradeCounts        `json:"trades"`
 	Latency    map[string]summary `json:"latency_us"`
 
 	CounterRead bool `json:"counter_read,omitempty"` // OE1 with -http: the engine's trades counter was read before and after the run
-
-	// Series is the main latency row and the send lag per second of the
-	// measured part (series.go). Only the OE1 mode has one: the REST workers
-	// keep no due time with their samples.
-	Series *series `json:"series,omitempty"`
 }
 
 // tradeCounts are the trades of the whole run, warmup included, as each

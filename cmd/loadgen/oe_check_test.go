@@ -140,14 +140,8 @@ func (s *fakeStream) trades() int {
 	return n
 }
 
-// bump raises the counter without a trade.
-func (s *fakeStream) bump() {
-	s.mu.Lock()
-	s.counter++
-	s.mu.Unlock()
-}
-
-// pushConfig is the config of flow T against a fake and its fakeStream.
+// pushConfig is the config of a run with -push against a fake and its
+// fakeStream.
 func pushConfig(dial func() (net.Conn, error), s *fakeStream) config {
 	cfg := oeConfig(dial)
 	cfg.orders, cfg.push, cfg.symbol, cfg.seed, cfg.sd = true, true, fakeSymbol, 7, 5
@@ -155,7 +149,11 @@ func pushConfig(dial func() (net.Conn, error), s *fakeStream) config {
 	return cfg
 }
 
-// A correct run of flow T is valid, counts the trades of the whole run the
+func problemWith(rep report, want string) bool {
+	return slices.ContainsFunc(rep.Problems, func(p string) bool { return strings.Contains(p, want) })
+}
+
+// A correct run with -push is valid, counts the trades of the whole run the
 // same from the replies, the pushes and the counter, and has a trade_push
 // sample for each order of the window that traded.
 func TestOEPushRun(t *testing.T) {
@@ -177,7 +175,7 @@ func TestOEPushRun(t *testing.T) {
 	}
 	for _, k := range []string{"reply", "service", "send_lag"} {
 		if rep.Latency[k].Count == 0 {
-			t.Errorf("no %s samples: the run of flow T must report the rows of R3 too", k)
+			t.Errorf("no %s samples: a run with -push must report the rows of one without it too", k)
 		}
 	}
 }
@@ -302,9 +300,9 @@ func TestOECounterCheck(t *testing.T) {
 		s := newFakeStream(t)
 		s.perTrade = c.perTrade
 		var open atomic.Int32
-		var taken atomic.Int64
-		s.probe = func() [2]int64 { return [2]int64{int64(open.Load()), taken.Load()} }
-		f := fakeOE{trade: s.trade, sessions: &open, reply: func(any, *fakeAnswer) { taken.Add(1) }}
+		taken := make(chan any, 1<<16)
+		s.probe = func() [2]int64 { return [2]int64{int64(open.Load()), int64(len(taken))} }
+		f := fakeOE{trade: s.trade, sessions: &open, commands: taken}
 		cfg := ordersConfig(listenOE(t, f))
 		cfg.httpAddr = s.addr
 		rep, err := measureOE(context.Background(), cfg)
@@ -327,7 +325,7 @@ func TestOECounterCheck(t *testing.T) {
 			t.Errorf("%s: the report does not say that the counter was read", c.name)
 		}
 		// Before the first command, and after the last, with no session open.
-		if want := [][2]int64{{0, 0}, {0, taken.Load()}}; !slices.Equal(reads, want) || taken.Load() == 0 {
+		if want := [][2]int64{{0, 0}, {0, int64(len(taken))}}; !slices.Equal(reads, want) || len(taken) == 0 {
 			t.Errorf("%s: /metrics read with (sessions open, commands taken) %v, want %v", c.name, reads, want)
 		}
 	}
@@ -347,46 +345,6 @@ func TestOENoCounterWithoutHTTP(t *testing.T) {
 	rateAside(t, rep)
 	if _, _, reads := s.state(); len(reads) != 0 || rep.Trades.Metric != 0 || rep.CounterRead || rep.Trades.Replies == 0 {
 		t.Errorf("%d reads of /metrics, counter rise %d, counter read %v for %d trades; want no read and no rise", len(reads), rep.Trades.Metric, rep.CounterRead, rep.Trades.Replies)
-	}
-}
-
-// R1 and R2 have no trades, so a counter that rises anyway makes the run
-// invalid.
-func TestOEFlowsCheckTheCounter(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs a load in real time")
-	}
-	for name, flow := range map[string]func(func() (net.Conn, error)) config{"R1": iocConfig, "R2": ackConfig} {
-		s := newFakeStream(t)
-		cfg := flow(listenOE(t, fakeOE{}))
-		cfg.httpAddr = s.addr
-		rep, err := measureOE(context.Background(), cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rateAside(t, rep)
-		if rep.Trades != (tradeCounts{}) {
-			t.Errorf("%s: trades %+v, want none", name, rep.Trades)
-		}
-
-		// The counter rises by one during the run.
-		s = newFakeStream(t)
-		cfg = flow(listenOE(t, fakeOE{}))
-		cfg.httpAddr = s.addr
-		bumped := false
-		cfg.beforeSend = func(i int) { // i may skip 5, if the pacer is late
-			if i >= 5 && !bumped {
-				bumped = true
-				s.bump()
-			}
-		}
-		rep, err = measureOE(context.Background(), cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want := "matching_engine_trades_total rose by 1 for 0 trades in the replies"; rep.Valid || !problemWith(rep, want) {
-			t.Errorf("%s: valid %v, problems %q; want invalid by %q", name, rep.Valid, rep.Problems, want)
-		}
 	}
 }
 
@@ -440,7 +398,7 @@ func TestOECounterReadBeforeTheRun(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			var accepted atomic.Int32
 			s := &fakeStream{addr: closedAddr(t)}
-			cfg := iocConfig(nil)
+			cfg := ordersConfig(nil)
 			cfg.httpAddr = s.addr
 			if c.push {
 				cfg = pushConfig(nil, s)
@@ -473,7 +431,7 @@ func TestOECounterReadAfterTheRun(t *testing.T) {
 		_, _ = fmt.Fprintf(w, "matching_engine_trades_total{symbol=%q} 0\n", fakeSymbol)
 	}))
 	t.Cleanup(hs.Close)
-	cfg := iocConfig(listenOE(t, fakeOE{}))
+	cfg := ordersConfig(listenOE(t, fakeOE{}))
 	cfg.httpAddr = strings.TrimPrefix(hs.URL, "http://")
 	rep, err := measureOE(context.Background(), cfg)
 	if err != nil {
@@ -523,5 +481,26 @@ func TestOEPushNeedsTheStream(t *testing.T) {
 	_, err := measureOE(context.Background(), cfg)
 	if err == nil || !strings.Contains(err.Error(), "subscribing to trades:"+fakeSymbol) {
 		t.Errorf("measureOE = %v, want an error about subscribing to trades:%s", err, fakeSymbol)
+	}
+}
+
+// loadgen -oe -orders -push -http reads the stream and the counter of the
+// engine at -http and reports the time to the trade push beside the other rows.
+func TestRunOEPushWritesReport(t *testing.T) {
+	s := newFakeStream(t)
+	stdout, r := runOEReport(t, fakeOE{trade: s.trade}, "-orders", "-symbol", fakeSymbol, "-push", "-http", s.addr)
+	tc := r.Trades
+	if r.Mode != "oe_orders" || tc.Replies == 0 || tc.Pushes != tc.Replies || tc.Metric != tc.Replies || r.Latency["trade_push"].Count != r.Outcomes["order_traded"] {
+		t.Errorf("report %+v", r)
+	}
+	for _, want := range []string{fmt.Sprintf("trades: %d in replies, %d pushed, counter rose %d\n", tc.Replies, tc.Pushes, tc.Metric),
+		"order to trade push", "request to reply"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("no %q in the report:\n%s", want, stdout)
+		}
+	}
+	rateAside(t, r)
+	if !strings.HasSuffix(stdout, verdict(r)) {
+		t.Errorf("report does not end with %q:\n%s", verdict(r), stdout)
 	}
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -47,91 +46,6 @@ func engineFlowConfig(addr, httpAddr string) (config, int) {
 	cfg := config{oeAddr: addr, httpAddr: httpAddr, symbol: "BTC-USD", seed: 1, sd: 5,
 		rate: 2000, warmup: 200 * time.Millisecond, duration: time.Second, spin: true, maxSendLag: time.Hour}
 	return cfg, int(cfg.rate * (cfg.warmup + cfg.duration).Seconds())
-}
-
-// R1 against the engine: every order is answered ok, canceled with the IOC
-// remainder after the two Events of an order that does not trade, and the
-// book, which has had only IOC buys against no ask, is left empty; the
-// counters of the engine are loadgen's own.
-func TestOEIOCAgainstEngine(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs a load in real time")
-	}
-	eng, counts, addr := serveEngine(t, oe.ServerOptions{})
-	cfg, total := engineFlowConfig(addr, serveHTTP(t, counts))
-	cfg.ioc = true
-	rep, err := measureOE(context.Background(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rateAside(t, rep)
-	window := int(cfg.rate * cfg.duration.Seconds())
-	if want := map[string]int{"order_canceled": window}; !maps.Equal(rep.Outcomes, want) {
-		t.Errorf("outcomes %v, want %v", rep.Outcomes, want)
-	}
-	for _, k := range []string{"reply", "service", "send_lag"} {
-		if n := rep.Latency[k].Count; n != window {
-			t.Errorf("%d %s samples, want one per order of the window, %d", n, k, window)
-		}
-	}
-	if rep.Trades != (tradeCounts{}) || rep.Mode != "oe_ioc" {
-		t.Errorf("mode %q, trades %+v, want oe_ioc and no trades", rep.Mode, rep.Trades)
-	}
-	depth, err := eng.Depth(context.Background(), "BTC-USD", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(depth.Bids)+len(depth.Asks) != 0 || depth.LastSeq != uint64(2*total) {
-		t.Errorf("book with %d bids and %d asks at event %d, want it empty at event %d: accepted and canceled for each of %d orders",
-			len(depth.Bids), len(depth.Asks), depth.LastSeq, 2*total, total)
-	}
-	wantMetrics(t, counts, map[string]int{
-		`matching_engine_orders_total{result="accepted",symbol="BTC-USD"}`:  total,
-		`matching_engine_cancels_total{result="canceled",symbol="BTC-USD"}`: 0,
-		`matching_engine_trades_total{symbol="BTC-USD"}`:                    0,
-	})
-}
-
-// R2 against the engine: every order rests and is canceled, the book is left
-// empty, and the orders, cancels and trades the engine counted are what
-// loadgen counted.
-func TestOEAckCancelAgainstEngine(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs a load in real time")
-	}
-	eng, counts, addr := serveEngine(t, oe.ServerOptions{})
-	cfg, total := engineFlowConfig(addr, serveHTTP(t, counts))
-	cfg.ackCancel = true
-	rep, err := measureOE(context.Background(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rateAside(t, rep)
-	window := int(cfg.rate * cfg.duration.Seconds())
-	if want := map[string]int{"order_rested": window, "cancel_canceled": window}; !maps.Equal(rep.Outcomes, want) || rep.Cancels != window {
-		t.Errorf("outcomes %v and %d Cancels sent, want %v and %d", rep.Outcomes, rep.Cancels, want, window)
-	}
-	for _, k := range []string{"reply", "cancel", "order_to_cancel", "send_lag"} {
-		if n := rep.Latency[k].Count; n != window {
-			t.Errorf("%d %s samples, want one per order of the window, %d", n, k, window)
-		}
-	}
-	if rep.Trades != (tradeCounts{}) || rep.Mode != "oe_ack_cancel" {
-		t.Errorf("mode %q, trades %+v, want oe_ack_cancel and no trades", rep.Mode, rep.Trades)
-	}
-	depth, err := eng.Depth(context.Background(), "BTC-USD", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(depth.Bids)+len(depth.Asks) != 0 || depth.LastSeq != uint64(3*total) {
-		t.Errorf("book with %d bids and %d asks at event %d, want it empty at event %d: accepted and rested, then canceled, for each of %d orders",
-			len(depth.Bids), len(depth.Asks), depth.LastSeq, 3*total, total)
-	}
-	wantMetrics(t, counts, map[string]int{
-		`matching_engine_orders_total{result="accepted",symbol="BTC-USD"}`:  total,
-		`matching_engine_cancels_total{result="canceled",symbol="BTC-USD"}`: total,
-		`matching_engine_trades_total{symbol="BTC-USD"}`:                    0,
-	})
 }
 
 // Flow T against the engine: its trade pushes arrive once, in order, and as
