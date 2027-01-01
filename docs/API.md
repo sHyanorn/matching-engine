@@ -2,7 +2,7 @@
 
 The [README](../README.md) shows a first order, and the [reference](REFERENCE.md) covers flags, files, crashes and upgrades.
 
-All requests and responses are JSON. Prices are whole ticks and quantities whole lots, each from 1 to 1,000,000,000 ([D012](DECISIONS.md)). A number with a fraction is refused. The operator can set [narrower limits](REFERENCE.md#limits-on-price-and-quantity) for a symbol. You choose what a tick and a lot are worth. With a lot of one satoshi the largest order is 10 BTC, so take a larger lot if you need larger orders.
+All requests and responses are JSON. Prices are whole ticks and quantities whole lots, each from 1 to 1,000,000,000 ([D012](DECISIONS.md)). A number with a fraction is refused. The operator can set [narrower limits](REFERENCE.md#limits-on-price-and-quantity) for a symbol. Ask whoever runs the engine what a tick and a lot are worth: they choose it. With a lot of one satoshi the largest order is 10 BTC, so larger orders need a larger lot.
 
 `POST`, `PATCH` and `DELETE` answer with the order inside `order`. `GET` answers with the order itself:
 
@@ -61,9 +61,9 @@ Without `order` it has not taken effect. Linux can fail a write and keep it all 
 
 - `side`: `buy` or `sell`. `type`: `limit` or `market`.
 - `tif`: `gtc`, `ioc`, `fok` or `post_only`; optional, defaulting to `gtc` for limit orders and `ioc` for market orders. A `post_only` order is a `gtc` order that never trades on arrival ([D127](DECISIONS.md)): it rests, or it is rejected. A market order takes `ioc` or `fok`.
-- `price`: 1 to 1,000,000,000 for limit orders, omitted or 0 for market orders.
+- `price`: 1 to 1,000,000,000 [ticks](#api) for limit orders, omitted or 0 for market orders.
 - `qty`: 1 to 1,000,000,000.
-- `client_id`: optional, at most 64 bytes of UTF-8 without U+FFFD, echoed back in order status. It makes a retry safe (see below).
+- `client_id`: optional, at most 64 bytes of UTF-8 without U+FFFD, echoed back in order status. It makes a retry safe (see below). Never use one again for another order [in its time](#sending-an-order-again): with the same values you get the answer of the old order, and no new one.
 - The body is one JSON object.
 
 `200 OK` once the order has been matched, with the order's status and the events it produced:
@@ -87,10 +87,11 @@ Give each order a `client_id` of its own. If a request times out or the connecti
 
 ##### What an answer says
 
-**An answer speaks only for the request that it answers.** If you sent a request twice and had no answer to the first one, that one can still be on its way when the second gets `409 halted` or `503 busy`. It can arrive later, and is then done. When the second gets `401 unauthorized` or `404 unknown_symbol`, the first can be done already. Send it again once the engine has your key or serves the symbol. So:
+**An answer speaks only for the request that it answers.** If you sent a request twice and had no answer to the first one, that one can still be on its way when the second gets `409 halted`, `503 busy` or, for other values, a `400`. It can arrive later, and is then done: these leave the `client_id` or the number free. When the second gets `401 unauthorized` or `404 unknown_symbol`, the first can be done already. Send it again once the engine has your key or serves the symbol. So:
 
 - **A new order:** if you still want one, send it with the same `client_id`, also if its price or quantity is another now. Then only one is placed. A copy that comes later gets the status of that order if it asks for the same, and otherwise `409 client_id_reused`. If you want none, place one with the same `client_id` that cannot trade, `post_only` and far from the market, and cancel it.
-- **An amend:** send the one that you want now with the same number, or cancel the order. A copy that comes later gets `409 amend_stale` or `409 order_finished`.
+- **An amend:** send the one that you want now with the same number, or cancel the order. A copy that comes later gets `409 amend_stale` or `409 order_finished`. Send the amends of an order one by one, each after the answer to the one before: if number 2 comes before number 1 it gets `409 amend_stale`, and a late copy of it is done after number 1.
+- **A request of the operator's** has no number, so an earlier copy without an answer can still be done after the `200` to another. A late `resume` ends a `halt`, and a late cancel takes the orders placed since. After a `halt` look at `halted` in [the book](#get-v1bookssymboldepth20) again.
 
 #### Orders of one account
 
@@ -128,7 +129,7 @@ Gives an open order another price, another quantity or both, in one step ([D125]
 
 A `200` uses the number up. So does one refusal, though no refusal changes the order:
 
-- `409 would_trade`: the order is `post_only`, and the price would make it trade. The same amend sent again gets the same answer, also once the price would no longer reach the other side. The message says which number is the next.
+- `409 would_trade`: the order is `post_only`, and the price would make it trade. The same amend sent again gets the same answer, also once the price would no longer reach the other side, and `409 order_finished` once the order has ended. The message says which number is the next.
 
 After the others the number is still the next:
 
@@ -145,11 +146,11 @@ PATCH /v1/orders/65536 {"price": 6500100, "qty": 120, "amend": 1}   no answer
 PATCH /v1/orders/65536 {"price": 6500100, "qty": 120, "amend": 1}   200
 ```
 
-- If the first one arrived, the second gets the order's status now, with `"amends": 1` and `"events": []`. What traded in between is in `filled_qty`.
+- If the first one arrived, the second gets the order's status now, with `"amends": 1` and `"events": []`. What traded in between is in `filled_qty`. If it ended the order, its number gets `200` with any values.
 - If it did not, the second one is done or refused now, and its events are in the answer.
 - If the order has ended without this amend, it gets `409 order_finished`.
 
-A copy that comes late, after your next amend, gets `409 amend_stale` and does nothing. After `halted` or `busy` a copy that comes late [can still be done](#what-an-answer-says). If you have lost count, read `amends` from `GET /v1/orders/{id}` and go on with the number after it.
+A copy that comes late, after your next amend, gets `409 amend_stale` and does nothing. After some errors a copy that comes late [can still be done](#what-an-answer-says). If you have lost count, read `amends` from `GET /v1/orders/{id}` and go on with the number after it.
 
 ### `GET /v1/orders?symbol=BTC-USD&limit=100`
 

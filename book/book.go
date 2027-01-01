@@ -8,7 +8,7 @@ import "fmt"
 // machine: the engine owns one Book per symbol and calls Apply from one
 // goroutine (D003), so nothing here takes a lock.
 //
-// The zero value is not usable; call [New].
+// The zero value is not usable; call [New]. A Book must not be copied.
 type Book struct {
 	bids   levelTree // best (highest) bid first
 	asks   levelTree // best (lowest) ask first
