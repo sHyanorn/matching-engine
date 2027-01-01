@@ -62,6 +62,7 @@ func randomTraffic(t *testing.T, e *Engine, symbol string, seed uint64, n int) (
 // events, which must then number 1, 2, 3, ... with no gaps.
 func stream(t *testing.T, results []Result) []book.Event {
 	t.Helper()
+	results = slices.DeleteFunc(results, func(r Result) bool { return len(r.Events) == 0 })
 	slices.SortFunc(results, func(a, b Result) int { return cmp.Compare(a.Events[0].Seq, b.Events[0].Seq) })
 	var evs []book.Event
 	for _, r := range results {

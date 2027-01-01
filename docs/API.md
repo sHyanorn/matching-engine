@@ -44,7 +44,7 @@ Every error has the same shape:
 
 Where the system limits open files, the engine holds only as many network connections, over REST, the operator's port, WebSocket, OE1 and pprof together, as its symbols leave room for, and at least 32 ([D072](DECISIONS.md)). It closes any more as it accepts them, before it reads or writes a byte. The client's connect succeeds, and then its request ends in a connection reset or an end of stream, with no status, no WebSocket handshake and no `LoginRejected`. Nothing was applied, and a new connection is served once another has closed.
 
-A `log_failed` reply to `POST`, `PATCH` or `DELETE` that also holds `order` means the command took effect, but its log record may not be durable. `events` says what it did. With an empty `events` the order was placed or amended before, when you sent the same request, and `order` is its status now ([D123](DECISIONS.md)).
+A `log_failed` reply to `POST`, `PATCH` or `DELETE` that also holds `order` means the command took effect, but its log record may not be durable. `events` says what it did. With an empty `events` you had placed the order before, or it had what the amend asks for, and `order` is its status now ([D123](DECISIONS.md)).
 
 Without `order` it has not taken effect. Linux can fail a write and keep it all the same, so the engine reads its log back to see ([D122](DECISIONS.md)). If that fails too, the log can hold the command, and it takes effect with the restart; until then its `client_id` stays taken, and gets `409 client_id_reused` on another symbol. So send an order again with its `client_id`, and it is placed only once; without a `client_id` there can be two. An amend is done only once too. A cancel does no harm when it is sent again: it gets `409 order_finished` if the order is canceled already.
 
@@ -122,9 +122,9 @@ Gives an open order another price, another quantity or both, in one step ([D125]
 | Less quantity at the same price | Keeps its place in the queue |
 | More quantity, or another price | Goes to the back of the queue at its price. If the price reaches the other side it trades at once, as a new order would, and stops [at one of its own account](#orders-of-one-account) |
 | No more than has traded | Ends, whatever the price: `canceled` with the reason `amended` |
-| The price and quantity it has | Stays as it is, and `events` is empty |
+| The price and quantity it has | Keeps its place, and `events` is empty |
 
-A refused amend changes nothing. One gets its number used up:
+A `200` uses the number up. So does one refusal, though no refusal changes the order:
 
 - `409 would_trade`: the order is `post_only`, and the price would make it trade. The same amend sent again gets the same answer, also once the price would no longer reach the other side. The message says which number is the next.
 

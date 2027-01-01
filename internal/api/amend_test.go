@@ -1,8 +1,13 @@
 package api_test
 
 import (
+	"bufio"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // TestAmendReplies: the replies to amends that keep the place, that queue the
@@ -56,6 +61,51 @@ func TestAmendReplies(t *testing.T) {
 		m.value("matching_engine_amends_total", "symbol", btc, "result", "retried"); trades != 1 || done != 4 || again != 2 {
 		t.Errorf("counted %v trades, %v amends and %v sent again, want 1, 4 and 2", trades, done, again)
 	}
+}
+
+// TestHeldAmend: an amend to a price that trades is held up on its way, and the
+// client sends another one with the same number on a second connection, for
+// what the order has. That one is answered, so the first is stale when it
+// arrives (D126).
+func TestHeldAmend(t *testing.T) {
+	env := newEnv(t, envConfig{})
+	env.postAs(t, env.other, limitOrder("sell", 85, 10))
+	want := env.place(t, limitOrder("buy", 80, 10)).Order
+	id := want.OrderID
+
+	conn, err := net.Dial("tcp", env.http.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(waitFor)); err != nil {
+		t.Fatal(err)
+	}
+	body := amendBody(85, 10, 1)
+	last := len(body) - 1
+	if _, err := fmt.Fprintf(conn, "PATCH %s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Length: %d\r\n\r\n%s", orderPath(id), env.key, len(body), body[:last]); err != nil {
+		t.Fatal(err)
+	}
+
+	r := env.amend(t, id, 80, 10, 1)
+	want.Amends = 1
+	checkStatus(t, r.Order, want)
+	checkEvents(t, r, 0, 1)
+
+	if _, err := io.WriteString(conn, body[last:]); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	answer, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectError(t, httpResult{resp.StatusCode, resp.Header, answer}, http.StatusConflict, "amend_stale")
+	checkStatus(t, env.getOrder(t, id), want)
 }
 
 // TestAmendErrors: the errors of an amend. None of them changes the order.

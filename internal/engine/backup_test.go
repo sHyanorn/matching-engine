@@ -57,7 +57,9 @@ func TestBackupUnderLoad(t *testing.T) {
 					return
 				}
 				for _, r := range res {
-					answered[i].Store(r.Events[len(r.Events)-1].Seq)
+					for _, e := range r.Events {
+						answered[i].Store(e.Seq)
+					}
 				}
 			}
 		})

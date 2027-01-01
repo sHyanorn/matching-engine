@@ -135,8 +135,9 @@ func (w *trader) tell(o *sentOrder, r orderReply) bool {
 // or one that came later, without events.
 func (w *trader) changed(o *sentOrder, a lostAmend, r orderReply) {
 	o.amends++
-	told := w.tell(o, r)
+	same := a.price == o.price && a.qty == o.qty
 	kept := a.price == o.price && a.qty < o.qty
+	told := !same && w.tell(o, r)
 	if o.reason = r.Order.Reason; o.reason != "amended" {
 		o.price, o.qty = a.price, a.qty
 	}
@@ -144,6 +145,7 @@ func (w *trader) changed(o *sentOrder, a lostAmend, r orderReply) {
 	switch {
 	case told:
 		return
+	case same: // it made no event
 	case kept, o.reason == "amended":
 		o.events++
 	default:
@@ -173,7 +175,7 @@ func (w *trader) amend(base string, o *sentOrder) bool {
 	}
 	code := errorCode(res.body)
 	same := a.price == o.price && a.qty == o.qty
-	if halted, open := judge(from, w.halts(o.symbol)); (halted && !same && code != "halted") || (open && code == "halted") {
+	if halted, open := judge(from, w.halts(o.symbol)); (halted && code != "halted") || (open && code == "halted") {
 		w.failed = fmt.Sprintf("PATCH %d %+v: %d %s; the symbol was halted: %v", o.id, a, res.status, res.body, halted)
 		return false
 	}
@@ -183,7 +185,6 @@ func (w *trader) amend(base string, o *sentOrder) bool {
 	case res.status != http.StatusOK || json.Unmarshal(res.body, &r) != nil || (len(r.Events) == 0) != same:
 		w.failed = fmt.Sprintf("PATCH %d %+v: %d %s", o.id, a, res.status, res.body)
 		return false
-	case same:
 	case w.rng.IntN(20) == 0:
 		a.thrown = true
 		w.amended = append(w.amended, o)
@@ -276,11 +277,8 @@ func (w *trader) settle(t *testing.T, base string) {
 		res := sendAmend(w.client, base, o)
 		a := *o.lost
 		o.lost = nil
-		switch {
-		case errorCode(res.body) == "order_finished" && !a.thrown:
+		if errorCode(res.body) == "order_finished" && !a.thrown {
 			continue // before the amend arrived
-		case res.status == http.StatusOK && a.price == o.price && a.qty == o.qty:
-			continue // it asks for nothing
 		}
 		decode(t, res, &r)
 		if r.Order.Amends != a.number || (a.thrown && len(r.Events) > 0) {

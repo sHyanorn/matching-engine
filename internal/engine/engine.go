@@ -740,9 +740,9 @@ type Amend struct {
 //
 // The number makes it safe to send an amend again (D126). One that was done
 // already is not done twice: AmendOrder returns the order's status and no
-// events, as it does for one that asks for the price and quantity the order
-// has. Both are not logged, and are answered also while the symbol is
-// halted. An amend that would make a post_only order trade returns
+// events, also while the symbol is halted, and nothing is logged. One that
+// asks for the price and quantity the order has is done without an event, and
+// uses its number up. An amend that would make a post_only order trade returns
 // ErrWouldTrade and uses its number up: sent again it is refused again, also
 // when it would no longer trade. Any other number than the next returns
 // ErrAmendStale. After an error the order is as it was, unless the log has

@@ -57,7 +57,8 @@ func (g *traffic) clone() *traffic {
 	return &c
 }
 
-// send makes n requests to e and returns the results that hold events.
+// send makes n requests to e and returns the results of those that were done,
+// of which only an amend that changes nothing has no events.
 func (g *traffic) send(e orderer, n int) ([]Result, error) {
 	ctx := context.Background()
 	r := g.r
@@ -65,6 +66,7 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 	for range n {
 		var res Result
 		var err error
+		amended := false
 		acct := Account(1 + r.IntN(3))
 		switch k := r.IntN(100); {
 		case k < 25 && len(g.ids) > 0:
@@ -98,8 +100,9 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 				a.Account += 10 // a stranger
 			}
 			res, err = e.AmendOrder(ctx, a)
-			if len(res.Events) > 0 { // done, or refused by the book
+			if err == nil || len(res.Events) > 0 { // done, or refused by the book
 				g.amends[a.OrderID]++
+				amended = true
 				again, errAgain := e.AmendOrder(ctx, a)
 				if errors.Is(errAgain, ErrWouldTrade) != errors.Is(err, ErrWouldTrade) || len(again.Events) > 0 || (err == nil && (errAgain != nil || again.Status != res.Status)) {
 					return results, fmt.Errorf("%s: amend %+v sent again: %+v, %w; the first time %+v, %w", g.symbol, a, again, errAgain, res, err)
@@ -135,7 +138,7 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 		case errors.As(err, &inv), errors.Is(err, ErrOrderFinished), errors.Is(err, ErrUnknownOrder), errors.Is(err, ErrClientIDReused):
 		case err != nil && !errors.Is(err, ErrWouldTrade):
 			return results, fmt.Errorf("%s: %w", g.symbol, err)
-		case len(res.Events) > 0:
+		case amended || len(res.Events) > 0:
 			results = append(results, res)
 		}
 	}

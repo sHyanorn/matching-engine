@@ -367,6 +367,45 @@ func matchesREST(t *testing.T, allow bool) {
 	}
 }
 
+// TestHeldAmend: an amend to a price that trades is held up in one session, and
+// another session of the account sends one with the same number for what the
+// order has. That one is answered, so the first is stale when it arrives (D126).
+func TestHeldAmend(t *testing.T) {
+	eng, err := engine.New(engine.Config{Symbols: testSymbols, DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := eng.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	_, addr := startServer(t, ServerOptions{Engine: eng})
+	if _, err := eng.PlaceOrder(t.Context(), engine.NewOrder{Account: 2, Symbol: testSymbols[0], Side: book.Sell, Type: book.Limit, TIF: book.GTC, Price: 85, Qty: 10}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := eng.PlaceOrder(t.Context(), engine.NewOrder{Account: 1, Symbol: testSymbols[0], Side: book.Buy, Type: book.Limit, TIF: book.GTC, Price: 80, Qty: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.OrderID
+
+	first, second := dial(t, addr), dial(t, addr)
+	first.login()
+	second.login()
+	held := Amend{ClientSeq: 1, OrderID: id, Price: 85, Qty: 10, Number: 1}.Append(nil)
+	first.send(rawFrame(held[:len(held)-1]))
+	second.send(Amend{ClientSeq: 1, OrderID: id, Price: 80, Qty: 10, Number: 1})
+	second.expect(Done{ServerSeq: 1, ClientSeq: 1, Status: StatusOK, OrderID: id, State: engine.StateOpen})
+	first.send(rawFrame(held[len(held)-1:]))
+	first.expect(Done{ServerSeq: 1, ClientSeq: 1, Status: StatusAmendStale, OrderID: id})
+	want := res.Status
+	want.Amends = 1
+	if st, _, err := eng.Order(t.Context(), id); err != nil || st != want {
+		t.Errorf("the order is %+v, %v; want %+v", st, err, want)
+	}
+}
+
 func compareReplies(t *testing.T, i int, cmd parityCommand, rest restReply, evs []Event, done Done) {
 	t.Helper()
 	fail := func(format string, args ...any) {

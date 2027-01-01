@@ -61,8 +61,11 @@ func (o *ownModel) add(evs []book.Event, st OrderStatus) {
 		o.events[a], o.seqs[a] = append(o.events[a], ev), append(o.seqs[a], e.Seq)
 	}
 	filled := book.Qty(0)
-	if r := o.resting[st.ID]; r != nil { // an amend of it can trade
+	if r := o.resting[st.ID]; r != nil { // an amend of it can trade, or have no event
 		filled = r.Filled
+		if len(evs) == 0 {
+			r.Amends, r.AmendRefused = st.Amends, st.AmendRefused
+		}
 	}
 	for _, e := range evs {
 		switch e.Kind {
