@@ -1247,3 +1247,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - The result ([`d178-20`](../bench-results/account-stream/d178-20)): 0.994 (0.904 to 1.174), so the line held. The old engine beside itself is 0.993 (0.899 to 1.194). So the five rounds were too few to tell, and no code was changed
 - Alternatives: drop the copies as soon as nobody follows (then each batch without a stream takes a lock); a number with each copy (memory for every copy, for what one comparison tells)
 - Checked: TestFollowAfterNobodyDid holds the feeder up and meets the fault each time. In TestFollowersComeAndGo followers of three accounts on three symbols come, go and read at random while the feeder stands still now and then. It fails on the old code each time, and also if the feeder does not ask for the rest. TestFollowSweep fails if no stream is woken after a gap. TestPositionAfterResets had found the fault, on a busy machine and once in many runs
+
+## D186 The measurements are a module of their own
+- Date: 2027-01-01
+- Decision: `bench-results` has a `go.mod`, which takes the engine from the directory above it. CI vets and builds the programs in it with two commands of their own
+- Rationale: `go get` downloads the module that a package is in, and leaves out directories that are modules themselves. Who took the package `book` (D059), or installed the engine with `go install`, downloaded every measured run: 21.6 MB, and 84 MB unpacked in 6,201 files. It is 4.3 MB now, and 6.9 MB in 464 files, half of it the picture in the README
+- Alternatives: the results in a repository of their own (a change and its figures would no longer be one commit); `book` as a module of its own (a second version line to keep in step, as D059 says)
+- Limits: `go vet ./...` and `golangci-lint run ./...` in the root no longer see these programs. The scripts that build one of them do so in `bench-results`
