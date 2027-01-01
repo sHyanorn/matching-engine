@@ -91,11 +91,7 @@ func (s *Server) streamPass(r *http.Request) (*auth.Pass, bool) {
 	if r.Header.Get("Authorization") == "" {
 		return nil, true
 	}
-	key, ok := bearerKey(r)
-	if !ok || s.opts.Keys == nil {
-		return nil, false
-	}
-	return s.opts.Keys.Account(key)
+	return s.pass(r, (*auth.Keys).Account)
 }
 
 // subscribeOrders starts the channel orders as m asks. The channel uses the

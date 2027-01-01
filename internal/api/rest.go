@@ -380,30 +380,31 @@ func (s *Server) writeTradesError(w http.ResponseWriter, err error) {
 	writeJSON(w, http.StatusGone, b)
 }
 
-// pageLimit parses the limit query parameter, and writes the error if it is
-// out of range.
-func pageLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
-	q := r.URL.Query().Get("limit")
+// countParam parses a query parameter that is a number from 1 to most, and def
+// if it is left out. It writes the error, invalid_limit or invalid_depth, if it
+// is out of range.
+func countParam(w http.ResponseWriter, r *http.Request, name string, def, most int) (int, bool) {
+	q := r.URL.Query().Get(name)
 	if q == "" {
-		return defaultPage, true
+		return def, true
 	}
 	n, err := strconv.Atoi(q)
-	if err != nil || n < 1 || n > maxPage {
-		writeError(w, http.StatusBadRequest, "invalid_limit", fmt.Sprintf("limit must be 1 to %d", maxPage))
+	if err != nil || n < 1 || n > most {
+		writeError(w, http.StatusBadRequest, "invalid_"+name, fmt.Sprintf("%s must be 1 to %d", name, most))
 		return 0, false
 	}
 	return n, true
 }
 
+// pageLimit is countParam for how many entries a page has.
+func pageLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	return countParam(w, r, "limit", defaultPage, maxPage)
+}
+
 func (s *Server) getBook(w http.ResponseWriter, r *http.Request) {
-	depth := defaultDepth
-	if q := r.URL.Query().Get("depth"); q != "" {
-		n, err := strconv.Atoi(q)
-		if err != nil || n < 1 || n > maxDepth {
-			writeError(w, http.StatusBadRequest, "invalid_depth", fmt.Sprintf("depth must be 1 to %d", maxDepth))
-			return
-		}
-		depth = n
+	depth, ok := countParam(w, r, "depth", defaultDepth, maxDepth)
+	if !ok {
+		return
 	}
 	symbol := r.PathValue("symbol")
 	d, err := s.eng.Depth(r.Context(), symbol, depth)

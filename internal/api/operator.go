@@ -24,7 +24,7 @@ const maxWait = 60
 func (s *Server) OperatorHandler() http.Handler {
 	mux := http.NewServeMux()
 	for _, r := range s.operatorRoutes() {
-		s.handle(mux, r.pattern, s.operator(r.h))
+		s.handle(mux, r.pattern, s.authorized((*auth.Keys).Operator, r.h))
 	}
 	return withJSONErrors(mux)
 }
@@ -36,24 +36,6 @@ func (s *Server) operatorRoutes() []keyedRoute {
 		{"POST /v1/operator/halt", s.halt(true)},
 		{"POST /v1/operator/resume", s.halt(false)},
 		{"POST /v1/operator/reload-keys", s.reloadKeys},
-	}
-}
-
-// operator lets a request through to h only if it presents a key of the
-// operator's. Any other gets the answer of a trading route without a key.
-func (s *Server) operator(h func(http.ResponseWriter, *http.Request, *auth.Pass)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		key, ok := bearerKey(r)
-		if !ok || s.opts.Keys == nil {
-			unauthorized(w)
-			return
-		}
-		pass, ok := s.opts.Keys.Operator(key)
-		if !ok {
-			unauthorized(w)
-			return
-		}
-		h(w, r, pass)
 	}
 }
 
@@ -204,7 +186,7 @@ type haltResponse struct {
 }
 
 // halt stops new orders on a symbol, or lets them through again (D093).
-func (s *Server) halt(halt bool) func(http.ResponseWriter, *http.Request, *auth.Pass) {
+func (s *Server) halt(halt bool) keyedHandler {
 	return func(w http.ResponseWriter, r *http.Request, pass *auth.Pass) {
 		var req haltRequest
 		if !decodeBody(w, r, &req, haltFields) || !use(w, pass) {

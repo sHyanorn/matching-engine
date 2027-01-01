@@ -61,37 +61,31 @@ func newMetrics(eng *engine.Engine, fsync *FsyncTimes, version string) *metrics 
 	}
 	m.reg.MustRegister(orders, amends, cancels, trades, m.latency, m.streams, m.wsClosed,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
-	m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-		Name: "matching_engine_order_ids_failed", Help: "1 while reserving order IDs fails; new orders then fail.",
-	}, func() float64 {
-		if eng.ReservationErr() != nil {
-			return 1
-		}
-		return 0
-	}))
-	m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-		Name: "matching_engine_build_info", Help: "1, labeled with the engine's version.",
-		ConstLabels: prometheus.Labels{"version": version},
-	}, func() float64 { return 1 }))
+	gauge := func(name, help string, labels prometheus.Labels, value func() float64) {
+		m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: name, Help: help, ConstLabels: labels}, value))
+	}
+	gauge("matching_engine_order_ids_failed", "1 while reserving order IDs fails; new orders then fail.", nil,
+		func() float64 { return failing(eng.ReservationErr()) })
+	gauge("matching_engine_build_info", "1, labeled with the engine's version.", prometheus.Labels{"version": version},
+		func() float64 { return 1 })
 	// Read once: process_start_time_seconds moves with each change of the
 	// system clock, and would look like a restart (D085).
 	started := prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "matching_engine_start_time_seconds", Help: "Unix time at which the engine started, as its clock was then.",
 	})
 	started.Set(float64(time.Now().UnixMilli()) / 1000)
-	m.reg.MustRegister(started, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-		Name: "matching_engine_data_dir_bytes", Help: "Size of the files in the data directory.",
-	}, func() float64 {
+	m.reg.MustRegister(started, prometheus.NewCounterFunc(prometheus.CounterOpts{
+		Name: "matching_engine_clock_steps_total", Help: "Times the system clock moved by more than two seconds against the time that passed.",
+	}, func() float64 { return float64(eng.ClockSteps()) }))
+	gauge("matching_engine_data_dir_bytes", "Size of the files in the data directory.", nil, func() float64 {
 		n, err := eng.DataBytes()
 		if err != nil {
 			return math.NaN()
 		}
 		return float64(n)
-	}), prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-		Name: "matching_engine_client_ids", Help: "client_ids that name an order.",
-	}, func() float64 { return float64(eng.ClientIDCount()) }), prometheus.NewCounterFunc(prometheus.CounterOpts{
-		Name: "matching_engine_clock_steps_total", Help: "Times the system clock moved by more than two seconds against the time that passed.",
-	}, func() float64 { return float64(eng.ClockSteps()) }))
+	})
+	gauge("matching_engine_client_ids", "client_ids that name an order.", nil,
+		func() float64 { return float64(eng.ClientIDCount()) })
 	for _, c := range closeCauses {
 		m.wsClosed.WithLabelValues(c.label)
 	}
@@ -114,42 +108,29 @@ func newMetrics(eng *engine.Engine, fsync *FsyncTimes, version string) *metrics 
 			c.cancels[out] = cancels.WithLabelValues(s, r)
 		}
 		m.symbols[s] = c
-		m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "matching_engine_queue_length", Help: "Requests waiting in a symbol's queue.",
-			ConstLabels: prometheus.Labels{"symbol": s},
-		}, func() float64 {
+		symbol := prometheus.Labels{"symbol": s}
+		gauge("matching_engine_queue_length", "Requests waiting in a symbol's queue.", symbol, func() float64 {
 			n, _ := eng.QueueLen(s)
 			return float64(n)
-		}), prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "matching_engine_open_orders", Help: "Orders resting in a symbol's book.",
-			ConstLabels: prometheus.Labels{"symbol": s},
-		}, func() float64 { return float64(eng.OpenOrderCount(s)) }), prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "matching_engine_log_failed", Help: "1 once a symbol's command log has failed; it then accepts no commands.",
-			ConstLabels: prometheus.Labels{"symbol": s},
-		}, func() float64 {
-			if eng.LogErr(s) != nil {
-				return 1
-			}
-			return 0
-		}), prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "matching_engine_snapshot_failed", Help: "1 while a symbol's last snapshot has failed; its segments are kept until one succeeds.",
-			ConstLabels: prometheus.Labels{"symbol": s},
-		}, func() float64 {
-			if eng.SnapshotErr(s) != nil {
-				return 1
-			}
-			return 0
-		}), prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "matching_engine_removal_failed", Help: "1 while the files a symbol's last snapshot covers could not be removed; the next start removes them.",
-			ConstLabels: prometheus.Labels{"symbol": s},
-		}, func() float64 {
-			if eng.RemovalErr(s) != nil {
-				return 1
-			}
-			return 0
-		}))
+		})
+		gauge("matching_engine_open_orders", "Orders resting in a symbol's book.", symbol,
+			func() float64 { return float64(eng.OpenOrderCount(s)) })
+		gauge("matching_engine_log_failed", "1 once a symbol's command log has failed; it then accepts no commands.", symbol,
+			func() float64 { return failing(eng.LogErr(s)) })
+		gauge("matching_engine_snapshot_failed", "1 while a symbol's last snapshot has failed; its segments are kept until one succeeds.", symbol,
+			func() float64 { return failing(eng.SnapshotErr(s)) })
+		gauge("matching_engine_removal_failed", "1 while the files a symbol's last snapshot covers could not be removed; the next start removes them.", symbol,
+			func() float64 { return failing(eng.RemovalErr(s)) })
 	}
 	return m
+}
+
+// failing is the value of a gauge that tells of err.
+func failing(err error) float64 {
+	if err != nil {
+		return 1
+	}
+	return 0
 }
 
 // FsyncTimes is a histogram of how long the fsyncs of each symbol's command
