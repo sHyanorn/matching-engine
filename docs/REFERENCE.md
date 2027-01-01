@@ -364,7 +364,7 @@ A key file left behind cannot bring the key back: from version 0.3.0 `keygen` re
 
 ## TLS
 
-The engine has no TLS of its own. nginx does it in front of the engine, for HTTP and the streams on port 443 and for OE1 on port 9443 ([D146](DECISIONS.md)). [`compose.yaml`](tls/compose.yaml) and [`nginx.conf`](tls/nginx.conf) are ready to use. From an empty directory:
+The engine has no TLS of its own. nginx does it in front of the engine, for HTTP and the streams on port 443 and for OE1 on port 9443 ([D146](DECISIONS.md)). [`compose.yaml`](tls/compose.yaml) and [`nginx.conf`](tls/nginx.conf) are ready to use. They begin with an empty market. [An engine that runs already](#with-the-orders-that-you-have) keeps its orders and keys with two lines changed. From an empty directory:
 
 ```bash
 for f in compose.yaml nginx.conf; do
@@ -387,7 +387,44 @@ curl -s --cacert certs/cert.pem https://localhost/v1/orders -H "Authorization: B
 - **What it costs:** an order over HTTP takes about 112 µs longer than without nginx, and one over OE1 66 µs, on one connection from the same machine ([measured](../bench-results/tls/README.md#what-the-files-of-docstls-add) with these files on a cloud VM with 4 vCPUs, Intel Xeon at 2.1 GHz). Through `localhost` it is 178 and 128 µs, as Docker passes that on by a program of its own.
 - **A client without TLS** gets `400 Bad Request` over HTTP, with `The plain HTTP request was sent to HTTPS port`. On port 9443 its connection is closed without an answer.
 - **Behind nginx all clients have one address.** The engine limits nothing by address. It writes the address to its log when an OE1 connection ends.
-- **To end a leaked key,** the [three commands](#a-leaked-key) work here too, with two other names. The volume is `venue_keys` in place of `me-keys`, and the operator's key is in `operator.key`.
+- **To end a leaked key,** the [three commands](#a-leaked-key) work here too, with two other names. The volume is `venue_keys` in place of `me-keys`, unless you kept your own, and the operator's key is in `operator.key`.
+
+### With the orders that you have
+
+Your engine has run in a container of its own, by the commands of the [README](../README.md#run-it). Do this in an empty directory:
+
+1. Take the two files and a certificate as above, and leave out the two lines with `keygen`, as your keys go along.
+2. Ask the engine for its volumes:
+
+   ```bash
+   docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}' matching-engine
+   ```
+
+3. Write their names at the end of `compose.yaml`, in place of `data:` and `keys:`. With these lines `docker compose down -v` does not delete them either:
+
+   ```yaml
+   volumes:
+     data: {external: true, name: me-data}
+     keys: {external: true, name: me-keys}
+   ```
+
+   The engine needs a key of the operator's now. `docker compose run --rm keygen operator /keys/operator.key` makes one, and changes nothing if that file is there.
+
+4. In the line `command` give the engine the flags that it had, the same `-symbols` above all. If a symbol is missing, it does not start and says which.
+5. Exchange the containers:
+
+   ```bash
+   docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
+   docker compose up -d --wait
+   ```
+
+6. Look at the `recovered` line of `docker compose logs engine`, which counts your open orders. If it is right, `docker rm engine-before` ends the move. If not, `docker compose down`, `docker rename engine-before matching-engine` and `docker start matching-engine` go back.
+
+**All clients change their address at that moment,** to `https://` and `wss://`, as port 8080 is no longer open. Programs on this machine can change one by one: add `"127.0.0.1:8080:8080"` to the engine's `ports` and take it out when the last one has changed.
+
+From then on the engine's container is called `venue-engine-1`. Write that in place of `matching-engine` in the commands of this manual, as in [that for a backup](#backup-and-restore). For new flags or another version change `compose.yaml` and run `docker compose up -d --wait`, [after a copy of the data](#upgrading) where that is needed.
+
+### While it runs
 
 **A new certificate** goes in the place of the old one, and then nginx reads it again:
 
@@ -439,7 +476,7 @@ If the block says `not copied`, the new version was not started, and `docker sta
 
 If docker cannot start the new one, [the old container comes back](#in-a-container) as after any change of flags.
 
-**To go back to v0.6.0,** start its image on the volumes that the engine has. Nothing is lost:
+**To go back to v0.6.0,** start its image on the volumes that the engine has. No order and no trade is lost, but as with every restart the orders of accounts that asked for [cancel on disconnect](API.md#cancel-on-disconnect) are canceled:
 
 ```bash
 docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
