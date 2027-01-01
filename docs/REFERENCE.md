@@ -188,7 +188,7 @@ What was answered after the backup is gone. Its trade numbers can be given out a
 
 **Store the trades yourself,** with [the loop](API.md#get-v1operatortradessymbolafter117wait30) that runs from the first start on. An account that traded before v0.5.0 [asks you for its position](API.md#your-own-orders-and-fills), which is what it has bought less what it has sold in all of them. One that was away too long asks for its fills.
 
-**If the operator reads the trades to settle them,** compare its last trade of each symbol with `last_trade_id` of the restored engine before you let clients in. The trades above that number are settled and no longer in the engine, and the next trades take their numbers. Go on after `last_trade_id`: whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it.
+**If the operator reads the trades to settle them,** the last of them are settled and no longer in the engine, and new trades take their numbers. Look back through your stored trades of each symbol for the last one that the engine has too, with the same `ts` and the same two order IDs, and go on after it. The stored ones behind it stay settled. Whoever goes on after the old number gets `404 unknown_trade` at first, and then misses the new trades up to it. Whoever goes on after the engine's `last_trade_id` misses those that clients have made since the start.
 
 ### To another machine
 
@@ -369,7 +369,7 @@ If the block says `not copied`, the new version was not started, and `docker sta
 - **`No space left on device`:** the copy is not whole and takes the room that the engine needs. Delete it with `docker volume rm me-data-0.5.0` before you start the old one.
 - **Nothing:** `me-data-0.5.0` holds files already, as after an earlier try, or is the volume with your data. Keep it and take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
 
-If docker cannot start the new one, [the old container comes back](#in-a-container) as after any change of flags.
+If docker cannot start the new one, [the old container comes back](#in-a-container) as after any change of flags. If the engine itself refuses a flag, its log says so. Then run the block again with the right flags and a new name for the copy.
 
 To go back, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore):
 
@@ -383,7 +383,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 
 **From now on the data is in `me-data-0.5.0`.** The commands of this manual find it there, also when you upgrade again, with a new name for the copy. Keep that volume, and start nothing on `me-data`, which holds what the newer version did.
 
-**Do what [a restore](#backup-and-restore) asks for too:** tell your clients, and let a program that stores the trades go on after the `last_trade_id` that the engine has now. After its old number it would miss every new trade up to that one, without an error.
+**Do what [a restore](#backup-and-restore) asks for too:** tell your clients, and let a program that stores the trades to settle them go on after the last one that the engine has too. Otherwise it misses new ones without an error.
 
 **Only to go back to v0.2.1 or earlier,** and only if you have made a key of the operator's, take it out of the keys file before you start the old image. Those versions do not start with it (`account "operator": want a number`), and every later one needs it for `-operator-addr`:
 
