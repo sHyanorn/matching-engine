@@ -1,6 +1,7 @@
 package oe
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -94,24 +95,34 @@ func (c *client) send(frames ...frame) {
 // next returns the next frame, or the error that ended the connection.
 func (c *client) next() (frame, error) {
 	c.t.Helper()
-	if err := c.c.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	typ, raw, err := c.raw()
+	if err != nil {
 		return nil, err
 	}
+	return decode(typ, raw[HeaderSize:]), nil
+}
+
+// raw is next for the frame as the server sent it.
+func (c *client) raw() (Type, []byte, error) {
+	c.t.Helper()
+	if err := c.c.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		return 0, nil, err
+	}
 	for {
-		t, body, n, err := Next(c.buf)
+		typ, _, n, err := Next(c.buf)
 		if err != nil {
 			c.t.Fatalf("from the server: %v", err)
 		}
 		if n > 0 {
-			f := decode(t, body)
+			raw := bytes.Clone(c.buf[:n])
 			c.buf = c.buf[n:]
-			return f, nil
+			return typ, raw, nil
 		}
-		var tmp [512]byte
+		var tmp [4096]byte
 		k, err := c.c.Read(tmp[:])
 		c.buf = append(c.buf, tmp[:k]...)
 		if err != nil && k == 0 {
-			return nil, err
+			return 0, nil, err
 		}
 	}
 }

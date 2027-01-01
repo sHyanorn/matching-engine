@@ -2,8 +2,6 @@ package main
 
 import (
 	"net"
-	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,30 +13,12 @@ import (
 )
 
 // pinnedThreads counts the threads of the process that may run on one CPU
-// only, as /proc gives them. The main thread is left out: a goroutine that
-// ends locked to it parks it for good instead of ending it, and a goroutine
-// may well run there.
-func pinnedThreads(t *testing.T) int {
+// only, but for the main thread, on which a goroutine may well run.
+func pinnedThreads(t *testing.T) (n int) {
 	t.Helper()
-	tasks, err := os.ReadDir("/proc/self/task")
-	if err != nil {
-		t.Skip(err)
-	}
-	n := 0
-	for _, task := range tasks {
-		if task.Name() == strconv.Itoa(os.Getpid()) {
-			continue
-		}
-		status, err := os.ReadFile("/proc/self/task/" + task.Name() + "/status")
-		if err != nil {
-			continue // the thread has exited
-		}
-		for line := range strings.Lines(string(status)) {
-			if list, ok := strings.CutPrefix(line, "Cpus_allowed_list:"); ok {
-				if list = strings.TrimSpace(list); !strings.ContainsAny(list, "-,") {
-					n++
-				}
-			}
+	for list, threads := range spintest.ThreadMasks(t) {
+		if !strings.ContainsAny(list, "-,") {
+			n += threads
 		}
 	}
 	return n

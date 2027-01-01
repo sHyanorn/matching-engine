@@ -4,14 +4,12 @@ import (
 	"context"
 	"maps"
 	"net"
-	"os"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sHyanorn/matching-engine/internal/oe"
+	"github.com/sHyanorn/matching-engine/internal/spin/spintest"
 )
 
 func TestSpinReadAllocatesNothing(t *testing.T) {
@@ -60,7 +58,7 @@ func TestOEPinningEndsWithTheRun(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a load in real time")
 	}
-	before := threadMasks(t)
+	before := spintest.ThreadMasks(t)
 	if len(before) != 1 {
 		t.Skipf("threads already differ in where they may run: %v", before)
 	}
@@ -74,40 +72,12 @@ func TestOEPinningEndsWithTheRun(t *testing.T) {
 		t.Skip("this machine allows no pinning")
 	}
 	for wait := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		after := threadMasks(t)
-		if len(after) == 1 && maps.Equal(after, before) || time.Now().After(wait) {
-			if !maps.Equal(after, before) {
-				t.Errorf("after a run pinned to %v, threads may run on %v; before, %v", r.pinned, after, before)
-			}
+		after := spintest.ThreadMasks(t)
+		if maps.EqualFunc(after, before, func(_, _ int) bool { return true }) { // the same lists
 			return
 		}
-	}
-}
-
-// threadMasks returns the CPUs the process's threads may run on, as
-// /proc gives them: each list some thread has. The main thread is left
-// out: a goroutine that ends locked to it parks it for good instead of
-// ending it, so it never runs Go code again.
-func threadMasks(t *testing.T) map[string]bool {
-	t.Helper()
-	tasks, err := os.ReadDir("/proc/self/task")
-	if err != nil {
-		t.Skip(err)
-	}
-	masks := map[string]bool{}
-	for _, task := range tasks {
-		if task.Name() == strconv.Itoa(os.Getpid()) {
-			continue
-		}
-		status, err := os.ReadFile("/proc/self/task/" + task.Name() + "/status")
-		if err != nil {
-			continue // the thread has exited
-		}
-		for line := range strings.Lines(string(status)) {
-			if list, ok := strings.CutPrefix(line, "Cpus_allowed_list:"); ok {
-				masks[strings.TrimSpace(list)] = true
-			}
+		if time.Now().After(wait) {
+			t.Fatalf("after a run pinned to %v, threads may run on %v; before, %v", r.pinned, after, before)
 		}
 	}
-	return masks
 }
