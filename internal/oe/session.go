@@ -355,41 +355,21 @@ func (ss *session) Flush() {
 // replyDone is the Done for a command the engine has answered, and whether
 // the command's events are sent with it.
 func replyDone(r engine.Reply) (Done, bool) {
-	d := Done{OrderID: r.OrderID}
-	switch {
-	case r.Err != nil && notTaken(r.Err):
-		return refusalDone(r.Kind, r.OrderID, r.Err), false
-	case errors.Is(r.Err, engine.ErrUnknownOrder):
-		// A cancel or an amend that did not reach the book (D061): REST
+	if r.Err != nil && !errors.Is(r.Err, engine.ErrLogFailed) {
+		// It did not reach the book, or the book left its order as it was: REST
 		// answers it with a status and no events.
-		d.Status = StatusUnknownOrder
-		return d, false
-	case errors.Is(r.Err, engine.ErrAmendStale):
-		d.Status = StatusAmendStale
-		return d, false
-	case errors.Is(r.Err, engine.ErrWouldTrade):
-		d.Status = StatusWouldTrade
-		return d, false
-	case errors.Is(r.Err, engine.ErrAmendMismatch):
-		// OE1 names no stop price, so a parked order takes no amend from it.
-		d.Status = StatusAmendMismatch
-		return d, false
-	case errors.Is(r.Err, engine.ErrOrderFinished):
-		d.Status = StatusOrderFinished
-		return d, false
+		return refusalDone(r.Kind, r.OrderID, r.Err), false
+	}
+	d := Done{Status: StatusOK, OrderID: r.OrderID}
+	switch {
 	case len(r.Events) == 0 && r.Err == nil && r.Kind != book.CommandAmend: // the engine always answers with events
 		d.Status = StatusInternal
 		return d, false
-	case len(r.Events) == 0 && r.Status.ID == 0 && errors.Is(r.Err, engine.ErrLogFailed):
+	case len(r.Events) == 0 && r.Err != nil && r.Status.ID == 0:
 		d.Status = StatusLogFailed
-		return d, false
-	case r.Err != nil && !errors.Is(r.Err, engine.ErrLogFailed):
-		d.Status = StatusInternal
 		return d, false
 	case r.Err != nil: // applied, and the log failed
 		d.Status = StatusLogFailedApplied
-	default:
-		d.Status = StatusOK
 	}
 	if r.Status.ID != 0 {
 		d.Reason, d.State = r.Status.Reason, r.Status.State
@@ -397,16 +377,8 @@ func replyDone(r engine.Reply) (Done, bool) {
 	return d, true
 }
 
-// notTaken reports whether err says that the symbol did not take a new order
-// or an amend: it is halted, or the command is outside its limits.
-func notTaken(err error) bool {
-	var inv *engine.InvalidError
-	return errors.As(err, &inv) || errors.Is(err, engine.ErrHalted)
-}
-
-// refusalDone is the Done for a command that failed before it was queued, or
-// that the symbol did not take, with err from the engine. id is the order the
-// command is about, 0 if it has none yet.
+// refusalDone is the Done for a command that changed nothing, with err from the
+// engine. id is the order the command is about, 0 if it has none yet.
 func refusalDone(kind book.CommandKind, id book.OrderID, err error) Done {
 	d := Done{OrderID: id}
 	var inv *engine.InvalidError
@@ -423,6 +395,15 @@ func refusalDone(kind book.CommandKind, id book.OrderID, err error) Done {
 		d.Status = StatusUnknownSymbol
 	case errors.Is(err, engine.ErrUnknownOrder):
 		d.Status = StatusUnknownOrder
+	case errors.Is(err, engine.ErrOrderFinished):
+		d.Status = StatusOrderFinished
+	case errors.Is(err, engine.ErrAmendStale):
+		d.Status = StatusAmendStale
+	case errors.Is(err, engine.ErrWouldTrade):
+		d.Status = StatusWouldTrade
+	case errors.Is(err, engine.ErrAmendMismatch):
+		// OE1 names no stop price, so a parked order takes no amend from it.
+		d.Status = StatusAmendMismatch
 	case errors.Is(err, engine.ErrBusy):
 		d.Status = StatusBusy
 	case errors.Is(err, engine.ErrHalted):

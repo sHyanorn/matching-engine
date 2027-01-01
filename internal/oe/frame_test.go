@@ -24,6 +24,26 @@ var wireSize = map[Type]int{
 	TypeEndOfSession: 3,
 }
 
+// LoginV1 is the Login of version 1, which the server refuses. Clients no
+// longer send it.
+type LoginV1 struct {
+	Version       uint16
+	Session       uint64
+	NextServerSeq uint64
+}
+
+func (m LoginV1) Append(dst []byte) []byte {
+	dst = header(dst, TypeLoginV1)
+	dst = le.AppendUint16(dst, m.Version)
+	dst = le.AppendUint64(dst, m.Session)
+	return le.AppendUint64(dst, m.NextServerSeq)
+}
+
+// DecodeLoginV1 reads the body of a LoginV1 frame.
+func DecodeLoginV1(b []byte) LoginV1 {
+	return LoginV1{Version: le.Uint16(b), Session: le.Uint64(b[2:]), NextServerSeq: le.Uint64(b[10:])}
+}
+
 // decode decodes a body that Next returned for type t.
 func decode(t Type, body []byte) frame {
 	switch t {
