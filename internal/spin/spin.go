@@ -58,19 +58,19 @@ func New(logger *slog.Logger) (*Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("spin: listing the CPUs this process may run on: %w", err)
 	}
-	cores := Cores(sysfsCPU, allowed)
-	pool := PoolCPUs(cores, runtime.GOMAXPROCS(0))
+	cores := physicalCores(sysfsCPU, allowed)
+	pool := poolCPUs(cores, runtime.GOMAXPROCS(0))
 	p := NewPool(pool, logger)
 	p.logger.Info("spin mode on", "cores", len(cores), "pool", pool, "gomaxprocs", runtime.GOMAXPROCS(0))
 	return p, nil
 }
 
-// Cores returns one CPU for each physical core among the allowed CPUs, in
+// physicalCores returns one CPU for each physical core among the allowed CPUs, in
 // ascending order: the lowest allowed CPU of the core. sysfs is the
 // directory Linux describes the CPUs in, /sys/devices/system/cpu. A core is
 // the CPUs of its cpuN/topology/thread_siblings_list; a CPU with no readable
 // list is a core of its own.
-func Cores(sysfs string, allowed []int) []int {
+func physicalCores(sysfs string, allowed []int) []int {
 	var cores []int
 	seen := map[int]bool{} // cores found, by their lowest CPU
 	for _, cpu := range slices.Compact(slices.Sorted(slices.Values(allowed))) {
@@ -89,10 +89,10 @@ func Cores(sysfs string, allowed []int) []int {
 	return cores
 }
 
-// PoolCPUs returns the CPUs of cores, as Cores gives them, that New puts in the
+// poolCPUs returns the CPUs of cores, as physicalCores gives them, that New puts in the
 // pool of a program that runs on gomaxprocs Ps: the first gomaxprocs-1, none if
 // that is not above 0. The result shares cores' array.
-func PoolCPUs(cores []int, gomaxprocs int) []int {
+func poolCPUs(cores []int, gomaxprocs int) []int {
 	return cores[:min(len(cores), max(gomaxprocs-1, 0))]
 }
 

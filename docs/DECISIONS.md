@@ -1248,6 +1248,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Alternatives: drop the copies as soon as nobody follows (then each batch without a stream takes a lock); a number with each copy (memory for every copy, for what one comparison tells)
 - Checked: TestFollowAfterNobodyDid holds the feeder up and meets the fault each time. In TestFollowersComeAndGo followers of three accounts on three symbols come, go and read at random while the feeder stands still now and then. It fails on the old code each time, and also if the feeder does not ask for the rest. TestFollowSweep fails if no stream is woken after a gap. TestPositionAfterResets had found the fault, on a busy machine and once in many runs
 
+## D185 The pair runner and the two flows made for it are gone
+- Date: 2027-01-01
+- Decision: `cmd/pairrun`, `scripts/pair.sh`, `scripts/pair.go` and `scripts/pair-test.sh` are removed, and from `loadgen` the flags `-ioc` and `-ack-cancel` and the `series` of its report. v0.7.0 is the last version that has them (commit ad5d798)
+- Rationale: They were made to measure the engine between two rented machines (D043, D050, D051), with the flows R1 and R2 of D048. D052 ended that after two pilots, and D053 ran the same matrix once more on a laptop, where it stopped as well. Nothing has used them since: no CI job, no later measurement and no figure of the README. They were 15,000 of the 78,000 lines of Go and its scripts, each of which a reader of this repository had to pass by
+- What stays: the results in `bench-results/pair-floor`, `pair-pilot-1`, `pair-pilot-2`, `pair-diagnostics` and `laptop-matrix`, whose READMEs name their commits, and the floor of D043 that docs/BENCHMARKS.md gives. `loadgen -oe` still sends Pings and, with `-orders`, the flow of SPEC §9, and checks them with `-http` and `-push`. `scripts/hostcpu.py` records the laptop for other measurements too
+- Alternatives: keep them for a later attempt (D052 says what one would need first, and v0.7.0 has the code); a repository of their own (one more to keep, for a tool that nobody runs)
+- Limits: who wants to measure between two machines again starts from v0.7.0
+
 ## D186 The measurements are a module of their own
 - Date: 2027-01-01
 - Decision: `bench-results` has a `go.mod`, which takes the engine from the directory above it. CI vets and builds the programs in it with two commands of their own

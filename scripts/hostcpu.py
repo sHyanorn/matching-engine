@@ -13,9 +13,10 @@ higher class is a faster core), from GetSystemCpuSetInformation. record
 samples typeperf's "% Processor Time" (busy) and "% Processor Performance"
 (perf) of each processor and of the machine for SECONDS seconds, and writes
 them with UTC times and without the machine name that typeperf puts in each
-column. RUNS is pairrun's runs.jsonl or the runs.txt of scripts/e2e.sh; for
-each run, warmup included, runs prints the mean busy and perf of the
-processors of each efficiency class and the machine's mean busy.
+column. RUNS is the runs.txt of scripts/e2e.sh or the runs.jsonl of
+bench-results/laptop-matrix; for each run, warmup included, runs prints the
+mean busy and perf of the processors of each efficiency class and the
+machine's mean busy.
 """
 
 import csv

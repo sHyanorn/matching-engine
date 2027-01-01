@@ -332,6 +332,6 @@ python3 scripts/plot.py symbols docs/img/symbols.svg bench-results/rented/v0.4.0
 python3 scripts/plot.py percentiles docs/img/latency-durability.svg 20000 "fsync every 10 ms=bench-results/e2e" "fsync before every reply=bench-results/e2e-fsync"
 ```
 
-Between two Pods (D050), each Pod runs the start command that `scripts/pair.sh boot` prints and also needs ENGINE_KEY, one key in 64 hex digits, the same on both Pods; `go run ./cmd/engine keygen 1 engine.key` writes one to `engine.key`. `scripts/pair.sh local` runs the same matrix on one machine (D053) and makes its own key.
+The program that measured between two machines is in v0.7.0 and earlier (D185).
 
 The engine serves profiles with `-pprof`, for example `go run ./cmd/engine -keys keys/keys -allow-self-trade -pprof 127.0.0.1:6060` with the keys file `make run` makes, then `go tool pprof -http=: 'http://127.0.0.1:6060/debug/pprof/profile?seconds=10'` while loadgen runs.

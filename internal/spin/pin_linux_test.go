@@ -186,7 +186,7 @@ func TestNew(t *testing.T) {
 			t.Errorf("CPU %d is in the pool but is not allowed: %v", cpu, allowed)
 		}
 	}
-	if want := `msg="spin mode on" cores=` + strconv.Itoa(len(Cores(sysfsCPU, allowed))); !strings.HasPrefix(out.String(), want) {
+	if want := `msg="spin mode on" cores=` + strconv.Itoa(len(physicalCores(sysfsCPU, allowed))); !strings.HasPrefix(out.String(), want) {
 		t.Errorf("logged %q, want a line that starts %s", out.String(), want)
 	}
 }

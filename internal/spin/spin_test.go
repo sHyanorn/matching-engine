@@ -60,8 +60,8 @@ func TestCores(t *testing.T) {
 			if tc.lists != nil {
 				root = fakeSysfs(t, tc.lists)
 			}
-			if got := Cores(root, tc.allowed); !slices.Equal(got, tc.want) {
-				t.Errorf("Cores(%v) = %v, want %v", tc.allowed, got, tc.want)
+			if got := physicalCores(root, tc.allowed); !slices.Equal(got, tc.want) {
+				t.Errorf("physicalCores(%v) = %v, want %v", tc.allowed, got, tc.want)
 			}
 		})
 	}
@@ -88,8 +88,8 @@ func TestPoolCPUs(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := PoolCPUs(tc.cores, tc.gomaxprocs); !slices.Equal(got, tc.want) {
-				t.Errorf("PoolCPUs(%v, %d) = %v, want %v", tc.cores, tc.gomaxprocs, got, tc.want)
+			if got := poolCPUs(tc.cores, tc.gomaxprocs); !slices.Equal(got, tc.want) {
+				t.Errorf("poolCPUs(%v, %d) = %v, want %v", tc.cores, tc.gomaxprocs, got, tc.want)
 			}
 		})
 	}
