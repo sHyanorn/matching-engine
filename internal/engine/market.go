@@ -421,20 +421,17 @@ func (m *market) retry(r *request) response {
 }
 
 // notLogged answers r, a new order or an amend that is refused, or an amend
-// that was done before. An amend that was done or refused by the book before
-// is no new one, and gets the answer it got. The status comes with the log's
-// failure, if any, as for a retry (D123).
+// that was done before. An amend that is not the next of an open order gets the
+// answer that it would get at any other time. That of one that was done or
+// refused by the book before comes with the log's failure, if any, as for a
+// retry (D123).
 func (m *market) notLogged(r *request) response {
 	if r.cmd.Kind == book.CommandAmend {
-		st, todo, err := m.orders.amendable(r.cmd, r.account, r.amend)
-		if !todo && err == nil {
-			return response{status: st, err: m.log.err()}
-		}
-		if r.kind == reqDone { // a later one came before it in the batch
+		if st, todo, err := m.orders.amendable(r.cmd, r.account, r.amend); !todo {
+			if err == nil || errors.Is(err, ErrWouldTrade) {
+				err = cmp.Or(m.log.err(), err)
+			}
 			return response{status: st, err: err}
-		}
-		if errors.Is(err, ErrWouldTrade) {
-			return response{err: cmp.Or(m.log.err(), err)}
 		}
 	}
 	return response{err: m.refusal(r.kind)}

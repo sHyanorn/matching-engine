@@ -142,6 +142,41 @@ func TestAmendRefused(t *testing.T) {
 	}
 }
 
+// TestAmendNotTheNext: an amend that is not the next of an open order of its
+// account gets the answer that says so, also in a halt and outside the limits,
+// where the next one is refused for these.
+func TestAmendNotTheNext(t *testing.T) {
+	r := newAmendRig(t, Config{Limits: map[string]Limits{"A": {MinPrice: 90, MaxPrice: 110, MinQty: 1, MaxQty: 50}}})
+	id := r.place(of(1, limitOrder("A", book.Buy, 100, 5)))
+	ended := r.place(of(1, limitOrder("A", book.Buy, 100, 5)))
+	if _, err := r.e.CancelOrder(t.Context(), 1, ended); err != nil {
+		t.Fatal(err)
+	}
+	other := r.place(of(2, limitOrder("A", book.Buy, 100, 5)))
+	check := func(when string, price book.Price, next func(error) bool) {
+		t.Helper()
+		for _, c := range []struct {
+			id   book.OrderID
+			n    uint32
+			want func(error) bool
+		}{
+			{ended, 1, func(err error) bool { return errors.Is(err, ErrOrderFinished) }},
+			{other, 1, func(err error) bool { return errors.Is(err, ErrUnknownOrder) }},
+			{id, 2, func(err error) bool { return errors.Is(err, ErrAmendStale) }},
+			{id, 1, next},
+		} {
+			if _, err := r.e.AmendOrder(t.Context(), Amend{Account: 1, OrderID: c.id, Price: price, Qty: 5, Number: c.n}); !c.want(err) {
+				t.Errorf("%s: amend %d of order %d: %v", when, c.n, c.id, err)
+			}
+		}
+	}
+	check("outside the limits", 111, func(err error) bool { var inv *InvalidError; return errors.As(err, &inv) })
+	if err := r.e.Halt(t.Context(), "A", true); err != nil {
+		t.Fatal(err)
+	}
+	check("in a halt", 99, func(err error) bool { return errors.Is(err, ErrHalted) })
+}
+
 // TestAmendSentAgain: an amend whose answer was lost is sent again, at once,
 // after the order has traded, and after a restart from the log and from a
 // snapshot. It is done once: the answer is the order's status, without
