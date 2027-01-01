@@ -205,7 +205,7 @@ Check off each item when it is done. All tests must pass at the end of every mil
 - [x] What parked orders take in memory, and a snapshot that has room for them from the start (D176, `bench-results/open-orders`)
 - [x] Directories of v0.4.0 and v0.5.0 with every position, and the way back (`bench-results/upgrade`)
 
-## Accounts and keys, and TLS
+## v0.7.0: accounts and keys, and TLS
 - [x] TLS in the engine or before it: both tried and timed in turns (`bench-results/tls`)
 - [x] The operator has the keys file read again, and a file with a mistake changes nothing (D144)
 - [x] A removed key does nothing once the reload has answered: 1,000 reloads under load, a kill during one, and twelve ways of attack (D145, `bench-results/keys`)

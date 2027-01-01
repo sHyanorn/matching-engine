@@ -3,7 +3,7 @@
 name: venue # so the volumes are venue_keys and venue_data
 services:
   engine:
-    image: ghcr.io/shyanorn/matching-engine:0.4.0
+    image: ghcr.io/shyanorn/matching-engine:0.7.0
     command: ["-keys=/keys/keys", "-symbols=ACME,ZETA", "-oe-addr=:9000", "-operator-addr=:8081"]
     # The operator's port has no TLS, so it is open to this machine only. The
     # others are open to nginx only.
@@ -21,7 +21,7 @@ services:
 
   # docker compose run --rm keygen ACCOUNT /keys/NAME.key
   keygen:
-    image: ghcr.io/shyanorn/matching-engine:0.4.0
+    image: ghcr.io/shyanorn/matching-engine:0.7.0
     profiles: [tools]
     entrypoint: ["/usr/local/bin/engine", "keygen", "-keys=/keys/keys"]
     volumes: [keys:/keys]

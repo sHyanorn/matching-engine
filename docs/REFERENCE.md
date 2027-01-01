@@ -138,7 +138,7 @@ ZETA qty=1:100
 
 ```bash
 docker run --rm --volumes-from matching-engine:ro -v me-backup:/backup --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 backup -data=/data /backup/monday
+  ghcr.io/shyanorn/matching-engine:0.7.0 backup -data=/data /backup/monday
 ```
 
 `--volumes-from` takes the data of the running engine, whatever its volume is called. The command prints what the copy holds:
@@ -164,7 +164,7 @@ docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine \
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data-2:/data \
-    ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.7.0 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
@@ -298,7 +298,7 @@ In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD an
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 3 /keys/carol.key
+  ghcr.io/shyanorn/matching-engine:0.7.0 keygen -keys=/keys/keys 3 /keys/carol.key
 curl -s -X POST localhost:8081/v1/operator/reload-keys -H "Authorization: Bearer $(cat keys/operator.key)"
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
@@ -311,18 +311,18 @@ docker cp matching-engine:/keys/carol.key keys/carol.key
 docker stop -t 35 matching-engine && docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW
+  ghcr.io/shyanorn/matching-engine:0.7.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW
 ```
 
 - **[The operator](API.md#the-operator)** needs a key and a second port, here open to this machine only. Open it before you need it: without it the end of [a leaked key](#a-leaked-key) takes a restart.
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys operator /keys/operator.key
+  ghcr.io/shyanorn/matching-engine:0.7.0 keygen -keys=/keys/keys operator /keys/operator.key
 docker stop -t 35 matching-engine && docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -p 127.0.0.1:8081:8081 -v me-keys:/keys:ro -v me-data:/data \
-  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
+  ghcr.io/shyanorn/matching-engine:0.7.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081
 docker cp matching-engine:/keys/operator.key keys/operator.key
 ```
 
@@ -335,7 +335,7 @@ Three commands end it while the engine runs, if [the operator's port](#in-a-cont
 ```bash
 docker run --rm --user 65532 -v me-keys:/keys alpine sh -c "sed -i '/^2 /d' /keys/keys && rm /keys/bob.key"
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.7.0 keygen -keys=/keys/keys 2 /keys/bob.key
 curl -s -X POST localhost:8081/v1/operator/reload-keys -H "Authorization: Bearer $(cat keys/operator.key)"
 ```
 
@@ -365,7 +365,7 @@ The engine has no TLS of its own. nginx does it in front of the engine, for HTTP
 
 ```bash
 for f in compose.yaml nginx.conf; do
-  curl -fsSLO "https://raw.githubusercontent.com/sHyanorn/matching-engine/main/docs/tls/$f"
+  curl -fsSLO "https://raw.githubusercontent.com/sHyanorn/matching-engine/v0.7.0/docs/tls/$f"
 done
 mkdir certs
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 90 -subj /CN=localhost \
@@ -425,13 +425,15 @@ docker run --rm -v me-data:/from:ro -v me-data-0.5.0:/to alpine \
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data:/data \
-    ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.7.0 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
 If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. When `me-data-0.5.0` holds files already, as after an earlier try, take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
 
-To go back, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore):
+**To go back to v0.6.0,** run the commands below with its image and with `me-data`, the volume as it is. Nothing is lost.
+
+To go back to an older version, start the old image on the copy. What happened after the copy is not in it, and [its order IDs can be given out again](#backup-and-restore):
 
 ```bash
 docker stop -t 35 matching-engine
@@ -441,7 +443,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
   ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
-**From now on the data is in `me-data-0.5.0`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
+**If you went back to the copy, the data is in `me-data-0.5.0` from now on.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
 
 **Only to go back to v0.2.1 or earlier,** and only if you have made a key of the operator's, take it out of the keys file before you start the old image. Those versions do not start with it (`account "operator": want a number`), and every later one needs it for `-operator-addr`:
 
@@ -449,7 +451,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /keys/keys
 ```
 
-- **From v0.6.0.** The directory opens as it is, and v0.6.0 opens it again afterwards. So to go back, start the old image on the same volume, without the copy.
+- **From v0.6.0.** The directory opens as it is, and v0.6.0 opens it again afterwards. Clients need no change.
 - **From v0.5.0.**
   - **The directory** opens as it is, with its orders, books, trades and positions. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know stop orders. v0.5.0 ends with `command log version 7, this engine reads 2 to 6`, or `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot, and changes nothing. So the only way back is the copy made before, which has no stop orders. A first start that fails leaves the directory as it was ([D137](DECISIONS.md)).
   - **Clients** need no change if they skip fields and events they do not know. [The release notes](releases/v0.6.0.md#what-clients-can-meet) list all that is new to them.
