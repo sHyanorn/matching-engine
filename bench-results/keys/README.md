@@ -41,6 +41,10 @@ judges it, on 2026-12-31 on another VM with 4 vCPUs:
 | OE1, now | 0.998 (0.896 to 1.228) | 1.006 (0.828 to 1.289) |
 | OE1, same | 1.006 (0.885 to 1.132) | 1.012 (0.831 to 1.173) |
 
+The 95% interval of the 1.024 is 0.990 to 1.042, and that of the second copy
+0.985 to 1.009. `orders.py orders-aa06218-60/orders.txt` works them out from
+the rounds, which are rounded there, so a median can differ by 0.001.
+
 `orders-7b8d70b-30` and `orders-69579e4-60` came before it and judge nothing.
 The second copy had 1.026 and 1.031 for the p50 over HTTP, and the rule allows
 1.02. The CPU time over HTTP was 1.006 and 1.004 in them.

@@ -1064,7 +1064,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - In the engine's log: the counts and the numbers of the accounts, never a key or its hash. The error for a line with its two fields exchanged used to quote the first field, which then is the hash. Now it does not
 - Alternatives: SIGHUP (Windows has none, a terminal that is closed sends it, its result is only in the log, and `docker kill` without `-s` ends the engine); both (two ways to test for one effect); looking at the file every few seconds (a file is taken while it is edited, and nobody is told that a line is wrong); keys that come in over the port (a second store of accounts beside the file)
 - Limits: Without `-operator-addr` it still takes a restart. A single file mounted into a container is not seen to change after `sed -i` or `mv`, so the directory has to be mounted
-- Checked: TestReload, TestReloadRefuses, TestReloadKeys, TestReloadUnderLoad with 1,000 reloads, TestKillDuringReload
+- Checked: TestReload, TestReloadRefuses, TestReloadsInTurn, TestReloadKeys, TestReloadUnderLoad with 1,000 reloads, TestKillDuringReload
 
 ## D145 A removed key does nothing once the reload has answered
 - Date: 2026-12-31
@@ -1104,7 +1104,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The run judges nothing if a median of same/before is outside 0.98 to 1.02. Then it is done again with 60 rounds
 - Result: held. The first run had 1.020 for the CPU time over OE1, on the line, and 1.019 for the second copy of the old engine. The rule asks for 60 rounds only if that is outside its bounds, but as the two could not be told apart they were run too: 0.994 and 1.006 for the p50 over HTTP and OE1, 0.999 and 0.996 for the CPU time ([`bench-results/keys`](../bench-results/keys/README.md))
 - Again on 75446d0, after the correction of D145: held, with 1.013 and 0.994 for the p50, 1.009 and 1.001 for the CPU time
-- Again after D160 to D162: failed by one of its four figures. The CPU time over HTTP is 1.024 on aa06218. The p50 is 1.019 over HTTP and 0.998 over OE1, and the CPU time over OE1 1.006. The two runs before it, of 30 and 60 rounds, judge nothing: their second copy had 1.026 and 1.031 for the p50 over HTTP. The cause is not known
+- Again after D160 to D162: failed by one of its four figures. The CPU time over HTTP is 1.024 on aa06218 (95%: 0.990 to 1.042). The p50 is 1.019 over HTTP and 0.998 over OE1, and the CPU time over OE1 1.006. The two runs before it, of 30 and 60 rounds, judge nothing: their second copy had 1.026 and 1.031 for the p50 over HTTP. The cause is not known
 
 ## D153 A restored backup gives out no order ID again
 - Date: 2026-12-31
