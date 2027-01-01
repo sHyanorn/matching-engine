@@ -136,10 +136,9 @@ func (t *orderTracker) cancelable(c book.Command, account Account) (OrderStatus,
 }
 
 // amendable reports whether amend c with number n by account is to reach the
-// book, which it does if it is the next one of account's open order and
-// asks for another price or quantity (D126). If not, it returns the order's
-// status and no error for an amend that is done already or asks for what the
-// order has; ErrWouldTrade for one that the book has refused already;
+// book, which it does if it is the next one of account's open order (D126). If
+// not, it returns the order's status and no error for an amend that is done
+// already; ErrWouldTrade for one that the book has refused already;
 // ErrOrderFinished with the status, or ErrUnknownOrder, as for a cancel; and
 // ErrAmendStale for a number that is not the next.
 func (t *orderTracker) amendable(c book.Command, account Account, n uint32) (st OrderStatus, todo bool, err error) {
@@ -157,7 +156,7 @@ func (t *orderTracker) amendable(c book.Command, account Account, n uint32) (st 
 	case n != st.Amends+1:
 		return OrderStatus{}, false, fmt.Errorf("%w: the last number used for order %d is %d, and the next is %d", ErrAmendStale, st.ID, st.Amends, st.Amends+1)
 	}
-	return st, !same, nil
+	return st, true, nil
 }
 
 // wouldTrade is the answer to the last amend of the order with status st, which
@@ -192,6 +191,14 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 	} else {
 		taker = t.open[c.OrderID]
 	}
+	if c.Kind == book.CommandAmend { // the book has no event for one that changes nothing
+		taker.Amends++
+		if taker.AmendRefused = len(evs) > 0 && evs[0].Kind == book.EventRejected; taker.AmendRefused {
+			t.refused[taker.ID] = wanted{c.Price, c.Qty}
+		} else {
+			delete(t.refused, taker.ID)
+		}
+	}
 	for _, e := range evs {
 		switch e.Kind {
 		case book.EventTrade:
@@ -214,16 +221,12 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			t.rest(taker)
 		case book.EventAmended:
 			taker.Price, taker.Qty, taker.Remaining = e.Price, e.Qty, e.Remaining()
-			t.amended(taker, nil)
 		case book.EventDequeued:
 			// It goes on as a new order would, with no state until it rests.
 			t.leave(taker)
 			taker.State = 0
 		case book.EventCanceled:
 			if taker != nil {
-				if e.Reason == book.ReasonAmended {
-					t.amended(taker, nil)
-				}
 				taker.State, taker.Reason = StateCanceled, e.Reason
 				t.finish(taker, ending{e.Seq, e.Timestamp})
 			}
@@ -231,9 +234,7 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 			// A duplicate shares its ID with a resting order, whose status
 			// must stay; the engine never issues one. An order whose amend is
 			// refused stays too.
-			if c.Kind == book.CommandAmend {
-				t.amended(taker, &wanted{c.Price, c.Qty})
-			} else if c.Kind == book.CommandNewOrder && e.Reason != book.ReasonDuplicateOrderID {
+			if c.Kind == book.CommandNewOrder && e.Reason != book.ReasonDuplicateOrderID {
 				taker.State, taker.Reason = StateRejected, e.Reason
 				t.finish(taker, ending{e.Seq, e.Timestamp})
 			}
@@ -249,18 +250,6 @@ func (t *orderTracker) track(c book.Command, account Account, clientID string, n
 	}
 	st, _ := t.lookup(c.OrderID)
 	return st
-}
-
-// amended uses the next number of s for an amend that is done, or that the
-// book refused if refused says what it wanted.
-func (t *orderTracker) amended(s *openOrder, refused *wanted) {
-	if s.AmendRefused {
-		delete(t.refused, s.ID)
-	}
-	s.Amends++
-	if s.AmendRefused = refused != nil; s.AmendRefused {
-		t.refused[s.ID] = *refused
-	}
 }
 
 // rest adds s, which has come to rest, to the open orders.

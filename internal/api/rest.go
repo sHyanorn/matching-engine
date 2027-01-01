@@ -212,8 +212,7 @@ func cancelOutcome(res engine.Result, err error) outcome {
 }
 
 // amendOutcome classifies an amend. Only one that is the next of the
-// account's own resting order, and asks for something new, reaches the book
-// (D126).
+// account's own resting order reaches the book (D126).
 func amendOutcome(res engine.Result, err error) outcome {
 	switch {
 	case errors.Is(err, engine.ErrWouldTrade):

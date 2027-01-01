@@ -19,7 +19,7 @@ const (
 	reqCommand  reqKind = iota + 1 // log cmd, then apply it to the book
 	reqRetry                       // a new order whose client_id another order holds: answer with that one
 	reqReused                      // the same, but the two ask for different things: refuse it
-	reqAsAsked                     // an amend whose order has the price and quantity it asks for: answer with the order
+	reqDone                        // an amend that was done before: answer with the order
 	reqHalted                      // a new order or an amend while the symbol is halted: refuse it
 	reqBadPrice                    // one with a price outside the symbol's limits: refuse it
 	reqBadQty                      // the same for its quantity
@@ -278,9 +278,8 @@ func (m *market) drain() bool {
 // commands before it left it. A new order whose client_id another order of
 // the account holds at that time is not logged (D063, D079), nor is any other
 // while the symbol is halted (D093) or outside its limits (D094). Nor is an
-// amend that asks for what its order has (D126). Once every
-// reply is out, a full segment is sealed (D072); the snapshotter is told once
-// the seal is durable.
+// amend that was done before (D126). Once every reply is out, a full segment
+// is sealed (D072); the snapshotter is told once the seal is durable.
 //
 // Only commands whose records are wholly in the log reach the book, and
 // apply decides which of them do from the logged command alone, so the book
@@ -314,8 +313,9 @@ func (m *market) process(batch []request) {
 			}
 		}
 		if r.cmd.Kind == book.CommandAmend {
-			if r.kind = m.admit(r.cmd, halted); r.kind == reqCommand && m.asAsked(r, batch[:i]) {
-				r.kind = reqAsAsked
+			r.kind = m.admit(r.cmd, halted)
+			if _, todo, err := m.orders.amendable(r.cmd, r.account, r.amend); r.kind == reqCommand && !todo && err == nil {
+				r.kind = reqDone
 			}
 		}
 		if r.kind != reqCommand {
@@ -357,7 +357,7 @@ func (m *market) process(batch []request) {
 				resp.err = unsynced
 			}
 			if len(m.out) == 0 {
-				break // a cancel or an amend that did not reach the book
+				break // a cancel or an amend that changed nothing
 			}
 			resp.firstTrade = m.firstTrade
 			if m.firstTrade != 0 && m.traded != nil {
@@ -372,7 +372,7 @@ func (m *market) process(batch []request) {
 				resp.events = slices.Clone(m.out)
 			}
 			m.publish(Update{Symbol: m.symbol, Events: resp.events, FirstTrade: resp.firstTrade})
-		case reqAsAsked, reqHalted, reqBadPrice, reqBadQty:
+		case reqDone, reqHalted, reqBadPrice, reqBadQty:
 			resp = m.notLogged(r)
 		case reqRetry, reqReused:
 			resp = m.retry(r)
@@ -420,33 +420,17 @@ func (m *market) retry(r *request) response {
 	return response{id: id, status: st, err: m.log.err()}
 }
 
-// asAsked reports whether r, an amend, asks for what its order has, so that
-// there is nothing to do and to log. An amend of the same order in before,
-// the requests before r in the batch, can change that, and then apply finds
-// out.
-func (m *market) asAsked(r *request, before []request) bool {
-	if _, todo, err := m.orders.amendable(r.cmd, r.account, r.amend); todo || err != nil {
-		return false
-	}
-	for i := range before {
-		if b := &before[i]; b.kind == reqCommand && b.cmd.Kind == book.CommandAmend && b.cmd.OrderID == r.cmd.OrderID {
-			return false
-		}
-	}
-	return true
-}
-
-// notLogged answers r, a new order that is refused, or an amend that is
-// refused or asks for what its order has. An amend that was done or refused
-// by the book before is no new one, and gets the answer it got. The status
-// comes with the log's failure, if any, as for a retry (D123).
+// notLogged answers r, a new order or an amend that is refused, or an amend
+// that was done before. An amend that was done or refused by the book before
+// is no new one, and gets the answer it got. The status comes with the log's
+// failure, if any, as for a retry (D123).
 func (m *market) notLogged(r *request) response {
 	if r.cmd.Kind == book.CommandAmend {
 		st, todo, err := m.orders.amendable(r.cmd, r.account, r.amend)
 		if !todo && err == nil {
 			return response{status: st, err: m.log.err()}
 		}
-		if r.kind == reqAsAsked { // it finished within the batch
+		if r.kind == reqDone { // a later one came before it in the batch
 			return response{status: st, err: err}
 		}
 		if errors.Is(err, ErrWouldTrade) {
@@ -503,7 +487,7 @@ func (m *market) apply(rec logRecord, n *name) (OrderStatus, error) {
 		clear(m.orders.ended)
 		m.orders.ended = m.orders.ended[:0]
 	}
-	if c.Kind == book.CommandAmend && m.out[0].Kind == book.EventRejected {
+	if c.Kind == book.CommandAmend && st.AmendRefused {
 		return st, wouldTrade(st)
 	}
 	return st, nil
