@@ -24,7 +24,7 @@ const (
 	ReasonInvalidOrderID  Reason = 2 // OrderID is 0
 	ReasonInvalidSide     Reason = 3 // Side is not Buy or Sell
 	ReasonInvalidType     Reason = 4 // Type is not Limit or Market
-	ReasonInvalidTIF      Reason = 5 // TIF is not GTC, IOC, FOK or PostOnly
+	ReasonInvalidTIF      Reason = 5 // TIF is not GTC, IOC, FOK or PostOnly, or not one that a stop order can have
 	ReasonMarketGTC       Reason = 6 // a market order cannot rest, so it needs IOC or FOK
 	ReasonInvalidPrice    Reason = 7 // limit price outside [1, MaxPrice], or market price not 0
 	ReasonInvalidQty      Reason = 8 // quantity outside [1, MaxQty]
@@ -62,6 +62,21 @@ const (
 	// Reported by EventRejected, for a new order or for an amend, which then
 	// leaves its order as it was.
 	ReasonWouldTrade Reason = 18
+
+	// ReasonInvalidStopPrice, a stateless rejection as those above: StopPrice
+	// is below 0 or above MaxPrice.
+	ReasonInvalidStopPrice Reason = 19
+
+	// ReasonStopReached: the last trade has reached the stop price already.
+	// Reported by EventRejected, whose Price is that of the last trade, for a
+	// new order or for an amend, which then leaves its order as it was.
+	ReasonStopReached Reason = 20
+
+	// ReasonAmendMismatch: a CommandAmend has a StopPrice and its order is
+	// not parked, or the other way round, or it has a Price and its parked
+	// order is a Market order, or the other way round. Its order stays as it
+	// was.
+	ReasonAmendMismatch Reason = 21
 )
 
 var reasonNames = [...]string{
@@ -84,6 +99,9 @@ var reasonNames = [...]string{
 	ReasonSelfTrade:        "self_trade",
 	ReasonAmended:          "amended",
 	ReasonWouldTrade:       "would_trade",
+	ReasonInvalidStopPrice: "invalid_stop_price",
+	ReasonStopReached:      "stop_reached",
+	ReasonAmendMismatch:    "amend_mismatch",
 }
 
 // String returns the snake_case code, such as "invalid_price", or "Reason(n)"

@@ -31,27 +31,33 @@ type clientKey struct {
 }
 
 // name is a client_id and the new order that took it, with what a retry must
-// repeat.
+// repeat. An engine can hold tens of millions, so the small fields stand
+// together: it takes 80 bytes.
 type name struct {
-	clientKey
-	order book.OrderID
-	price book.Price
-	qty   book.Qty
-	side  book.Side
-	typ   book.OrderType
-	tif   book.TIF
-	open  bool  // the order has not ended
-	ended int64 // the log's time when it did
+	account Account
+	side    book.Side
+	typ     book.OrderType
+	tif     book.TIF
+	open    bool // the order has not ended
+
+	clientID string
+	order    book.OrderID
+	price    book.Price
+	stop     book.Price
+	qty      book.Qty
+	ended    int64 // the log's time when the order ended
 
 	other *name // the same client_id taken by another order
 	later *name // the next of the symbol's names to end
 }
 
+func (n *name) key() clientKey { return clientKey{n.account, n.clientID} }
+
 // asks reports whether c asks for the same as the order that took n: the
-// same symbol, side, type, tif, price and quantity.
+// same symbol, side, type, tif, prices and quantity.
 func (n *name) asks(l idLayout, c book.Command) bool {
 	return l.symbol(n.order) == l.symbol(c.OrderID) &&
-		n.side == c.Side && n.typ == c.Type && n.tif == c.TIF && n.price == c.Price && n.qty == c.Qty
+		n.side == c.Side && n.typ == c.Type && n.tif == c.TIF && n.price == c.Price && n.stop == c.StopPrice && n.qty == c.Qty
 }
 
 // clientIDs finds the names of every symbol's orders.
@@ -100,7 +106,7 @@ func (t *clientIDs) take(account Account, id string, c book.Command) *name {
 }
 
 func (t *clientIDs) add(k clientKey, c book.Command) *name {
-	n := &name{clientKey: k, order: c.OrderID, price: c.Price, qty: c.Qty, side: c.Side, typ: c.Type, tif: c.TIF, open: true, other: t.names[k]}
+	n := &name{account: k.account, clientID: k.clientID, order: c.OrderID, price: c.Price, stop: c.StopPrice, qty: c.Qty, side: c.Side, typ: c.Type, tif: c.TIF, open: true, other: t.names[k]}
 	t.names[k] = n
 	return n
 }
@@ -171,12 +177,13 @@ func (t *clientIDs) release(n *name) {
 
 // drop removes n, and no other order's name, from the table.
 func (t *clientIDs) drop(n *name) {
-	first := t.names[n.clientKey]
+	k := n.key()
+	first := t.names[k]
 	if first == n {
 		if n.other == nil {
-			delete(t.names, n.clientKey)
+			delete(t.names, k)
 		} else {
-			t.names[n.clientKey] = n.other
+			t.names[k] = n.other
 		}
 		return
 	}

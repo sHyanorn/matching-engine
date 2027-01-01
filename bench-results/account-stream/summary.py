@@ -11,7 +11,8 @@ import statistics
 import sys
 
 root = pathlib.Path(sys.argv[1])
-LINES = {"none": 0.98, "1000": 0.90}
+LINES = {"none": 0.98, "1000": 0.90, "before-same": None}  # the last is the old engine once more
+STREAMS = {"none": "0", "1000": "1,000", "before-same": "0, before again"}
 
 
 def figures(part, case):
@@ -43,9 +44,9 @@ for part, names in NAMES.items():
                 continue
             ratios = [now[r][i] / before[r][i] for r in rounds]
             mid = statistics.median(ratios)
-            verdict = f"{line:.2f}: {'held' if mid >= line else 'FAILED'}" if part != "latency" else "none"
+            verdict = f"{line:.2f}: {'held' if mid >= line else 'FAILED'}" if line and part != "latency" else "none"
             a, b = (statistics.median(x[r][i] for r in rounds) for x in (before, now))
-            print(f"| {name} | {'0' if case == 'none' else '1,000'} | {a:,.0f} | {b:,.0f} | {mid:.3f} | {min(ratios):.3f} | {max(ratios):.3f} | {len(rounds)} | {verdict} |")
+            print(f"| {name} | {STREAMS[case]} | {a:,.0f} | {b:,.0f} | {mid:.3f} | {min(ratios):.3f} | {max(ratios):.3f} | {len(rounds)} | {verdict} |")
 for case in ("full", "rate", "latency"):
     told = [int(m[1]) for f in root.glob(f"{case}-1000-*.streams.txt") if (m := re.search(r"messages (\d+)", f.read_text()))]
     odd = [f.name for f in root.glob(f"{case}-1000-*.streams.txt") if not re.fullmatch(r"messages \d+\s*", f.read_text())]

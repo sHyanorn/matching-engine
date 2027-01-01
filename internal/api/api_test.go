@@ -62,6 +62,7 @@ type envConfig struct {
 	symbols          []string      // engine.Config.Symbols; nil for btc and eth
 	trades           int           // engine.Config.Trades; 0 for the default
 	history          int           // engine.Config.History; 0 for the default
+	maxStops         int           // engine.Config.MaxStops; 0 for the default
 	dir              string        // engine.Config.DataDir; "" for a new one
 	noSelfTrade      bool          // not engine.Config.AllowSelfTrade: most tests trade between orders of account 1
 }
@@ -99,6 +100,7 @@ func newEnv(t *testing.T, cfg envConfig) *testEnv {
 		QueueSize: cfg.queueSize,
 		Trades:    cfg.trades,
 		History:   cfg.history,
+		MaxStops:  cfg.maxStops,
 		Clock:     clock.Now,
 		OnSync:    fsync.Observe,
 
@@ -355,6 +357,8 @@ type orderStatus struct {
 	Type         string `json:"type"`
 	TIF          string `json:"tif"`
 	Price        int64  `json:"price"`
+	StopPrice    int64  `json:"stop_price"`
+	Triggered    bool   `json:"triggered"`
 	Qty          int64  `json:"qty"`
 	FilledQty    int64  `json:"filled_qty"`
 	RemainingQty int64  `json:"remaining_qty"`
@@ -374,6 +378,7 @@ type event struct {
 	TradeID     uint64 `json:"trade_id"`
 	Side        string `json:"side"`
 	Price       int64  `json:"price"`
+	StopPrice   int64  `json:"stop_price"`
 	Qty         int64  `json:"qty"`
 	Reason      string `json:"reason"`
 	Remaining   int64  `json:"remaining_qty"`
@@ -398,12 +403,16 @@ var orderFields = []string{
 }
 
 // checkOrderFields requires every documented order status field;
-// client_id may be left out when the order had none.
+// client_id may be left out when the order had none, and stop_price is there
+// only if it has one.
 func checkOrderFields(t *testing.T, raw map[string]json.RawMessage) {
 	t.Helper()
 	want := orderFields
 	if _, ok := raw["client_id"]; !ok {
 		want = slices.DeleteFunc(slices.Clone(want), func(k string) bool { return k == "client_id" })
+	}
+	if _, ok := raw["stop_price"]; ok {
+		want = append(slices.Clone(want), "stop_price")
 	}
 	requireFields(t, "order status", raw, want...)
 }

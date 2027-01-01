@@ -64,6 +64,7 @@ flowchart LR
 | `-queue-size` | 4,096, above 256 symbols 1,048,576 divided among them | Requests that can wait for one symbol |
 | `-allow-self-trade` | off | Lets an account's orders trade with each other, for a load test or a simulation with one key. Without it a new order [stops at one of its own account](API.md#orders-of-one-account) |
 | `-trades` | 100,000, above 64 symbols 6,400,000 divided among them | How many trades each symbol holds, for clients and for the operator after a break ([how many you need](API.md#the-operator)) |
+| `-max-stops` | 500 | How many [stop orders](API.md#stop-orders) an account can have parked on each symbol. A lower number leaves those that are parked ([D143](DECISIONS.md)). One trade can reach those of all accounts, and [holds the symbol up](BENCHMARKS.md#stop-orders) meanwhile |
 | `-operator-addr` | off | Address of [the operator's routes](API.md#the-operator). Needs a key of the operator's in `-keys` |
 | `-shutdown-timeout` | `10s` | How long a shutdown waits for requests in flight |
 | `-oe-addr` | off | Address of the [binary order entry](API.md#binary-order-entry-oe1), for at most 256 symbols |
@@ -116,7 +117,7 @@ If a symbol was once started at the index of another, both cannot be served from
 
 ## Limits on price and quantity
 
-Without limits the engine takes any price and quantity from 1 to 1,000,000,000, so a slip of a few zeros rests or trades. `-limits-file FILE` holds new orders and [amends](API.md#patch-v1ordersid) to a range for each symbol ([D094](DECISIONS.md)):
+Without limits the engine takes any price and quantity from 1 to 1,000,000,000, so a slip of a few zeros rests or trades. `-limits-file FILE` holds the prices, stop prices and quantities of new orders and [amends](API.md#patch-v1ordersid) to a range for each symbol ([D094](DECISIONS.md)):
 
 ```text
 # symbol, then price in ticks and quantity in lots, both ends included
@@ -124,8 +125,9 @@ ACME price=8000:12000 qty=1:5000
 ZETA qty=1:100
 ```
 
-- An order or an amend outside gets `400 invalid_price` or `400 invalid_qty`, and the message gives the range. Nothing is applied.
-- A market order has no price, so only its quantity is limited. It trades at whatever prices rest in the book.
+- An order or an amend outside gets `400 invalid_price`, `400 invalid_stop_price` or `400 invalid_qty`, and the message gives the range. Nothing is applied.
+- A market order has no price, so only its quantity is limited, and its stop price if it has one. It trades at whatever prices rest in the book.
+- A [stop order](API.md#stop-orders) is looked at when it is sent, and not again when it is triggered.
 - A range left out, and a symbol without a line, is as wide as the engine allows. The start log names the symbols without limits.
 - The engine does not start if a line names a symbol it does not serve, names one again, or has a range that is not two whole numbers with the lower first. The error gives the number of every such line.
 - The file is read at the start only, so a change takes a restart. **Orders already open stay, also outside the new limits, and can trade.** [Cancel them](API.md#post-v1operatorcancel) if they should not. A retry of an order that was taken still gets that order.
@@ -136,7 +138,7 @@ ZETA qty=1:100
 
 ```bash
 docker run --rm --volumes-from matching-engine:ro -v me-backup:/backup --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 backup -data=/data /backup/monday
+  ghcr.io/shyanorn/matching-engine:0.6.0 backup -data=/data /backup/monday
 ```
 
 `--volumes-from` takes the data of the running engine, whatever its volume is called. The command prints what the copy holds:
@@ -145,7 +147,7 @@ docker run --rm --volumes-from matching-engine:ro -v me-backup:/backup --entrypo
 backup in /backup/monday: symbol_count 2, open_orders 14, commands_replayed 5120
 ```
 
-- **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. Each symbol is saved at a moment of its own, and one that is [halted](API.md#post-v1operatorhalt-and-post-v1operatorresume) stays halted after a restore.
+- **What is in it.** For every symbol, each order, cancel and trade that was answered before the command began. It may hold later ones. `open_orders` counts the parked [stop orders](API.md#stop-orders) too, which `matching_engine_open_orders` leaves out. Each symbol is saved at a moment of its own, and one that is [halted](API.md#post-v1operatorhalt-and-post-v1operatorresume) stays halted after a restore.
 - **Whose orders a start from it cancels.** Those of the accounts whose streams had [asked for it](API.md#cancel-on-disconnect) when the command began, as those streams are not connected to the restored engine.
 - **What is not in it.** The keys file, which is in another volume, and the file of `-limits-file` if you use one. Keep a copy of both: `docker cp matching-engine:/keys/keys keys/keys`. An account whose key is lost gets a new one from `keygen` under its old number and has its orders again.
 - **It is checked.** The command reads every record of the copy and builds the books from it, as a start does. Until that is done the directory is named `monday.partial`. If the command was killed, delete that directory.
@@ -162,7 +164,7 @@ docker run --rm -v me-backup:/from:ro -v me-data-2:/to alpine \
   docker rm matching-engine
   docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
     -v me-keys:/keys:ro -v me-data-2:/data \
-    ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA
+    ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA
 }
 ```
 
@@ -296,7 +298,7 @@ In a clone, `docker compose up -d --wait` builds the image and serves BTC-USD an
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys 3 /keys/carol.key
+  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 3 /keys/carol.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
@@ -308,7 +310,7 @@ docker cp matching-engine:/keys/carol.key keys/carol.key
 docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   --volumes-from engine-before \
-  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW &&
+  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA,NEW &&
 docker rm engine-before
 ```
 
@@ -316,11 +318,11 @@ docker rm engine-before
 
 ```bash
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys operator /keys/operator.key
+  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys operator /keys/operator.key
 docker stop -t 35 matching-engine && docker rename matching-engine engine-before &&
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   -p 127.0.0.1:8081:8081 --volumes-from engine-before \
-  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081 &&
+  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA -operator-addr=:8081 &&
 docker rm engine-before
 docker cp matching-engine:/keys/operator.key keys/operator.key
 ```
@@ -334,7 +336,7 @@ The old key works until the engine is restarted. For account 2:
 ```bash
 docker run --rm --user 65532 -v me-keys:/keys alpine sh -c "sed -i '/^2 /d' /keys/keys && rm /keys/bob.key"
 docker run --rm -v me-keys:/keys --entrypoint /usr/local/bin/engine \
-  ghcr.io/shyanorn/matching-engine:0.5.0 keygen -keys=/keys/keys 2 /keys/bob.key
+  ghcr.io/shyanorn/matching-engine:0.6.0 keygen -keys=/keys/keys 2 /keys/bob.key
 docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/bob.key keys/bob.key
 ```
@@ -349,23 +351,23 @@ A key file left behind cannot bring the key back: from version 0.3.0 `keygen` re
 
 ## Upgrading
 
-In a container: stop the engine, copy its data, and start the new image on the volumes of the old container, with the same flags, `-symbols` above all. The copy is named after the version that made it, here 0.4.0. If you run another, write that one here and in the commands to go back. The engine stands still for as long as the copy takes.
+In a container: stop the engine, copy its data, and start the new image on the volumes of the old container, with the same flags, `-symbols` above all. The copy is named after the version that made it, here 0.5.0. If you run another, write that one here and in the commands to go back. The engine stands still for as long as the copy takes.
 
 ```bash
 docker stop -t 35 matching-engine
-docker run --rm --volumes-from matching-engine:ro -v me-data-0.4.0:/to alpine \
+docker run --rm --volumes-from matching-engine:ro -v me-data-0.5.0:/to alpine \
   sh -c 'test -z "$(ls -A /to)" && cp -a /data/. /to || { echo "not copied"; exit 1; }' &&
 docker rename matching-engine engine-before &&
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
   --volumes-from engine-before \
-  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA &&
+  ghcr.io/shyanorn/matching-engine:0.6.0 -keys=/keys/keys -symbols=ACME,ZETA &&
 docker rm engine-before
 ```
 
 If the block says `not copied`, the new version was not started, and `docker start matching-engine` goes on with the old one. Look at the line above it first:
 
-- **`No space left on device`:** the copy is not whole and takes the room that the engine needs. Delete it with `docker volume rm me-data-0.4.0` before you start the old one.
-- **Nothing:** `me-data-0.4.0` holds files already, as after an earlier try, or is the volume with your data. Keep it and take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
+- **`No space left on device`:** the copy is not whole and takes the room that the engine needs. Delete it with `docker volume rm me-data-0.5.0` before you start the old one.
+- **Nothing:** `me-data-0.5.0` holds files already, as after an earlier try, or is the volume with your data. Keep it and take a new name for the copy, also in the commands to go back: an engine started on an older copy goes on from there without a warning.
 
 If docker cannot start the new one, [the old container comes back](#in-a-container) as after any change of flags. If the engine itself refuses a flag, its log says so. Then run the block again with the right flags and a new name for the copy.
 
@@ -375,13 +377,13 @@ To go back, start the old image on the copy. What happened after the copy is not
 docker stop -t 35 matching-engine
 docker rm matching-engine
 docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:8080 \
-  -v me-keys:/keys:ro -v me-data-0.4.0:/data \
-  ghcr.io/shyanorn/matching-engine:0.4.0 -keys=/keys/keys -symbols=ACME,ZETA
+  -v me-keys:/keys:ro -v me-data-0.5.0:/data \
+  ghcr.io/shyanorn/matching-engine:0.5.0 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
-**From now on the data is in `me-data-0.4.0`.** The commands of this manual find it there, also when you upgrade again, with a new name for the copy. Keep that volume, and start nothing on `me-data`, which holds what the newer version did.
+**From now on the data is in `me-data-0.5.0`.** The commands of this manual find it there, also when you upgrade again, with a new name for the copy. Keep that volume, and start nothing on `me-data`, which holds what the newer version did.
 
-**Do what [a restore](#backup-and-restore) asks for too:** tell your clients, and let a program that stores the trades to settle them go on after the last one that the engine has too. Otherwise it misses new ones without an error. An account that adds [a difference from before v0.5.0](API.md#your-own-orders-and-fills) finds it anew after the next upgrade.
+**Do what [a restore](#backup-and-restore) asks for too:** tell your clients, and let a program that stores the trades to settle them go on after the last one that the engine has too. Otherwise it misses new ones without an error.
 
 **Only to go back to v0.2.1 or earlier,** and only if you have made a key of the operator's, take it out of the keys file before you start the old image. Those versions do not start with it (`account "operator": want a number`), and every later one needs it for `-operator-addr`:
 
@@ -389,10 +391,12 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
 docker run --rm --user 65532 -v me-keys:/keys alpine sed -i '/^operator /d' /keys/keys
 ```
 
-- **From v0.4.0 to v0.5.0,** and the same from v0.3.0 and v0.3.1.
-  - **The directory** opens as it is, with its orders, books and trades. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know amends. They end with `command log version 6, this engine reads 2 to 5`, or `snapshot version 4, this engine reads 1 to 3` once there is a new snapshot, and change nothing. So the only way back is the copy made before. A first start that fails leaves the directory as it was ([D125](DECISIONS.md)).
-  - **Clients** need no change if they skip fields they do not know and send a valid key, or none, when they open `/v1/stream`. [The release notes](releases/v0.5.0.md#what-clients-can-meet) list all that is new to them.
-  - **If you go back,** programs that use what v0.5.0 brought get errors: an amend `405`, `post_only` `400 invalid_tif`, the channel `orders` `unknown_channel`.
+- **From v0.5.0.**
+  - **The directory** opens as it is, with its orders, books, trades and positions. The first start begins a new file for each symbol, and from then on no earlier version opens the directory, as they do not know stop orders. v0.5.0 ends with `command log version 7, this engine reads 2 to 6`, or `snapshot version 5, this engine reads 1 to 4` once there is a new snapshot, and changes nothing. So the only way back is the copy made before, which has no stop orders. A first start that fails leaves the directory as it was ([D137](DECISIONS.md)).
+  - **Clients** need no change if they skip fields and events they do not know. [The release notes](releases/v0.6.0.md#what-clients-can-meet) list all that is new to them.
+- **From v0.4.0,** and the same from v0.3.0 and v0.3.1. What is said of v0.5.0 holds here too, and three things more:
+  - **The way back** is the copy alone here too. These versions end with `command log version 7, this engine reads 2 to 5`, or `snapshot version 5, this engine reads 1 to 3`.
+  - **Clients** must send a valid key, or none, when they open `/v1/stream`. [The notes of v0.5.0](releases/v0.5.0.md#what-clients-can-meet) list what else it brought them.
   - **Afterwards** make a new backup, as a restored one of v0.4.0 [can give out old order IDs again](#backup-and-restore).
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
 - **From v0.1.0.** The data directory opens as it is, with its open orders, order IDs and `client_id`s. Its order IDs keep the symbol in 8 bits, so it serves at most 256 symbols. Started with more, the engine refuses and leaves the directory as it was. More symbols need a new directory ([D070](DECISIONS.md)).
@@ -415,13 +419,14 @@ A machine that slept or a virtual machine that was paused can log the same line.
 
 | What is held | Size |
 |---|---|
-| Open orders | 315 bytes each, and the `client_id` below ([measured](../bench-results/open-orders/README.md)) |
+| Open orders, the parked [stop orders](API.md#stop-orders) too | 315 bytes each, and the `client_id` below ([measured](../bench-results/open-orders/README.md)) |
 | Finished orders | The last 100,000 of each symbol, 157 bytes each. Above 256 symbols 25,600,000 divided among them ([D067](DECISIONS.md)) |
 | Trades | The last 100,000 of each symbol, 88 bytes each. Above 64 symbols 6,400,000 divided among them ([D091](DECISIONS.md)) |
+| Triggered [stop orders](API.md#stop-orders) | As many as finished orders, 32 bytes each ([D137](DECISIONS.md)) |
 | Accounts | 102 bytes for each symbol on which an account ever had an order that traded or ended ([D131](DECISIONS.md)) |
 | `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
 
-**Leave room for a snapshot.** The engine builds the state of the symbol a second time for it, one symbol after the other. With 4 million open orders on one symbol the process rose to 5.6 GB, and to 8.5 GB with a `client_id` on each. That is up to 4.4 times what the table says, and up to 3.2 times what it took at rest.
+**Leave room for a snapshot.** The engine builds the state of the symbol a second time for it, one symbol after the other. With 4 million open orders on one symbol the process rose to 6.1 GB, and to 8.5 GB with a `client_id` on each. That is up to 4.8 times what the table says, and up to 3.1 times what it took at rest.
 
 Each trade held takes 73 bytes in every snapshot too. 100,000 of them add 7.3 MB and 17 ms to a snapshot and 9 ms to a start, 1,000,000 add 73 MB, 0.12 s and 0.11 s ([`bench-results/account-stream`](../bench-results/account-stream/README.md)).
 

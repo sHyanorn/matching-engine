@@ -133,6 +133,7 @@ type ownStream struct {
 	positions map[string]int64 // that the fills make
 	fills     map[string][]ownFill
 	ends      map[uint64]orderStatus
+	triggered map[uint64]int // how often each order was told to be triggered
 	failed    string
 	joins     int
 }
@@ -207,6 +208,10 @@ func (s *ownStream) read(ctx context.Context, addr string) bool {
 					s.positions[m.Symbol] += map[string]int64{"buy": e.Qty, "sell": -e.Qty}[e.Side]
 					continue
 				}
+				if e.Type == "triggered" {
+					s.triggered[e.OrderID]++
+					continue
+				}
 				if _, twice := s.ends[e.Order.OrderID]; twice || e.Type != "order" {
 					s.failed = "an order ended twice, or an unknown event: " + string(data)
 				}
@@ -239,7 +244,7 @@ func (f *floor) followAll(t *testing.T, network *badNetwork) (ctx context.Contex
 	ctx, cancel := context.WithCancel(t.Context())
 	var reading sync.WaitGroup
 	for _, c := range f.accounts {
-		s := &ownStream{client: &http.Client{Transport: asKey{&http.Transport{DisableKeepAlives: true}, c.Transport.(asKey).key}}, places: map[string]string{}, positions: map[string]int64{}, fills: map[string][]ownFill{}, ends: map[uint64]orderStatus{}}
+		s := &ownStream{client: &http.Client{Transport: asKey{&http.Transport{DisableKeepAlives: true}, c.Transport.(asKey).key}}, places: map[string]string{}, positions: map[string]int64{}, fills: map[string][]ownFill{}, ends: map[uint64]orderStatus{}, triggered: map[uint64]int{}}
 		streams = append(streams, s)
 		reading.Go(func() {
 			s.follow(ctx, network)
@@ -309,7 +314,7 @@ func (f *floor) checkStreams(t *testing.T, p *process, network *badNetwork, stre
 		}
 		ended := 0
 		for id, o := range f.byID {
-			if o.account != account || o.status() == "open" {
+			if s := o.status(); o.account != account || s == "open" || s == "parked" {
 				continue
 			}
 			ended++
@@ -319,6 +324,7 @@ func (f *floor) checkStreams(t *testing.T, p *process, network *badNetwork, stre
 				f.checkOrder(t, o, got)
 			}
 		}
+		f.checkTriggers(t, account, s.triggered)
 		if len(s.ends) != ended {
 			t.Errorf("account %d was told of the ends of %d orders, %d have ended", account, len(s.ends), ended)
 		}

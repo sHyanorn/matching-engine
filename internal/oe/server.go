@@ -58,9 +58,9 @@ type Commands interface {
 // request. The methods may not block: the goroutine of a symbol calls them,
 // and a session's reader, at times with the session locked.
 type Counts interface {
-	CountOrder(symbol string, events []book.Event, err error)
+	CountOrder(symbol string, events []book.Event, trades int, err error)
 	CountCancel(id book.OrderID, events []book.Event, status engine.OrderStatus, err error)
-	CountAmend(id book.OrderID, events []book.Event, status engine.OrderStatus, err error)
+	CountAmend(id book.OrderID, events []book.Event, trades int, status engine.OrderStatus, err error)
 }
 
 // Server serves OE1 sessions.

@@ -9,69 +9,70 @@ import (
 // CheckInvariants verifies that the book's internal state is consistent and
 // returns the first violation it finds, or nil. It checks:
 //
-//   - each side's price levels form a valid red-black tree ordered by
-//     priority, with the cached best level and size correct (levelTree),
-//     and that order is the side's real one: bids fall and asks rise from
-//     the best level outward;
+//   - each side's price levels, and those of the parked orders on each side,
+//     form a valid red-black tree ordered by priority, with the cached best
+//     level and size correct (levelTree), and that order is the side's real
+//     one: bids fall and asks rise from the best level outward, and so do the
+//     stop prices of sells and of buys;
 //   - no level in a tree is empty, and each level's order count and total
 //     quantity equal those of its queue, whose links are consistent;
 //   - every resting order is a Limit order, GTC or PostOnly, on its tree's
 //     side at its level's price, with Remaining > 0 and Filled + Remaining = Qty;
+//   - every parked order is a Limit order with GTC or a Market order with IOC,
+//     at the level of its stop price, and nothing of it has traded;
+//   - the last trade has reached no parked order's stop price, and the stop
+//     prices that a match compares with are the best of their trees;
 //   - time priority: RestedSeq strictly increases from the head to the tail
 //     of every queue and never exceeds LastSeq;
-//   - the order index is consistent (orderIndex.check) and holds exactly
-//     the orders in the queues;
+//   - the order index and that of the parked orders are consistent
+//     (orderIndex.check), hold exactly the orders in the queues, and share no
+//     ID;
 //   - every node on the free list has been reset, so none of them is also
-//     a resting order, and the list ends; the same for each side's free
-//     list of level nodes;
+//     a resting or parked order, and the list ends; the same for each tree's
+//     free list of level nodes;
 //   - the book is not crossed: the best bid is below the best ask.
 //
 // It does not check what only the event history can show, such as quantity
 // conservation across trades and cancels or deterministic replay; the
 // property and fuzz tests check those from the event stream.
 //
-// It costs O(N + P + F) for N resting orders, P levels and F free nodes of
-// both kinds, so it is meant for tests and fuzzing, never for the matching
-// hot path.
+// It costs O(N + P + F) for N resting and parked orders, P levels and F free
+// nodes of both kinds, so it is meant for tests and fuzzing, never for the
+// matching hot path.
 func (b *Book) CheckInvariants() error {
 	if err := b.orders.check(); err != nil {
 		return fmt.Errorf("order index: %w", err)
 	}
+	if err := b.stops.index.check(); err != nil {
+		return fmt.Errorf("stop index: %w", err)
+	}
 	if err := b.checkFree(); err != nil {
 		return fmt.Errorf("free list: %w", err)
 	}
+	resting, parked := 0, 0
 	for _, s := range [...]Side{Buy, Sell} {
-		if err := b.side(s).checkFree(); err != nil {
-			return fmt.Errorf("%v level free list: %w", s, err)
+		n, err := b.checkSide(s, b.side(s), s == Buy, b.checkResting)
+		if err != nil {
+			return fmt.Errorf("%v %w", s, err)
 		}
-	}
-	queued := 0
-	for _, s := range [...]Side{Buy, Sell} {
-		tree := b.side(s)
-		if err := tree.check(); err != nil {
-			return fmt.Errorf("%v levels: %w", s, err)
+		resting += n
+		if n, err = b.checkSide(s, b.stops.side(s), s == Sell, b.checkParked); err != nil {
+			return fmt.Errorf("%v stop %w", s, err)
 		}
-		var prev *levelNode
-		for l := tree.best; l != nil; l = l.next() {
-			// check proves the tree ordered by its own comparator; this
-			// proves that order is the side's real price order, with raw
-			// comparisons, so best really is the best price.
-			if prev != nil && (s == Buy && l.price >= prev.price || s == Sell && l.price <= prev.price) {
-				return fmt.Errorf("%v levels: %d comes after %d", s, l.price, prev.price)
-			}
-			prev = l
-			n, err := b.checkLevel(s, l)
-			if err != nil {
-				return fmt.Errorf("%v level %d: %w", s, l.price, err)
-			}
-			queued += n
-		}
+		parked += n
 	}
 	// Every queued order is in the index under its own ID (checkLevel), and
 	// queued orders are distinct nodes; equal counts then mean the index
 	// holds nothing else.
-	if queued != b.orders.len() {
-		return fmt.Errorf("order index holds %d orders, the queues %d", b.orders.len(), queued)
+	if resting != b.orders.len() {
+		return fmt.Errorf("order index holds %d orders, the queues %d", b.orders.len(), resting)
+	}
+	if parked != b.stops.index.len() {
+		return fmt.Errorf("stop index holds %d orders, the queues %d", b.stops.index.len(), parked)
+	}
+	next := b.stops
+	if next.setNext(); next.nextBuy != b.stops.nextBuy || next.nextSell != b.stops.nextSell || b.stops.reached {
+		return fmt.Errorf("the next stop prices are %d and %d, reached %v; the trees have %d and %d", b.stops.nextBuy, b.stops.nextSell, b.stops.reached, next.nextBuy, next.nextSell)
 	}
 	if bid, ask := b.bids.best, b.asks.best; bid != nil && ask != nil && Buy.Crosses(bid.price, ask.price) {
 		return fmt.Errorf("book is crossed: best bid %d, best ask %d", bid.price, ask.price)
@@ -79,9 +80,68 @@ func (b *Book) CheckInvariants() error {
 	return nil
 }
 
-// checkLevel checks one level of side s and its queue, and returns how many
-// orders the queue holds.
-func (b *Book) checkLevel(s Side, l *levelNode) (int, error) {
+// checkSide checks the tree of side s, whose prices fall from the best level
+// outward or rise, with its queues and free nodes. It returns how many orders
+// they hold.
+func (b *Book) checkSide(s Side, tree *levelTree, fall bool, order func(*orderNode, *levelNode) error) (int, error) {
+	if err := tree.checkFree(); err != nil {
+		return 0, fmt.Errorf("level free list: %w", err)
+	}
+	if err := tree.check(); err != nil {
+		return 0, fmt.Errorf("levels: %w", err)
+	}
+	queued := 0
+	var prev *levelNode
+	for l := tree.best; l != nil; l = l.next() {
+		// check proves the tree ordered by its own comparator; this
+		// proves that order is the side's real price order, with raw
+		// comparisons, so best really is the best price.
+		if prev != nil && (fall && l.price >= prev.price || !fall && l.price <= prev.price) {
+			return 0, fmt.Errorf("levels: %d comes after %d", l.price, prev.price)
+		}
+		prev = l
+		n, err := b.checkLevel(s, l, order)
+		if err != nil {
+			return 0, fmt.Errorf("level %d: %w", l.price, err)
+		}
+		queued += n
+	}
+	return queued, nil
+}
+
+// checkResting checks what only an order in the book at level l has to be.
+func (b *Book) checkResting(o *orderNode, l *levelNode) error {
+	switch {
+	case o.Price != l.price:
+		return fmt.Errorf("order %d: price %d in the level at %d", o.ID, o.Price, l.price)
+	case o.Type != Limit || !o.TIF.rests():
+		return fmt.Errorf("order %d: a %v %v order is resting; only Limit orders, GTC or PostOnly, rest", o.ID, o.Type, o.TIF)
+	case b.orders.get(o.ID) != o:
+		return fmt.Errorf("order %d: the order index does not point at the queued order", o.ID)
+	}
+	return nil
+}
+
+// checkParked is checkResting for a parked order.
+func (b *Book) checkParked(o *orderNode, l *levelNode) error {
+	switch {
+	case o.StopPrice != l.price || l.price == 0:
+		return fmt.Errorf("order %d: stop price %d in the level at %d", o.ID, o.StopPrice, l.price)
+	case (o.Type != Limit || o.TIF != GTC) && (o.Type != Market || o.TIF != IOC):
+		return fmt.Errorf("order %d: a %v %v order is parked", o.ID, o.Type, o.TIF)
+	case o.Filled != 0:
+		return fmt.Errorf("order %d: %d of a parked order has traded", o.ID, o.Filled)
+	case b.stopReached(o.Side, o.StopPrice):
+		return fmt.Errorf("order %d is parked, but the last trade at %d has reached its stop price %d", o.ID, b.last, o.StopPrice)
+	case b.stops.get(o.ID) != o || b.orders.get(o.ID) != nil:
+		return fmt.Errorf("order %d: the index does not point at the parked order alone", o.ID)
+	}
+	return nil
+}
+
+// checkLevel checks one level of side s and its queue, each order also with
+// order, and returns how many orders the queue holds.
+func (b *Book) checkLevel(s Side, l *levelNode, order func(*orderNode, *levelNode) error) (int, error) {
 	if l.head == nil {
 		return 0, errors.New("empty level is still in the tree")
 	}
@@ -96,10 +156,6 @@ func (b *Book) checkLevel(s Side, l *levelNode) (int, error) {
 			return 0, fmt.Errorf("order %d: level link does not point at its level", o.ID)
 		case o.Side != s:
 			return 0, fmt.Errorf("order %d: side %v in a %v level", o.ID, o.Side, s)
-		case o.Price != l.price:
-			return 0, fmt.Errorf("order %d: price %d in the level at %d", o.ID, o.Price, l.price)
-		case o.Type != Limit || !o.TIF.rests():
-			return 0, fmt.Errorf("order %d: a %v %v order is resting; only Limit orders, GTC or PostOnly, rest", o.ID, o.Type, o.TIF)
 		case o.Remaining <= 0:
 			return 0, fmt.Errorf("order %d: Remaining %d is not positive", o.ID, o.Remaining)
 		case o.Filled < 0 || o.Filled+o.Remaining != o.Qty:
@@ -108,8 +164,9 @@ func (b *Book) checkLevel(s Side, l *levelNode) (int, error) {
 			return 0, fmt.Errorf("order %d: time priority broken, RestedSeq %d after %d", o.ID, o.RestedSeq, prev.RestedSeq)
 		case o.RestedSeq == 0 || o.RestedSeq > b.seq:
 			return 0, fmt.Errorf("order %d: RestedSeq %d outside 1..LastSeq %d", o.ID, o.RestedSeq, b.seq)
-		case b.orders.get(o.ID) != o:
-			return 0, fmt.Errorf("order %d: the order index does not point at the queued order", o.ID)
+		}
+		if err := order(o, l); err != nil {
+			return 0, err
 		}
 		count++
 		total += o.Remaining
@@ -127,7 +184,7 @@ func (b *Book) checkLevel(s Side, l *levelNode) (int, error) {
 }
 
 // checkFree verifies that every node on the free list holds nothing but
-// its link. A resting order on the list would hold its fields, and a node
+// its link. A resting or parked order on the list would hold its fields, and a node
 // released twice would link back into the list, so the walk also moves a
 // second pointer at half speed and fails if the next node is that one
 // (Floyd's cycle detection). In a list that ends the two never meet.

@@ -28,10 +28,11 @@ type orderer interface {
 }
 
 // traffic makes random requests for one symbol: orders of every type from
-// three accounts, a few invalid, some named by a client_id and some sent
-// again under their name with the same or another quantity, cancels by the
-// owner, by another account and of orders the symbol does not have, and
-// amends, some of them sent again.
+// three accounts, a few invalid, some with a stop price, some named by a
+// client_id and some sent again under their name with the same or another
+// quantity, cancels by the owner, by another account and of orders the symbol
+// does not have, and amends, each sent again. It does not know whether an order
+// with a stop price is still parked, so some of its amends do not fit.
 type traffic struct {
 	symbol string
 	index  int
@@ -41,11 +42,33 @@ type traffic struct {
 	placed []NewOrder
 	ids    []book.OrderID
 	amends map[book.OrderID]uint32 // how often an order was amended
+	sub    *Subscription           // of watch, or nil
 }
 
 func newTraffic(symbol string, index int, layout idLayout, seed uint64) *traffic {
 	src := rand.NewPCG(seed, 0x51a9)
 	return &traffic{symbol: symbol, index: index, layout: layout, src: src, r: rand.New(src), amends: map[book.OrderID]uint32{}}
+}
+
+// watch has send return with each command all of its events, those of the
+// orders that it triggers too, as a subscriber to e sees them.
+func (g *traffic) watch(e *Engine) error {
+	var err error
+	g.sub, err = e.Subscribe(context.Background(), g.symbol, 0, 0)
+	return err
+}
+
+// whole returns res with all events of its command.
+func (g *traffic) whole(res Result) (Result, error) {
+	if g.sub == nil || len(res.Events) == 0 {
+		return res, nil
+	}
+	u := <-g.sub.C
+	if n := len(res.Events); n > len(u.Events) || !slices.Equal(u.Events[:n], res.Events) || (n < len(u.Events) && u.Events[n].Kind != book.EventTriggered) {
+		return res, fmt.Errorf("answered with the events %+v of %+v", res.Events, u.Events)
+	}
+	res.Events, res.FirstTrade = u.Events, u.FirstTrade
+	return res, nil
 }
 
 // clone returns a copy of g that makes the requests g would make next.
@@ -54,6 +77,7 @@ func (g *traffic) clone() *traffic {
 	src := *g.src
 	c.src, c.r = &src, rand.New(&src)
 	c.placed, c.ids, c.amends = slices.Clone(g.placed), slices.Clone(g.ids), maps.Clone(g.amends)
+	c.sub = nil
 	return &c
 }
 
@@ -89,12 +113,17 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 			// Of a late order, as few of the others are still open.
 			j := len(g.ids) - 1 - r.IntN(min(len(g.ids), 30))
 			o := &g.placed[j]
-			a := Amend{o.Account, g.ids[j], max(1, o.Price), o.Qty, g.amends[g.ids[j]] + 1}
+			a := Amend{o.Account, g.ids[j], max(1, o.Price), o.Qty, g.amends[g.ids[j]] + 1, 0}
 			if r.IntN(2) == 0 {
 				a.Price = book.Price(995 + r.IntN(11))
 			}
 			if r.IntN(4) > 0 {
 				a.Qty = book.Qty(1 + r.IntN(12))
+			}
+			if o.StopPrice != 0 && r.IntN(3) > 0 {
+				if a.StopPrice = o.StopPrice + book.Price(r.IntN(3)-1); o.Type == book.Market {
+					a.Price = 0
+				}
 			}
 			if r.IntN(12) == 0 {
 				a.Account += 10 // a stranger
@@ -104,7 +133,7 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 				g.amends[a.OrderID]++
 				amended = true
 				again, errAgain := e.AmendOrder(ctx, a)
-				if errors.Is(errAgain, ErrWouldTrade) != errors.Is(err, ErrWouldTrade) || len(again.Events) > 0 || (err == nil && (errAgain != nil || again.Status != res.Status)) {
+				if fmt.Sprint(errAgain) != fmt.Sprint(err) || len(again.Events) > 0 || (err == nil && again.Status != res.Status) {
 					return results, fmt.Errorf("%s: amend %+v sent again: %+v, %w; the first time %+v, %w", g.symbol, a, again, errAgain, res, err)
 				}
 			}
@@ -112,6 +141,14 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 			o := NewOrder{Account: acct, Symbol: g.symbol, Side: book.Side(1 + r.IntN(2)), Type: book.Limit, TIF: book.GTC,
 				Price: book.Price(995 + r.IntN(11)), Qty: book.Qty(1 + r.IntN(9))}
 			switch r.IntN(12) {
+			case 6, 7:
+				off := book.Price(r.IntN(8) - 1)
+				if o.StopPrice = 1000 + off; o.Side == book.Sell {
+					o.StopPrice = 1000 - off
+				}
+				if r.IntN(3) == 0 {
+					o.Type, o.TIF, o.Price = book.Market, book.IOC, 0
+				}
 			case 0:
 				o.TIF = book.IOC
 			case 1:
@@ -136,9 +173,12 @@ func (g *traffic) send(e orderer, n int) ([]Result, error) {
 		var inv *InvalidError
 		switch {
 		case errors.As(err, &inv), errors.Is(err, ErrOrderFinished), errors.Is(err, ErrUnknownOrder), errors.Is(err, ErrClientIDReused):
-		case err != nil && !errors.Is(err, ErrWouldTrade):
+		case err != nil && !errors.Is(err, ErrWouldTrade) && !errors.Is(err, ErrStopReached) && !errors.Is(err, ErrAmendMismatch):
 			return results, fmt.Errorf("%s: %w", g.symbol, err)
 		case amended || len(res.Events) > 0:
+			if res, err = g.whole(res); err != nil {
+				return results, err
+			}
 			results = append(results, res)
 		}
 	}
@@ -312,6 +352,9 @@ func snapshotEqualsFullReplay(t *testing.T, n int) {
 			t.Fatal(err)
 		}
 		forEachSymbol(n, func(i int) {
+			if err := gens[i].watch(e); err != nil {
+				t.Error(err)
+			}
 			res, err := gens[i].send(e, per/3)
 			if err != nil {
 				t.Error(err)

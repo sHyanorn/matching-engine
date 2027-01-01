@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Repeats the results of this directory (D155).
+# Repeats the results of this directory (D155). histories.txt is of v0.5.0, and
+# stops.txt of the same histories with stop orders (D175). Both are of the client
+# before it kept an order that it cannot ask about, and mended.txt is of the one
+# that does.
 #   run.sh faults SEEDS           each diff of faults/ against both tests, on
 #                                 the seeds 1 to SEEDS, to faults.txt
-#   run.sh histories FROM TO N    the random histories of the seeds FROM to TO,
+#   run.sh histories FROM TO N FILE
+#                                 the random histories of the seeds FROM to TO,
 #                                 N processes with 20 each side by side, to
-#                                 histories.txt. Those that are there are not run
-#                                 again, so it goes on where it was stopped.
-#   run.sh total                  what histories.txt adds up to
+#                                 FILE. Those that are there are not run again,
+#                                 so it goes on where it was stopped.
+#   run.sh total FILE             what FILE adds up to
 set -euo pipefail
 cd "$(dirname "$0")"
 here=$PWD root=$(git rev-parse --show-toplevel)
@@ -22,7 +26,7 @@ faults)
 		name=$(basename "$1" .diff)
 		mkdir "$tmp/$name"
 		git -C "$root" archive HEAD | tar -x -C "$tmp/$name"
-		patch -s "$tmp/$name/docs/API.md" "$1"
+		patch -s -p0 -d "$tmp/$name" < "$1"
 		cd "$tmp/$name"
 		go test ./cmd/engine -run 'TestExampleClient$' -count=1 -v > "$tmp/$name.steps" 2>&1 || true
 		go test ./cmd/engine -run TestExampleClientHistories -count=1 -v -args -client-histories="$2" > "$tmp/$name.histories" 2>&1 || true
@@ -41,10 +45,10 @@ faults)
 	;;
 histories)
 	(cd "$root" && go test -c -o "$tmp/engine.test" ./cmd/engine)
-	out=$here/histories.txt
+	out=$here/$5
 	[ -e "$out" ] || {
 		echo "# commit $(git rev-parse --short HEAD), $(nproc) CPUs, $4 processes"
-		echo "# seed result comparisons after_messages trades sides subscriptions network_cut network_dead client_killed engine_killed logs_cut restored backup symbol_away"
+		echo "# seed result comparisons after_messages trades sides subscriptions network_cut network_dead client_killed engine_killed logs_cut restored backup symbol_away triggers parked snapshots"
 	} > "$out"
 	twenty() { # FIRST SEED
 		! grep -q "^$1 " "$out" || return 0
@@ -58,7 +62,7 @@ histories)
 			/^    --- (PASS|FAIL): / {
 				line = said[of($3)]
 				split(line, w, /[^0-9]+/)
-				print of($3), ($2 == "PASS:" ? "passed" : "FAILED"), w[1] + 0, w[2] + 0, w[3] + 0, w[4] + 0, w[5] + 0, n("network cut"), n("network dead"), n("client killed"), n("engine killed"), n("logs cut"), n("restored"), n("backup"), n("symbol away")
+				print of($3), ($2 == "PASS:" ? "passed" : "FAILED"), w[1] + 0, w[2] + 0, w[3] + 0, w[4] + 0, w[5] + 0, n("network cut"), n("network dead"), n("client killed"), n("engine killed"), n("logs cut"), n("restored"), n("backup"), n("symbol away"), w[6] + 0, w[7] + 0, w[8] + 0
 			}' "$tmp/$1.txt" > "$tmp/$1.rows"
 		cat "$tmp/$1.rows" >> "$out"
 		rm -rf "${tmp:?}/$1" "$tmp/$1.txt" "$tmp/$1.rows"
@@ -69,15 +73,15 @@ histories)
 	exit
 	;;
 total)
-	head -1 histories.txt
+	head -1 "$2"
 	awk '
 		/^# seed/ { split($0, name) }
 		!/^#/ { r[$2]++; counted += NF > 2; for (i = 3; i <= NF; i++) sum[i] += $i }
 		END {
 			print "histories", r["passed"] + r["FAILED"] ", passed", r["passed"] + 0 ", failed", r["FAILED"] + 0
 			print "the numbers below are of", counted + 0, "of them"
-			for (i = 3; i <= 15; i++) print name[i + 1], sum[i]
-		}' histories.txt
+			for (i = 3; i + 1 in name; i++) print name[i + 1], sum[i]
+		}' "$2"
 	exit
 	;;
 *)

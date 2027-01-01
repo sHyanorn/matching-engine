@@ -1,0 +1,20 @@
+--- docs/API.md
++++ docs/API.md
+@@ -457,6 +457,7 @@
+ 	Position                      *int64 // nil without one
+ 	Positions                     map[string]int64
+ 	Events                        []struct {
++		ID    uint64 `json:"order_id"`
+ 		Type  string
+ 		Order order
+ 	}
+@@ -564,6 +565,9 @@
+ 		}
+ 	}
+ 	for _, e := range m.Events {
++		if e.Type == "triggered" {
++			delete(a.open, e.ID)
++		}
+ 		if e.Type == "order" {
+ 			delete(a.open, e.Order.ID)
+ 			fmt.Printf("order %d is %s\n", e.Order.ID, e.Order.Status)

@@ -40,6 +40,8 @@ type orderStatus struct {
 	Type         string `json:"type"`
 	TIF          string `json:"tif"`
 	Price        int64  `json:"price"`
+	StopPrice    int64  `json:"stop_price"`
+	Triggered    bool   `json:"triggered"`
 	Qty          int64  `json:"qty"`
 	FilledQty    int64  `json:"filled_qty"`
 	RemainingQty int64  `json:"remaining_qty"`
@@ -778,19 +780,21 @@ func TestRunRejectsStrayArguments(t *testing.T) {
 	}
 }
 
-// TestSyncIntervalZero: -sync-interval 0 could mean no wait before an fsync
-// as well as the default, so the engine does not start and names the flag for
-// the first.
-func TestSyncIntervalZero(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
+// TestZeroIsNoDefault: -sync-interval 0 could mean no wait before an fsync, and
+// -max-stops 0 none or no limit, as well as the default. So the engine does not
+// start, and names what to give.
+func TestZeroIsNoDefault(t *testing.T) {
 	keys := filepath.Join(t.TempDir(), "keys")
 	if err := keygen([]string{"-keys", keys, "1", filepath.Join(t.TempDir(), "key")}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	err := run(ctx, []string{"-addr", "127.0.0.1:0", "-data", t.TempDir(), "-keys", keys, "-sync-interval", "0"}, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "-1ms") {
-		t.Errorf("the engine ended with %v, want an error that names -1ms", err)
+	for flag, want := range map[string]string{"-sync-interval": "-1ms", "-max-stops": "1 at least"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		err := run(ctx, []string{"-addr", "127.0.0.1:0", "-data", t.TempDir(), "-keys", keys, flag, "0"}, io.Discard)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), flag) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s 0: the engine ended with %v, want an error that names %s", flag, err, want)
+		}
 	}
 }
 

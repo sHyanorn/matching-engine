@@ -28,12 +28,14 @@ import (
 //	header:  the same header | first record u64
 //	record:  payload length u32 | payload | CRC-32C of payload u32
 //	payload: kind u8, plus 128 for a new order or an amend that must not
-//	         trade with its account's own | side u8 | type u8 | tif u8 |
+//	         trade with its account's own, and plus 32 for one with a stop
+//	         price | side u8 | type u8 | tif u8 |
 //	         order ID u64 | price i64 | qty i64 | timestamp i64 |
 //	         account u32 | client_id length u8 | client_id
 //
 // An amend has no client_id. In its place, with its length, stands the
-// number of the amend, u32 (D126).
+// number of the amend, u32 (D126). A stop price, i64, stands before the
+// client_id or the number, and the length counts it too (D137).
 //
 // The account is the one that placed a new order, or that asked for a
 // cancel or an amend (D061), and 0 for the operator's cancel; version 2
@@ -49,10 +51,10 @@ import (
 // of the symbol, which hold a time and nothing else and never reach the book
 // (D093). It also added the 128: every new order of an earlier version could
 // trade with its account's own (D095). Version 6 added the amend and the tif
-// post_only (D125, D127). A start goes on in a new segment if
-// an earlier version made the last one, and changes neither that one nor a
-// <symbol>.log of version 4 (D092). A log of version 1 or of a later version
-// is refused.
+// post_only (D125, D127), and version 7 the stop price (D137). A start goes on
+// in a new segment if an earlier version made the last one, and changes neither
+// that one nor a <symbol>.log of version 4 (D092). A log of version 1 or of a
+// later version is refused.
 //
 // A crash can leave the last record incomplete. Reading stops there and
 // reports a torn tail, which the engine truncates in the last segment;
@@ -61,12 +63,13 @@ import (
 
 const (
 	logMagic   = "MECMDLOG"
-	logVersion = 6
+	logVersion = 7
 	segVersion = 4 // the first with segments
 
 	payloadFixed = 4 + 4*8 + 4 + 1 // enums, four 64-bit fields, account, client_id length
-	payloadMax   = payloadFixed + MaxClientIDLen
+	payloadMax   = payloadFixed + stopSize + MaxClientIDLen
 	amendSize    = 4 // of an amend's number
+	stopSize     = 8 // of a stop price
 
 	minRecordSize  = 4 + payloadFixed + 4 // a record with no client_id
 	segHeaderFixed = len(logMagic) + 2 + 2 + 1 + 1 + 8
@@ -85,6 +88,9 @@ func minSegmentSize(symbols []string) int64 {
 // noSelfTrade is added to the kind of a new order or an amend that must not
 // trade with its account's own (book.Command.AllowSelfTrade).
 const noSelfTrade = 128
+
+// withStop is added to the kind of a new order or an amend with a stop price.
+const withStop = 32
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 
@@ -209,6 +215,11 @@ func appendRecord(dst []byte, rec logRecord) []byte {
 	if (c.Kind == book.CommandNewOrder || c.Kind == book.CommandAmend) && !c.AllowSelfTrade {
 		kind |= noSelfTrade
 	}
+	extra := 0
+	if c.StopPrice != 0 {
+		kind |= withStop
+		extra = stopSize
+	}
 	dst = append(dst, kind, byte(c.Side), byte(c.Type), byte(c.TIF))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.OrderID))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.Price))
@@ -216,9 +227,17 @@ func appendRecord(dst []byte, rec logRecord) []byte {
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(c.Timestamp))
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(rec.account))
 	if c.Kind == book.CommandAmend {
-		dst = binary.LittleEndian.AppendUint32(append(dst, amendSize), rec.amend)
+		extra += amendSize
 	} else {
-		dst = append(dst, byte(len(rec.clientID)))
+		extra += len(rec.clientID)
+	}
+	dst = append(dst, byte(extra))
+	if c.StopPrice != 0 {
+		dst = binary.LittleEndian.AppendUint64(dst, uint64(c.StopPrice))
+	}
+	if c.Kind == book.CommandAmend {
+		dst = binary.LittleEndian.AppendUint32(dst, rec.amend)
+	} else {
 		dst = append(dst, rec.clientID...)
 	}
 	payload := dst[start+4:]
@@ -240,21 +259,32 @@ func decodePayload(p []byte) (logRecord, error) {
 			Qty:       book.Qty(le.Uint64(p[20:])),
 			Timestamp: int64(le.Uint64(p[28:])),
 		},
-		account:  Account(le.Uint32(p[36:])),
-		clientID: string(p[payloadFixed:]),
+		account: Account(le.Uint32(p[36:])),
 	}
-	switch kind := rec.cmd.Kind &^ noSelfTrade; kind {
-	case book.CommandNewOrder:
-		rec.cmd.AllowSelfTrade = rec.cmd.Kind == kind
-		rec.cmd.Kind, rec.cmd.Owner = kind, uint32(rec.account)
-	case book.CommandAmend:
-		if len(p) != payloadFixed+amendSize {
-			return logRecord{}, fmt.Errorf("the number of an amend is %d bytes, want %d", len(p)-payloadFixed, amendSize)
+	kind, extra := rec.cmd.Kind&^(noSelfTrade|withStop), p[payloadFixed:]
+	if kind != book.CommandNewOrder && kind != book.CommandAmend {
+		rec.clientID = string(extra)
+		return rec, nil
+	}
+	if rec.cmd.Kind&withStop != 0 {
+		if len(extra) < stopSize {
+			return logRecord{}, fmt.Errorf("%d bytes after a stop order's client_id length, which has no room for its stop price", len(extra))
 		}
-		rec.cmd.AllowSelfTrade = rec.cmd.Kind == kind
-		rec.cmd.Kind, rec.amend, rec.clientID = kind, le.Uint32(p[payloadFixed:]), ""
-	default:
+		if rec.cmd.StopPrice = book.Price(le.Uint64(extra)); rec.cmd.StopPrice == 0 {
+			return logRecord{}, errors.New("a stop price of 0")
+		}
+		extra = extra[stopSize:]
 	}
+	rec.cmd.AllowSelfTrade = rec.cmd.Kind&noSelfTrade == 0
+	rec.cmd.Kind = kind
+	if kind == book.CommandNewOrder {
+		rec.cmd.Owner, rec.clientID = uint32(rec.account), string(extra)
+		return rec, nil
+	}
+	if len(extra) != amendSize {
+		return logRecord{}, fmt.Errorf("the number of an amend is %d bytes, want %d", len(extra), amendSize)
+	}
+	rec.amend = le.Uint32(extra)
 	return rec, nil
 }
 

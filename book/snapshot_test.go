@@ -33,7 +33,7 @@ func TestOrders(t *testing.T) {
 
 // TestRestoreAtRandomCuts is the property test of Restore: along 100,000
 // commands of genCommands (10,000 with -short), the book is restored from
-// Orders and LastSeq at random points, and each restored book must list
+// Orders, Stops, LastPrice and LastSeq at random points, and each restored book must list
 // the same orders and then emit the same events as the book it came from
 // for every later command, ending in the same state.
 func TestRestoreAtRandomCuts(t *testing.T) {
@@ -53,12 +53,13 @@ func TestRestoreAtRandomCuts(t *testing.T) {
 	var restingAtCuts int
 	for i := 0; ; i++ {
 		if cuts[i] {
-			snap := b.Orders(nil)
-			rb, err := Restore(snap, b.LastSeq())
+			snap, stops := b.Orders(nil), b.Stops(nil)
+			rb, err := Restore(snap, stops, b.LastPrice(), b.LastSeq())
 			if err != nil {
 				t.Fatalf("restore after %d commands: %v", i, err)
 			}
-			if again := rb.Orders(nil); !slices.Equal(again, snap) {
+			snap = append(snap, stops...)
+			if again := rb.Stops(rb.Orders(nil)); !slices.Equal(again, snap) {
 				t.Fatalf("restore after %d commands lists %d orders, not the %d it was given", i, len(again), len(snap))
 			}
 			restored = append(restored, rb)
@@ -97,8 +98,15 @@ func TestRestoreRefuses(t *testing.T) {
 			{ID: 3, Side: Sell, Type: Limit, TIF: GTC, Price: 101, Qty: 2, Remaining: 2, RestedSeq: 6},
 		}
 	}
-	if _, err := Restore(good(), 6); err != nil {
-		t.Fatalf("Restore of a good list: %v", err)
+	stops := func() []Order {
+		return []Order{
+			{ID: 4, Side: Buy, Type: Market, TIF: IOC, Qty: 5, Remaining: 5, RestedSeq: 8, StopPrice: 105},
+			{ID: 5, Side: Sell, Type: Limit, TIF: GTC, Price: 90, Qty: 5, Remaining: 5, RestedSeq: 10, StopPrice: 95},
+			{ID: 6, Side: Sell, Type: Limit, TIF: GTC, Price: 90, Qty: 5, Remaining: 5, RestedSeq: 12, StopPrice: 95},
+		}
+	}
+	if _, err := Restore(good(), stops(), 100, 12); err != nil {
+		t.Fatalf("Restore of good lists: %v", err)
 	}
 	tests := []struct {
 		name    string
@@ -123,24 +131,47 @@ func TestRestoreRefuses(t *testing.T) {
 		{"crossed", func(o []Order) []Order { o[2].Price = 99; return o }, 6, "crossed"},
 	}
 	for _, tt := range tests {
-		b, err := Restore(tt.edit(good()), tt.lastSeq)
+		b, err := Restore(tt.edit(good()), nil, 0, tt.lastSeq)
 		if err == nil || b != nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: Restore = %v, %v; want no book and an error naming %q", tt.name, b, err, tt.want)
 		}
 	}
+	for _, tt := range []struct {
+		name      string
+		edit      func([]Order) []Order
+		lastPrice Price
+		want      string
+	}{
+		{"ID of a resting order", func(o []Order) []Order { o[0].ID = 1; return o }, 100, "order 1"},
+		{"duplicate ID", func(o []Order) []Order { o[1].ID = 6; return o }, 100, "order 6"},
+		{"no stop price", func(o []Order) []Order { o[1].StopPrice = 0; return o }, 100, "order 5"},
+		{"a type that cannot be parked", func(o []Order) []Order { o[1].TIF = PostOnly; return o }, 100, "order 5"},
+		{"traded", func(o []Order) []Order { o[1].Filled, o[1].Remaining = 1, 4; return o }, 100, "order 5"},
+		{"time priority", func(o []Order) []Order { o[1], o[2] = o[2], o[1]; return o }, 100, "order 5"},
+		{"parked after LastSeq", func(o []Order) []Order { o[2].RestedSeq = 13; return o }, 100, "order 6"},
+		{"a buy that is reached", func(o []Order) []Order { return o }, 105, "order 4"},
+		{"a sell that is reached", func(o []Order) []Order { return o }, 95, "order 5"},
+		{"negative LastPrice", func(o []Order) []Order { return o }, -1, "LastPrice"},
+	} {
+		b, err := Restore(good(), tt.edit(stops()), tt.lastPrice, 12)
+		if err == nil || b != nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("parked, %s: Restore = %v, %v; want no book and an error naming %q", tt.name, b, err, tt.want)
+		}
+	}
 }
 
-// FuzzSnapshot restores a book from Orders and LastSeq after a fuzzed
-// prefix of commands (decodeCommands), with fuzzed edits to the orders
-// and to LastSeq. Nothing may panic. Without edits Restore must succeed
+// FuzzSnapshot restores a book from Orders, Stops, LastPrice and LastSeq after
+// a fuzzed prefix of commands (decodeCommands), with fuzzed edits to them. Nothing may panic. Without edits Restore must succeed
 // and the restored book must then emit the same events as the original
 // for the rest of the commands; with edits, a book Restore accepts must
 // pass CheckInvariants after every later command and list on Orders what
 // it would restore again.
 //
 //	cut:  the prefix is cut%(n+1) of the n commands
-//	edit: 3 bytes per edit: the order (b%len), the field (b%10), a value;
-//	      a field of 9 changes LastSeq by value-128
+//	edit: 3 bytes per edit: the order (b%len, the parked ones last), the
+//	      field, a value. The field is b%10, where 9 changes LastSeq by
+//	      value-128, and from 0xF0 on the stop price for an even b and
+//	      LastPrice for an odd one
 func FuzzSnapshot(f *testing.F) {
 	f.Add([]byte{}, uint16(0), []byte{})
 	deep := make([]byte, 0, 300)
@@ -149,6 +180,12 @@ func FuzzSnapshot(f *testing.F) {
 	}
 	f.Add(deep, uint16(40), []byte{})
 	f.Add(deep, uint16(40), []byte{0, 1, 3, 1, 7, 0, 2, 9, 120})
+	parked := slices.Clone(deep)
+	for i := 4; i < len(parked); i += 15 {
+		parked[i] = 0x80 + byte(i%112)
+	}
+	f.Add(parked, uint16(40), []byte{})
+	f.Add(parked, uint16(40), []byte{9, 0xF0, 90, 9, 0xF1, 100})
 
 	f.Fuzz(func(t *testing.T, data []byte, cut uint16, edit []byte) {
 		cmds := decodeCommands(data)
@@ -157,10 +194,21 @@ func FuzzSnapshot(f *testing.F) {
 		for _, c := range cmds[:k] {
 			b.Apply(c, nil)
 		}
-		snap, lastSeq := b.Orders(nil), b.LastSeq()
+		snap := b.Orders(nil)
+		resting := len(snap)
+		snap = b.Stops(snap)
+		lastPrice, lastSeq := b.LastPrice(), b.LastSeq()
 		edited := len(edit) >= 3
 		for e := edit; len(e) >= 3; e = e[3:] {
 			v := int64(e[2])
+			if e[1] >= 0xF0 {
+				if e[1]%2 == 1 {
+					lastPrice = Price(v)
+				} else if len(snap) > 0 {
+					snap[int(e[0])%len(snap)].StopPrice = Price(v)
+				}
+				continue
+			}
 			if e[1]%10 == 9 {
 				lastSeq += uint64(v - 128)
 				continue
@@ -190,7 +238,7 @@ func FuzzSnapshot(f *testing.F) {
 				o.Timestamp = v
 			}
 		}
-		r, err := Restore(snap, lastSeq)
+		r, err := Restore(snap[:resting], snap[resting:], lastPrice, lastSeq)
 		if err != nil {
 			if !edited {
 				t.Fatalf("restore after %d commands: %v", k, err)
@@ -200,11 +248,11 @@ func FuzzSnapshot(f *testing.F) {
 			}
 			return
 		}
-		again, err := Restore(r.Orders(nil), r.LastSeq())
+		again, err := Restore(r.Orders(nil), r.Stops(nil), r.LastPrice(), r.LastSeq())
 		if err != nil {
 			t.Fatalf("restore of a restored book: %v", err)
 		}
-		if !slices.Equal(again.Orders(nil), r.Orders(nil)) {
+		if !slices.Equal(again.Stops(again.Orders(nil)), r.Stops(r.Orders(nil))) {
 			t.Fatal("a restored book restored again lists other orders")
 		}
 		for _, c := range cmds[k:] {

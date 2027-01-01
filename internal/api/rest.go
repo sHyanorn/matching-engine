@@ -59,7 +59,7 @@ func (s *Server) placeOrder(w http.ResponseWriter, r *http.Request, account engi
 	if !s.stopping.Load() { // see BeginShutdown
 		res, err = s.eng.PlaceOrder(r.Context(), engine.NewOrder{
 			Account: account, Symbol: req.Symbol, Side: side, Type: typ, TIF: tif,
-			Price: book.Price(req.Price), Qty: book.Qty(req.Qty), ClientID: req.ClientID,
+			Price: book.Price(req.Price), StopPrice: book.Price(req.StopPrice), Qty: book.Qty(req.Qty), ClientID: req.ClientID,
 		})
 		extendWriteDeadline(w, r)
 	}
@@ -96,12 +96,12 @@ func (s *Server) amendOrder(w http.ResponseWriter, r *http.Request, account engi
 	err := engine.ErrClosed
 	if !s.stopping.Load() { // see BeginShutdown
 		res, err = s.eng.AmendOrder(r.Context(), engine.Amend{
-			Account: account, OrderID: id, Price: book.Price(req.Price), Qty: book.Qty(req.Qty), Number: req.Amend,
+			Account: account, OrderID: id, Price: book.Price(req.Price), StopPrice: book.Price(req.StopPrice), Qty: book.Qty(req.Qty), Number: req.Amend,
 		})
 		extendWriteDeadline(w, r)
 	}
 	out := amendOutcome(res, err)
-	s.countAmend(id, out, res.Events)
+	s.countAmend(id, out, res.Trades)
 	s.writeOutcome(w, id, out, res, err)
 }
 
@@ -188,7 +188,7 @@ func orderOutcome(res engine.Result, err error) outcome {
 		return retried
 	case errors.Is(err, engine.ErrBusy):
 		return busy
-	case errors.Is(err, engine.ErrClientIDReused):
+	case errors.Is(err, engine.ErrClientIDReused), errors.Is(err, engine.ErrTooManyStops):
 		return invalid
 	case errors.Is(err, engine.ErrHalted):
 		return halted
@@ -223,7 +223,7 @@ func cancelOutcome(res engine.Result, err error) outcome {
 // account's own resting order reaches the book (D126).
 func amendOutcome(res engine.Result, err error) outcome {
 	switch {
-	case errors.Is(err, engine.ErrWouldTrade):
+	case errors.Is(err, engine.ErrWouldTrade), errors.Is(err, engine.ErrStopReached), errors.Is(err, engine.ErrAmendMismatch):
 		return rejected
 	case errors.Is(err, engine.ErrAmendStale):
 		return stale
@@ -236,12 +236,12 @@ func amendOutcome(res engine.Result, err error) outcome {
 }
 
 // CountOrder counts a new order for symbol that ended with events and err,
-// and the trades among the events. REST requests and OE1 commands are both
-// counted here, so a result means the same over either. An order for a
-// symbol that is not configured is not counted. CountOrder does not block,
-// and allocates nothing for an order with events.
-func (s *Server) CountOrder(symbol string, events []book.Event, err error) {
-	s.countOrder(symbol, engine.Result{Events: events}, err)
+// and the trades it made, those of the orders it triggered too. REST requests
+// and OE1 commands are both counted here, so a result means the same over
+// either. An order for a symbol that is not configured is not counted.
+// CountOrder does not block, and allocates nothing for an order with events.
+func (s *Server) CountOrder(symbol string, events []book.Event, trades int, err error) {
+	s.countOrder(symbol, engine.Result{Events: events, Trades: trades}, err)
 }
 
 func (s *Server) countOrder(symbol string, res engine.Result, err error) {
@@ -250,33 +250,21 @@ func (s *Server) countOrder(symbol string, res engine.Result, err error) {
 		return
 	}
 	c.orders[orderOutcome(res, err)].Inc()
-	c.countTrades(res.Events)
-}
-
-func (c *symbolCounters) countTrades(events []book.Event) {
-	trades := 0
-	for _, e := range events {
-		if e.Kind == book.EventTrade {
-			trades++
-		}
-	}
-	if trades > 0 {
-		c.trades.Add(float64(trades))
-	}
+	c.trades.Add(float64(res.Trades))
 }
 
 // CountAmend counts an amend of order id that ended with events, the order's
-// status and err, and the trades among the events, as CountOrder counts an
-// order. As with a cancel, an ID the engine has not issued is not counted.
-func (s *Server) CountAmend(id book.OrderID, events []book.Event, status engine.OrderStatus, err error) {
-	s.countAmend(id, amendOutcome(engine.Result{Events: events, Status: status}, err), events)
+// status and err, and the trades it made, as CountOrder counts an order. As
+// with a cancel, an ID the engine has not issued is not counted.
+func (s *Server) CountAmend(id book.OrderID, events []book.Event, trades int, status engine.OrderStatus, err error) {
+	s.countAmend(id, amendOutcome(engine.Result{Events: events, Status: status}, err), trades)
 }
 
-func (s *Server) countAmend(id book.OrderID, out outcome, events []book.Event) {
+func (s *Server) countAmend(id book.OrderID, out outcome, trades int) {
 	if symbol, issued := s.eng.SymbolOf(id); issued {
 		c := s.metrics.symbols[symbol]
 		c.amends[out].Inc()
-		c.countTrades(events)
+		c.trades.Add(float64(trades))
 	}
 }
 
@@ -305,7 +293,7 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request, account engine
 	switch {
 	case err != nil:
 		s.writeEngineError(w, err)
-	case !found || st.Account != account:
+	case !found || st.Account() != account:
 		// Another account's order is answered as one that does not exist
 		// (D061).
 		writeError(w, http.StatusNotFound, "unknown_order", fmt.Sprintf("order %d is unknown", id))
