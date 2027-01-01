@@ -279,7 +279,7 @@ docker restart -t 35 matching-engine
 docker cp matching-engine:/keys/carol.key keys/carol.key
 ```
 
-- **Another symbol** goes at the end of `-symbols`, in a new container on the same volumes. The log warns once that the symbol has no files yet.
+- **Another symbol** goes at the end of `-symbols`, in a new container on the same volumes, [which may have other names by now](#upgrading). The log warns once that the symbol has no files yet.
 
 ```bash
 docker stop -t 35 matching-engine && docker rm matching-engine
@@ -326,6 +326,12 @@ A key file left behind cannot bring the key back: from version 0.3.0 `keygen` re
 
 In a container: stop the engine, copy its volume, and start the new image with the flags of the old one, the same `-symbols` above all. The copy is named after the version that made it, here 0.2.1. If you run another, write that one here and in the commands to go back.
 
+**If you have restored a backup or gone back to a copy before, your data is no longer in `me-data`.** Write the name of the volume that has it in place of `me-data`, in both places. Started on `me-data`, the engine would go on with the old orders, without a warning. This shows the name:
+
+```bash
+docker inspect -f '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}' matching-engine
+```
+
 ```bash
 docker stop -t 35 matching-engine
 docker run --rm -v me-data:/from:ro -v me-data-0.2.1:/to alpine \
@@ -350,7 +356,7 @@ docker run -d --name matching-engine --restart unless-stopped -p 127.0.0.1:8080:
   ghcr.io/shyanorn/matching-engine:0.2.1 -keys=/keys/keys -symbols=ACME,ZETA
 ```
 
-**From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy.
+**From now on the data is in `me-data-0.2.1`.** When you upgrade again, write that name in place of `me-data`, in both places, and a new one for the copy. If a program stores the trades, let it go on after the `last_trade_id` that the engine has now: after its old number it would miss the new trades up to that one, without an error.
 
 - **From v0.3.0 and v0.3.1.** The data directory opens as it is, and those versions open it afterwards.
 - **From v0.2.0 and v0.2.1.** The data directory opens as it is, with its orders, books and trades. The first start leaves the files with orders in them as they are and begins a new file for each symbol, which those versions refuse. So there is no way back to them except with a copy made before. A first start that fails leaves the directory as it was ([D092](DECISIONS.md)). An account no longer trades with itself, nor with an order it left open before; `-allow-self-trade` allows it as before.
