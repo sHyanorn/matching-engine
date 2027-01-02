@@ -545,6 +545,8 @@ A machine that slept or a virtual machine that was paused can log the same line.
 | Accounts | 102 bytes for each symbol on which an account ever had an order that traded or ended ([D131](DECISIONS.md)) |
 | `client_id`s (`matching_engine_client_ids`) | 145 to 179 bytes each with 16 characters, until the retention after their order has ended ([D079](DECISIONS.md)) |
 
+**The process takes more than the sum:** 1.3 times after an hour of trading and 1.7 to 2.1 times after ten hours ([measured](../bench-results/long-run/README.md)).
+
 **Leave room for a snapshot.** The engine builds the state of the symbol a second time for it, one symbol after the other. With 4 million open orders on one symbol the process rose to 6.1 GB, and to 8.5 GB with a `client_id` on each. That is up to 4.8 times what the table says, and up to 3.1 times what it took at rest.
 
 Each trade held takes 73 bytes in every snapshot too. 100,000 of them add 7.3 MB and 17 ms to a snapshot and 9 ms to a start, 1,000,000 add 73 MB, 0.12 s and 0.11 s ([`bench-results/account-stream`](../bench-results/account-stream/README.md)).
