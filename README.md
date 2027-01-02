@@ -81,7 +81,7 @@ If no answer arrives, send the same request with the same `client_id`. You get t
 
 ## When something goes wrong
 
-**A crash of the engine loses nothing it has answered.** A test kills it again and again while orders trade, and compares every trade, order and level after each restart. Other failures can cost more:
+**A crash of the engine loses nothing it has answered.** A test kills it again and again while orders trade, and compares every trade, order and level after each restart. [Twelve hours with 9 million orders and 64 kills](bench-results/long-run/README.md) lost none either. Other failures can cost more:
 
 - **The machine crashes or loses power.** You can lose the commands of the last 10 ms and those taken during the disk write then running. With many symbols it is more: at full load the slowest 1% of the commands took at least 0.32 s to reach the disk with 1,000 symbols, and 1.4 s with 9,950 ([measured](docs/REFERENCE.md#after-a-crash) on a 4 vCPU cloud VM). With `-sync-interval=-1ms` the engine writes to disk before every answer: it is slower, and nothing answered is lost.
 - **The disk is full.** A symbol whose log cannot be written answers `500 log_failed` and takes no more orders or cancels. `/healthz` names it, its book can still be read, and other symbols go on while they can write. Free some space, then restart the engine and not the machine. An order whose answer holds `order` was placed. Send the others again with their `client_id`: none is placed twice.
@@ -168,7 +168,7 @@ ask 101: 3 in 1 order(s)
 - **One process on one machine**, with no replica and at most 65,536 symbols.
 - **No TLS:** keys cross the network in clear, so keep the port on the machine or a network you trust. A [leaked key](docs/REFERENCE.md#a-leaked-key) works until a restart without it.
 - **Open to read.** Without a key one can read the book, the trades with both order IDs, and `/metrics`, which [can tell of stop orders](docs/API.md#stop-orders).
-- **[Memory](docs/REFERENCE.md#memory-and-open-files):** the `client_id`s of a day of 100 orders a second take 1.3 to 1.5 GB. `-client-id-retention` shortens the 24 hours.
+- **[Memory](docs/REFERENCE.md#memory-and-open-files):** the `client_id`s of a day of 100 orders a second take 1.3 to 1.5 GB, and the process about twice that. `-client-id-retention` shortens the 24 hours.
 
 ## More
 
