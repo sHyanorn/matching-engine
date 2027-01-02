@@ -41,8 +41,8 @@ curl -s localhost:8080/v1/orders -H "$bob" \
 The second answer, cut here: the buyer got 2 at 10000 from order 65536, the seller's.
 
 ```json
-{"order":{"order_id":131072, … "qty":2,"filled_qty":2,"remaining_qty":0,"status":"filled", …},
- "events":[ … {"type":"trade","order_id":131072,"maker_id":65536,"trade_id":1,"side":"buy","price":10000,"qty":2, …}]}
+{"order":{"order_id":131072, … "qty":2,"filled_qty":2,"remaining_qty":0,"amends":0,"status":"filled", …},
+ "events":[ … {"seq":4, … "type":"trade","order_id":131072,"maker_id":65536,"trade_id":1,"side":"buy","price":10000,"qty":2, …}]}
 ```
 
 Now kill the engine and start it again. The book still has the seller's other 3:
